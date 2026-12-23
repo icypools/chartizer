@@ -10,12 +10,13 @@ import java.io.File
 // ones that open a sheet are where that sheet is (popup=…).
 
 /** Extras the core reads from the environment: no network but the cache's last copy; a made-up broker quote (<broker
- *  id>[:stale]); a line per request in files/net.log; demo data's quote for that row has a post-market price; generated
+ *  id>[:stale]); a sign-in that broker ended (its Reconnect bar); a line per request in files/net.log; demo data's quote for that row has a post-market price; generated
  *  bars where the real ones didn't load; and what the window starts with in place of what was saved (docs/dev.md):
  *  `grid`=RxC, each chart another symbol of the watchlist, with `grid_sizes`="0.7,0.3;0.3,0.7" (the rows' shares, then
  *  each row's charts'). */
 private val environment = mapOf(
-    "offline" to "CHARTIZER_OFFLINE", "fake_fresh" to "CHARTIZER_FAKE_FRESH", "net_log" to "CHARTIZER_NET_LOG",
+    "offline" to "CHARTIZER_OFFLINE", "fake_fresh" to "CHARTIZER_FAKE_FRESH", "fake_ended" to "CHARTIZER_FAKE_ENDED",
+    "net_log" to "CHARTIZER_NET_LOG",
     "ext_demo" to "CHARTIZER_DEMO_EXT", "demo_fallback" to "CHARTIZER_DEMO_FALLBACK",
     "symbol" to "CHARTIZER_SYMBOL", "interval" to "CHARTIZER_INTERVAL", "grid" to "CHARTIZER_GRID", "grid_sizes" to "CHARTIZER_GRID_SIZES",
     "studies" to "CHARTIZER_STUDIES", "settings" to "CHARTIZER_SETTINGS",

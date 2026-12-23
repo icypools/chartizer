@@ -13,13 +13,10 @@ extension CoreChart {
         RustCore.text(args).flatMap { t in RustCore.value(t.withCString { cz_chart_command(number, $0) }) }
     }
 
-    /// How much further than `base` something at `top..<top + height` of a chart at `x` starts, to clear the drawing tools
-    /// (the core's legend.rs `inset`).
-    func legendInset(tools r: CGRect, x: CGFloat, base: CGFloat, top: CGFloat, height: CGFloat) -> CGFloat {
-        guard r != .zero else { return 0 }
-        let a = command(["cmd": "legendInset", "tools": ["x": r.minX, "y": r.minY, "w": r.width, "h": r.height],
-                         "x": x, "base": base, "top": top, "height": height])
-        return (a["left"] as? Double).map { CGFloat($0) - base } ?? 0
+    /// Where something at `top..<top + height` of the chart starts, `base` from its left edge or further in, clear of the
+    /// drawing tools (the core's legend.rs `inset`).
+    func legendInset(_ base: CGFloat, top: CGFloat, height: CGFloat) -> CGFloat {
+        CGFloat(command(["cmd": "legendInset", "base": base, "top": top, "height": height]).number("left"))
     }
 
     func paint(_ ctx: GraphicsContext, _ size: CGSize) {

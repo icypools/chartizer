@@ -16,7 +16,8 @@ pub fn install(ui: &Rc<Ui>) {
     if let Some(p) = env("CHARTIZER_POPUP") {
         let ui = ui.clone();
         ci::after(Duration::from_millis(1500), move || match p.as_str() {
-            "studies" | "averages" => settings::open(&ui, &p),
+            "studies" => settings::open(&ui, &p),
+            "averages" => settings::open(&ui, "ma"),
             "add" => ui.add_button.emit_clicked(),
             "prefs" => _ = prefs::open(&ui),
             "sync" => prefs::open(&ui).set_visible_page_name("sync"),
@@ -45,7 +46,7 @@ pub fn install(ui: &Rc<Ui>) {
     // A second window on QQQ, or a tab of this one.
     if let Some(how) = env("CHARTIZER_NEW_WINDOW") {
         let ui = ui.clone();
-        ci::after(Duration::from_millis(2500), move || windows::open(&ui, how == "tab", Some("QQQ")));
+        ci::after(Duration::from_millis(2500), move || _ = chartizer_ffi::call(&json!({"fn": "windowOpen", "from": ui.id, "tab": how == "tab", "symbol": "QQQ"})));
     }
 }
 

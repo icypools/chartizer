@@ -15,12 +15,11 @@ namespace Chartizer;
 /// each value in its color, one for each overlay indicator and one for the volume (the core's legendRows, read at the
 /// bar under the crosshair), then that bar's earnings and dividends; an indicator in a
 /// pane of its own has its line at the top of that pane. Under the pointer a line shows its buttons. A chevron under the rows folds them to a count
-/// ("3 indicators"), one setting for every chart. With it the chart zone's short name in the corner under the price axis
-/// (TimeZoneCornerButton); a click opens Settings, where the zone is picked.</summary>
+/// ("3 indicators"), one setting for every chart. With it the chart zone's short name in the corner under the price axis;
+/// a click opens the zones to pick from.</summary>
 public sealed partial class MainWindow
 {
     private string? shownLegendRows;
-    private bool legendFolded;
     private Button? zoneCorner;
 
     /// <summary>Puts the active chart's legend on screen (call it wherever the legend can have changed).</summary>
@@ -39,16 +38,11 @@ public sealed partial class MainWindow
             else if ((bool?)r?[2] == true) run.Foreground = Secondary;
             Legend.Inlines.Add(run);
         }
-        var rows = v?["rows"] as JsonArray ?? new JsonArray();
-        var fold = v?["fold"];
-        var folded = legendFolded = On(fold, "folded");
-        var lines = folded ? new List<JsonNode?>() : rows.ToList();
-        FillLines(LegendRows.Children, lines);
+        FillLines(LegendRows.Children, Arr(v?["rows"]));
         // The compared symbols are never folded away (they aren't indicators).
-        FillLines(CompareChips.Children, (v?["compares"] as JsonArray ?? new JsonArray()).ToList());
+        FillLines(CompareChips.Children, Arr(v?["compares"]));
         // The bar's earnings and dividends: lines without a key, so without buttons.
-        FillLines(LegendEvents.Children, (v?["events"] as JsonArray ?? new JsonArray())
-            .Select(e => (JsonNode?)new JsonObject { ["title"] = "", ["values"] = new JsonArray(new JsonObject { ["text"] = (string?)e }) }).ToList());
+        FillLines(LegendEvents.Children, Arr(v?["events"]));
         // Each indicator pane's line, at the top of its pane.
         var panes = v?["panes"] as JsonArray ?? new JsonArray();
         for (; paneLines.Count > panes.Count; paneLines.RemoveAt(paneLines.Count - 1)) ChartGrid.Children.Remove(paneLines[^1]);
@@ -61,12 +55,13 @@ public sealed partial class MainWindow
         }
         for (var i = 0; i < panes.Count; i++) paneLines[i].Fill(panes[i]);
         PlacePaneLines();
-        LegendFold.Visibility = rows.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        var fold = v?["fold"];
+        LegendFold.Visibility = Shown(fold != null);
         var label = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
-        label.Children.Add(new FontIcon { Glyph = folded ? "\uE70D" : "\uE70E", FontSize = 9 });
-        if (folded) label.Children.Add(new TextBlock { Text = (string?)fold?["count"] ?? "", FontSize = 11 });
+        label.Children.Add(new FontIcon { Glyph = On(fold, "folded") ? "\uE70D" : "\uE70E", FontSize = 9 });
+        if ((string?)fold?["count"] is { } count) label.Children.Add(new TextBlock { Text = count, FontSize = 11 });
         LegendFold.Content = label;
-        var tip = (string?)fold?[folded ? "show" : "hide"] ?? "";
+        var tip = Text(fold, "tip");
         ToolTipService.SetToolTip(LegendFold, tip);
         AutomationProperties.SetName(LegendFold, tip);
         ShowZoneCorner(v);
@@ -76,7 +71,7 @@ public sealed partial class MainWindow
     private readonly List<LegendLine> paneLines = new();
 
     /// <summary>One line for each row, kept between updates so the pointer stays on it; the extra ones removed.</summary>
-    private void FillLines(UIElementCollection target, List<JsonNode?> rows)
+    private void FillLines(UIElementCollection target, JsonArray rows)
     {
         while (target.Count > rows.Count) target.RemoveAt(target.Count - 1);
         while (target.Count < rows.Count) target.Add(new LegendLine(this));
@@ -89,9 +84,9 @@ public sealed partial class MainWindow
         var f = ActiveFrame();
         foreach (var line in paneLines)
         {
-            var top = f.Y + line.PaneTop + 3;
-            var left = LegendLeft(f, top, 20, 8);
-            line.Margin = new Thickness(f.X + left, top, 0, 0);
+            var top = line.PaneTop + 3;
+            var left = ClearLeft(chart, top, 20, 8);
+            line.Margin = new Thickness(f.X + left, f.Y + top, 0, 0);
             line.MaxWidth = Math.Max(0, f.Width - left - axisWidth);
         }
     }
@@ -223,7 +218,7 @@ public sealed partial class MainWindow
         };
     }
 
-    private void LegendFold_Click(object sender, RoutedEventArgs e) => SetPref("chart.legendFolded", !legendFolded);
+    private void LegendFold_Click(object sender, RoutedEventArgs e) => Run("foldLegend");
 
     private void SelectSeries(string? key)
     {
@@ -243,7 +238,7 @@ public sealed partial class MainWindow
                 HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 2, 1),
                 Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent), BorderThickness = new Thickness(0),
             };
-            zoneCorner.Click += (_, _) => { SetPref("settings.section", "chart"); Run("settings"); };
+            zoneCorner.Flyout = ZoneFlyout();
             ChartGrid.Children.Add(zoneCorner);
         }
         var zone = (string?)v?["zone"] ?? "";

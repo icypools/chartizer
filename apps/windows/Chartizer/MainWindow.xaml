@@ -16,7 +16,7 @@
         </Grid.RowDefinitions>
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width="*" />
-            <ColumnDefinition x:Name="SideColumn" Width="300" />
+            <ColumnDefinition x:Name="SideColumn" Width="0" />
         </Grid.ColumnDefinitions>
 
         <!-- Title bar, across the window in the Mac toolbar's order: symbol and compare, timeframes, the chart's tools,
@@ -168,11 +168,11 @@
             <TextBlock x:Name="EmptyText" TextWrapping="Wrap" HorizontalTextAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
         </StackPanel>
         <ListView x:Name="Watchlist" Grid.Row="3" SelectionMode="Single" IsItemClickEnabled="True" ItemClick="Watchlist_ItemClick" Padding="4,0,4,8"
-                  Background="Transparent" RightTapped="Watchlist_RightTapped" CanDragItems="True" CanReorderItems="True" AllowDrop="True"
+                  Background="Transparent" ContextRequested="Watchlist_ContextRequested" CanDragItems="True" CanReorderItems="True" AllowDrop="True"
                   DragItemsStarting="Watchlist_DragItemsStarting" DragItemsCompleted="Watchlist_DragItemsCompleted">
             <ListView.ItemTemplate>
                 <DataTemplate x:DataType="local:Row" xmlns:local="using:Chartizer">
-                    <Grid Background="Transparent" RightTapped="Row_RightTapped" Holding="Row_Holding">
+                    <Grid Background="Transparent">
                         <!-- The symbol's flag: a bar in its color at the row's left edge (MainWindow.Flags.cs). -->
                         <Border Background="{x:Bind FlagBrush, Mode=OneWay}" Visibility="{x:Bind FlagVisibility, Mode=OneWay}" Width="3" Height="16"
                                 CornerRadius="1.5" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="-2,0,0,0"

@@ -66,38 +66,31 @@ public sealed partial class MainWindow
         return new Button { Content = swatch, Padding = new Thickness(5), Flyout = new Flyout { Content = picker }, VerticalAlignment = VerticalAlignment.Center };
     }
 
-    /// <summary>The settings of what is on the chart: "studies" or "averages" (the dialog's two pages), or one legend line's
-    /// alone ("st:&lt;id&gt;", "ma"), which closes once that is removed.</summary>
-    private async Task OpenChartSettings(string page)
+    /// <summary>The settings of everything on the chart, or of one legend line (<paramref name="only"/>: its key), which closes
+    /// once that is removed: the core's pages, one under the other.</summary>
+    private async Task OpenChartSettings(string? only)
     {
-        var only = page is "studies" or "averages" ? null : page.StartsWith("st:") ? page[3..] : page;
-        var body = new ScrollViewer { Height = 520, Padding = new Thickness(0, 0, 12, 0) };
-        var root = new StackPanel { Spacing = 8, Width = 600 };
-        var dlg = new ContentDialog { Title = W("chartSettings"), Content = root, CloseButtonText = W("done"), XamlRoot = Root.XamlRoot };
+        var body = new StackPanel { Spacing = 10 };
+        var dlg = new ContentDialog
+        {
+            Content = new ScrollViewer { Content = body, Width = 600, Height = 520, Padding = new Thickness(0, 0, 12, 0) },
+            CloseButtonText = W("done"), XamlRoot = Root.XamlRoot,
+        };
         dlg.Resources["ContentDialogMaxWidth"] = 720.0;
-        JsonNode? Page(string of) => Cmd(new { cmd = "studyPage", id = of });
-        if (only is { } id)
+        var shown = false;
+        void Show()
         {
-            dlg.Title = Text(Page(id), "title");
-            void Show()
-            {
-                if (Page(id) is { } pg && pg["error"] == null) body.Content = StudyCard(id, pg, Show);
-                else dlg.Hide();
-            }
-            Show();
+            var v = Cmd(new { cmd = "studyPages", only });
+            dlg.Title = Text(v, "title");
+            body.Children.Clear();
+            var opened = false;
+            foreach (var pg in Arr(v?["pages"])) body.Children.Add(StudyCard(pg!, Show, ref opened));
+            if (body.Children.Count > 0) return;
+            if (only != null && shown) dlg.Hide();
+            body.Children.Add(new TextBlock { Text = Text(v, "empty"), TextWrapping = TextWrapping.Wrap, Opacity = 0.7 });
         }
-        else
-        {
-            var bar = new SelectorBar();
-            bar.Items.Add(new SelectorBarItem { Text = W("indicators"), Icon = new FontIcon { Glyph = "\uE9D9" } });
-            bar.Items.Add(new SelectorBarItem { Text = W("movingAverages"), Icon = new FontIcon { Glyph = "\uE8FD" } });
-            void Show() => body.Content = bar.SelectedItem == bar.Items[1] ? StudyCard("ma", Page("ma")!, Show) : StudiesPanel(Show);
-            bar.SelectedItem = bar.Items[page == "averages" ? 1 : 0];
-            bar.SelectionChanged += (_, _) => Show();
-            Show();
-            root.Children.Add(bar);
-        }
-        root.Children.Add(body);
+        Show();
+        shown = true;
         await dlg.ShowAsync();
     }
 
@@ -117,55 +110,44 @@ public sealed partial class MainWindow
         return b;
     }
 
-    /// <summary>A card for each indicator on the chart.</summary>
-    private StackPanel StudiesPanel(Action rebuild)
-    {
-        var panel = new StackPanel { Spacing = 10 };
-        // The moving averages and the volume, while on the chart: shown or hidden, and removed, like any indicator.
-        foreach (var b in Arr(Cmd(new { cmd = "builtins" })).Where(b => On(b, "on")))
-        {
-            var key = Text(b, "key");
-            var card = new StackPanel { Spacing = 4 };
-            card.Children.Add(Ends(Strong(Text(b, "title")), Trash(new JsonObject { ["id"] = "remove:" + key, ["label"] = W("removeIndicator") }, rebuild)));
-            card.Children.Add(Caption(Text(b, "detail")));
-            var shown = new ToggleSwitch { IsOn = !On(b, "hidden"), OnContent = "", OffContent = "", MinWidth = 0 };
-            shown.Toggled += (_, _) => Run("toggleHidden", key);
-            card.Children.Add(LabeledRow(W("shown"), shown));
-            panel.Children.Add(Card(card));
-        }
-        foreach (var s in Arr(Cmd(new { cmd = "studies" })))
-            panel.Children.Add(StudyCard(Text(s, "id"), Cmd(new { cmd = "studyPage", id = Text(s, "id") })!, rebuild));
-        if (panel.Children.Count == 0)
-            panel.Children.Add(new TextBlock { Text = W("noIndicators"), TextWrapping = TextWrapping.Wrap, Opacity = 0.7 });
-        return panel;
-    }
-
-    /// <summary>The core's page of an indicator (study_ui.rs) or of the moving averages ("ma", averages_ui.rs).
+    /// <summary>The core's page of an indicator (study_ui.rs), the volume or the moving averages (averages_ui.rs).
     /// <paramref name="rebuild"/> draws it again.</summary>
-    private Border StudyCard(string id, JsonNode pg, Action rebuild)
+    private Border StudyCard(JsonNode pg, Action rebuild, ref bool opened)
     {
-        var averages = pg["items"] is JsonArray;
+        var id = Text(pg, "id");
         var card = new StackPanel { Spacing = 4 };
-        var (keep, reset) = DefaultButtons(pg["defaults"], () => Cmd(new { cmd = "saveStudyDefault", id }), to => { Cmd(new { cmd = "resetStudy", id, to }); rebuild(); });
-        var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Children = { keep, reset } };
-        if (averages)
+        var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
+        Action<JsonNode?> said = _ => { };
+        if (pg["defaults"] is { } d)
+        {
+            var (buttons, follow) = DefaultButtons(d, () => { Cmd(new { cmd = "saveStudyDefault", id }); rebuild(); }, to => { Cmd(new { cmd = "resetStudy", id, to }); rebuild(); });
+            actions.Children.Add(buttons);
+            said = page => follow(page?["defaults"]);
+        }
+        JsonNode? Edit(JsonObject edit)
+        {
+            (edit["cmd"], edit["id"]) = ("studyEdit", id);
+            var page = Cmd(edit);
+            said(page);
+            return page;
+        }
+        if (pg["items"] is JsonArray)
         {
             var add = new Button { Content = Text(pg, "add"), Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
             add.Click += (_, _) => { Cmd(new { cmd = "averageAdd" }); rebuild(); };
             actions.Children.Add(add);
         }
-        else actions.Children.Add(Trash(pg["remove"], rebuild));
+        if (pg["remove"] is { } remove) actions.Children.Add(Trash(remove, rebuild));
         card.Children.Add(Ends(Strong(Text(pg, "title")), actions));
-        var opened = false;
-        foreach (var m in Arr(pg["items"])) card.Children.Add(Average(m!, rebuild, ref opened));
+        foreach (var m in Arr(pg["items"])) card.Children.Add(Average(m!, Edit, rebuild, ref opened));
         foreach (var sec in Arr(pg["sections"]))
         {
-            card.Children.Add(new TextBlock { Text = Text(sec, "title").ToUpperInvariant(), FontSize = 11, FontWeight = FontWeights.SemiBold, Opacity = 0.7, Margin = new Thickness(0, 6, 0, 0) });
-            foreach (var r in Arr(sec?["rows"])) PageRow(card, id, r!, rebuild, ref opened);
+            if ((string?)sec?["title"] is { } title) card.Children.Add(new TextBlock { Text = title.ToUpperInvariant(), FontSize = 11, FontWeight = FontWeights.SemiBold, Opacity = 0.7, Margin = new Thickness(0, 6, 0, 0) });
+            foreach (var r in Arr(sec?["rows"])) PageRow(card, r!, Edit, rebuild, ref opened);
         }
         // Something it tells is still loading (net volume's venues): drawn again when that is in.
         if (On(pg, "waits")) Follow(card, "charts", () => { if (!On(Cmd(new { cmd = "studyPage", id }), "waits")) rebuild(); });
-        card.Children.Add(Caption(averages ? (string?)pg["empty"] ?? Text(pg, "help") : Text(pg, "footer")));
+        if (((string?)pg["empty"] ?? (string?)pg["help"] ?? (string?)pg["footer"]) is { Length: > 0 } about) card.Children.Add(Caption(about));
         return Card(card);
     }
 
@@ -173,11 +155,11 @@ public sealed partial class MainWindow
     private readonly HashSet<string> openAverages = new();
 
     /// <summary>One moving average: shown or not, its color, and its rows folded under its title. (A capture shows the first
-    /// thing that unfolds <paramref name="opened"/>.)</summary>
-    private Expander Average(JsonNode m, Action rebuild, ref bool opened)
+    /// thing that unfolds <paramref name="opened"/>.) <paramref name="edit"/>: the page's studyEdit.</summary>
+    private Expander Average(JsonNode m, Func<JsonObject, JsonNode?> edit, Action rebuild, ref bool opened)
     {
         var id = Text(m, "id");
-        void Set(string field, JsonNode? value) => Cmd(new { cmd = "studyEdit", id = "ma", row = id, field, value });
+        void Set(string field, JsonNode? value) => edit(new() { ["row"] = id, ["field"] = field, ["value"] = value });
         var shown = new CheckBox { IsChecked = On(m, "shown"), MinWidth = 0, Padding = new Thickness(0) };
         ToolTipService.SetToolTip(shown, W("averages.show"));
         AutomationProperties.SetName(shown, W("averages.show"));
@@ -189,7 +171,7 @@ public sealed partial class MainWindow
         };
         var body = new StackPanel { Spacing = 4 };
         var none = true;
-        foreach (var r in Arr(m["rows"])) PageRow(body, "ma", r!, rebuild, ref none);
+        foreach (var r in Arr(m["rows"])) PageRow(body, r!, edit, rebuild, ref none);
         var card = new Expander
         {
             Header = Ends(head, Trash(m["remove"], rebuild)), Content = body, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
@@ -201,15 +183,15 @@ public sealed partial class MainWindow
         return card;
     }
 
-    /// <summary>One row of the core's page with WinUI's controls; an edit goes back as the core's studyEdit. <paramref name="rebuild"/>
+    /// <summary>One row of the core's page with WinUI's controls; an edit goes back by <paramref name="edit"/>. <paramref name="rebuild"/>
     /// draws the page again, for a row others come and go with, or whose notes follow the data it loads.</summary>
-    private void PageRow(StackPanel card, string id, JsonNode r, Action rebuild, ref bool opened)
+    private void PageRow(StackPanel card, JsonNode r, Func<JsonObject, JsonNode?> edit, Action rebuild, ref bool opened)
     {
         var row = (string?)r["id"] ?? "";
         var label = (string?)r["label"] ?? "";
         JsonNode? Send(JsonNode? value, string? field = null, string? item = null)
         {
-            var page = Cmd(new JsonObject { ["cmd"] = "studyEdit", ["id"] = id, ["row"] = item ?? row, ["value"] = value, ["field"] = field });
+            var page = edit(new() { ["row"] = item ?? row, ["value"] = value, ["field"] = field });
             if (On(r, "redraw") || On(r, "loads")) DispatcherQueue.TryEnqueue(() => rebuild());
             return page;
         }

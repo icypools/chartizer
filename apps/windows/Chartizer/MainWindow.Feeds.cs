@@ -29,7 +29,7 @@ public sealed partial class MainWindow
         ToolTipService.SetToolTip(feedButton, W("feedAbout"));
         feedButton.Click += async (_, _) => await ShowFeedMenu();
         // Its place: PlaceLegend.
-        // The red mark once a broker's reconnect prompt was closed (ShowBrokers shows it): to Data sources.
+        // The red mark once a broker's reconnect prompt was closed: to Data sources.
         sourceWarning.Click += (_, _) => _ = OpenDataSources();
         ToolTipService.SetToolTip(sourceWarning, W("reconnectHelp"));
         var sourceRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
@@ -70,29 +70,25 @@ public sealed partial class MainWindow
         feedButton.Visibility = menu ? Visibility.Visible : Visibility.Collapsed;
         sourceText.Visibility = menu ? Visibility.Collapsed : Visibility.Visible;
         sourceText.Text = label;
-        if (menu) SetFeedText(label.Length > 0 ? label : W("dataSource"));
+        if (menu) SetFeedText(label);
         perpText.Text = line.Length > 0 ? "· " + line : "";
         perpText.Visibility = line.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-        ShowSourceBadge();
-    }
-
-    /// <summary>The source pill shows with something in it; clicks go through it to the chart unless the warning or the
-    /// menu is there to take one.</summary>
-    private void ShowSourceBadge()
-    {
+        var warning = (string?)s?["warning"];
+        sourceWarning.Content = "\u26A0 " + warning;
+        sourceWarning.Visibility = Shown(warning != null);
         if (sourceBadge == null) return;
-        var takesClicks = feedButton.Visibility == Visibility.Visible || sourceWarning.Visibility == Visibility.Visible;
-        sourceBadge.Visibility = sourceText.Text.Length > 0 || takesClicks ? Visibility.Visible : Visibility.Collapsed;
-        sourceBadge.IsHitTestVisible = takesClicks;
+        // Clicks go through the pill to the chart unless the warning or the menu is there to take one.
+        sourceBadge.IsHitTestVisible = menu || warning != null;
+        sourceBadge.Visibility = Shown(label.Length > 0 || sourceBadge.IsHitTestVisible);
     }
 
     /// <summary>The source menu, the core's (menus.rs `crypto_feed` / `index_feed`): a crypto symbol's markets or an
     /// index name's sources, and a source as its own watchlist row.</summary>
     private async Task ShowFeedMenu()
     {
-        var sym = symbol;
-        if ((await Ci.Run(() => Call(new { fn = "feedMenu", symbol = sym })))?["items"] is not JsonArray items) return;
-        var fly = CoreMenu(items, id => Here(new { fn = "feedPick", symbol = sym, id }));
+        var of = chart;
+        if ((await Ci.Run(() => Call(new { fn = "feedMenu", chart = of })))?["items"] is not JsonArray items) return;
+        var fly = CoreMenu(items, id => Here(new { fn = "feedPick", chart = of, id }));
         fly.Placement = FlyoutPlacementMode.Bottom;
         fly.ShowAt(feedButton);
     }

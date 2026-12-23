@@ -26,7 +26,7 @@ struct LayoutMenu: View {
         // ⌘S: the menu's Save Layout (the core's items carry no shortcuts).
         .background {
             Button(W("saveLayout")) { store.run("save") }
-                .keyboardShortcut(Shortcut.key("saveLayout")).opacity(0).frame(width: 0, height: 0).accessibilityHidden(true)
+                .keyboardShortcut(Shortcut.key("save")).opacity(0).frame(width: 0, height: 0).accessibilityHidden(true)
         }
         #endif
     }

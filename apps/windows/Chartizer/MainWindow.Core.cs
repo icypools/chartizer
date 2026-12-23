@@ -56,13 +56,8 @@ public sealed partial class MainWindow
 
     // MARK: Preferences
 
-    /// <summary>A key of prefs.json: what the person chose, else the default.</summary>
-    private static JsonNode? Pref(string key) => Call(new { fn = "prefsValues", keys = new[] { key } })?[key];
-
-    /// <summary>Changes keys of prefs.json (null: back to the default); every window shows it once the core tells.</summary>
-    private static void SetPrefs(JsonObject set) => Call(new JsonObject { ["fn"] = "prefsEdit", ["set"] = set });
-
-    private static void SetPref(string key, JsonNode? value) => SetPrefs(new JsonObject { [key] = value });
+    /// <summary>Changes a setting by the key a row of the core's names; every window shows it once the core tells.</summary>
+    private static void SetPref(string key, JsonNode? value) => Call(new JsonObject { ["fn"] = "prefsEdit", ["set"] = new JsonObject { [key] = value } });
 
     // MARK: Start
 
@@ -104,14 +99,12 @@ public sealed partial class MainWindow
 
     private void Show(JsonNode v)
     {
-        var was = cells;
         view = v;
         var charts = Arr(v["charts"]);
         cells = charts.Select(c => (ulong)c!["chart"]!).ToList();
         active = (int)v["active"]!;
         chart = cells[active];
         (symbol, interval) = (Text(charts[active], "symbol"), Text(charts[active], "interval"));
-        foreach (var h in was.Except(cells)) { cellOps.Remove(h); cellSourceBottom.Remove(h); cellLegends.Remove(h); keptClear.Remove(h); }
         AppWindow.Title = Text(v, "title");
         // Why the active chart's bars didn't come, over the ones it still shows.
         Error.Message = Text(charts[active], "failed");
@@ -179,7 +172,7 @@ public sealed partial class MainWindow
         for (var anew = true; OpenWindows.Count > 0; anew = false)
         {
             var first = anew;
-            if (await Task.Run(() => Call(new { fn = "wait", ms = 60000, anew = first })) is JsonObject news) Take(news);
+            if (await Task.Run(() => Call(new { fn = "wait", anew = first })) is JsonObject news) Take(news);
         }
     }
 
@@ -207,12 +200,12 @@ public sealed partial class MainWindow
         foreach (var f in files) Changed(f);
         foreach (var p in pages) Changed(p);
         foreach (var k in Arr(news["logos"])) { logoImages.Remove((string)k!); Changed("logo/" + (string)k!); }
-        if (news["notice"] is { } notice) Front?.ShowAgentNotice(Text(notice, "text"), (double?)notice["seconds"] ?? 0);
+        if (news["notice"] is { } notice) Front?.Notice(notice);
         Front?.ShowFileNotices(Arr(news["notices"]).Select(n => (string?)n ?? "").ToList());
         if (news["brokers"] is { } brokers) foreach (var w in OpenWindows) w.ShowBrokers(brokers);
         // What only the app can do: decode images, keep secrets, serve AI control's pipe and show what a command asks for.
         foreach (var i in Arr(news["images"])) KeepLogo(i!);
-        if (!demo) StoreSecrets(news["secrets"]);
+        StoreSecrets(news["secrets"]);
         if (news["control"] is { } control) ServeControl(On(control, "on"), Text(control, "pipe"));
         foreach (var ask in Arr(news["asks"])) DoAsked(ask!);
     }
@@ -221,7 +214,6 @@ public sealed partial class MainWindow
     private void ShowPrefs()
     {
         ShowWatchlist();
-        ShowToolRail();
         SyncHeader();
     }
 }

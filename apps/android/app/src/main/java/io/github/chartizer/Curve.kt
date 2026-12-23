@@ -41,7 +41,7 @@ fun CurveSheet(model: ChartModel, onDismiss: () -> Unit) {
     var width by remember { mutableIntStateOf(0) }
     var hoverX by remember { mutableStateOf<Double?>(null) }
     val v = remember(model.symbol, width, hoverX, model.revision("curve"), model.revision("prefs"), model.revision("theme")) {
-        core("curveView", "symbol" to model.symbol, "w" to width, "h" to 260, "hover" to hoverX).takeIf { width > 0 }
+        model.here("curveView", "w" to width, "h" to 260, "hover" to hoverX).takeIf { width > 0 }
     }
     val density = LocalDensity.current.density
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {

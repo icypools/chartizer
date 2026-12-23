@@ -44,8 +44,8 @@ public sealed partial class MainWindow
             if (text != null) show(View());
         }
 
-        /// <summary>The matches now: after a <paramref name="step"/> of the arrow keys, or with the <paramref name="row"/> they went to.</summary>
-        public JsonNode View(int? step = null, int? row = null) => Call(new { fn = "searchView", desk, q = text, field, step, row })!;
+        /// <summary>The matches now: after a <paramref name="step"/> of the arrow keys, or with the <paramref name="row"/> (its symbol) they went to.</summary>
+        public JsonNode View(int? step = null, string? row = null) => Call(new { fn = "searchView", desk, q = text, field, step, row })!;
 
         /// <summary>The symbol Enter opens for <paramref name="q"/>.</summary>
         public string? Choice(string q) => (string?)Call(new { fn = "searchChoice", desk, q })?["symbol"];
@@ -129,8 +129,8 @@ public sealed partial class MainWindow
 
     /// <summary>Makes a box a field for a symbol or formula: the matches under it as the person types, then what the core says
     /// of them (searching, none, how a formula charts). <paramref name="pick"/> gets the match clicked or Enter's symbol;
-    /// <paramref name="keys"/> the shortcuts for the symbol Enter would open, true when it took one.</summary>
-    private void Suggest(AutoSuggestBox box, Func<JsonNode, FrameworkElement> row, double width, Action<string> pick, Func<string, string, bool>? keys = null)
+    /// <paramref name="keys"/> the search's shortcuts, for the symbol Enter would open.</summary>
+    private void Suggest(AutoSuggestBox box, Func<JsonNode, FrameworkElement> row, double width, Action<string> pick, Action<string, string>? keys = null)
     {
         // moved: the arrow keys went to a row for the text typed; it stays picked when the online matches come.
         bool placing = false, put = false, moved = false;
@@ -162,9 +162,9 @@ public sealed partial class MainWindow
         });
         box.SuggestionChosen += (_, e) =>
         {
-            if (placing || e.SelectedItem is not FrameworkElement { Tag: string } r || box.ItemsSource is not List<FrameworkElement> items) return;
+            if (placing || e.SelectedItem is not FrameworkElement { Tag: string row }) return;
             moved = true;
-            matches.View(row: items.IndexOf(r));
+            matches.View(row: row);
         };
         box.TextChanged += (sender, e) =>
         {
@@ -179,9 +179,9 @@ public sealed partial class MainWindow
         if (keys != null)
             box.PreviewKeyDown += (_, e) =>
             {
-                var combo = Combo(e);
-                if (!Has("searchCompare", combo) && !Has("searchAdd", combo)) return;
-                if (matches.Choice(box.Text) is { } s && keys(combo, s)) e.Handled = true;
+                if (Shortcut("search", e) is not { } id || matches.Choice(box.Text) is not { } s) return;
+                keys(id, s);
+                e.Handled = true;
             };
         box.QuerySubmitted += (_, e) =>
         {
@@ -195,11 +195,7 @@ public sealed partial class MainWindow
     {
         SymbolBox.PlaceholderText = W("searchPrompt");
         // (The search is over once the core did what was asked: RunWatchItem.)
-        Suggest(SymbolBox, HitRow, 560, symbol => _ = RunWatchItem("open", new { symbol }), keys: (combo, symbol) =>
-        {
-            _ = RunWatchItem(Has("searchCompare", combo) ? "compare" : "add", new { symbol });
-            return true;
-        });
+        Suggest(SymbolBox, HitRow, 560, symbol => _ = RunWatchItem("open", new { symbol }), keys: (id, symbol) => _ = RunWatchItem(id, new { symbol }));
         Suggest(AddBox, SymbolRow, 300, AddFromFlyout);
         // The box under the chip doesn't show through it.
         SymbolChip.RegisterPropertyChangedCallback(UIElement.VisibilityProperty, (_, _) => SymbolBox.Opacity = SymbolChip.Visibility == Visibility.Visible ? 0 : 1);

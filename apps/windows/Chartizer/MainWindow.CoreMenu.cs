@@ -23,7 +23,7 @@ public sealed partial class MainWindow
     /// <summary>The menu of the chart under a point; that chart is the active one from then on.</summary>
     private MenuFlyout ChartMenu(Windows.Foundation.Point at)
     {
-        var menu = WindowMenu(new { menu = "chart", x = at.X, y = at.Y, w = Canvas.ActualWidth, h = Canvas.ActualHeight });
+        var menu = WindowMenu(new { menu = "chart", x = at.X, y = at.Y });
         ShowNow();
         return menu;
     }
@@ -42,7 +42,6 @@ public sealed partial class MainWindow
         if ((string?)r?["open"] is { } page) _ = Open(page);
         // A step undone in another window: that one comes forward.
         if (OpenWindows.FirstOrDefault(w => w.windowId == Text(r, "window")) is { } of && of != this) of.Activate();
-        Notice(Text(r, "text"));
     }
 
     /// <summary>Shows a page by the core's name for it. <paramref name="name"/>: the screen to run, or what to search for;
@@ -57,7 +56,6 @@ public sealed partial class MainWindow
             case "settings": await OpenPrefs(); break;
             case "data": await OpenDataSources(); break;
             case "shortcuts": await OpenShortcuts(); break;
-            case "newWindow" or "newTab": OpenNew(tab: page == "newTab"); break;
             case "compare": CompareButton.Flyout.ShowAt(CompareButton); break;
             case "indicators": StudiesFlyout.ShowAt(StudiesButton); break;
             case "style": await OpenChartStyle(); break;
@@ -66,7 +64,7 @@ public sealed partial class MainWindow
             case "options": await OpenOptions(builder); break;
             case "portfolio": await OpenPortfolios(); break;
             case "screener": await OpenScreener(name); break;
-            default: await OpenChartSettings(page); break;
+            default: await OpenChartSettings(page == "studies" ? null : page); break;
         }
     }
 
@@ -83,9 +81,11 @@ public sealed partial class MainWindow
         var box = NameBox(ask);
         box.Width = 280;
         box.SelectAll();
+        var body = new StackPanel { Spacing = 8, Children = { box } };
+        if (Text(ask, "message") is { Length: > 0 } message) body.Children.Add(Caption(message));
         var d = new ContentDialog
         {
-            Title = Text(ask, "title"), Content = box, PrimaryButtonText = W("save"), CloseButtonText = W("cancel"), Tag = LightDismiss.Asks,
+            Title = Text(ask, "title"), Content = body, PrimaryButtonText = W("save"), CloseButtonText = W("cancel"), Tag = LightDismiss.Asks,
             DefaultButton = ContentDialogButton.Primary, XamlRoot = Root.XamlRoot,
         };
         return await d.ShowAsync() == ContentDialogResult.Primary ? box.Text : null;

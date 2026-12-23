@@ -20,24 +20,28 @@ pub(crate) fn num(v: f64) -> String {
     }
 }
 
-/// The words of "Save as My Default" and its Reset menu (DefaultButtons on the Mac), for an indicator's page and the
-/// moving averages' editor alike. `saved`: a default of the person's own exists ("To My Default" is offered).
-pub fn default_buttons(saved: bool) -> Value {
+/// "Save as My Default" and its Reset menu ("resets": the "to" of `resetStudy` as "id"), for an indicator's page and the
+/// moving averages' editor alike. `mine`: a default of the person's own exists, and whether it is what is on the page
+/// (nothing to save).
+pub fn default_buttons(mine: Option<bool>) -> Value {
     json!({
-        "save": "Save as My Default", "saved": "Saved", "saveHelp": "New charts and new copies of this indicator start with these settings.",
+        "save": if mine == Some(true) { "Saved" } else { "Save as My Default" }, "canSave": mine != Some(true), "saveHelp": "New charts and new copies of this indicator start with these settings.",
         "reset": "Reset", "resetHelp": "Back to your default or the shipped one.",
-        "mine": if saved { Value::String("To My Default".into()) } else { Value::Null }, "mineTitle": "To My Default",
-        "shipped": "To Shipped Default",
+        "resets": mine.map(|_| json!({"id": "mine", "label": "To My Default"})).into_iter().chain([json!({"id": "shipped", "label": "To Shipped Default"})]).collect::<Vec<_>>(),
     })
+}
+
+/// The menu item that takes what is on a settings page off the chart, by its legend line's key.
+pub(crate) fn remove(key: &str) -> Value {
+    json!({"id": format!("remove:{key}"), "label": crate::words::w("removeIndicator")})
 }
 
 /// The earliest date a date row takes: 1900.
 const FIRST_DATE: f64 = -2_208_988_800.0;
 
-/// The page for one indicator, from its description (records.rs `describe`). `saved`: its kind has a default of the
-/// person's own ("To My Default" is offered).
+/// The page for one indicator, from its description (records.rs `describe`). `mine`: `default_buttons`'.
 /// `at`: the chart's timeframe, `tz` its time zone; `venues`: what net volume counted and filtered, once it is in.
-pub fn page(d: &Value, saved: bool, at: Interval, tz: chrono_tz::Tz, venues: Option<&str>) -> Value {
+pub fn page(d: &Value, mine: Option<bool>, at: Interval, tz: chrono_tz::Tz, venues: Option<&str>) -> Value {
     let kind = d["kind"].as_str().unwrap_or("");
     let profile = d["vp"].is_object();
     let mut inputs = vec![];
@@ -104,10 +108,10 @@ pub fn page(d: &Value, saved: bool, at: Interval, tz: chrono_tz::Tz, venues: Opt
         sections.push(json!({"title": "Style", "rows": style}));
     }
     json!({
-        "title": kind,
+        "id": d["id"], "title": kind,
         "sections": sections,
-        "defaults": default_buttons(saved),
-        "remove": {"id": format!("remove:st:{}", d["id"].as_str().unwrap_or("")), "label": "Remove Indicator"},
+        "defaults": default_buttons(mine),
+        "remove": remove(&format!("st:{}", d["id"].as_str().unwrap_or(""))),
         "footer": "Your default is used each time you add this indicator.",
     })
 }
@@ -298,10 +302,10 @@ pub fn from_date(mut e: Value, day: i64) -> Value {
 mod tests {
     use super::*;
 
-    fn page_for_saved(study: &Value, saved: bool, at: Interval, venues: Option<&str>) -> Option<Value> {
+    fn page_for_saved(study: &Value, mine: Option<bool>, at: Interval, venues: Option<&str>) -> Option<Value> {
         let r = StudyRecord::from_json(study)?;
         let bars = crate::session::demo_bars(120, 1, at);
-        Some(page(&r.describe(&bars, at.is_intraday()), saved, at, tz(), venues))
+        Some(page(&r.describe(&bars, at.is_intraday()), mine, at, tz(), venues))
     }
 
     fn edit_saved(study: &Value, row: &str, value: &Value, field: Option<&str>, day: i64) -> Option<Value> {
@@ -327,7 +331,7 @@ mod tests {
         let find = |p: &Value, id: &str| p["sections"].as_array().unwrap().iter().flat_map(|s| s["rows"].as_array().unwrap()).find(|r| r["id"] == id).cloned().unwrap_or_default();
         let start = |kind: &str| StudyRecord::new(crate::indicators::StudyKind::from_name(kind).unwrap(), "s".into()).to_json();
         let go = |st: &Value, row: &str, v: Value| edit_saved(st, row, &v, None, 432_000).unwrap();
-        let pg = |st: &Value, at: Interval| page_for_saved(st, false, at, Some("2 venues")).unwrap();
+        let pg = |st: &Value, at: Interval| page_for_saved(st, None, at, Some("2 venues")).unwrap();
 
         let mut st = start("Volume Profile (Fixed Period)");
         assert_eq!(find(&pg(&st, Interval::D1), "period")["options"][0]["title"], format!("Auto ({})", Interval::W1.long_name()));
@@ -351,7 +355,7 @@ mod tests {
         assert_eq!((from["value"].clone(), from["time"].clone(), from["min"].as_f64()), (json!(432_000.0), json!(true), Some(FIRST_DATE as f64)));
         // On the device's clock what the chart's shows, and back.
         let (utc, day) = (chrono_tz::UTC, 1_767_571_200);
-        let d = page(&StudyRecord::from_json(&edit_saved(&st, "vwap:anchor", &json!("date"), None, day).unwrap()).unwrap().describe(&[], true), false, Interval::H1, utc, None);
+        let d = page(&StudyRecord::from_json(&edit_saved(&st, "vwap:anchor", &json!("date"), None, day).unwrap()).unwrap().describe(&[], true), None, Interval::H1, utc, None);
         let shown = find(&d, "vwap:date")["value"].clone();
         assert_eq!(crate::model::day_start_at(shown.as_f64().unwrap(), tz()), shown.as_f64().unwrap() as i64);
         assert_eq!(edit("vwap:date", &shown, None, &rec(&[]), utc)["vwap"]["anchor"], format!("t:{day}"));
@@ -376,14 +380,14 @@ mod tests {
         let d = json!({"kind": "RSI", "params": [{"name": "Length", "value": 21.0, "default": 14.0, "integer": true}],
                        "source": "close", "lines": [{"name": "RSI", "color": "#7E57C2", "width": 1.5, "dashable": true, "sized": true}],
                        "levels": [30.0, 70.0], "shippedLevels": [30.0, 70.0], "showLevels": true, "levelFill": true});
-        let p = page(&d, false, Interval::D1, tz(), None);
+        let p = page(&d, None, Interval::D1, tz(), None);
         let rows = p["sections"][0]["rows"].as_array().unwrap();
         assert_eq!(rows[0]["hint"], "Default 14");
         assert_eq!(rows[1]["label"], "Source");
         let style = p["sections"][1]["rows"].as_array().unwrap();
         assert_eq!(style.iter().map(|r| r["label"].as_str().unwrap()).collect::<Vec<_>>(), ["RSI", "Levels", "Level Fill", "Decimals"]);
         assert_eq!(style[1]["text"], "30, 70");
-        assert!(p["defaults"]["mine"].is_null());
+        assert_eq!((p["defaults"]["resets"].as_array().unwrap().len(), p["defaults"]["canSave"] == true), (1, true));
         assert_eq!(edit("param:0", &json!(9.0), None, &rec(&[21.0]), tz()), json!({"params": [9.0]}));
         assert_eq!(edit("line:RSI", &json!(false), Some("shown"), &rec(&[]), tz()), json!({"lines": {"RSI": {"hidden": true}}}));
         assert_eq!(edit("levels", &json!("20, 80"), None, &rec(&[]), tz()), json!({"levels": [20.0, 80.0]}));

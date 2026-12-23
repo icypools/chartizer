@@ -27,14 +27,20 @@ fn values(s: &Session, id: &str) -> Vec<f64> {
 fn save_then_new_indicators_start_from_it() {
     let mut s = session();
     let id = s.command(&json!({"cmd": "addStudy", "kind": "RSI"}))["id"].as_str().unwrap().to_string();
-    assert_eq!(s.command(&json!({"cmd": "studyPage", "id": id}))["defaults"]["mine"].is_string(), false);
+    let page = |s: &mut Session| s.command(&json!({"cmd": "studyPage", "id": id}))["defaults"].clone();
+    assert_eq!((page(&mut s)["save"].as_str(), page(&mut s)["resets"][0]["id"].as_str()), (Some("Save as My Default"), Some("shipped")));
     s.update_study(&id, &json!({"params": [21.0], "color": "#112233"}));
     s.command(&json!({"cmd": "saveStudyDefault", "id": id}));
     let defaults = s.prefs.saved()["indicator.defaults"].clone();
     let t = defaults["RSI"].as_str().expect("the template as JSON text");
     let tv: Value = serde_json::from_str(t).unwrap();
     assert_ne!(tv["id"], json!(id), "a template keeps no chart's id");
-    assert_eq!(s.command(&json!({"cmd": "studyPage", "id": id}))["defaults"]["mine"].is_string(), true);
+    assert_eq!((page(&mut s)["save"].as_str(), page(&mut s)["canSave"] == false, page(&mut s)["resets"][0]["id"].as_str()), (Some("Saved"), true, Some("mine")));
+    // Changed since: there is something to save again.
+    s.command(&json!({"cmd": "studyEdit", "id": id, "row": "param:0", "value": 33}));
+    assert_eq!(page(&mut s)["save"], "Save as My Default");
+    s.command(&json!({"cmd": "resetStudy", "id": id, "to": "mine"}));
+    assert_eq!(page(&mut s)["save"], "Saved");
 
     // A new one, by command or by the picker's toggle, starts from it.
     let id2 = s.command(&json!({"cmd": "addStudy", "kind": "RSI"}))["id"].as_str().unwrap().to_string();

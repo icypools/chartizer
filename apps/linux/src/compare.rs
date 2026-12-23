@@ -15,17 +15,16 @@ pub fn refresh(ui: &Rc<Ui>) {
     crate::legend::show(ui);
     crate::widgets::clear(&ui.compare_list);
     for c in list(&v, "compares") {
-        let name = text(c, "display");
         let row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
         // Why it is unavailable, in full.
         row.set_tooltip_text(c["error"].as_str());
         let dot = gtk::Label::new(None);
         dot.set_markup(&format!("<span foreground=\"{}\">●</span>", text(c, "color")));
-        let label = gtk::Label::builder().label(name).build();
+        let label = gtk::Label::builder().label(text(c, "display")).build();
         // The change over the bars in view (the axis tag's number), "loading…" or "unavailable".
         let change = gtk::Label::builder().label(text(c, "changeText")).css_classes(["numeric"]).hexpand(true).xalign(0.0).build();
-        let remove = gtk::Button::builder().icon_name("window-close-symbolic").tooltip_text(chartizer_core::words::named("removeNamed", name)).css_classes(["flat", "circular"]).build();
-        let (u, id) = (ui.clone(), format!("remove:cmp:{}", text(c, "symbol")));
+        let remove = gtk::Button::builder().icon_name("window-close-symbolic").tooltip_text(text(&c["remove"], "label")).css_classes(["flat", "circular"]).build();
+        let (u, id) = (ui.clone(), text(&c["remove"], "id").to_string());
         remove.connect_clicked(move |_| u.run(&id, Value::Null));
         row.append(&dot);
         row.append(&label);
@@ -33,14 +32,14 @@ pub fn refresh(ui: &Rc<Ui>) {
         row.append(&remove);
         ui.compare_list.append(&row);
     }
-    let any = ui.compare_list.first_child().is_some();
-    if any {
-        let clear = gtk::Button::builder().label(crate::w("removeAll")).css_classes(["flat"]).halign(gtk::Align::End).build();
+    let clear = &v["clear"];
+    if let Some(id) = clear["id"].as_str().map(String::from) {
+        let clear = gtk::Button::builder().label(text(clear, "label")).css_classes(["flat"]).halign(gtk::Align::End).build();
         let ui2 = ui.clone();
-        clear.connect_clicked(move |_| ui2.run("clearCompares", Value::Null));
+        clear.connect_clicked(move |_| ui2.run(&id, Value::Null));
         ui.compare_list.append(&clear);
     }
-    ui.compare_list.set_visible(any);
+    ui.compare_list.set_visible(ui.compare_list.first_child().is_some());
 }
 
 /// The header's Compare button: a field for a symbol or formula, and the compares with remove buttons.

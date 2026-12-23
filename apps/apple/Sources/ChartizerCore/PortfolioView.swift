@@ -227,7 +227,7 @@ struct PortfolioView: View {
                     Button { desk.act("addToList") } label: { Label(t, systemImage: "plus") }
                 }
                 #if os(iOS)
-                if page.on("dirty") { ForEach(["save", "revert"], id: \.self) { CoreMenuButton(items: actions, id: $0) { run($0) } } }
+                ForEach(["save", "revert"], id: \.self) { CoreMenuButton(items: actions, id: $0) { run($0) } }
                 #endif
             } header: { Text(W("chart")) } footer: { Text(W("openChartNote")) }
         }
@@ -286,9 +286,7 @@ private struct HoldingRow: View {
     /// What the holding is priced in: from its quotes unless set here. A tag with a menu.
     private var currency: some View {
         Menu {
-            item(nil, h.text("automatic"))
-            Divider()
-            ForEach(desk.page.object("editor").list("currencies"), id: \.id) { c in item(c.id, c.label) }
+            CoreMenuItems(items: h.list("currencies")) { set("currency", $0) }
         } label: {
             HStack(spacing: 3) {
                 Text(h.text("shown")).monospaced()
@@ -301,12 +299,6 @@ private struct HoldingRow: View {
         .menuIndicator(.hidden)
         .fixedSize()
         .help(h.text("currencyHelp"))
-    }
-    private func item(_ code: String?, _ label: String) -> some View {
-        Button { set("currency", code ?? NSNull()) } label: {
-            Text(label)
-            if h["currency"] as? String == code { Image(systemName: "checkmark") }
-        }
     }
     private var removeButton: some View {
         Button(role: .destructive) { desk.act("removeHolding", ["i": i]) } label: { Image(systemName: "minus.circle.fill") }

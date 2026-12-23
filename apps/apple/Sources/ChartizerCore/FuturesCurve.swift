@@ -63,7 +63,7 @@ struct FuturesCurveView: View {
     private func chart(_ page: [String: Any]) -> some View {
         ZStack(alignment: .topLeading) {
             Canvas { ctx, _ in DrawListPainter.paint(ctx, ops: page["ops"] as? String ?? "[]") }
-            if let hoverX, let tip = page["tip"] as? [String: Any] {
+            if let tip = page["tip"] as? [String: Any] {
                 let lines = tip.rows("lines")
                 VStack(alignment: .leading, spacing: 2) {
                     Text(tip.text("title")).font(.caption.weight(.semibold))
@@ -73,7 +73,7 @@ struct FuturesCurveView: View {
                 .padding(6)
                 .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6))
                 .fixedSize()
-                .offset(x: min(max(0, hoverX + 10), size.width - page.number("axisWidth") - 170), y: 14)
+                .offset(x: page.number("tipX"), y: 14)
                 .allowsHitTesting(false)
             }
         }
@@ -124,10 +124,7 @@ struct FuturesCurveView: View {
         HStack(spacing: 4) { Circle().fill(Color(hex: o.text("color"))).frame(width: 8, height: 8); Text(o.text("title")) }
     }
 
-    private func toggle(_ o: [String: Any]) {
-        RustCore.answer("curveToggle", ["id": o.id])
-        Core.shared.turned("prefs")
-    }
+    private func toggle(_ o: [String: Any]) { RustCore.answer("curveToggle", ["id": o.id]) }
 
     private func table(_ t: [String: Any]) -> some View {
         let columns = t.texts("columns"), rows = t.list("rows")

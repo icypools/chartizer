@@ -41,11 +41,6 @@ pub fn demo() -> bool {
     env("CHARTIZER_DEMO").is_some()
 }
 
-/// A key of prefs.json: what the person chose, else the default.
-pub fn pref(key: &str) -> Value {
-    chartizer_ffi::call(&json!({"fn": "prefsValues", "keys": [key]}))[key].take()
-}
-
 /// Changes keys of prefs.json (null: back to the default); every window shows it once the core tells.
 pub fn set_prefs(set: Value) {
     chartizer_ffi::call(&json!({"fn": "prefsEdit", "set": set}));
@@ -91,9 +86,6 @@ impl Ui {
         if let Some(of) = r["window"].as_str().filter(|id| *id != self.id).and_then(windows::find) {
             windows::select(&of);
         }
-        if let Some(t) = r["text"].as_str() {
-            self.say(t, 2);
-        }
     }
 
     /// Shows a page by the core's name for it. `how`: the "name" of a screen to run or of what to search for, "builder": the
@@ -104,7 +96,6 @@ impl Ui {
             "search" => crate::toolbar::search(self, name),
             "settings" => _ = crate::prefs::open(self),
             "shortcuts" => crate::shortcuts::window(&self.window).present(),
-            "newWindow" | "newTab" => windows::open(self, page == "newTab", None),
             "financials" => crate::financials::open(self),
             "curve" => crate::curve::open(self),
             "options" => crate::options::open(self, how["builder"] == true),
@@ -120,10 +111,15 @@ impl Ui {
         }
     }
 
-    /// A line at the window's bottom for so many seconds (0: until it is closed).
-    pub fn say(&self, text: &str, seconds: u32) {
-        let t = crate::toast(text);
-        t.set_timeout(seconds);
+    /// The core's notice at the window's bottom: for so many seconds, or until it is closed.
+    fn say(self: &Rc<Self>, notice: &Value) {
+        let t = crate::toast(notice["text"].as_str().unwrap_or(""));
+        t.set_timeout(notice["seconds"].as_u64().unwrap_or(0) as u32);
+        if notice["undo"] == true {
+            t.set_button_label(Some(crate::w("undo")));
+            let ui = self.clone();
+            t.connect_button_clicked(move |_| ui.run("undo", Value::Null));
+        }
         self.toast.add_toast(t);
     }
 
@@ -278,7 +274,7 @@ pub fn listen() {
         let mut anew = true;
         loop {
             // Not counted by ci::blocking: it waits for as long as nothing changes.
-            let Ok(news) = gio::spawn_blocking(move || chartizer_ffi::call(&json!({"fn": "wait", "ms": 60_000, "anew": anew}))).await else { break };
+            let Ok(news) = gio::spawn_blocking(move || chartizer_ffi::call(&json!({"fn": "wait", "anew": anew}))).await else { break };
             anew = false;
             take(&news);
         }
@@ -305,9 +301,6 @@ fn take(news: &Value) {
         if has("prefs") || has("watchlists") {
             lists::show(&ui);
         }
-        if has("prefs") {
-            crate::draw_tools::show_folded(&ui);
-        }
         if has("settings") {
             lists::fit_width(&ui.split, None);
         }
@@ -330,18 +323,16 @@ fn take(news: &Value) {
         changed(&format!("logo/{key}"));
     }
     if let Some(ui) = windows::front() {
-        texts("notices").iter().for_each(|n| ui.say(n, 0));
-        if let Some(n) = news["notice"]["text"].as_str() {
-            ui.say(n, news["notice"]["seconds"].as_u64().unwrap_or(0) as u32);
+        texts("notices").iter().for_each(|n| ui.say(&json!({"text": n})));
+        if news["notice"].is_object() {
+            ui.say(&news["notice"]);
         }
     }
     if news["brokers"].is_object() {
-        crate::sources::show_brokers(&news["brokers"]);
+        changed("brokers");
     }
     // What only the app can do: decode images, keep secrets.
     crate::widgets::list(news, "images").for_each(logos::keep);
-    if !demo() {
-        crate::sources::keep_secrets(&news["secrets"]);
-    }
+    crate::sources::keep_secrets(news);
     crate::widgets::list(news, "asks").for_each(control::run);
 }

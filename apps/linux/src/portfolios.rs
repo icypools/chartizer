@@ -103,15 +103,11 @@ impl Desk {
         }
     }
 
-    /// What can be done with the open one: the core's items, saving as words beside Chart while something changed, the
-    /// others as icons.
+    /// What can be done with the open one: the core's items, saving as words beside Chart, the others as icons.
     fn fill_actions(self: &Rc<Self>, r: &Value) {
         [&self.tools, &self.saves].into_iter().for_each(crate::widgets::clear);
         for it in list(r, "actions") {
             let save = ["save", "revert"].contains(&text(it, "id"));
-            if save && r["dirty"] != true {
-                continue;
-            }
             let b = gtk::Button::builder().sensitive(it["enabled"] != false).build();
             if save {
                 b.set_label(text(it, "label"));
@@ -303,29 +299,12 @@ impl Desk {
             cur.set_child(Some(&face));
             cur.set_tooltip_text(Some(text(h, "currencyHelp")));
             if h["foreign"] == true { cur.add_css_class("accent") } else { cur.remove_css_class("accent") }
-            let pop = gtk::Popover::new();
-            let b = gtk::Box::new(gtk::Orientation::Vertical, 2);
-            let auto = json!({"id": null, "label": h["automatic"]});
-            for c in std::iter::once(&auto).chain(list(e, "currencies")) {
-                let line = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-                line.append(&gtk::Label::builder().label(text(c, "label")).xalign(0.0).hexpand(true).build());
-                if c["id"] == h["currency"] {
-                    line.append(&gtk::Image::from_icon_name("object-select-symbolic"));
-                }
-                let item = gtk::Button::builder().child(&line).css_classes(["flat"]).build();
-                let (d, pop, id) = (self.clone(), pop.downgrade(), c["id"].clone());
-                item.connect_clicked(move |_| {
-                    if let Some(p) = pop.upgrade() {
-                        p.popdown();
-                    }
-                    // After the click: the step replaces this menu.
-                    let (d, id) = (d.clone(), id.clone());
-                    glib::idle_add_local_once(move || d.act("holding", json!({"i": i, "currency": id})));
-                });
-                b.append(&item);
-            }
-            pop.set_child(Some(&gtk::ScrolledWindow::builder().child(&b).hscrollbar_policy(gtk::PolicyType::Never).propagate_natural_height(true).max_content_height(360).build()));
-            cur.set_popover(Some(&pop));
+            let (d, items) = (self.clone(), h["currencies"].clone());
+            // After the click: the step replaces this menu.
+            crate::menus::hang(cur, move || items.clone(), move |it| {
+                let (d, id) = (d.clone(), it["id"].clone());
+                glib::idle_add_local_once(move || d.act("holding", json!({"i": i, "currency": id})));
+            });
         }
         l.add_to.set_visible(e["addToList"].is_string());
         l.add_to.set_title(text(e, "addToList"));

@@ -22,13 +22,10 @@ extension Store {
         if let q = r["ask"] as? [String: Any] {
             nameAsk = NameAsk(q) { [weak self] n in self?.runList(item, about.merging(["name": n]) { $1 }, openChart: openChart) }
         }
-        // (At once: a dropped row would jump back until the core's news came.)
-        Core.shared.turned("watchlists")
         if let p = r["problem"] as? String { Core.shared.notices.problem = p } else if r.on("close") { openChart() }
         switch r["panel"] as? String {
-        case "search": search()
         case "flagColors": flagColorsShown = true
-        case let p?: openPanel(p)
+        case let p?: open(p)
         default: break
         }
         return r.on("done")
@@ -45,13 +42,13 @@ extension [String: Any] {
     }
 }
 
-/// A name the core asks for before it runs a menu item (an empty one does nothing).
+/// A name the core asks for before it does something (an empty one does nothing).
 struct NameAsk: Identifiable {
     let id = UUID()
-    let title: String, name: String, placeholder: String
+    let title: String, message: String, name: String, placeholder: String
     let save: (String) -> Void
     init(_ d: [String: Any], save: @escaping (String) -> Void) {
-        title = d.text("title"); name = d.text("name"); placeholder = d.text("placeholder"); self.save = save
+        title = d.text("title"); message = d.text("message"); name = d.text("name"); placeholder = d.text("placeholder"); self.save = save
     }
 }
 
@@ -90,7 +87,7 @@ private struct NamePrompt: ViewModifier {
                 TextField(a.placeholder, text: $text)
                 Button(W("save")) { a.save(text) }
                 Button(W("cancel"), role: .cancel) {}
-            }
+            } message: { a in Text(a.message) }
     }
     #endif
 }
@@ -104,6 +101,7 @@ private struct NameSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(ask.title).font(.headline)
+            if !ask.message.isEmpty { Text(ask.message).font(.callout).foregroundStyle(.secondary).frame(width: 260, alignment: .leading) }
             TextField(ask.placeholder, text: $name).textFieldStyle(.roundedBorder).frame(width: 260)
                 .onSubmit { save() }
             HStack {

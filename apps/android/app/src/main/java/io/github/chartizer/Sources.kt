@@ -34,6 +34,8 @@ import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 
 // Settings > Data Sources: brokerage accounts as read-only market-data sources. The page, its rows and texts, what each
 // step of a sign-in does next and the keep-alive are the core's (chartizer-ffi/src/broker_call.rs).
@@ -43,8 +45,7 @@ import javax.crypto.spec.GCMParameterSpec
 // start and handed to the core in memory, and what the core changes is written back (keepSecrets). Never in
 // settings files, the sync folder, logs or MCP. Sign-ins open the broker's page in the browser (an ACTION_VIEW intent);
 // no web view.
-// Debug hook: popup=data-sources (with tab=settings). With demo on, the store is neither read nor written;
-// fake_ended=<broker id> with demo shows a sign-in the broker ended.
+// Debug hook: popup=data-sources (with tab=settings).
 
 /** Opens the Data sources dialog (the Settings entry, or the debug hook). */
 val dataSourcesOpen = mutableStateOf(false)
@@ -118,11 +119,10 @@ private fun storeSet(ctx: Context, item: String, secret: String?) {
 
 /** At start: the stored secrets into the core. */
 @Composable
-fun DataSourcesEffect(model: ChartModel, popup: String?, demo: Boolean, fakeEnded: String?) {
+fun DataSourcesEffect(model: ChartModel, popup: String?) {
     val ctx = LocalContext.current
     LaunchedEffect(Unit) {
-        if (demo) core("brokerLoad", "fakeEnded" to fakeEnded)
-        else Ci.io {
+        Ci.io {
             val stored = JSONObject()
             for (a in core("brokerStores").optJSONArray("accounts").strings()) storeGet(ctx, a)?.let { stored.put(a, it) }
             core("brokerLoad", "stored" to stored)
@@ -297,7 +297,7 @@ private fun BrokerCard(model: ChartModel, r: JSONObject, list: JSONObject, expan
         Column(Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 // Off and disabled until the broker is connected (Connect / Sign in below switches it on).
-                Switch(r.optBoolean("enabled"), { core("brokerSetEnabled", "broker" to id, "enabled" to it) }, enabled = r.optBoolean("switchable"))
+                Switch(r.optBoolean("enabled"), { core("brokerSetEnabled", "broker" to id, "enabled" to it) }, Modifier.semantics { contentDescription = r.text("switchTip") }, enabled = r.optBoolean("switchable"))
                 Column(Modifier.weight(1f).padding(start = 8.dp).clickable(enabled = available) { toggle() }) {
                     Text(r.optString("name"), fontWeight = FontWeight.Medium)
                     Text(
@@ -342,8 +342,7 @@ private fun BrokerCard(model: ChartModel, r: JSONObject, list: JSONObject, expan
                         }
                     }
                 }
-                // Folded, only Reconnect shows: the broker ended the sign-in, the keys are saved.
-                for (b in step.optJSONArray("buttons").objects().filter { expanded || it.text("id") == "reconnect" }) {
+                for (b in step.optJSONArray("buttons").objects().filter { expanded || it.optBoolean("folded") }) {
                     val act = { brokerDo(model, ctx, b.text("id"), id, "values" to JSONObject(typed as Map<*, *>)) { if (!expanded) toggle() } }
                     val enabled = !step.optBoolean("busy")
                     when (b.text("look")) {

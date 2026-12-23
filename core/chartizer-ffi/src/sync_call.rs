@@ -276,7 +276,7 @@ fn change(dir: &Path, f: impl FnOnce(&mut SyncState)) -> Value {
     let mut st = SyncState::load(dir);
     f(&mut st);
     let saved = st.save(dir);
-    crate::windows::tell(|n| _ = n.pages.insert("sync".into()));
+    crate::windows::tell_page("sync".into());
     if let Err(e) = saved {
         st.error = Some(e.to_string());
     }

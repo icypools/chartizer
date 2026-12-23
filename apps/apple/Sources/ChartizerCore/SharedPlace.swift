@@ -59,7 +59,7 @@ enum SharedPlace {
             return
         }
         let one = isFile(at), names = ask.texts("names")
-        let files = one ? names.suffix(1).map { ($0, at) } : names.map { ($0, at.appendingPathComponent($0)) }
+        let files = one ? [(ask.text("file"), at)] : names.map { ($0, at.appendingPathComponent($0)) }
         // iCloud Drive brings another device's files when it is asked for them.
         for (_, u) in files { try? FileManager.default.startDownloadingUbiquitousItem(at: u) }
         if ask.on("times") {

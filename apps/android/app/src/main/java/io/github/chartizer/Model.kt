@@ -4,7 +4,6 @@ import android.content.Context
 import androidx.compose.runtime.*
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.unit.IntSize
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.flow.first
@@ -55,7 +54,7 @@ class ChartModel(private val ctx: Context, extra: (String) -> String?) {
     private val revisions = HashMap<String, MutableIntState>()
     private fun turn(name: String) = revisions.getOrPut(name) { mutableIntStateOf(0) }
     fun revision(name: String): Int = turn(name).intValue
-    /** `name` reads otherwise. (The core says so by itself; here where what the person did has to show at once.) */
+    /** `name` reads otherwise. */
     private fun turned(name: String) { turn(name).intValue++ }
 
     /** The watchlist's rows by symbol as they read now, their latest flashes (up, when) and the flash's look. */
@@ -69,17 +68,16 @@ class ChartModel(private val ctx: Context, extra: (String) -> String?) {
         private set
     var canRedo by mutableStateOf(false)
         private set
-    /** Something to tell on whichever screen is open (a refused compare). */
-    var notice by mutableStateOf<String?>(null)
+    /** Something to tell on whichever screen is open: {"text", "seconds"?, "undo"?}. */
+    var notice by mutableStateOf<JSONObject?>(null)
     /** Texts about the person's files (a damaged one moved aside, a save that failed), until they are closed. */
     var fileNotices by mutableStateOf(listOf<String>())
-    /** "Reconnect <broker>" to show over the chart; once closed, the mark beside the source label (Sources.kt). */
+    /** "Reconnect <broker>" to show over the chart (Sources.kt). */
     var brokerPrompt by mutableStateOf<JSONObject?>(null)
-    var brokerWarning by mutableStateOf("")
 
     /** The theme in use (look.rs `themeNow`). */
     val theme: JSONObject by derivedStateOf { revision("theme"); core("themeNow") }
-    fun systemDark(on: Boolean) { core("systemDark", "on" to on); turned("theme") }
+    fun systemDark(on: Boolean) { core("systemDark", "on" to on) }
 
     // The screen's own: what has room, where things are drawn (dp), what is asked for.
     var beside by mutableStateOf(false)
@@ -118,11 +116,11 @@ class ChartModel(private val ctx: Context, extra: (String) -> String?) {
 
     /** The shown watchlist (list_ui.rs `view`): its rows, every list's name, where a new symbol can go. */
     val listView: JSONObject by derivedStateOf { revision("watchlists"); revision("prefs"); core("listView") }
-    val railFolded: Boolean by derivedStateOf { pref("draw.railCollapsed") == true }
     /** The flag colors: {"colors", "canReset", "newColor"} (Flags.kt). */
     val flagView: JSONObject by derivedStateOf { revision("prefs"); core("flags") }
 
     init {
+        Core.turned = ::turned
         chartHooks(extra)
         scope.launch { listen() }
     }
@@ -160,17 +158,15 @@ class ChartModel(private val ctx: Context, extra: (String) -> String?) {
         r.text("open").ifEmpty { null }?.let { sheet = it }
     }
     /** Fingers on the charts' area (windows/pointer.rs), `at` in its pixels; drawn again when that moved something. */
-    fun pointer(phase: String, at: Offset, size: IntSize, density: Float, vararg more: Pair<String, Any?>): JSONObject =
-        here("windowPointer", "phase" to phase, "x" to (at.x / density).toDouble(), "y" to (at.y / density).toDouble(), "touch" to true, *area(size, density), *more)
+    fun pointer(phase: String, at: Offset, density: Float, vararg more: Pair<String, Any?>): JSONObject =
+        here("windowPointer", "phase" to phase, "x" to (at.x / density).toDouble(), "y" to (at.y / density).toDouble(), "touch" to true, *more)
             .also { if (it.optBoolean("moved")) redraw() }
 
     fun open(symbol: String) { does("symbol", "symbol" to symbol) }
     fun timeframe(interval: String) { does("interval", "interval" to interval) }
 
-    /** Keys of prefs.json (null: back to the default). */
-    fun setPref(key: String, value: Any?) = setPrefs(JSONObject().put(key, value ?: JSONObject.NULL))
-    fun setPrefs(set: JSONObject) { core("prefsEdit", "set" to set); turned("prefs") }
-    fun pref(key: String): Any? { revision("prefs"); return core("prefsValues", "keys" to JSONArray(listOf(key))).opt(key).takeUnless { it == JSONObject.NULL } }
+    /** A setting by the key a row of the core's names. */
+    fun setPref(key: String, value: Any) { core("prefsEdit", "set" to JSONObject().put(key, value)) }
 
     fun reset() { here("reset"); again() }
     private fun again() { view = core("windowView", "window" to window); refresh() }
@@ -178,10 +174,8 @@ class ChartModel(private val ctx: Context, extra: (String) -> String?) {
     /** Runs a watchlist menu's item, a row's swipe or a search result's button for the `about` row, section, list or
      *  symbol (list_ui.rs `run`), after the name it asks for; `open`: it leaves for the chart; `problem`: why nothing is
      *  done. True: done, so the search it came from closes. */
-    fun runList(item: String, vararg about: Pair<String, Any?>, problem: (String) -> Unit = { notice = it }, open: () -> Unit = {}): Boolean {
+    fun runList(item: String, vararg about: Pair<String, Any?>, problem: (String) -> Unit = { notice = JSONObject().put("text", it) }, open: () -> Unit = {}): Boolean {
         val r = here("listRun", "id" to item, *about)
-        // (At once: a swiped row would jump back until the core's news came.)
-        turned("watchlists")
         r.optJSONObject("ask")?.let { q -> nameAsk = q to { name -> runList(item, *about, "name" to name, problem = problem, open = open) } }
         if (r.has("problem")) problem(r.text("problem")) else if (r.optBoolean("close")) open()
         when (val panel = r.text("panel")) {
@@ -207,7 +201,7 @@ class ChartModel(private val ctx: Context, extra: (String) -> String?) {
     private suspend fun listen() {
         var first = true
         while (true) {
-            val r = withContext(Dispatchers.IO) { core("wait", "ms" to 30_000, "anew" to first) }
+            val r = withContext(Dispatchers.IO) { core("wait", "anew" to first) }
             first = false
             take(r)
         }
@@ -226,14 +220,18 @@ class ChartModel(private val ctx: Context, extra: (String) -> String?) {
         (files + r.optJSONArray("pages").strings() + r.optJSONArray("logos").strings().map { "logo/$it" }).forEach(::turned)
         if (files.isNotEmpty()) refresh()
         r.optJSONObject("undo")?.let { canUndo = it.optBoolean("can_undo"); canRedo = it.optBoolean("can_redo") }
-        r.optJSONObject("notice")?.let { notice = it.text("text") }
+        r.optJSONObject("notice")?.let { notice = it }
         fileNotices = fileNotices + r.optJSONArray("notices").strings()
-        r.optJSONObject("brokers")?.let { brokerPrompt = it.optJSONObject("prompt"); brokerWarning = it.text("warning") }
+        r.optJSONObject("brokers")?.let { brokerPrompt = it.optJSONObject("prompt") }
         // What only the app can do: decode images, keep secrets, reach a picked folder.
         r.optJSONArray("images").objects().let { a -> if (a.isNotEmpty()) scope.launch(Dispatchers.IO) { a.forEach(::keepLogo) } }
-        r.optJSONArray("secrets").objects().let { a -> if (a.isNotEmpty() && !demo) scope.launch(Dispatchers.IO) { keepSecrets(ctx, a) } }
+        r.optJSONArray("secrets").objects().let { a -> if (a.isNotEmpty()) scope.launch(secrets) { keepSecrets(ctx, a) } }
         r.optJSONObject("sync")?.let { s -> scope.launch(Dispatchers.IO) { syncPlace(ctx, s) } }
     }
+
+    /** One after the other: the last change of a secret is the one kept. */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private val secrets = Dispatchers.IO.limitedParallelism(1)
 
     companion object {
         /** The one window's model: it outlives an activity the system makes again. */

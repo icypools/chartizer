@@ -514,14 +514,21 @@ impl Prefs {
     }
 
     /// The timeframe picker: groups with each timeframe's long name and star, the starred ones (chips) and the current.
-    /// Each group also says whether it is folded (`collapsed`) and each timeframe whether the person added it
-    /// (`custom`); `custom` lists those, and `units` what "Add timeframe" offers.
+    /// Each group also says whether it is folded (`collapsed`) and each timeframe whether the person added it (`custom`,
+    /// with `removeTip`), whether the chart is on it (`current`) and what its star does (`starTip`); `custom` lists the
+    /// added ones, and `units` and `count` are what "Add timeframe" offers and starts at.
     pub fn timeframes_json(&self, current: &str) -> Value {
         use crate::model::Unit;
         let units = [("m", "Minutes", Unit::Minute), ("h", "Hours", Unit::Hour), ("D", "Days", Unit::Day), ("W", "Weeks", Unit::Week), ("M", "Months", Unit::Month)]
             .map(|(suffix, name, u)| json!({"suffix": suffix, "name": name, "max": u.max()}));
         let fav = &self.favorite_intervals;
         let custom = crate::Interval::ordered(&self.custom_intervals);
+        let item = |i: &crate::Interval| {
+            let starred = fav.iter().any(|f| f == i.name());
+            json!({"name": i.name(), "long": i.long_name(), "current": i.name() == current, "starred": starred,
+                   "starTip": crate::words::w(if starred { "removeFromFavorites" } else { "addToFavorites" }),
+                   "custom": i.is_custom(), "removeTip": i.is_custom().then(|| crate::words::named("removeNamed", &i.long_name()))})
+        };
         json!({
             "groups": crate::Interval::GROUPS.iter().map(|(title, ivs)| {
                 let mut all: Vec<crate::Interval> = ivs.iter().copied().chain(custom.iter().copied().filter(|c| c.group() == *title)).collect();
@@ -534,19 +541,19 @@ impl Prefs {
                     "heading": if inside { format!("{title} · {current}") } else { title.to_string() },
                     "tip": crate::words::named(if folded { "showNamed" } else { "hideNamed" }, title),
                     "collapsed": folded,
-                    "intervals": all.iter().map(|i| json!({"name": i.name(), "long": i.long_name(), "starred": fav.iter().any(|f| f == i.name()),
-                                                            "custom": i.is_custom()})).collect::<Vec<_>>(),
+                    "intervals": all.iter().map(item).collect::<Vec<_>>(),
                 })
             }).collect::<Vec<_>>(),
             "favorites": fav,
             // The bar's chips, the same on every platform: the starred timeframes and the current one, in order.
             "chips": crate::Interval::ordered(&fav.iter().map(String::as_str).chain(std::iter::once(current)).collect::<Vec<_>>())
-                .iter().map(|i| json!({"name": i.name(), "long": i.long_name(), "starred": fav.iter().any(|f| f == i.name())}))
-                .collect::<Vec<_>>(),
+                .iter().map(item).collect::<Vec<_>>(),
             "custom": self.custom_intervals,
             "collapsed": self.collapsed_tf_groups,
             "units": units,
+            "count": "1",
             "current": current,
+            "tip": crate::Interval::from_name(current).map(|i| crate::words::named("timeframesNow", &i.long_name())),
         })
     }
 

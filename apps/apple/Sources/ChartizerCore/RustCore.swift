@@ -40,12 +40,20 @@ enum RustCore {
         (try? JSONSerialization.data(withJSONObject: v)).map { String(decoding: $0, as: UTF8.self) }
     }
 
-    /// The core's answer as JSON; its text is freed.
+    /// The core's answer as JSON; its text is freed. What it says it changed ("turned") is shown at once: `wait` tells it a
+    /// moment later, when a field just typed in or a row just dropped would have jumped back.
     static func value(_ p: UnsafeMutablePointer<CChar>?) -> Any? {
         guard let p else { return nil }
         defer { cz_free(p) }
-        return try? JSONSerialization.jsonObject(with: Data(bytesNoCopy: p, count: strlen(p), deallocator: .none), options: .fragmentsAllowed)
+        let v = try? JSONSerialization.jsonObject(with: Data(bytesNoCopy: p, count: strlen(p), deallocator: .none), options: .fragmentsAllowed)
+        if let names = (v as? [String: Any])?["turned"] as? [String] {
+            if Thread.isMainThread { MainActor.assumeIsolated { names.forEach { turned?($0) } } }
+            else { DispatchQueue.main.async { names.forEach { turned?($0) } } }
+        }
+        return v
     }
+    /// `Core.turned`, once there is one.
+    @MainActor static var turned: ((String) -> Void)?
 }
 
 /// A label, tooltip or prompt from the core's table (words.rs), the same words in every app.

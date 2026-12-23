@@ -14,7 +14,7 @@ fn view() -> Value {
 }
 
 /// One edit (flags.rs `edit`). The core's message when it is refused.
-pub fn edit(op: Value) -> Option<String> {
+fn edit(op: Value) -> Option<String> {
     chartizer_ffi::call(&json!({"fn": "flagEdit", "op": op}))["error"].as_str().map(String::from)
 }
 
@@ -38,18 +38,17 @@ pub fn colors_dialog(ui: &Rc<Ui>) {
     tv.add_top_bar(&adw::HeaderBar::new());
     tv.set_content(Some(&body));
     dialog.set_child(Some(&tv));
-    let fill: Rc<RefCell<Option<Box<dyn Fn()>>>> = Rc::new(RefCell::new(None));
+    // The colors again, with why the last edit was refused.
+    let fill: Rc<RefCell<Option<Box<dyn Fn(Option<String>)>>>> = Rc::default();
     let run = {
         let fill = fill.clone();
-        move || {
-            if let Some(f) = fill.borrow().as_ref() {
-                f()
-            }
+        move |op: Value| if let Some(f) = fill.borrow().as_ref() {
+            f(edit(op))
         }
     };
     {
         let (body, run) = (body.clone(), run.clone());
-        *fill.borrow_mut() = Some(Box::new(move || {
+        *fill.borrow_mut() = Some(Box::new(move |refused| {
             crate::widgets::clear(&body);
             let v = view();
             let list = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::None).css_classes(["boxed-list"]).build();
@@ -60,10 +59,7 @@ pub fn colors_dialog(ui: &Rc<Ui>) {
                 if c["custom"] == true {
                     let b = gtk::Button::builder().icon_name("list-remove-symbolic").valign(gtk::Align::Center).css_classes(["flat"]).tooltip_text(crate::w("flagRemoveHelp")).build();
                     let run = run.clone();
-                    b.connect_clicked(move |_| {
-                        edit(json!({"op": "removeColor", "color": id}));
-                        run();
-                    });
+                    b.connect_clicked(move |_| run(json!({"op": "removeColor", "color": id})));
                     row.add_suffix(&b);
                 }
                 list.append(&row);
@@ -78,32 +74,22 @@ pub fn colors_dialog(ui: &Rc<Ui>) {
                 hb.append(&crate::settings::color_button(&first, move |h| *pick.borrow_mut() = h));
             }
             let add = gtk::Button::builder().label(crate::w("add")).tooltip_text(crate::w("addColorHelp")).build();
-            let err = gtk::Label::builder().xalign(0.0).visible(false).wrap(true).css_classes(["error", "caption"]).build();
-            {
-                let (run, err) = (run.clone(), err.clone());
-                add.connect_clicked(move |_| match edit(json!({"op": "addColor", "color": pick.borrow().clone()})) {
-                    Some(e) => {
-                        err.set_label(&e);
-                        err.set_visible(true);
-                    }
-                    None => run(),
-                });
-            }
+            let r = run.clone();
+            add.connect_clicked(move |_| r(json!({"op": "addColor", "color": pick.borrow().clone()})));
             hb.append(&add);
             body.append(&hb);
-            body.append(&err);
-            let reset = gtk::Button::builder().label(crate::w("resetToDefaults")).sensitive(v["canReset"] == true).halign(gtk::Align::Start).tooltip_text(crate::w("flagResetHelp")).build();
-            {
-                let run = run.clone();
-                reset.connect_clicked(move |_| {
-                    edit(json!({"op": "resetColors"}));
-                    run();
-                });
+            if let Some(why) = refused {
+                body.append(&gtk::Label::builder().label(why).xalign(0.0).wrap(true).css_classes(["error", "caption"]).build());
             }
+            let reset = gtk::Button::builder().label(crate::w("resetToDefaults")).sensitive(v["canReset"] == true).halign(gtk::Align::Start).tooltip_text(crate::w("flagResetHelp")).build();
+            let run = run.clone();
+            reset.connect_clicked(move |_| run(json!({"op": "resetColors"})));
             body.append(&reset);
         }));
     }
-    run();
+    if let Some(f) = fill.borrow().as_ref() {
+        f(None);
+    }
     // The closure holds itself through `fill`: let go when the dialog closes.
     dialog.connect_closed(move |_| *fill.borrow_mut() = None);
     dialog.present(Some(&ui.window));

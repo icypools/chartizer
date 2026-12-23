@@ -18,7 +18,7 @@ struct TimeZonePicker: View {
                 ForEach(Array(p.list("sections").enumerated()), id: \.offset) { _, part in
                     Section {
                         ForEach(part.list("rows"), id: \.id) { r in
-                            Button { Core.shared.setPrefs(["chart.timeZone": r.id]); onDone() } label: {
+                            Button { store.run(r.id); onDone() } label: {
                                 HStack {
                                     Text(r.title).foregroundStyle(Color.primary)
                                     Spacer()
@@ -34,7 +34,7 @@ struct TimeZonePicker: View {
             #if os(macOS)
             .listStyle(.inset)
             #endif
-            Toggle(p.text("also"), isOn: Binding(get: { p.on("showsLocal") }, set: { Core.shared.setPrefs(["chart.showLocalTime": $0]) }))
+            Toggle(p.text("also"), isOn: Binding(get: { p.on("showsLocal") }, set: { _ in store.run("showLocalTime") }))
             Text(W("zonesNote"))
                 .font(.caption).foregroundStyle(.secondary)
         }

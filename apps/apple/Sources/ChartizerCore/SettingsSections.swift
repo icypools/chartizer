@@ -81,7 +81,7 @@ struct SettingsSectionContent: View {
             case "stepper":
                 let low = r.int("min")
                 Stepper(value: Binding(get: { r.int("value") }, set: { save($0) }), in: low...max(low, r.int("max"))) {
-                    label(r, r.texts("texts")[safe: r.int("value") - low])
+                    label(r, r.text("text"))
                 }
             case "timeZone":
                 TimeZoneSettingRow(row: r)

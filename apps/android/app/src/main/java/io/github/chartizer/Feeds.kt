@@ -17,7 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
-import org.json.JSONArray
+import org.json.JSONObject
 
 // The crypto Feed menu (CryptoFeedMenu.swift): where a crypto chart's prices come from. Default (the symbol's own
 // exchange, with older daily history from the exchange that goes back furthest) or one exchange's spot market or
@@ -32,14 +32,10 @@ fun SourceLabel(model: ChartModel, modifier: Modifier = Modifier, openAtStart: B
     val source = model.sources.getOrNull(model.active) ?: return
     val picks = source.optBoolean("menu")
     var open by remember { mutableStateOf(openAtStart) }
-    var menu by remember(sym, open) { mutableStateOf<JSONArray?>(null) }
-    var failed by remember(sym, open) { mutableStateOf(false) }
-    LaunchedEffect(sym, open) {
-        if (open) menu = Ci.io { core("feedMenu", "symbol" to sym) }.optJSONArray("items").also { failed = it == null }
-    }
-    fun pick(id: String) {
-        model.here("feedPick", "symbol" to sym, "id" to id)
-    }
+    // (null while it is read; an answer without items: it couldn't be.)
+    var menu by remember(sym, open) { mutableStateOf<JSONObject?>(null) }
+    LaunchedEffect(sym, open) { if (open) menu = Ci.io { model.here("feedMenu", "chart" to model.chart) } }
+    fun pick(id: String) { model.here("feedPick", "chart" to model.chart, "id" to id) }
     // Debug hook: index_feed=<perp|futures|cash|automatic> picks that source once at start.
     LaunchedEffect(Unit) { if (pickAtStart != null) pick("indexFeed:$pickAtStart") }
     source.text("label").ifEmpty { null }?.let {
@@ -48,7 +44,7 @@ fun SourceLabel(model: ChartModel, modifier: Modifier = Modifier, openAtStart: B
                 modifier = if (picks) Modifier.clickable { open = true } else Modifier) {
                 Row(Modifier.padding(horizontal = 10.dp, vertical = 3.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     // A broker whose reconnect prompt was closed: the red mark, to the Data sources dialog.
-                    model.brokerWarning.ifEmpty { null }?.let { w ->
+                    source.text("warning").ifEmpty { null }?.let { w ->
                         Text("\u26A0 $w", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error, maxLines = 1,
                             modifier = Modifier.clickable { dataSourcesOpen.value = true })
                     }
@@ -61,8 +57,8 @@ fun SourceLabel(model: ChartModel, modifier: Modifier = Modifier, openAtStart: B
                 }
             }
             DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-                val m = menu
-                if (m == null) DropdownMenuItem(text = { Text(w(if (failed) "couldntLoad" else "feedLoading")) }, onClick = {}, enabled = false)
+                val m = menu?.optJSONArray("items")
+                if (m == null) DropdownMenuItem(text = { Text(w(if (menu != null) "couldntLoad" else "feedLoading")) }, onClick = {}, enabled = false)
                 else CoreMenuItems(m, close = { open = false }, run = { id -> pick(id) })
             }
         }

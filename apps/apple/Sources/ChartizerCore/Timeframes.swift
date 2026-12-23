@@ -2,7 +2,7 @@ import SwiftUI
 
 extension Store {
     /// The picker as the core lays it out (session.rs `timeframes`), the same on every platform: its "groups" of
-    /// "intervals", the top bar's "chips" (the starred ones and the current one) and the "units" of a new one.
+    /// "intervals", the top bar's "chips" (the starred ones and the current one), a new one's "count" and "units".
     var timeframes: [String: Any] {
         Core.shared.turn("prefs")
         return chartAnswer(["cmd": "timeframes"])
@@ -18,28 +18,28 @@ extension Store {
 /// "Add Timeframe": a count and a unit, under the picker's groups.
 struct AddTimeframeRow: View {
     @Environment(Store.self) private var store
-    @State private var count = ""
-    /// nil: the first of the core's.
+    /// nil: the core's.
+    @State private var count: String?
     @State private var unit: String?
     @State private var error: String?
 
     var body: some View {
-        let units = store.timeframes.list("units")
+        let tf = store.timeframes, units = tf.list("units"), n = count ?? tf.text("count")
         VStack(alignment: .leading, spacing: 6) {
             Text(W("addTimeframe")).textCase(.uppercase).font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
             HStack(spacing: 6) {
-                TextField(W("timeframeCount"), text: Binding(get: { count }, set: { count = $0; error = nil }))
+                TextField(W("timeframeCount"), text: Binding(get: { n }, set: { count = $0; error = nil }))
                     .textFieldStyle(.roundedBorder).frame(width: 58)
                     #if os(iOS)
                     .keyboardType(.numberPad)
                     #endif
-                    .onSubmit { add(units) }
+                    .onSubmit { add(n, units) }
                     .accessibilityLabel(W("timeframeCountHelp"))
                 Picker(W("timeframeUnit"), selection: Binding(get: { unit ?? units.first?.text("suffix") ?? "" }, set: { unit = $0 })) {
                     ForEach(units, id: \.suffix) { u in Text(u.text("name")).tag(u.suffix) }
                 }
                 .labelsHidden().fixedSize()
-                Button(W("add")) { add(units) }
+                Button(W("add")) { add(n, units) }
                     .help(W("addTimeframeHelp"))
             }
             if let error {
@@ -48,14 +48,19 @@ struct AddTimeframeRow: View {
         }
     }
 
-    private func add(_ units: [[String: Any]]) {
-        error = store.editTimeframes("addTimeframe", ["count": count, "unit": unit ?? units.first?.suffix ?? ""])["error"] as? String
-        if error == nil { count = "" }
+    private func add(_ n: String, _ units: [[String: Any]]) {
+        error = store.editTimeframes("addTimeframe", ["count": n, "unit": unit ?? units.first?.suffix ?? ""])["error"] as? String
+        if error == nil { count = nil }
     }
 }
 
 private extension [String: Any] {
     var suffix: String { text("suffix") }
+}
+
+struct TimeframeStar: View {
+    let on: Bool
+    var body: some View { Image(systemName: on ? "star.fill" : "star").foregroundStyle(on ? Color.star : Color.secondary) }
 }
 
 /// Every timeframe by group, to star, fold, add to and remove from (the iPhone's "Edit Timeframes…").
@@ -70,21 +75,21 @@ struct TimeframeEditor: View {
                     Section {
                         if !g.on("collapsed") {
                             ForEach(g.list("intervals"), id: \.name) { iv in
-                                let on = store.interval == iv.name, fav = iv.on("starred")
+                                let on = iv.on("current")
                                 HStack {
                                     Button { store.interval = iv.name; dismiss() } label: {
                                         Text(iv.text("long")).fontWeight(on ? .semibold : .regular)
                                             .foregroundStyle(on ? Color.accentColor : .primary)
                                             .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                                     }
-                                    if iv.on("custom") {
+                                    if let remove = iv["removeTip"] as? String {
                                         Button { store.removeTimeframe(iv.name) } label: { Image(systemName: "trash").foregroundStyle(.secondary) }
-                                            .accessibilityLabel(W("removeNamed", iv.text("long")))
+                                            .accessibilityLabel(remove)
                                     }
                                     Button { store.toggleFavorite(iv.name) } label: {
-                                        Image(systemName: fav ? "star.fill" : "star").foregroundStyle(fav ? Color.star : Color.secondary)
+                                        TimeframeStar(on: iv.on("starred"))
                                     }
-                                    .accessibilityLabel(W(fav ? "removeFromFavorites" : "addToFavorites"))
+                                    .accessibilityLabel(iv.text("starTip"))
                                 }
                                 .buttonStyle(.borderless)
                             }

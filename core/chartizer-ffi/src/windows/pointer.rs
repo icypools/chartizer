@@ -1,7 +1,7 @@
 //! The mouse, a trackpad and fingers on a window's charts, for every app: on the lines between charts, else on the chart
 //! under them (chartizer-core's pointer.rs), which becomes the window's active one. The app passes on what happened:
 //!
-//! `windowPointer` {"window","phase","x","y", the charts' area "w","h","gap"?, "touch"?} → {"cursor": "columns" | "rows" (a
+//! `windowPointer` {"window","phase","x","y" (in the room `windowFrames` laid them out in),"touch"?} → {"cursor": "columns" | "rows" (a
 //! line between charts) | "resize" | "hand" | null, "chart": the one under it, "moved": there is something to draw,
 //! "held"?}. With "cell" the point is in that chart's own coordinates; "snap": ⌘ or Ctrl is down, which turns the magnet
 //! the other way. Phases:
@@ -16,6 +16,7 @@
 //!   "pinchEnd"; a finger that stays goes on from there.
 
 use super::*;
+use chartizer_core::viewport::fingers;
 
 /// How far from a line between charts a finger still holds it.
 const TOUCH: f64 = 12.0;
@@ -66,7 +67,7 @@ impl Open {
                 self.drag = None;
             } else {
                 let to = if vertical { x } else { y };
-                self.divide(d, Some(to - last), v);
+                self.divide(d, Some(to - last));
                 self.drag = Some((d, to));
             }
             return Some(json!({"cursor": cursor(vertical), "moved": true, "rests": self.drag.is_none()}));
@@ -74,13 +75,13 @@ impl Open {
         if self.charts.len() < 2 || self.press.is_some() || !matches!(phase, "move" | "down" | "double" | "tap") {
             return None;
         }
-        let (w, h, gap) = self.room(v);
+        let (w, h, gap) = self.room();
         let near = if v["touch"] == true { TOUCH } else { gap / 2.0 + 3.0 };
         let d = self.win.preset.divider_at(w, h, gap, &self.shares(), x, y, near)?;
         let vertical = self.win.preset.divider_is_vertical(d);
         match phase {
             "down" => self.drag = Some((d, if vertical { x } else { y })),
-            "double" => self.divide(d, None, v),
+            "double" => self.divide(d, None),
             _ => {}
         }
         Some(json!({"cursor": cursor(vertical), "moved": phase == "double", "rests": phase == "double"}))
@@ -93,7 +94,7 @@ impl Open {
         if let Some(k) = v["cell"].as_u64().map(|k| k as usize).filter(|k| *k < self.charts.len()) {
             return (k, at);
         }
-        let frames = self.frames(v);
+        let frames = self.frames();
         let on = |f: &[f64; 4]| at.0 >= f[0] && at.0 <= f[0] + f[2] && at.1 >= f[1] && at.1 <= f[1] + f[3];
         let cell = self.press.as_ref().filter(|_| v["phase"] != "tap").map(|p| p.cell).or_else(|| frames.iter().position(on)).unwrap_or(self.win.active);
         (cell, frames.get(cell).map_or(at, |f| (at.0 - f[0], at.1 - f[1])))
@@ -230,13 +231,6 @@ pub(super) fn pointer(id: &str, v: &Value) -> Value {
         _ => {}
     }
     out
-}
-
-/// Between two fingers and how far apart they are.
-fn fingers(v: &Value) -> Option<((f64, f64), f64)> {
-    let f = |k: usize, i: usize| v["fingers"][k][i].as_f64();
-    let (a, b) = ((f(0, 0)?, f(0, 1)?), (f(1, 0)?, f(1, 1)?));
-    Some((((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0), (a.0 - b.0).hypot(a.1 - b.1).max(1.0)))
 }
 
 /// A press moved: whether it moves something on the chart.

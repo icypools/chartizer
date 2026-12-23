@@ -43,8 +43,8 @@ public sealed partial class MainWindow
                 if ((bool?)c?["custom"] == true)
                 {
                     var rm = IconButton("\uE738", W("flagRemoveHelp"), size: 12);
-                    Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(rm, W("removeNamed", id));
-                    rm.Click += (_, _) => { FlagEdit(new { op = "removeColor", color = id }); Fill(); };
+                    AutomationNameOf(rm, W("removeNamed", name.Text));
+                    rm.Click += (_, _) => Edit(new { op = "removeColor", color = id });
                     Grid.SetColumn(rm, 2);
                     row.Children.Add(rm);
                 }
@@ -52,21 +52,18 @@ public sealed partial class MainWindow
             }
             reset.IsEnabled = (bool?)view?["canReset"] == true;
         }
+        // (Why it is refused, under the colors.)
+        void Edit(object op)
+        {
+            error.Text = FlagEdit(op) ?? "";
+            error.Visibility = Shown(error.Text.Length > 0);
+            Fill();
+        }
         Fill();
         var picker = new ColorPicker { IsAlphaEnabled = false, IsColorSpectrumVisible = true, IsColorPreviewVisible = false, IsColorChannelTextInputVisible = false, IsHexInputVisible = true, Color = ParseColor((string?)FlagsView()?["newColor"]) };
         var add = new Button { Content = W("addColor") };
-        add.Click += (_, _) =>
-        {
-            var e = FlagEdit(new { op = "addColor", color = Hex(picker.Color) });
-            error.Text = e ?? "";
-            error.Visibility = e is null ? Visibility.Collapsed : Visibility.Visible;
-            Fill();
-        };
-        reset.Click += (_, _) =>
-        {
-            FlagEdit(new { op = "resetColors" });
-            Fill();
-        };
+        add.Click += (_, _) => Edit(new { op = "addColor", color = Hex(picker.Color) });
+        reset.Click += (_, _) => Edit(new { op = "resetColors" });
         panel.Children.Add(list);
         panel.Children.Add(picker);
         panel.Children.Add(add);

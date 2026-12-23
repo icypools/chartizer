@@ -15,9 +15,9 @@ fn a_captures_settings_stand_without_being_written() {
     std::env::set_var("CHARTIZER_THEME_DEMO", "1");
     std::env::set_var("CHARTIZER_WATCHLIST_OPS", r#"[{"op": "add", "symbol": "ZZZ"}]"#);
     assert_eq!(call(&json!({"fn": "open", "dir": dir, "cacheDir": dir.join("cache"), "demo": true})), json!({}));
-    let now = call(&json!({"fn": "prefsValues", "keys": ["appearance", "darkTheme"]}));
-    assert_eq!(now["appearance"], "dark");
-    assert!(now["darkTheme"].as_str().unwrap().starts_with(chartizer_core::theme::CUSTOM_PREFIX), "the sample theme is picked: {now}");
+    let now = chartizer_core::docs::pref;
+    assert_eq!(now("appearance"), "dark");
+    assert!(now("darkTheme").as_str().unwrap().starts_with(chartizer_core::theme::CUSTOM_PREFIX), "the sample theme is picked");
     assert_eq!(std::fs::read_to_string(dir.join("prefs.json")).unwrap(), mine);
     assert!(!dir.join("themes.json").exists());
     assert!(std::fs::read_to_string(dir.join("watchlists.json")).unwrap().contains("ZZZ"));

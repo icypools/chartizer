@@ -157,19 +157,9 @@ pub fn install(ui: &Rc<Ui>) {
     });
     area.add_controller(hold);
 
-    // The chart's own keys.
-    let keys = gtk::EventControllerKey::new();
     let u = ui.clone();
-    keys.connect_key_pressed(move |_, key, _, mods| {
-        if shortcuts::pressed("stopDrawing", key, mods) {
-            u.cmd(json!({"cmd": "escape"}));
-            after(&u);
-        } else if shortcuts::pressed("delete", key, mods) {
-            u.run("deleteDrawing", Value::Null);
-        } else {
-            return glib::Propagation::Proceed;
-        }
-        glib::Propagation::Stop
+    shortcuts::at(area, chartizer_core::shortcuts::At::Chart, move |id| {
+        u.run(id, Value::Null);
+        after(&u);
     });
-    area.add_controller(keys);
 }

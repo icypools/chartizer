@@ -64,34 +64,25 @@ pub fn figures(rows: &Value, across: u32, gap: u32) -> gtk::FlowBox {
     out
 }
 
-/// "Save as My Default" and the Reset menu of an indicator's or the averages' settings, from the core's `defaults`:
-/// `save` runs the first, `reset` gets "mine" or "shipped".
-pub fn default_buttons(d: &Value, save: impl Fn() + 'static, reset: impl Fn(&str) + 'static) -> (gtk::Button, gtk::MenuButton) {
-    let flat = |label: &str| gtk::Button::builder().label(label).css_classes(["flat"]).build();
-    let keep = flat(text(d, "save"));
-    keep.set_tooltip_text(d["saveHelp"].as_str());
-    let (mine, shipped) = (flat(text(d, "mineTitle")), flat(text(d, "shipped")));
-    mine.set_visible(d["mine"].is_string());
-    let menu = gtk::Box::new(gtk::Orientation::Vertical, 2);
-    menu.append(&mine);
-    menu.append(&shipped);
-    let pop = gtk::Popover::builder().child(&menu).build();
-    let button = gtk::MenuButton::builder().label(text(d, "reset")).css_classes(["flat"]).tooltip_text(text(d, "resetHelp")).popover(&pop).build();
-    let reset = Rc::new(reset);
-    for (b, to) in [(&mine, "mine"), (&shipped, "shipped")] {
-        let (reset, pop) = (reset.clone(), pop.clone());
-        b.connect_clicked(move |_| {
-            pop.popdown();
-            reset(to);
-        });
-    }
-    let saved = text(d, "saved").to_string();
-    keep.connect_clicked(move |b| {
-        save();
-        b.set_label(&saved);
-        mine.set_visible(true);
-    });
-    (keep, button)
+/// "Save as My Default" and the Reset menu of an indicator's or the averages' settings, and what puts the core's `defaults`
+/// on them after an edit. `act` runs one: a reset by its id, None to save.
+pub fn default_buttons(d: &Value, act: impl Fn(Option<&str>) + 'static) -> (gtk::Box, impl Fn(&Value)) {
+    let act = Rc::new(act);
+    let save = gtk::Button::builder().css_classes(["flat"]).tooltip_text(text(d, "saveHelp")).build();
+    let a = act.clone();
+    save.connect_clicked(move |_| a(None));
+    let reset = gtk::MenuButton::builder().label(text(d, "reset")).css_classes(["flat"]).tooltip_text(text(d, "resetHelp")).build();
+    let resets = d["resets"].clone();
+    crate::menus::hang(&reset, move || resets.clone(), move |it| act(it["id"].as_str()));
+    let both = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    both.append(&save);
+    both.append(&reset);
+    let show = move |d: &Value| {
+        save.set_label(text(d, "save"));
+        save.set_sensitive(d["canSave"] == true);
+    };
+    show(d);
+    (both, show)
 }
 
 /// The JSON files a file dialog shows, by what they are.

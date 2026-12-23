@@ -31,20 +31,17 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
 import org.json.JSONArray
 import org.json.JSONObject
+import androidx.compose.ui.text.AnnotatedString
 
 // The legend's rows over the chart (ChartView's legend, the core's legend_rows.rs): the moving averages, the overlay
 // indicators, the volume and the compared symbols at the top of the price chart, and each indicator pane's own at the
 // top of its pane. No pointer hovers here, so, as on the iPhone, a tap opens what the row shows (its settings) and a
-// long press its menu: hide, move, settings, remove. The chevron folds the rows to a count, as one setting for every chart
-// (prefs.json "chart.legendFolded", the Mac's).
-
-/** The drawing tools' box as the core's legend calls take it; null without them. */
-private fun ChartModel.toolsJson(): JSONObject? = toolsBox?.let { JSONObject().put("x", it.left).put("y", it.top).put("w", it.width).put("h", it.height) }
+// long press its menu: hide, move, settings, remove. The chevron folds the rows to a count.
 
 /** Another chart's legend in a grid (the core's legendLines), painted in the chart at `f`: each line cut with an
  * ellipsis at the price axis. */
-fun drawCellLegend(nc: android.graphics.Canvas, model: ChartModel, chart: Long, f: FloatArray, density: Float, text: Color) {
-    val v = chartAsk(chart, "legendLines", "x" to f[0].toDouble(), "y" to f[1].toDouble(), "tools" to model.toolsJson()) ?: return
+fun drawCellLegend(nc: android.graphics.Canvas, chart: Long, f: FloatArray, density: Float, text: Color) {
+    val v = chartAsk(chart, "legendLines") ?: return
     val paint = android.text.TextPaint().apply { textSize = 11 * density; isAntiAlias = true }
     val boxes = mutableListOf<Rect>()
     for (l in v.optJSONArray("lines").objects()) {
@@ -65,7 +62,7 @@ fun drawCellLegend(nc: android.graphics.Canvas, model: ChartModel, chart: Long, 
         boxes += Rect(left, y - 8, f[0] + minOf(x, end) / density, y + 8)
     }
     // For the next time it is drawn: where the lines are is known once it has been.
-    keepClear(chart, f, boxes + listOfNotNull(model.toolsBox))
+    keepClear(chart, f, boxes)
 }
 
 /** The rows over the chart area. */
@@ -78,20 +75,19 @@ fun LegendRows(model: ChartModel) {
     val plot = remember(model.version, drawn, model.active) { model.ask("parts")?.optJSONArray("plot") } ?: return
     val f = model.frames.getOrNull(model.active)
     val (x, y) = (f?.get(0) ?: 0f) to (f?.get(1) ?: 0f)
-    // How far in `lines` rows at `top` start, clear of the drawing tools, and how wide they are up to the price axis.
-    fun left(top: Float, lines: Int) = model.ask("legendInset", "tools" to model.toolsJson(), "x" to x.toDouble(), "base" to 4.0, "top" to top.toDouble(), "height" to lines * 22.0)
+    // How far in `lines` rows at `top` of the chart start, clear of the drawing tools, and how wide they are up to the price axis.
+    fun left(top: Float, lines: Int) = model.ask("legendInset", "base" to 4.0, "top" to top.toDouble(), "height" to lines * 22.0)
         ?.optDouble("left")?.toFloat() ?: 0f
     fun width(left: Float) = Modifier.widthIn(max = (plot.optDouble(2).toFloat() - left - 4f).coerceAtLeast(60f).dp)
     val rows = v.optJSONArray("rows").objects()
-    val fold = v.optJSONObject("fold") ?: JSONObject()
-    val folded = fold.optBoolean("folded")
+    val fold = v.optJSONObject("fold")
     val compares = v.optJSONArray("compares").objects()
-    val events = v.optJSONArray("events") ?: JSONArray()
-    val top = y + plot.optDouble(1).toFloat() + 2f
-    val start = left(top, 1 + (if (folded) 0 else rows.size) + (if (rows.isEmpty()) 0 else 1) + compares.size + events.length())
+    val events = v.optJSONArray("events").objects()
+    val top = plot.optDouble(1).toFloat() + 2f
+    val start = left(top, 1 + rows.size + (if (fold == null) 0 else 1) + compares.size + events.size)
     val most = width(start)
     val density = LocalDensity.current.density
-    Column(Modifier.padding(start = (x + start).dp, top = top.dp).onGloballyPositioned { c ->
+    Column(Modifier.padding(start = (x + start).dp, top = (y + top).dp).onGloballyPositioned { c ->
         model.legendBox = c.boundsInParent().let { Rect(it.left / density, it.top / density, it.right / density, it.bottom / density) }
     }) {
         // The first line: the prices of the bar (the symbol and timeframe too where there is room).
@@ -103,21 +99,29 @@ fun LegendRows(model: ChartModel) {
                 withStyle(SpanStyle(color = c)) { append((if (i > 0) "  " else "") + r.optString(0)) }
             }
         }, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = most.padding(horizontal = 4.dp, vertical = 2.dp))
-        if (!folded) for (r in rows) LegendRow(model, r, most)
-        if (rows.isNotEmpty()) {
-            val tip = fold.optString(if (folded) "show" else "hide")
-            Row(Modifier.clickable(onClickLabel = tip) { model.setPref("chart.legendFolded", !folded) }.padding(horizontal = 4.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(if (folded) Icons.Filled.KeyboardArrowDown else Icons.Filled.KeyboardArrowUp, tip, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (folded) Text(fold.optString("count"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        for (r in rows) LegendRow(model, r, most)
+        if (fold != null) {
+            val folded = fold.optBoolean("folded")
+            Row(Modifier.clickable(onClickLabel = fold.text("tip")) { model.run("foldLegend") }.padding(horizontal = 4.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(if (folded) Icons.Filled.KeyboardArrowDown else Icons.Filled.KeyboardArrowUp, fold.text("tip"), Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (folded) Text(fold.text("count"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         for (r in compares) LegendRow(model, r, most)
-        for (i in 0 until events.length()) Text(events.getString(i), style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp))
+        for (r in events) Text(buildAnnotatedString { values(r) }, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = most.padding(horizontal = 4.dp, vertical = 2.dp))
     }
     for (r in v.optJSONArray("panes").objects()) {
-        val at = (y + r.optDouble("y", 0.0).toFloat() + 2f).coerceAtLeast(0f)
+        val at = (r.optDouble("y", 0.0).toFloat() + 2f).coerceAtLeast(0f)
         val paneStart = left(at, 1)
-        Box(Modifier.padding(start = (x + paneStart).dp, top = at.dp)) { LegendRow(model, r, width(paneStart)) }
+        Box(Modifier.padding(start = (x + paneStart).dp, top = (y + at).dp)) { LegendRow(model, r, width(paneStart)) }
+    }
+}
+
+/** A row's numbers in their colors. */
+private fun AnnotatedString.Builder.values(r: JSONObject) {
+    for (x in r.optJSONArray("values").objects()) {
+        val c = if (x.isNull("color")) Color.Unspecified else hexColor(x.optString("color"))
+        withStyle(SpanStyle(color = if (x.optBoolean("dim") && c != Color.Unspecified) c.copy(alpha = 0.35f) else c)) { append((if (length == 0) "" else "  ") + x.optString("text")) }
     }
 }
 
@@ -127,12 +131,11 @@ private fun LegendRow(model: ChartModel, r: JSONObject, modifier: Modifier) {
     val key = r.optString("key")
     val hidden = r.optBoolean("hidden")
     var menu by remember(key) { mutableStateOf(false) }
-    val settings = r.optJSONArray("buttons").objects().any { it.optString("id") == "settings" }
     val quiet = MaterialTheme.colorScheme.onSurfaceVariant
     val shape = RoundedCornerShape(4.dp)
     Box {
         Row(
-            modifier.combinedClickable(onLongClick = { menu = true }) { if (settings) model.run("settings", "key" to key) else menu = true }
+            modifier.combinedClickable(onLongClick = { menu = true }) { r.text("tap").ifEmpty { null }?.let { model.run(it, "key" to key) } ?: run { menu = true } }
                 .then(if (r.optBoolean("selected")) Modifier.border(1.dp, MaterialTheme.colorScheme.primary, shape) else Modifier)
                 .padding(horizontal = 4.dp, vertical = 3.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -140,15 +143,13 @@ private fun LegendRow(model: ChartModel, r: JSONObject, modifier: Modifier) {
             if (!r.isNull("dot")) { Box(Modifier.size(8.dp).background(hexColor(r.optString("dot")), CircleShape)); Spacer(Modifier.width(6.dp)) }
             Text(buildAnnotatedString {
                 withStyle(if (r.isNull("dot")) SpanStyle(color = quiet) else SpanStyle(fontWeight = FontWeight.SemiBold)) { append(r.optString("title")) }
-                for (x in r.optJSONArray("values").objects()) {
-                    val c = if (x.isNull("color")) Color.Unspecified else hexColor(x.optString("color"))
-                    withStyle(SpanStyle(color = if (x.optBoolean("dim") && c != Color.Unspecified) c.copy(alpha = 0.35f) else c)) { append("  " + x.optString("text")) }
-                }
+                values(r)
                 if (!r.isNull("note")) withStyle(SpanStyle(color = quiet)) { append("  " + r.optString("note")) }
             }, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false).alpha(if (hidden) 0.4f else 1f))
             // What is hidden says so, and the eye brings it back.
-            if (hidden) Icon(Icons.Filled.VisibilityOff, r.optJSONArray("buttons").objects().firstOrNull()?.optString("tip"),
-                Modifier.padding(start = 6.dp).size(16.dp).clickable { model.run("toggleHidden", "key" to key) }, tint = quiet)
+            r.optJSONObject("eye")?.let { eye ->
+                Icon(Icons.Filled.VisibilityOff, eye.text("tip"), Modifier.padding(start = 6.dp).size(16.dp).clickable { model.run(eye.text("id"), "key" to key) }, tint = quiet)
+            }
         }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
             val items = remember(key, model.version, menu) { model.menu("legend", "key" to key) }

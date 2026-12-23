@@ -1,4 +1,4 @@
-//! What a phone's or tablet's screen has room for: an open foldable and a tablet show the watchlist beside the chart,
+//! How large a window opens, and what a phone's or tablet's screen has room for: an open foldable and a tablet show the watchlist beside the chart,
 //! as the desktops do. By the window's size alone, so folding, turning and split screen all follow one rule.
 
 use serde_json::{json, Value};
@@ -9,9 +9,21 @@ pub fn layout(width: f64, height: f64) -> Value {
     json!({"beside": width >= 600.0 && height >= 480.0, "listWidth": (width * 0.45).clamp(300.0, 340.0)})
 }
 
+/// A new desktop window's size on a screen with this much room.
+pub fn window_size(width: f64, height: f64) -> (f64, f64) {
+    ((width * 0.92).min(1440.0), (height * 0.92).min(900.0))
+}
+
 #[cfg(test)]
 mod tests {
-    use super::layout;
+    use super::{layout, window_size};
+
+    #[test]
+    fn a_new_window_fits_the_screen() {
+        assert_eq!(window_size(2560.0, 1410.0), (1440.0, 900.0));
+        let (w, h) = window_size(1280.0, 720.0);
+        assert!((w - 1177.6).abs() < 1e-6 && (h - 662.4).abs() < 1e-6);
+    }
 
     #[test]
     fn beside_only_with_room() {

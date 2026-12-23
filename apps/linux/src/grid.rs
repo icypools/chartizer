@@ -4,10 +4,8 @@
 use crate::widgets::text;
 use crate::{menus, paint, Ui};
 use adw::prelude::*;
-use chartizer_core::chart::Rect;
 use chartizer_core::layouts::GridPreset;
-use chartizer_core::session::Session;
-use chartizer_ffi::charts;
+use chartizer_ffi::{charts, windows::command};
 use gtk::{cairo, glib};
 use serde_json::{json, Value};
 use std::rc::Rc;
@@ -17,10 +15,6 @@ use std::rc::Rc;
 pub struct Grid {
     pub frames: Vec<(f64, f64, f64, f64)>,
     pub size: (f64, f64),
-    /// The drawing tools' box over the area, and the legend's size: legends start clear of the tools.
-    pub tools: Option<Rect>,
-    pub legend_h: f64,
-    pub legend_w: f64,
 }
 
 impl Grid {
@@ -52,9 +46,7 @@ fn fill_pins(ui: &Rc<Ui>) {
             let u = u.clone();
             glib::idle_add_local_once(move || _ = u.does(json!({"op": "interval", "cell": k})));
         };
-        let (s, items) = (share.clone(), json!([{"label": m["item"]}]));
-        b.connect_clicked(move |_| s());
-        menus::on(&b, move || items.clone(), move |_| share());
+        b.connect_clicked(move |_| share());
         over.add_overlay(&b);
         pins.1.push((k, b));
     }
@@ -82,8 +74,7 @@ fn place_pins(ui: &Ui) {
 /// Draws every chart at its frame; the active one is outlined when there are several. What lies over the active chart (the
 /// legend, the scale capsule, the zone corner) follows its frame as laid out here.
 pub fn paint(ui: &Ui, cr: &cairo::Context, w: f64, h: f64) {
-    crate::legend::measure(ui);
-    let v = ui.here(json!({"fn": "windowFrames", "w": w, "h": h}));
+    let v = ui.here(json!({"fn": "windowFrames", "w": w, "h": h, "tools": crate::legend::tools_box(ui)}));
     let n = |f: &Value, k: usize| f[k].as_f64().unwrap_or(0.0);
     let frames: Vec<_> = crate::widgets::list(&v, "frames").map(|f| (n(f, 0), n(f, 1), n(f, 2), n(f, 3))).collect();
     // The charts that follow each other's pointer or dates do.
@@ -91,35 +82,28 @@ pub fn paint(ui: &Ui, cr: &cairo::Context, w: f64, h: f64) {
         let area = ui.area.clone();
         glib::idle_add_local_once(move || area.queue_draw());
     }
-    let tools = {
-        let mut g = ui.grid.borrow_mut();
-        (g.size, g.frames) = ((w, h), frames.clone());
-        g.tools
-    };
+    ui.grid.replace(Grid { frames: frames.clone(), size: (w, h) });
     let active = ui.active();
     let dark = adw::StyleManager::default().is_dark();
     let (left, _, top) = legend_margins(ui);
-    let legend = {
-        let g = ui.grid.borrow();
-        Rect { x: left as f64, y: top as f64, w: g.legend_w, h: g.legend_h }
-    };
     for (i, (chart, f)) in ui.charts().into_iter().zip(frames.iter().copied()).enumerate() {
         let _ = cr.save();
         cr.translate(f.0, f.1);
         cr.rectangle(0.0, 0.0, f.2, f.3);
         cr.clip();
+        if i == active {
+            let legend = [left as f64 - f.0, top as f64 - f.1, ui.legend_box.width() as f64, ui.legend_box.height() as f64];
+            command(chart, &json!({"cmd": "keepouts", "boxes": [legend]}));
+        }
         charts::with(chart, |s| {
             chartizer_ffi::live_quote(s);
-            if i == active {
-                s.chart.label_keepouts = Some(std::iter::once(legend).chain(tools).map(|r| crate::legend::in_chart(r, f)).collect());
-            }
             paint::paint(cr, &s.render(f.2, f.3));
-            // The other charts' legends (the active one's is the label over the area).
-            if i != active {
-                crate::legend::paint_lines(cr, s, f, tools, dark);
-                source_tag(cr, s, f, tools, dark);
-            }
         });
+        // The other charts' legends (the active one's is the label over the area).
+        if i != active {
+            crate::legend::paint_lines(cr, chart, dark);
+            source_tag(cr, chart, f, dark);
+        }
         let _ = cr.restore();
     }
     if frames.len() > 1 {
@@ -159,17 +143,17 @@ pub fn paint(ui: &Ui, cr: &cairo::Context, w: f64, h: f64) {
 
 /// A grid's other charts' source labels, where the active one's sits (feeds.rs `place`): bottom left of the price chart,
 /// above any indicator pane, the time axis and the lowest row of event bubbles, clear of the drawing tools; a capsule
-/// like the active one's. The text is the core's rule for the chart's own symbol (`source::label_recent`:
-/// what the core already knows, no request).
-fn source_tag(cr: &cairo::Context, s: &Session, f: (f64, f64, f64, f64), tools: Option<Rect>, dark: bool) {
-    let Some(text) = chartizer_data::source::label_recent(&s.symbol) else { return };
+/// like the active one's.
+fn source_tag(cr: &cairo::Context, chart: usize, f: (f64, f64, f64, f64), dark: bool) {
+    let source = chartizer_ffi::call(&json!({"fn": "chartSource", "chart": chart}));
+    let text = text(&source, "label");
     cr.set_font_size(11.0);
-    let Ok(ext) = cr.text_extents(&text) else { return };
+    let Ok(ext) = cr.text_extents(text) else { return };
     let h = 20.0;
-    let y = f.3 - s.chart.source_label_bottom(f.2, f.3) - h;
-    let left = chartizer_core::legend::inset(tools, f.0, 10.0, f.1 + y, h);
+    let y = f.3 - charts::with(chart, |s| s.chart.source_label_bottom(f.2, f.3)).unwrap_or(0.0) - h;
+    let left = inset(chart, 10.0, y, h);
     let w = (ext.x_advance() + 20.0).min((f.2 - left - 10.0).max(0.0));
-    if w < 30.0 || y < 0.0 {
+    if text.is_empty() || w < 30.0 || y < 0.0 {
         return;
     }
     let bg = if dark { 0.16 } else { 0.98 };
@@ -185,8 +169,13 @@ fn source_tag(cr: &cairo::Context, s: &Session, f: (f64, f64, f64, f64), tools: 
     cr.rectangle(left + 10.0, y, w - 20.0, h);
     cr.clip();
     cr.move_to(left + 10.0, y + 14.0);
-    let _ = cr.show_text(&text);
+    let _ = cr.show_text(text);
     let _ = cr.restore();
+}
+
+/// Where a line of `chart` starts, `base` in or clear of the drawing tools when it sits beside them.
+pub fn inset(chart: usize, base: f64, top: f64, height: f64) -> f64 {
+    command(chart, &json!({"cmd": "legendInset", "base": base, "top": top, "height": height})).and_then(|r| r["left"].as_f64()).unwrap_or(base)
 }
 
 /// `text` cut to `max` points wide with an ellipsis (a grid cell's legend stays within its chart).
@@ -214,10 +203,10 @@ pub fn legend_margins(ui: &Ui) -> (i32, i32, i32) {
     let g = ui.grid.borrow();
     let f = g.frame(ui.active());
     // At the price chart's top, below any indicator pane moved above it (as on the Mac), clear of the drawing tools.
-    let top = f.1 + ui.with(|s| s.chart.plot_rect(f.2, f.3).y.max(0.0)).unwrap_or(0.0);
-    let start = (f.0 + chartizer_core::legend::inset(g.tools, f.0, 10.0, top, g.legend_h) - 10.0).max(0.0) as i32;
+    let top = ui.with(|s| s.chart.plot_rect(f.2, f.3).y.max(0.0)).unwrap_or(0.0);
+    let start = (f.0 + inset(ui.chart(), 10.0, top, ui.legend_box.height() as f64) - 10.0).max(0.0) as i32;
     let end = ((g.size.0 - (f.0 + f.2)).max(0.0) + chartizer_core::chart::AXIS_WIDTH) as i32;
-    (start, end, top as i32)
+    (start, end, (f.1 + top) as i32)
 }
 
 /// Puts the active chart's legend where `legend_margins` says; on the next idle and only when they changed (a resize, a

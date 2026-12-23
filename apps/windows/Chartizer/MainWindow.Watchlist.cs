@@ -118,7 +118,10 @@ public sealed partial class MainWindow
             if (await AskName(ask) is not { } name) return null;
             r = Run(name);
         }
-        if ((string?)r["problem"] is { } problem) (say ?? Notice)(problem);
+        if ((string?)r["problem"] is { } problem)
+        {
+            if (say != null) say(problem); else Notice(new JsonObject { ["text"] = problem });
+        }
         if (On(r, "done")) LeaveSearch();
         // It shows on the chart: the panel over it closes.
         if (On(r, "close")) await CloseDialogs();
@@ -207,24 +210,12 @@ public sealed partial class MainWindow
 
     // MARK: Row menus
 
-    private void Row_RightTapped(object sender, RightTappedRoutedEventArgs e)
+    /// <summary>A right click, a resting finger or the menu key: the row's menu, below the rows the list's own.</summary>
+    private void Watchlist_ContextRequested(UIElement sender, ContextRequestedEventArgs e)
     {
-        if ((sender as FrameworkElement)?.DataContext is not Row r) return;
-        RowMenu(r).ShowAt((FrameworkElement)sender, e.GetPosition((FrameworkElement)sender));
-        e.Handled = true;
-    }
-
-    /// <summary>Right-click below the rows: the list's own menu.</summary>
-    private void Watchlist_RightTapped(object sender, RightTappedRoutedEventArgs e)
-    {
-        WatchMenu("area", new { }).ShowAt(Watchlist, e.GetPosition(Watchlist));
-        e.Handled = true;
-    }
-
-    private void Row_Holding(object sender, HoldingRoutedEventArgs e)
-    {
-        if (e.HoldingState != Microsoft.UI.Input.HoldingState.Started || (sender as FrameworkElement)?.DataContext is not Row r) return;
-        RowMenu(r).ShowAt((FrameworkElement)sender, e.GetPosition((FrameworkElement)sender));
+        var on = e.OriginalSource as FrameworkElement;
+        var menu = ((on as ListViewItem)?.Content ?? on?.DataContext) is Row r ? RowMenu(r) : WatchMenu("area", new { });
+        if (e.TryGetPosition(Watchlist, out var at)) menu.ShowAt(Watchlist, at); else menu.ShowAt(on ?? Watchlist);
         e.Handled = true;
     }
 
@@ -346,7 +337,7 @@ public sealed partial class MainWindow
             case "timeframes": IntervalMore.Flyout?.ShowAt(IntervalMore); break;
             case "feed": _ = ShowFeedMenu(); break;
             case "prefs": _ = Open("settings"); break;
-            case "sync": SetPref("settings.section", "sync"); _ = Open("settings"); break;
+            case "sync": Run("settings:sync"); break;
             case "data-sources": _ = Open("data"); break;
             case "portfolios": _ = Open("portfolio"); break;
             case "theme-edit": EditTheme(Text(Call(new { fn = "themeDo", op = "edit" }), "edit"), OpenPrefs); break;

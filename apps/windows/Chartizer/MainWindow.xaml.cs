@@ -80,8 +80,6 @@ public sealed class Row : INotifyPropertyChanged
 public sealed partial class MainWindow : Window
 {
     private readonly ObservableCollection<Row> rows = new();
-    /// <summary>The chart types' saved names, in the type picker's order (it shows their labels).</summary>
-    private readonly List<string> typeIds = new();
 
     /// <summary>The native window of the core's window <paramref name="id"/>.</summary>
     private MainWindow(string id)
@@ -113,21 +111,18 @@ public sealed partial class MainWindow : Window
         };
         // The style page's types.
         foreach (var t in Arr(Arr(Cmd(new { cmd = "stylePage" })?["rows"]).First(r => Text(r, "id") == "type")!["options"]))
-        {
-            typeIds.Add(Text(t, "value"));
-            TypeBox.Items.Add(Text(t, "title"));
-        }
+            TypeBox.Items.Add(new ComboBoxItem { Content = Text(t, "title"), Tag = Text(t, "value") });
         speakSoon.Tick += (_, _) => Speak();
         resting.Tick += (_, _) =>
         {
             resting.Stop();
             if (fingers.Count == 1) Pointer("hold", fingers.Values.First(), more: new { touch = true });
         };
-        // The header's controls fit beside the caption buttons at every width (the watchlist stays 300 wide: narrower,
-        // a row with an after-hours line cut off its Chg%).
-        Root.SizeChanged += (_, e) => FitHeader(e.NewSize.Width);
+        // The header's controls fit beside the caption buttons at every width.
+        Root.SizeChanged += (_, e) => { FitWatchlist(); FitHeader(e.NewSize.Width); };
         // The quote's width changes with the price: the controls beside it fit again.
         HeaderEnd.SizeChanged += (_, e) => { if (e.PreviousSize.Width != e.NewSize.Width) QueueFit(); };
+        InitWatchlistEdge();
         InitTimeframes();
         BuildDrawTools();
         BuildCompare();
@@ -208,8 +203,6 @@ public sealed partial class MainWindow : Window
         q["phase"] = phase;
         q["x"] = at.X;
         q["y"] = at.Y;
-        q["w"] = Canvas.ActualWidth;
-        q["h"] = Canvas.ActualHeight;
         if (e != null)
         {
             q["touch"] = Touch(e);
@@ -306,7 +299,7 @@ public sealed partial class MainWindow : Window
 
     private void TypeBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (!syncingHeader && TypeBox.SelectedIndex >= 0) Run("type:" + typeIds[TypeBox.SelectedIndex]);
+        if (!syncingHeader && TypeBox.SelectedItem is ComboBoxItem { Tag: string type }) Run("type:" + type);
     }
 
     // MARK: Screenshots (debug hook CHARTIZER_SCREENSHOT)

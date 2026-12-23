@@ -28,14 +28,20 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
-/** The name a menu's item or a page's step asks for (an empty one does nothing). */
+/** The name a menu's item or a page's step asks for: the core's question {"title","message"?,"name","placeholder"} (an
+ *  empty one does nothing). */
 @Composable
-fun NameDialog(title: String, initial: String, placeholder: String, onDismiss: () -> Unit, onSave: (String) -> Unit) {
-    var text by remember { mutableStateOf(initial) }
+fun NameDialog(q: JSONObject, onDismiss: () -> Unit, onSave: (String) -> Unit) {
+    var text by remember { mutableStateOf(q.text("name")) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = { OutlinedTextField(value = text, onValueChange = { text = it }, placeholder = { Text(placeholder) }, singleLine = true) },
+        title = { Text(q.text("title")) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(value = text, onValueChange = { text = it }, placeholder = { Text(q.text("placeholder")) }, singleLine = true)
+                q.text("message").ifEmpty { null }?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+            }
+        },
         confirmButton = { TextButton(onClick = { onDismiss(); onSave(text) }) { Text(w("save")) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(w("cancel")) } },
     )
@@ -47,7 +53,7 @@ fun NameDialog(title: String, initial: String, placeholder: String, onDismiss: (
 @Composable
 fun WatchlistScreen(model: ChartModel, popup: String?, open: () -> Unit) {
     var listMenu by remember { mutableStateOf(popup == "lists") }
-    val undoScope = rememberCoroutineScope()
+    val scope = rememberCoroutineScope()
     LaunchedEffect(Unit) { if (popup == "add") model.adding = true }
     // Debug hooks popup=row:<i> (a row's menu) and contract-row:<i> (that menu's Contract submenu).
     var rowMenu by remember { mutableStateOf(popup?.removePrefix("row:")?.removePrefix("contract-row:")?.toIntOrNull() ?: -1) }
@@ -101,9 +107,9 @@ fun WatchlistScreen(model: ChartModel, popup: String?, open: () -> Unit) {
             Text(model.listView.optString("emptyTitle"), style = MaterialTheme.typography.titleMedium)
             Text(model.listView.optString("emptyText"), color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
         }
-        // Pulled down, every quote is asked for again.
+        // Pulled down, everything shown is asked for again.
         var pulled by remember { mutableStateOf(false) }
-        PullToRefreshBox(pulled, onRefresh = { pulled = true; undoScope.launch { Ci.io { core("streamRefresh") }; pulled = false } }, Modifier.fillMaxSize()) {
+        PullToRefreshBox(pulled, onRefresh = { pulled = true; scope.launch { model.run("reload"); delay(600); pulled = false } }, Modifier.fillMaxSize()) {
             LazyColumn(Modifier.fillMaxSize()) {
                 items(model.listView.optJSONArray("rows").objects(), key = { it.text("symbol") }) { r ->
                     val i = r.optInt("index")
@@ -179,8 +185,10 @@ private fun QuoteRow(model: ChartModel, r: JSONObject, onClick: () -> Unit, onLo
     val style = model.flashStyle
     val flash = remember(model, sym) { derivedStateOf { model.flashes[sym] } }.value
     val level = remember { Animatable(0f) }
+    // (One from before the row came on the screen is over.)
+    val old = remember { flash }
     LaunchedEffect(flash) {
-        if (flash == null) return@LaunchedEffect
+        if (flash == null || flash === old) return@LaunchedEffect
         val step = style.optLong("stepMs")
         level.snapTo(1f)
         delay(step)
@@ -249,7 +257,9 @@ private fun AddDialog(model: ChartModel, onDismiss: () -> Unit) {
     // Where it goes: the core's places, the sections and then the end.
     val places = model.listView.optJSONArray("places").objects()
     var place by remember { mutableIntStateOf(0) }
-    fun add(sym: String) { places.getOrNull(place)?.let { model.runList(it.optString("id"), "symbol" to sym) }; onDismiss() }
+    // Refused (it is in the list already), the dialog stays and says why.
+    var why by remember { mutableStateOf("") }
+    fun add(sym: String) { places.getOrNull(place)?.let { if (model.runList(it.text("id"), "symbol" to sym, problem = { p -> why = p })) onDismiss() } }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(w("addToNamed", model.listView.text("name"))) },
@@ -258,7 +268,8 @@ private fun AddDialog(model: ChartModel, onDismiss: () -> Unit) {
                 if (places.size > 1) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     places.forEachIndexed { i, p -> FilterChip(selected = place == i, onClick = { place = i }, label = { Text(p.optString("label")) }) }
                 }
-                SymbolField(model, search, w("symbolOrFormula"), pick = ::add)
+                if (why.isNotEmpty()) Text(why, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                SymbolField(model, search, w("symbolOrFormula"), wrong = why.isNotEmpty(), typed = { why = "" }, pick = ::add)
             }
         },
         confirmButton = { TextButton(enabled = search.text.isNotBlank(), onClick = { search.choice?.let(::add) }) { Text(w("add")) } },

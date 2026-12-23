@@ -1151,7 +1151,7 @@ fn crypto(ctx: &mut Ctx, name: &str, a: &Args) -> R {
     if let Some(f) = f.as_ref().filter(|f| !chartizer_data::crypto::directory().feeds(&sym).iter().any(|p| p.symbol() == **f)) {
         return Err(format!("{f} isn't one of {sym}'s feeds; see list_crypto_feeds"));
     }
-    let next = chartizer_core::crypto::set_feed_in_prefs(&prefs, &sym, f.as_deref());
+    let next = chartizer_core::crypto::set_feed_in_prefs(&prefs, &sym, f.as_deref())?;
     chartizer_data::crypto::load_feeds(&next);
     set_prefs_text(ctx, next);
     Ok(json!({"symbol": sym, "feed": f.unwrap_or_else(|| "default".into())}))

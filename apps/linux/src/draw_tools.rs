@@ -1,7 +1,7 @@
 //! The drawing tools: a floating toolbar over the chart's left edge (favorites, more tools, magnet, color and
 //! delete for the selected drawing), as on the Mac. Placing, selecting and dragging go through the core.
 
-use crate::{app, menus, settings, Ui};
+use crate::{menus, settings, Ui};
 use adw::prelude::*;
 use serde_json::{json, Value};
 use std::rc::Rc;
@@ -39,20 +39,6 @@ fn glyph(path: &str) -> gtk::DrawingArea {
     a
 }
 
-/// The setting for the folded strip (AI control's set_preferences drawing_tools_folded too).
-const FOLDED_KEY: &str = "draw.railCollapsed";
-
-/// The strip folded to one button or not, as the setting says (CHARTIZER_TOOLS_FOLDED=1 for screenshots).
-pub fn show_folded(ui: &Ui) {
-    let on = crate::env("CHARTIZER_TOOLS_FOLDED").is_some() || app::pref(FOLDED_KEY) == true;
-    let Some(over) = ui.legend_box.parent() else { return };
-    let strip = std::iter::successors(over.first_child(), |w| w.next_sibling()).find(|w| w.widget_name() == "drawing-tools");
-    if let Some((show, bar)) = strip.and_then(|s| s.first_child().zip(s.last_child())) {
-        show.set_visible(on);
-        bar.set_visible(!on);
-    }
-}
-
 pub struct Tools {
     pub widget: gtk::Box,
     pub refresh: Rc<dyn Fn()>,
@@ -66,8 +52,10 @@ pub fn build(ui: &Rc<Ui>) -> Tools {
     // Folded: one button that brings the strip back (the Mac's); unfolded, a chevron at its top folds it.
     let show = gtk::Button::builder().icon_name("document-edit-symbolic").tooltip_text(crate::w("showDrawingTools")).css_classes(["circular", "card"]).build();
     let hide = gtk::Button::builder().icon_name("go-previous-symbolic").tooltip_text(crate::w("hideDrawingTools")).css_classes(["flat"]).build();
-    show.connect_clicked(|_| app::set_prefs(json!({FOLDED_KEY: false})));
-    hide.connect_clicked(|_| app::set_prefs(json!({FOLDED_KEY: true})));
+    for b in [&show, &hide] {
+        let ui = ui.clone();
+        b.connect_clicked(move |_| ui.run("foldTools", Value::Null));
+    }
     bar.append(&hide);
     outer.append(&show);
     outer.append(&bar);
@@ -88,7 +76,7 @@ pub fn build(ui: &Rc<Ui>) -> Tools {
         let (ui, later) = (ui.clone(), lock_refresh.clone());
         Rc::new(move |tool: Option<String>| {
             // The tool already in hand is put down by the core.
-            ui.cmd(json!({"cmd": if tool.is_some() { "setTool" } else { "escape" }, "tool": tool}));
+            ui.cmd(json!({"cmd": "setTool", "tool": tool}));
             ui.area.queue_draw();
             ui.area.grab_focus();
             // The other tools and the cursor follow.
@@ -172,9 +160,12 @@ pub fn build(ui: &Rc<Ui>) -> Tools {
     let clear = gtk::Button::builder().icon_name("edit-clear-all-symbolic").tooltip_text(crate::w("removeDrawings")).css_classes(["flat"]).build();
     bar.append(&clear);
     let refresh: Rc<dyn Fn()> = {
+        let strip = bar.clone();
         let (ui, buttons, cursor, magnet, lock, color, delete, clear, syncing) = (ui.clone(), buttons.clone(), cursor.clone(), magnet.clone(), lock.clone(), color.clone(), delete.clone(), clear.clone(), syncing.clone());
         Rc::new(move || {
             let ds: Value = ui.cmd(json!({"cmd":"drawState"}));
+            show.set_visible(ds["folded"] == true);
+            strip.set_visible(ds["folded"] != true);
             syncing.set(true);
             for (name, b) in buttons.iter() {
                 b.set_active(ds["tool"].as_str() == Some(name.as_str()));

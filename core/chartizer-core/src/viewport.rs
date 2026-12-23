@@ -198,6 +198,16 @@ pub fn fit(
     Some(Fit { frame: Frame { lo: r.0, hi: r.1, ..proto }, auto })
 }
 
+/// How far a press moves before it is a drag.
+pub const SLOP: f64 = 3.0;
+
+/// Between the two "fingers" [[x, y], [x, y]] of a pinch, and how far apart they are.
+pub fn fingers(v: &serde_json::Value) -> Option<((f64, f64), f64)> {
+    let f = |k: usize, i: usize| v["fingers"][k][i].as_f64();
+    let (a, b) = ((f(0, 0)?, f(0, 1)?), (f(1, 0)?, f(1, 1)?));
+    Some((((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0), (a.0 - b.0).hypot(a.1 - b.1).max(1.0)))
+}
+
 #[cfg(test)]
 mod tests {
     #[test]

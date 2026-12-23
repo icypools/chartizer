@@ -191,21 +191,14 @@ pub fn install(ui: &Rc<Ui>) {
     // The search is over once the core did what was asked: the field empties (lists.rs `run_item`), and with it the matches.
     let u = ui.clone();
     results.connect_row_activated(move |_, r| _ = lists::run_item(&u, json!("open"), &json!({"symbol": r.widget_name().as_str()})));
-    // Enter opens the picked row; with a modifier (the core's shortcuts) it is compared with, or added to the shown list.
+    // Enter opens the picked row; the core's shortcuts compare with it, or add it to the shown list.
     let enter = {
         let (matches, ui) = (matches.clone(), ui.clone());
         move |id: &str| if let Some(s) = matches.choice(&ui.search.text()) { lists::run_item(&ui, json!(id), &json!({"symbol": s})); }
     };
     let e = enter.clone();
     entry.connect_activate(move |_| e("open"));
-    let keys = gtk::EventControllerKey::new();
-    keys.set_propagation_phase(gtk::PropagationPhase::Capture);
-    keys.connect_key_pressed(move |_, key, _, mods| {
-        let is = |id: &str| crate::shortcuts::pressed(id, key, mods);
-        enter(if is("searchCompare") { "compare" } else if is("searchAdd") { "add" } else { return glib::Propagation::Proceed });
-        glib::Propagation::Stop
-    });
-    entry.add_controller(keys);
+    crate::shortcuts::at(entry, chartizer_core::shortcuts::At::Search, enter);
     matches.arrow_keys(entry);
     {
         let (pop, ui) = (pop.clone(), ui.clone());

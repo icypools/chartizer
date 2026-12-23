@@ -32,13 +32,15 @@ import SwiftUI
 }
 
 extension Store {
-    /// The drawing tools' state (session.rs `drawState`): the tool in hand, the magnet, the lock, what is selected.
+    /// The drawing tools' state (session.rs `drawState`): the tool in hand, the magnet, the lock, what is selected, the strip
+    /// folded or not.
     var drawState: [String: Any] {
         _ = chart.drawn
+        Core.shared.turn("prefs")
         return chartAnswer(["cmd": "drawState"])
     }
     /// Puts a tool in hand, or down again (nil: none).
-    func pick(tool: String?) { edit(["cmd": "setTool", "tool": tool ?? NSNull()]) }
+    func pick(tool: String?) { if let tool { edit(["cmd": "setTool", "tool": tool]) } else { run("stopDrawing") } }
 }
 
 /// The selected drawing's color and Delete, in the drawing tools.

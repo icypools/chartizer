@@ -3,7 +3,6 @@
 //!
 //! - `control` {"command","args"} → {"ok","result" | "error","app"?}: a line of the control channel (serve.rs), which has
 //!   the app do what is left to it ("app") before it answers. Blocks.
-//! - `{"fn":"undo","window","redo"?}` → {"window"} to bring to the front, or {"text"}: nothing to undo.
 //! - `{"fn":"reset","window"}`: Settings' Reset to Defaults, once the person said yes (one step to undo). AI control goes
 //!   back to off with it.
 
@@ -11,7 +10,7 @@ use crate::charts::{hold, with};
 use crate::control as c;
 use crate::windows as w;
 use chartizer_core::words::w as word;
-use serde_json::{json, Map, Value};
+use serde_json::{json, Value};
 
 fn fail(e: &str) -> Value {
     json!({"ok": false, "error": e})
@@ -21,9 +20,10 @@ fn ok(result: Value) -> Value {
     json!({"ok": true, "result": result})
 }
 
-/// What the app does natively, with the text to answer when that worked.
-fn app(name: &str, args: &Value, window: &str, result: Value) -> Value {
-    json!({"ok": true, "result": result, "app": {"command": name, "args": args, "window": window}})
+/// What the app does natively (serve.rs "asks"), with the text to answer when that worked.
+fn app(mut ask: Value, window: &str, result: Value) -> Value {
+    ask["window"] = json!(window);
+    json!({"ok": true, "result": result, "app": ask})
 }
 
 fn tell(name: &str) {
@@ -153,13 +153,9 @@ fn shell(window: &str, name: &str, args: &Value) -> Value {
             let r = w::edit(window, &json!({"op": "command", "name": name, "args": args}));
             r["error"].as_str().map(fail).unwrap_or_else(|| ok(r["result"].clone()))
         }
-        "open_settings" => {
-            // (The page it opens on is the one it was last on.)
-            if let Some(section) = args["section"].as_str() {
-                crate::docs_call::set_prefs(&json!({"settings.section": section}));
-            }
-            app(name, args, window, Value::Null)
-        }
+        "open_settings" if args["close"] == true => app(json!({"do": "close", "page": "settings"}), window, Value::Null),
+        // (Without a section: where it was last.)
+        "open_settings" => app(json!({"do": "open", "page": args["section"].as_str().map_or("settings", w::settings)}), window, Value::Null),
         "open_panel" => {
             // The chart shows the symbol first: the panel opens for it.
             if let (Some(s), Some((_, state))) = (args["symbol"].as_str(), w::chart_state(window)) {
@@ -170,7 +166,8 @@ fn shell(window: &str, name: &str, args: &Value) -> Value {
             if let Some(tab) = args["tab"].as_str() {
                 crate::docs_call::set_prefs(&json!({"fin.tab": chartizer_core::fin_desk::tab_id(tab)}));
             }
-            app(name, args, window, args["panel"].clone())
+            let ask = if args["panel"] == "none" { json!({"do": "close"}) } else { json!({"do": "open", "page": args["panel"], "name": args["query"]}) };
+            app(ask, window, args["panel"].clone())
         }
         "show_event_card" => {
             let pick = match w::chart_state(window) {
@@ -185,7 +182,7 @@ fn shell(window: &str, name: &str, args: &Value) -> Value {
             w::card(window, pick["spot"].is_object().then_some(&pick["spot"]));
             ok(pick["shown"].clone())
         }
-        _ => app(name, args, window, Value::Null),
+        _ => app(json!({"do": "screenshot"}), window, Value::Null),
     }
 }
 
@@ -204,7 +201,7 @@ fn step_window(window: &str, name: &str) -> String {
 
 /// What a command changed beside the chart it ran on: `changes` is left with what only the app can do.
 fn take(window: &str, r: &mut Value) {
-    let mut left = Map::new();
+    let mut left = Value::Null;
     let ch = r["changes"].take();
     if ch["applyLayout"].is_object() {
         w::edit(window, &json!({"op": "layout", "layout": ch["applyLayout"]}));
@@ -214,12 +211,13 @@ fn take(window: &str, r: &mut Value) {
         w::edit(window, &json!({"op": "restore", "snapshot": ch["window"]}));
     }
     if ch["panel"].is_string() || ch["options"] == true {
-        left.insert("panel".into(), json!("options"));
-        left.insert("open".into(), json!(ch["panel"] == "options"));
-        left.insert("window".into(), json!(window));
-        w::tell(|n| _ = n.pages.insert(format!("options/{window}")));
+        // (An open one follows what the command changed.)
+        if ch["panel"] == "options" {
+            left = json!({"do": "open", "page": "options", "builder": true, "over": false, "window": window});
+        }
+        w::tell_page(format!("options/{window}"));
     }
-    r["changes"] = Value::Object(left);
+    r["changes"] = left;
 }
 
 /// The answer as the socket gives it.
@@ -258,7 +256,7 @@ fn undo(window: &str, args: &Value) -> Value {
 }
 
 /// The person's own undo, in the window and on the chart the step is of.
-fn step(window: &str, redo: bool) -> Value {
+pub(crate) fn step(window: &str, redo: bool) -> Value {
     let _held = hold();
     w::note_all();
     let name = if redo { "redo_edit" } else { "undo_edit" };
@@ -267,7 +265,8 @@ fn step(window: &str, redo: bool) -> Value {
     if r["ok"] == true {
         return json!({"window": window});
     }
-    json!({"text": word(if redo { "nothingToRedo" } else { "nothingToUndo" })})
+    w::say(word(if redo { "nothingToRedo" } else { "nothingToUndo" }));
+    json!({})
 }
 
 fn reset(window: &str) -> Value {
@@ -285,7 +284,6 @@ fn reset(window: &str) -> Value {
 /// None: not one of these.
 pub(crate) fn call(v: &Value) -> Option<Value> {
     Some(match v["fn"].as_str().unwrap_or("") {
-        "undo" => step(v["window"].as_str().unwrap_or(""), v["redo"] == true),
         "reset" => reset(v["window"].as_str().unwrap_or("")),
         _ => return None,
     })

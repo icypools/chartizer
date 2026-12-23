@@ -335,14 +335,8 @@ pub fn install(ui: &Rc<Ui>) {
             u.does(json!({"op": "symbol", "symbol": s}));
         }
     });
-    // Its own keys, by the core's names: the row above or below, the picked one's flag, and remove it.
-    let keys = gtk::EventControllerKey::new();
-    keys.set_propagation_phase(gtk::PropagationPhase::Capture);
     let u = ui.clone();
-    keys.connect_key_pressed(move |_, key, _, mods| {
-        let Some(id) = ["previousSymbol", "nextSymbol", "flag", "removeRow"].into_iter().find(|id| crate::shortcuts::pressed(id, key, mods)) else {
-            return glib::Propagation::Proceed;
-        };
+    crate::shortcuts::at(&ui.list, chartizer_core::shortcuts::At::List, move |id| {
         // After the key: the rows may be made anew.
         let u = u.clone();
         glib::idle_add_local_once(move || {
@@ -353,9 +347,7 @@ pub fn install(ui: &Rc<Ui>) {
                 r.grab_focus();
             }
         });
-        glib::Propagation::Stop
     });
-    ui.list.add_controller(keys);
     // The + button: what the core gives it for the shown list, a symbol to add (the popover) or a new portfolio.
     let pop = add_popover(ui);
     pop.set_parent(&ui.add_button);

@@ -49,11 +49,11 @@ fun FinancialsSheet(model: ChartModel, onDismiss: () -> Unit) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun FinancialsBody(model: ChartModel, symbol: String, phone: Boolean) {
-    fun ask(tab: String?) = core("finView", "symbol" to symbol, "tab" to tab, "phone" to phone)
+    fun ask(tab: String?) = model.here("finView", "tab" to tab)
     // Moves when something was picked: the core keeps what (the tab too).
     var turn by remember { mutableIntStateOf(0) }
     val page = remember(phone, turn, model.revision("financials"), model.revision("prefs"), model.revision("theme")) { ask(null) }
-    fun pick(card: String, vararg what: Pair<String, Any?>) { model.here("finCard", "symbol" to symbol, "card" to card, "phone" to phone, *what); turn++ }
+    fun pick(card: String, vararg what: Pair<String, Any?>) { model.here("finCard", "card" to card, *what); turn++ }
     val dim = MaterialTheme.colorScheme.onSurfaceVariant
     Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp).fillMaxHeight(0.92f)) {
         PanelSymbolSwitcher(model) {
@@ -87,7 +87,7 @@ private fun FinancialsBody(model: ChartModel, symbol: String, phone: Boolean) {
                     FinStats(page.optJSONArray("stats"), phone)
                     @Composable
                     fun Card(id: String, modifier: Modifier = Modifier) = key(id) {
-                        FinCard(modifier, turn, model, { width -> model.here("finCard", "symbol" to symbol, "card" to id, "w" to width, "phone" to phone) }) { pick(id, it) }
+                        FinCard(modifier, turn, model, { width -> model.here("finCard", "card" to id, "w" to width) }) { pick(id, it) }
                     }
                     // The overview's two side by side, or one above the other on a phone.
                     if (page.text("tab") == "overview" && !phone) Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) { for (id in cards) Card(id, Modifier.weight(1f)) }

@@ -13,9 +13,7 @@ namespace Chartizer;
 /// are read at start and handed to the core in memory, and what it changes is written back (StoreSecrets).
 /// Never in settings files, the sync folder, logs or MCP. Sign-ins open the broker's page in the default browser; nothing
 /// here shows a web view.
-/// Debug hook: CHARTIZER_POPUP=data-sources. With CHARTIZER_DEMO the Credential Manager is neither read nor written;
-/// CHARTIZER_FAKE_ENDED=&lt;broker id&gt; with CHARTIZER_DEMO shows a sign-in the broker ended, for a capture of the
-/// bar.</summary>
+/// Debug hook: CHARTIZER_POPUP=data-sources.</summary>
 public sealed partial class MainWindow
 {
     private string? openBroker;
@@ -91,24 +89,20 @@ public sealed partial class MainWindow
     }
 
     /// <summary>At start: the secrets from the Credential Manager into the core.</summary>
-    internal static void InitDataSources()
+    internal static void InitDataSources() => _ = Ci.Run(() =>
     {
-        if (demo) { Call(new { fn = "brokerLoad", fakeEnded = Debug("FAKE_ENDED") }); return; }
-        _ = Ci.Run(() =>
+        var stored = new JsonObject();
+        foreach (var a in Arr(Stores?["accounts"]))
         {
-            var stored = new JsonObject();
-            foreach (var a in Arr(Stores?["accounts"]))
-            {
-                if ((string?)a is not { } account || VaultItem(account) is not { } c) continue;
-                c.RetrievePassword();
-                stored[account] = c.Password;
-            }
-            return Call(new { fn = "brokerLoad", stored });
-        });
-    }
+            if ((string?)a is not { } account || VaultItem(account) is not { } c) continue;
+            c.RetrievePassword();
+            stored[account] = c.Password;
+        }
+        return Call(new { fn = "brokerLoad", stored });
+    });
 
     private string reconnectBroker = "";
-    /// <summary>Shows what the core says of the brokers: the bar's "prompt", and the "warning" beside the source.</summary>
+    /// <summary>Shows what the core says of the brokers: the bar's "prompt".</summary>
     private Action<JsonNode> ShowBrokers = _ => { };
 
     /// <summary>The "Reconnect &lt;broker&gt;" bar while the core has a prompt: its text, Reconnect or the field for what the
@@ -127,10 +121,6 @@ public sealed partial class MainWindow
         var asked = false;
         ShowBrokers = r =>
         {
-            var warning = Text(r, "warning");
-            sourceWarning.Content = "\u26A0 " + warning;
-            sourceWarning.Visibility = Shown(warning.Length > 0);
-            ShowSourceBadge();
             var p = r["prompt"];
             reconnectBroker = Text(p, "broker");
             bar.IsOpen = p != null;
@@ -243,7 +233,6 @@ public sealed partial class MainWindow
     private Expander BrokerRow(JsonNode r, JsonNode list)
     {
         var id = Text(r, "id");
-        if (On(r, "opens")) openBroker = id;
         string Of(string k) => Text(r["texts"], k);
 
         var header = new Grid { ColumnSpacing = 8, HorizontalAlignment = HorizontalAlignment.Stretch };
@@ -254,9 +243,8 @@ public sealed partial class MainWindow
             header.Children.Add(e);
         }
         // Off and disabled until the broker is connected (Connect / Sign in below switches it on).
-        var switchable = On(r, "switchable");
-        var on = new ToggleSwitch { IsOn = On(r, "enabled"), IsEnabled = switchable, OnContent = "", OffContent = "", MinWidth = 0, VerticalAlignment = VerticalAlignment.Center };
-        ToolTipService.SetToolTip(on, Of(switchable ? "use" : "connectFirst"));
+        var on = new ToggleSwitch { IsOn = On(r, "enabled"), IsEnabled = On(r, "switchable"), OnContent = "", OffContent = "", MinWidth = 0, VerticalAlignment = VerticalAlignment.Center };
+        ToolTipService.SetToolTip(on, Text(r, "switchTip"));
         AutomationNameOf(on, Of("use"));
         on.Toggled += (_, _) => Call(new { fn = "brokerSetEnabled", broker = id, enabled = on.IsOn });
         Put(on);
@@ -354,8 +342,7 @@ public sealed partial class MainWindow
                 b.Click += (_, _) => BrokerStep(act, id, Values());
                 buttons.Children.Add(b);
             }
-            // Something to read or to fill in: the row unfolds.
-            if (message.Visibility == Visibility.Visible || code.Visibility == Visibility.Visible) ex.IsExpanded = true;
+            if (On(s, "opens")) ex.IsExpanded = true;
         }
         ShowStep(r["step"]);
         Follow(message, "broker/" + id, () => ShowStep(Call(new { fn = "brokerStep", broker = id })));

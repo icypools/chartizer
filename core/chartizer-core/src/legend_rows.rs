@@ -104,12 +104,10 @@ impl Session {
     }
 
     /// "legendLines": the whole legend as lines of text, for a chart that isn't the live one (a grid's others; a click
-    /// makes it live, with the rows' buttons): `x`, `y` the chart's place, `tools` the floating drawing tools' box there
-    /// (or null) → {"lines":[{"x","y" (the line's middle, in the chart),"width","runs"}]}.
+    /// makes it live, with the rows' buttons): `tools` the floating drawing tools' box over it (or null) → {"lines":[{"x","y" (the line's middle, in the chart),"width","runs"}]}.
     pub fn legend_lines(&mut self, v: &Value) -> Value {
         let n = |v: &Value| v.as_f64().unwrap_or(0.0);
         let tools = crate::chart::Rect::from_json(&v["tools"]);
-        let (ox, oy) = (n(&v["x"]), n(&v["y"]));
         self.fit_visible_vwap();
         let l = self.rows_for(false);
         let i = self.chart.bars.len().checked_sub(1).map(|n| self.chart.legend_index(self.size.0, self.size.1).unwrap_or(n));
@@ -121,7 +119,9 @@ impl Session {
             if let Some(c) = r["dot"].as_str() {
                 out.push(json!(["●", c, hidden]));
             }
-            out.push(json!([r["title"], null, true]));
+            if r["title"].is_string() {
+                out.push(json!([r["title"], null, true]));
+            }
             out.extend(r["values"].as_array().into_iter().flatten().map(|x| json!([x["text"], x["color"], hidden || x["dim"] == true])));
             if r["note"].is_string() {
                 out.push(json!([r["note"], null, true]));
@@ -130,13 +130,10 @@ impl Session {
         };
         let mut main: Vec<Vec<Value>> = vec![self.legend_head(i, true)["runs"].as_array().cloned().unwrap_or_default()];
         let rows = l["rows"].as_array().cloned().unwrap_or_default();
-        if v["folded"].as_bool().unwrap_or(l["fold"]["folded"] == true) && !rows.is_empty() {
+        if l["fold"]["folded"] == true {
             main.push(vec![json!([l["fold"]["count"], null, true])]);
-        } else {
-            main.extend(rows.iter().map(runs));
         }
-        main.extend(l["compares"].as_array().into_iter().flatten().map(runs));
-        main.extend(l["events"].as_array().into_iter().flatten().map(|e| vec![json!([e, null, false])]));
+        main.extend(rows.iter().chain(l["compares"].as_array().into_iter().flatten()).chain(l["events"].as_array().into_iter().flatten()).map(runs));
         let mut lines = vec![];
         let mut put = |top: f64, left: f64, runs: Vec<Value>| {
             let width = plot.max_x() - left - 4.0;
@@ -144,24 +141,25 @@ impl Session {
                 lines.push(json!({"x": left, "y": top + H / 2.0, "width": width, "runs": runs}));
             }
         };
-        let left = crate::legend::inset(tools, ox, 8.0, oy + plot.y + 4.0, main.len() as f64 * H);
+        let left = crate::legend::inset(tools, 8.0, plot.y + 4.0, main.len() as f64 * H);
         for (k, r) in main.into_iter().enumerate() {
             put(plot.y + 4.0 + k as f64 * H, left, r);
         }
         for p in l["panes"].as_array().into_iter().flatten() {
             let top = n(&p["y"]) + 1.0;
-            put(top, crate::legend::inset(tools, ox, 8.0, oy + top, H), runs(p));
+            put(top, crate::legend::inset(tools, 8.0, top, H), runs(p));
         }
         json!({"lines": lines})
     }
 
     /// `{"head": `legend_head`, "rows":[{"key","title","hidden","values":[{"text","color","dim"}],"buttons"}], "panes":[the same with "y",
-    /// "note","noteDetail"], "compares":[the same with "dot", its line's color], "events":[text], "fold":{"folded","count","show","hide"}}`: `key` is the row's
+    /// "note","noteDetail"], "compares":[the same with "dot", its line's color], "events":[a row of "values" alone], "fold":{"folded","count" (the text shown while they are),"tip"} | null}`: `key` is the row's
     /// series ("ma", "st:<id>", "volume": what `prefs.hidden` and the visual order call it), `hidden` whether it is
     /// hidden from the chart (the row stays, greyed), `color` a value's "#RRGGBB" in the chart's theme (absent: the
     /// text color), `dim` an average hidden on its own. `buttons` are menus::legend_buttons' (their ids are the legend
     /// menu's, so the same code runs both), `tip` what its numbers are and why there are none (null: nothing to say), `selected` whether it is the selected
-    /// line, `y` a pane's top in the chart, `fold` whether the rows are folded to their count, and the words.
+    /// line, `y` a pane's top in the chart, `tap` the button a finger's tap runs (null: it opens the row's menu), `eye` the
+    /// button that shows a hidden row again, `fold` the line that folds the rows away ("foldLegend"; none: no rows).
     ///
     /// With them the axis corner's texts (TimeZoneCornerButton): `zone` the chart zone's short name ("ET", "UTC+9"),
     /// `zone2` your own zone's when the time axis shows it too, `zoneTitle` the setting spelled out,
@@ -173,7 +171,7 @@ impl Session {
     fn rows_for(&self, editable: bool) -> Value {
         let bars = &self.chart.bars;
         if bars.is_empty() {
-            let mut out = json!({"head": self.legend_head(None, false), "rows": [], "compares": self.compare_rows(None), "panes": [], "events": [], "fold": fold_words(0)});
+            let mut out = json!({"head": self.legend_head(None, false), "rows": [], "compares": self.compare_rows(None), "panes": [], "events": [], "fold": null});
             self.put_zone(&mut out);
             return out;
         }
@@ -241,18 +239,19 @@ impl Session {
             let value = if b.volume > 0.0 { compact(b.volume) } else { crate::format::NONE.into() };
             rows.push(json!({"key": "volume", "title": title, "hidden": self.prefs.is_hidden("volume"), "values": [{"text": value, "color": color}]}));
         }
-        let events: Vec<String> = self
+        let events: Vec<Value> = self
             .chart
             .event_index
             .iter()
             .filter(|(k, _)| *k == i)
             .map(|(_, e)| {
                 let d = crate::events::day_label(e.time);
-                match (e.kind, e.value) {
+                let text = match (e.kind, e.value) {
                     (crate::events::EventKind::Dividend, Some(v)) => format!("Dividend {d}  {}", crate::format::printf_g(v, 6)),
                     (crate::events::EventKind::Dividend, None) => format!("Dividend {d}"),
                     _ => format!("Earnings report {d}"),
-                }
+                };
+                json!({"values": [{"text": text}]})
             })
             .collect();
         let mut compares = self.compare_rows(Some(i));
@@ -262,8 +261,15 @@ impl Session {
             row["selected"] = json!(picked == Some(key.as_str()) || (key == "ma" && picked.is_some_and(|p| p.starts_with("ma:"))));
             row["tip"] = json!(row_tip(row));
             row["buttons"] = crate::menus::legend_buttons(&json!({"key": key, "hidden": row["hidden"], "editable": editable, "pane": self.pane_moves(&key)}));
+            let button = |id: &str| row["buttons"].as_array().into_iter().flatten().find(|b| b["id"] == id).cloned();
+            let (tap, eye) = (button("settings").map(|b| b["id"].clone()), button("toggleHidden").filter(|_| row["hidden"] == true));
+            (row["tap"], row["eye"]) = (json!(tap), json!(eye));
         }
-        let mut out = json!({"head": self.legend_head(Some(i), false), "fold": fold_words(rows.len()), "rows": rows, "compares": compares, "panes": panes, "events": events});
+        let fold = fold(rows.len());
+        if fold["folded"] == true {
+            rows.clear();
+        }
+        let mut out = json!({"head": self.legend_head(Some(i), false), "fold": fold, "rows": rows, "compares": compares, "panes": panes, "events": events});
         self.put_zone(&mut out);
         out
     }
@@ -321,10 +327,13 @@ impl Session {
 const NARROW: f64 = 520.0;
 
 /// The chevron: whether the rows are folded (one setting for every chart), their count while they are, and its tooltip.
-fn fold_words(n: usize) -> Value {
-    let folded = n > 0 && crate::docs::pref("chart.legendFolded") == true;
-    json!({"folded": folded, "count": if n == 1 { "1 indicator".to_string() } else { format!("{n} indicators") },
-           "show": "Show the indicator rows", "hide": "Hide the indicator rows"})
+fn fold(n: usize) -> Value {
+    if n == 0 {
+        return Value::Null;
+    }
+    let folded = crate::docs::pref("chart.legendFolded") == true;
+    let count = if n == 1 { "1 indicator".to_string() } else { format!("{n} indicators") };
+    json!({"folded": folded, "count": folded.then_some(count), "tip": if folded { "Show the indicator rows" } else { "Hide the indicator rows" }})
 }
 
 #[cfg(test)]
@@ -381,13 +390,11 @@ mod tests {
         // Another chart of a grid: its symbol too, the rows without buttons, clear of the drawing tools.
         s.add_study(crate::indicators::StudyKind::from_name("RSI").unwrap());
         s.render(400.0, 600.0);
-        let v = s.command(&serde_json::json!({"cmd": "legendLines", "x": 0, "y": 0, "tools": {"x": 6, "y": 0, "w": 40, "h": 80}}));
+        let v = s.command(&serde_json::json!({"cmd": "legendLines", "tools": {"x": 6, "y": 0, "w": 40, "h": 80}}));
         let l = v["lines"].as_array().unwrap();
         assert_eq!(l.len(), 3, "the prices, the volume and the pane");
         assert_eq!(texts(&l[0])[1], "O");
         assert_eq!((l[0]["x"].as_f64(), l[2]["x"].as_f64()), (Some(52.0), Some(8.0)));
-        let folded = s.command(&serde_json::json!({"cmd": "legendLines", "folded": true}));
-        assert_eq!(texts(&folded["lines"][1]), ["1 indicator"]);
     }
 
     #[test]

@@ -60,9 +60,9 @@ fn session_follows_prefs() {
     assert_eq!(s.chart.tz.name(), "America/New_York");
     assert_eq!(s.chart.right_offset, -6.0);
     let zones = |s: &mut Session, q: &str| s.command(&json!({"cmd": "timeZones", "query": q}))["sections"].clone();
-    assert_eq!(zones(&mut s, "kolkata")[0]["rows"][0]["id"], "Asia/Kolkata");
+    assert_eq!(zones(&mut s, "kolkata")[0]["rows"][0]["id"], "timeZone:Asia/Kolkata");
     let z = zones(&mut s, "");
-    assert_eq!((&z[0]["rows"][0]["id"], &z[0]["rows"][0]["on"], &z[0]["rows"][1]["on"]), (&json!("exchange"), &json!(true), &json!(false)));
+    assert_eq!((&z[0]["rows"][0]["id"], &z[0]["rows"][0]["on"], &z[0]["rows"][1]["on"]), (&json!("timeZone:exchange"), &json!(true), &json!(false)));
 }
 
 #[test]

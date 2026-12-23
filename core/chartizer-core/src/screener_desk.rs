@@ -194,7 +194,7 @@ impl ScreenerDesk {
     /// screens), `pick` {id, run?}, `list` (back to the list), `new`, `set` {universe|timeframe|sort|desc|name},
     /// `min`|`max` {i, v}, `choice` {i, v, on}, `addFilter` {id}, `removeFilter` {i}, `sortBy` {id} (a column header),
     /// `run`, `revert`, `save` (a new screen under the name typed), `saveAs` {name}, `rename` {name}, `delete`,
-    /// `reset`, `menu` {item, id?} (an item of that screen's menu, or of the open one's), `addMatches` {list|null}, `close`.
+    /// `reset`, `menu` {item, id?} (an item of that screen's menu, of the open one's or of "addTo"), `addMatches` {list|null}, `close`.
     pub fn act(&mut self, v: &Value, new_id: fn() -> String) -> Map<String, Value> {
         let mut out = Map::new();
         if let Some(p) = v["prefs"].as_str() {
@@ -293,6 +293,7 @@ impl ScreenerDesk {
                     "reset" => {
                         out.insert("confirm".into(), confirm("reset", w("screener.resetTitle"), w("screener.resetBody"), "screener.resetButton"));
                     }
+                    to if to.starts_with("addMatches:") => return self.act(&json!({"op": "addMatches", "list": to.split_once(':').map(|t| t.1)}), new_id),
                     // Nothing to ask, or why it can't be done.
                     op => return self.act(&json!({"op": op}), new_id),
                 }
@@ -364,8 +365,8 @@ impl ScreenerDesk {
         }
     }
 
-    /// The window: `{title, name, badge, saved, actions (menu items for the open screen: menus.rs `open_item`), sections, editor (null on the list of screens), running, status, problem, note, notes, addTo, canAdd, tableKey,
-    /// table?}`; the table is left out while it is the one `have` names.
+    /// The window: `{title, name, badge, saved, actions (menu items for the open screen: menus.rs `open_item`), sections, editor (null on the list of screens), running, status, problem, note, notes, addTo (menu items: where the matches can go, none without any),
+    /// empty ({title, text} when nothing matches), tableKey, table?}`; the table is left out while it is the one `have` names.
     pub fn view(&self, have: Option<&str>) -> Value {
         let saved = self.saved();
         let d = self.draft.clone().unwrap_or_default();
@@ -398,16 +399,21 @@ impl ScreenerDesk {
             _ => fill("screener.matches", "", count, 0),
         };
         let list_name = if d.name.trim().is_empty() { w("screener.listName") } else { d.name.trim() };
-        let add_to: Vec<Value> = std::iter::once(json!({"id": null, "label": fill("screener.newWatchlist", list_name, 0, 0)}))
-            .chain(self.lists.iter().map(|w| json!({"id": w.id, "label": w.name})))
-            .collect();
+        let mut add_to = vec![];
+        if count > 0 {
+            add_to.push(json!({"id": "addMatches:", "label": fill("screener.newWatchlist", list_name, 0, 0), "icon": "add"}));
+            if !self.lists.is_empty() {
+                add_to.push(json!({"section": w("screener.addTo"), "items": self.lists.iter().map(|w| json!({"id": format!("addMatches:{}", w.id), "label": w.name})).collect::<Vec<_>>()}));
+            }
+        }
         let mut out = json!({
             "title": d.title(), "name": d.name, "badge": badge, "saved": original.is_some(),
             "actions": crate::menus::open_item((if original.is_some() { "save" } else { "screener.saveAs" }, self.draft.is_some() && (original.is_none() || changed)), changed, original.is_some(), true, !saved.is_empty()),
             "sections": sections, "editor": self.draft.as_ref().map(|d| self.editor(d)),
             "running": self.running, "status": status, "problem": self.error, "note": self.note,
             "notes": table.map(|t| t["notes"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<Vec<_>>().join("  ")).unwrap_or_default(),
-            "addTo": add_to, "canAdd": count > 0,
+            "addTo": add_to,
+            "empty": (count == 0 && table.is_some() && !self.running).then(|| json!({"title": w("screener.empty"), "text": w("screener.emptyBody")})),
         });
         let key = self.results.as_ref().map(|r| r.0.to_string());
         out["tableKey"] = json!(key);
@@ -513,7 +519,7 @@ mod tests {
         let rows = [sc::Row { symbol: "AAPL".into(), ..Default::default() }];
         d.took(&new, Ok(new.screen.table(&rows, &["One.".into()])));
         let v = d.view(None);
-        assert_eq!((v["status"].as_str(), v["canAdd"].as_bool(), v["notes"].as_str()), (Some("1 match"), Some(true), Some("One.")));
+        assert_eq!((v["status"].as_str(), v["empty"].as_object().map(|_| true), v["notes"].as_str()), (Some("1 match"), None, Some("One.")));
         assert_eq!(v["table"]["columns"][2]["arrow"], "down");
         assert_eq!(v["table"]["compact"], json!([0, 1, 2]));
         assert!(d.view(v["tableKey"].as_str()).get("table").is_none());

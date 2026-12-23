@@ -302,8 +302,7 @@ fun ColorSheet(title: String, initial: String, onDismiss: () -> Unit, onPick: (S
             Slider(b, { b = it }, onValueChangeFinished = picked)
             OutlinedTextField(text, { t ->
                 text = t
-                val hex = "#" + t.trimStart('#')
-                if (hex.length == 7 && runCatching { android.graphics.Color.parseColor(hex) }.isSuccess) take(hex)
+                core("color", "text" to t).text("hex").ifEmpty { null }?.let(::take)
             }, label = { Text(w("hex")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
             TextButton(onClick = onDismiss, modifier = Modifier.align(Alignment.End)) { Text(w("done")) }
         }

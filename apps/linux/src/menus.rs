@@ -67,7 +67,7 @@ impl Build {
         self.actions.add_action(&action);
         let out = gio::MenuItem::new(Some(&label(it)), None);
         out.set_action_and_target_value(Some(&format!("menu.{name}")), choice.then(|| true.to_variant()).as_ref());
-        if let Some(keys) = crate::shortcuts::accels(text(it, "id")).first().filter(|_| it["keys"].is_string()) {
+        if let Some(keys) = crate::shortcuts::shown(text(it, "id")).filter(|_| it["keys"].is_string()) {
             out.set_attribute_value("accel", Some(&keys.to_variant()));
         }
         out
@@ -108,6 +108,27 @@ pub fn hang(button: &gtk::MenuButton, items: impl Fn() -> Value + 'static, run: 
         let (menu, actions) = build(b, &items(), run.clone());
         b.insert_action_group("menu", Some(&actions));
         b.set_menu_model(Some(&menu));
+    });
+}
+
+/// The menu of a button that is loaded each time it opens (`ask`: the call whose "items" they are), with the word `wait` until
+/// it is there.
+pub fn hang_loaded(button: &gtk::MenuButton, wait: &'static str, ask: impl Fn() -> Value + 'static, run: impl Fn(&Value) + 'static) {
+    let run: Run = Rc::new(run);
+    let pop = gtk::PopoverMenu::from_model(None::<&gio::MenuModel>);
+    button.set_popover(Some(&pop));
+    let fill = move |pop: &gtk::PopoverMenu, items: &Value| {
+        let (menu, actions) = build(pop, items, run.clone());
+        pop.insert_action_group("menu", Some(&actions));
+        pop.set_menu_model(Some(&menu));
+    };
+    pop.connect_show(move |pop| {
+        fill(pop, &json!([{"label": w(wait), "enabled": false}]));
+        let (pop, fill, ask) = (pop.clone(), fill.clone(), ask());
+        glib::spawn_future_local(async move {
+            let got = crate::ci::blocking(move || chartizer_ffi::call(&ask)).await.unwrap_or_default();
+            fill(&pop, &got["items"]);
+        });
     });
 }
 

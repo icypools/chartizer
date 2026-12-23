@@ -102,30 +102,21 @@ public sealed partial class MainWindow
     }
 
     /// <summary>"Save as My Default" and the Reset menu of an indicator's or the averages' settings, from the core's
-    /// "defaults": <paramref name="reset"/> gets "mine" or "shipped".</summary>
-    private static (Button Save, DropDownButton Reset) DefaultButtons(JsonNode? d, Action save, Action<string> reset)
+    /// "defaults", and what shows them after an edit: <paramref name="reset"/> gets the way back that was picked.</summary>
+    private (StackPanel Buttons, Action<JsonNode?> Show) DefaultButtons(JsonNode of, Action save, Action<string> reset)
     {
-        var keep = new Button { Content = Text(d, "save") };
-        ToolTipService.SetToolTip(keep, Text(d, "saveHelp"));
-        var mine = new MenuFlyoutItem { Text = Text(d, "mineTitle"), Visibility = d?["mine"] is JsonValue ? Visibility.Visible : Visibility.Collapsed };
-        var shipped = new MenuFlyoutItem { Text = Text(d, "shipped") };
-        mine.Click += (_, _) => reset("mine");
-        shipped.Click += (_, _) => reset("shipped");
-        var menu = new DropDownButton { Content = Text(d, "reset"), Flyout = new MenuFlyout { Items = { mine, shipped } } };
-        ToolTipService.SetToolTip(menu, Text(d, "resetHelp"));
-        keep.Click += (_, _) =>
+        var keep = new Button();
+        keep.Click += (_, _) => save();
+        var menu = new DropDownButton();
+        void Show(JsonNode? d)
         {
-            save();
-            keep.Content = Text(d, "saved");
-            mine.Visibility = Visibility.Visible;
-        };
-        return (keep, menu);
-    }
-
-    /// <summary>How far apart the first two fingers are (1 with fewer).</summary>
-    private static double Spread(Dictionary<uint, Windows.Foundation.Point> fingers)
-    {
-        var f = fingers.Values.ToArray();
-        return f.Length < 2 ? 1 : Math.Max(1, Math.Sqrt(Math.Pow(f[0].X - f[1].X, 2) + Math.Pow(f[0].Y - f[1].Y, 2)));
+            (keep.Content, keep.IsEnabled) = (Text(d, "save"), On(d, "canSave"));
+            ToolTipService.SetToolTip(keep, Text(d, "saveHelp"));
+            menu.Content = Text(d, "reset");
+            ToolTipService.SetToolTip(menu, Text(d, "resetHelp"));
+            menu.Flyout = CoreMenu(d?["resets"], reset);
+        }
+        Show(of);
+        return (new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Children = { keep, menu } }, Show);
     }
 }

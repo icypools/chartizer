@@ -18,8 +18,6 @@ namespace Chartizer;
 public sealed partial class MainWindow
 {
     private List<Windows.Foundation.Rect> frames = new();
-    /// <summary>Each chart's draw list as last painted.</summary>
-    private readonly Dictionary<ulong, string> cellOps = new();
     private bool syncingHeader;
 
     /// <summary>The other cells' legend lines and source labels: each one line, cut with an ellipsis.</summary>
@@ -32,16 +30,13 @@ public sealed partial class MainWindow
     /// <summary>The price axis' width (the core's, known once the chart is drawn): a legend stops before it.</summary>
     private double axisWidth;
 
-    /// <summary>Where the source label's bottom sits above each chart's bottom edge (core sourceLabelBottom), by chart.</summary>
-    private readonly Dictionary<ulong, double> cellSourceBottom = new();
+    /// <summary>The active chart's: how far its source label sits above its bottom edge, and where its price chart starts.</summary>
     private double sourceBottom = 46, plotTop;
 
-    /// <summary>How far into its chart a legend line at `top` starts: `inset`, or clear of the drawing tools beside it
+    /// <summary>How far into its chart what lies over it at `top` starts: `inset`, or clear of the drawing tools beside it
     /// (the core's rule).</summary>
-    private double LegendLeft(Windows.Foundation.Rect f, double top, double height, double inset = 12)
-    {
-        return (double?)Cmd(new { cmd = "legendInset", tools = ToolsBox(), x = f.X, @base = inset, top, height })?["left"] ?? inset;
-    }
+    private static double ClearLeft(ulong of, double top, double height, double inset = 12) =>
+        (double?)CommandOn(of, new { cmd = "legendInset", @base = inset, top, height })?["left"] ?? inset;
 
     /// <summary>The drawing tools' box in the chart area (vertically centred at its left edge), if they show.</summary>
     private object? ToolsBox()
@@ -51,9 +46,9 @@ public sealed partial class MainWindow
     }
 
     /// <summary>Another chart's legend (the core's legendLines), each line cut with an ellipsis at the price axis.</summary>
-    private void DrawCellLegend(CanvasDrawingSession ds, ulong cell, Windows.Foundation.Rect f)
+    private void DrawCellLegend(CanvasDrawingSession ds, ulong cell)
     {
-        var v = CommandOn(cell, new { cmd = "legendLines", x = f.X, y = f.Y, tools = ToolsBox() });
+        var v = CommandOn(cell, new { cmd = "legendLines" });
         var plain = IsDark ? Microsoft.UI.Colors.Gainsboro : Microsoft.UI.Colors.DimGray;
         var box = Windows.Foundation.Rect.Empty;
         foreach (var l in v?["lines"] as JsonArray ?? new JsonArray())
@@ -70,29 +65,11 @@ public sealed partial class MainWindow
             ds.DrawTextLayout(line, (float)(double)l["x"]!, (float)((double)l["y"]! - 8), plain);
             box.Union(new Windows.Foundation.Rect((double)l["x"]!, (double)l["y"]! - 8, line.LayoutBounds.Width, 16));
         }
-        cellLegends[cell] = box.IsEmpty ? default : box;
+        KeepClear(cell, box.IsEmpty ? default : box);
     }
 
-    /// <summary>Where each other chart's legend was last drawn, in its own coordinates.</summary>
-    private readonly Dictionary<ulong, Windows.Foundation.Rect> cellLegends = new();
-    /// <summary>What the core last heard covers each chart.</summary>
-    private readonly Dictionary<ulong, string> keptClear = new();
-
-    /// <summary>Tells the core what covers chart <paramref name="i"/> at <paramref name="f"/> (its legend, the drawing tools):
-    /// labels keep clear of it.</summary>
-    private void KeepClear(int i, Windows.Foundation.Rect f)
-    {
-        var legend = i == active
-            ? new Windows.Foundation.Rect(LegendPanel.Margin.Left - f.X, LegendPanel.Margin.Top - f.Y, LegendPanel.ActualWidth, LegendPanel.ActualHeight)
-            : cellLegends.GetValueOrDefault(cells[i]);
-        var boxes = new List<double[]> { new[] { Math.Round(legend.X), Math.Round(legend.Y), Math.Ceiling(legend.Width), Math.Ceiling(legend.Height) } };
-        if (toolRailHost is { ActualWidth: > 0 } rail)
-            boxes.Add(new[] { Math.Round(rail.Margin.Left - f.X), Math.Round((ChartGrid.ActualHeight - rail.ActualHeight) / 2 - f.Y), Math.Ceiling(rail.ActualWidth), Math.Ceiling(rail.ActualHeight) });
-        var text = JsonSerializer.Serialize(new { cmd = "keepouts", boxes });
-        if (keptClear.GetValueOrDefault(cells[i]) == text) return;
-        keptClear[cells[i]] = text;
-        Native.Command(cells[i], text);
-    }
+    /// <summary>Tells the core where a chart's legend is, in the chart: labels keep clear of it.</summary>
+    private static void KeepClear(ulong of, Windows.Foundation.Rect legend) => CommandOn(of, new { cmd = "keepouts", boxes = new[] { new[] { legend.X, legend.Y, legend.Width, legend.Height } } });
 
     // MARK: Charts with a timeframe of their own
 
@@ -149,7 +126,7 @@ public sealed partial class MainWindow
     private void PaintGrid(CanvasControl sender, CanvasDrawingSession ds)
     {
         var before = frames;
-        frames = Arr(Here(new { fn = "windowFrames", w = sender.ActualWidth, h = sender.ActualHeight })?["frames"])
+        frames = Arr(Here(new { fn = "windowFrames", w = sender.ActualWidth, h = sender.ActualHeight, tools = ToolsBox() })?["frames"])
             .Select(r => new Windows.Foundation.Rect((double)r![0]!, (double)r[1]!, (double)r[2]!, (double)r[3]!)).ToList();
         // The legend and the source label follow the active chart when the frames move (a resize, a divider drag).
         if (!before.SequenceEqual(frames)) DispatcherQueue.TryEnqueue(PlaceLegend);
@@ -158,12 +135,12 @@ public sealed partial class MainWindow
         for (var i = 0; i < cells.Count && i < frames.Count; i++)
         {
             var f = frames[i];
-            KeepClear(i, f);
-            cellOps[cells[i]] = Native.Render(cells[i], f.Width, f.Height);
+            if (i == active) KeepClear(chart, new(LegendPanel.Margin.Left - f.X, LegendPanel.Margin.Top - f.Y, LegendPanel.ActualWidth, LegendPanel.ActualHeight));
+            var ops = Native.Render(cells[i], f.Width, f.Height);
             var parts = CommandOn(cells[i], new { cmd = "parts", w = f.Width, h = f.Height });
             // Where the source label sits: on the price chart, above indicator panes and the time axis (core
             // Chart::source_label_bottom at this size).
-            var bottom = cellSourceBottom[cells[i]] = (double?)parts?["sourceLabelBottom"] ?? 0;
+            var bottom = (double?)parts?["sourceLabelBottom"] ?? 0;
             if (i == active)
             {
                 // The price chart's top (the legend's place) moves when a pane goes above or below it.
@@ -174,11 +151,11 @@ public sealed partial class MainWindow
             ds.Transform = Matrix3x2.CreateTranslation((float)f.X, (float)f.Y);
             using (ds.CreateLayer(1, new Windows.Foundation.Rect(0, 0, f.Width, f.Height)))
             {
-                ChartPainter.Paint(ds, sender, cellOps.GetValueOrDefault(cells[i], "[]"));
+                ChartPainter.Paint(ds, sender, ops);
                 if (i != active && cells.Count > 1)
                 {
-                    DrawCellLegend(ds, cells[i], f);
-                    DrawCellSource(ds, cells[i], f, cellSourceBottom.GetValueOrDefault(cells[i], 46));
+                    DrawCellLegend(ds, cells[i]);
+                    DrawCellSource(ds, cells[i], f, bottom);
                 }
             }
         }
@@ -194,18 +171,22 @@ public sealed partial class MainWindow
     /// <summary>The core's cursor: "columns" or "rows" (between charts), "resize" (between panes), "hand" (an event bubble) or null.</summary>
     private void SetChartCursor(string? kind)
     {
-        // UIElement.ProtectedCursor is protected: set through reflection on the canvas.
+        SetCursor(Canvas, kind switch
+        {
+            "rows" or "resize" => Microsoft.UI.Input.InputSystemCursorShape.SizeNorthSouth,
+            "columns" => Microsoft.UI.Input.InputSystemCursorShape.SizeWestEast,
+            "hand" => Microsoft.UI.Input.InputSystemCursorShape.Hand,
+            _ => null,
+        });
+    }
+
+    /// <summary>The pointer's shape over <paramref name="on"/> (null: the arrow). ProtectedCursor is protected: set through reflection.</summary>
+    private static void SetCursor(UIElement on, Microsoft.UI.Input.InputSystemCursorShape? shape)
+    {
         try
         {
-            Microsoft.UI.Input.InputSystemCursorShape? shape = kind switch
-            {
-                "rows" or "resize" => Microsoft.UI.Input.InputSystemCursorShape.SizeNorthSouth,
-                "columns" => Microsoft.UI.Input.InputSystemCursorShape.SizeWestEast,
-                "hand" => Microsoft.UI.Input.InputSystemCursorShape.Hand,
-                _ => null,
-            };
-            var cursor = shape is { } at ? Microsoft.UI.Input.InputSystemCursor.Create(at) : null;
-            typeof(UIElement).GetProperty("ProtectedCursor", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)?.SetValue(Canvas, cursor);
+            typeof(UIElement).GetProperty("ProtectedCursor", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
+                ?.SetValue(on, shape is { } at ? Microsoft.UI.Input.InputSystemCursor.Create(at) : null);
         }
         catch (Exception) { }
     }
@@ -234,7 +215,7 @@ public sealed partial class MainWindow
     {
         var f = ActiveFrame();
         // Within the active chart, left of its price axis (the legend line ellipsizes), clear of the drawing strip.
-        var left = f.X + LegendLeft(f, 8 + f.Y + Math.Max(0, plotTop), Math.Max(20, LegendPanel.ActualHeight));
+        var left = f.X + ClearLeft(chart, 8 + Math.Max(0, plotTop), Math.Max(20, LegendPanel.ActualHeight));
         // The panes moved with the frame or the price chart.
         ShowLegend();
         PlacePaneLines();
@@ -245,7 +226,7 @@ public sealed partial class MainWindow
         // The source label: bottom left of the active chart's price chart, above indicator panes, the time axis and
         // the lowest row of event bubbles (a grid's other charts draw theirs, DrawCellSource).
         if (sourceBadge != null)
-            sourceBadge.Margin = new Thickness(f.X + LegendLeft(f, f.Bottom - sourceBottom - SourceHeight, SourceHeight), 0, 0, Math.Max(0, ChartGrid.ActualHeight - f.Bottom) + sourceBottom);
+            sourceBadge.Margin = new Thickness(f.X + ClearLeft(chart, f.Height - sourceBottom - SourceHeight, SourceHeight), 0, 0, Math.Max(0, ChartGrid.ActualHeight - f.Bottom) + sourceBottom);
     }
 
     private const double SourceHeight = 21;
@@ -258,7 +239,7 @@ public sealed partial class MainWindow
         if ((string?)Call(new { fn = "chartSource", chart = cell })?["label"] is not { Length: > 0 } text) return;
         const double h = SourceHeight;
         var y = f.Height - bottom - h;
-        var left = LegendLeft(f, f.Y + y, h);
+        var left = ClearLeft(cell, y, h);
         var maxW = f.Width - left - 12 - 20;
         if (maxW < 30 || y < 0) return;
         using var layout = new CanvasTextLayout(ds, text, CellFormat, (float)maxW, (float)h);

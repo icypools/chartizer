@@ -75,7 +75,7 @@ pub extern "C" fn cz_free(p: *mut c_char) {
 /// A JSON command for the chart (`windows::command`); returns the JSON answer.
 #[no_mangle]
 pub extern "C" fn cz_chart_command(h: usize, json: *const c_char) -> *mut c_char {
-    out(|| windows::command(h, &asked(json)).map_or_else(|| r#"{"error":"busy"}"#.into(), |r| r.to_string()))
+    out(|| windows::with_turned(|| windows::command(h, &asked(json)).unwrap_or_else(|| serde_json::json!({"error": "busy"}))).to_string())
 }
 
 /// A symbol's short name, which the Mac and iPhone ask for on every redraw.
@@ -84,10 +84,11 @@ pub extern "C" fn cz_symbol_name(raw: *const c_char) -> *mut c_char {
     out(|| chartizer_core::symbols::display(&s(raw)))
 }
 
-/// Everything else, as JSON in and JSON out: `{"fn": …}`, described where each is answered.
+/// Everything else, as JSON in and JSON out: `{"fn": …}`, described where each is answered. Both name what they changed
+/// ("turned", windows.rs `with_turned`).
 #[no_mangle]
 pub extern "C" fn cz_call(json: *const c_char) -> *mut c_char {
-    out(|| call(&asked(json)).to_string())
+    out(|| windows::with_turned(|| call(&asked(json))).to_string())
 }
 
 /// A crypto symbol's or an index name's source menu (menus.rs `crypto_feed` / `index_feed`): `{"symbol"}` and the
@@ -113,7 +114,7 @@ fn feed_pick(v: &serde_json::Value) -> serde_json::Value {
     let (sym, text) = (v["symbol"].as_str().unwrap_or(""), v["prefs"].as_str().unwrap_or(""));
     let (kind, arg) = v["id"].as_str().and_then(|id| id.split_once(':')).unwrap_or_default();
     let (key, prefs) = match kind {
-        "feed" => ("crypto.feeds", Ok(chartizer_core::crypto::set_feed_in_prefs(text, sym, Some(arg)))),
+        "feed" => ("crypto.feeds", chartizer_core::crypto::set_feed_in_prefs(text, sym, Some(arg))),
         "indexFeed" => ("index.feeds", chartizer_data::index::set_choice(text, sym, Some(arg).filter(|a| !a.is_empty()))),
         "addRow" => return json!({"listEdit": {"op": "add", "symbol": arg}}),
         _ => return json!({}),
@@ -228,6 +229,8 @@ fn answer(v: &serde_json::Value) -> serde_json::Value {
             let inner: Vec<Vec<f64>> = v["inner"].as_array().map(|a| a.iter().map(|r| r.as_array().map(|r| r.iter().filter_map(Value::as_f64).collect()).unwrap_or_default()).collect()).unwrap_or_default();
             json!(p.frames(f("w"), f("h"), f("gap"), &outer, &inner).iter().map(|r| [r.0, r.1, r.2, r.3]).collect::<Vec<_>>())
         }
+        // A color as it is typed: {"text"} → {"hex": "#RRGGBB" | null while it isn't one}.
+        "color" => json!({"hex": chartizer_core::theme::normalized_hex(v["text"].as_str().unwrap_or(""))}),
         // The person's own rows and columns: {"rows","cols"} → {"preset"} (null: too many charts).
         "gridCustom" => {
             let n = |k: &str| v[k].as_u64().unwrap_or(0) as usize;
@@ -239,18 +242,15 @@ fn answer(v: &serde_json::Value) -> serde_json::Value {
         "feedPick" => feed_pick(v),
         // A move's green and red, wherever a number is up or down outside the chart.
         "moveColors" => chartizer_core::format::move_colors(),
-        // prefs.json's keys, read and written the same way by every app: `prefsEdit` {prefs: the file's text, set: {key:
-        // value, null removes}} → {prefs: the new text} (the crypto and index feed picks follow it), `prefsValues`
-        // {prefs, keys} → {key: the value as saved, else its default}.
+        // A settings row's key, written the same way by every app: {prefs: the file's text, set: {key: value, null
+        // removes}} → {prefs: the new text} (the crypto and index feed picks follow it).
         "prefsEdit" => {
             let t = chartizer_core::prefs::edit(v["prefs"].as_str().unwrap_or(""), &v["set"]);
             chartizer_data::crypto::load_feeds(&t);
             json!({"prefs": t})
         }
-        "prefsValues" => chartizer_core::prefs::values(v["prefs"].as_str().unwrap_or(""), &chartizer_core::texts(&v["keys"]).iter().map(String::as_str).collect::<Vec<_>>()),
-        // What the phone's or tablet's window has room for (screen.rs).
-        "screenLayout" => chartizer_core::screen::layout(v["width"].as_f64().unwrap_or(0.0), v["height"].as_f64().unwrap_or(0.0)),
         "shortcuts" => chartizer_core::shortcuts::all(),
+        "shortcut" => chartizer_core::shortcuts::asked(v),
         // The cache folder (Settings): {"bytes","files","limit","text"}; "Clear cache" → {"files","bytes"} removed.
         "cacheStatus" => chartizer_data::cache::status().to_json(),
         "cacheClear" => {
@@ -308,18 +308,13 @@ fn answer(v: &serde_json::Value) -> serde_json::Value {
     }
 }
 
-/// Live quotes (`chartizer_data::stream`; the windows say what they show, windows.rs `streams`): `streamRefresh` asks for
-/// everything again now (pull to refresh); `streamInject` {"symbol","price","previousClose"?,"ext"?,"extLabel"?} (demo
+/// Live quotes (`chartizer_data::stream`; the windows say what they show, windows.rs `streams`): `streamInject` {"symbol","price","previousClose"?,"ext"?,"extLabel"?} (demo
 /// ticks, with a pre / post-market price) and `streamFlash` {"symbol","up"} (a flash now), for screenshots.
 fn stream_call(v: &serde_json::Value) -> serde_json::Value {
     use chartizer_data::stream;
     use serde_json::json;
     let sym = v["symbol"].as_str().unwrap_or("").trim().to_string();
     match v["fn"].as_str().unwrap_or("") {
-        "streamRefresh" => {
-            stream::refresh();
-            json!({"ok": true})
-        }
         "streamInject" => {
             if let Some(p) = v["price"].as_f64() {
                 stream::inject(&sym, p, v["previousClose"].as_f64());

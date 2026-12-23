@@ -118,8 +118,6 @@ pub(crate) struct Ui {
     grid: RefCell<grid::Grid>,
     /// The tabs it shares a native window with (the core's name for them).
     group: RefCell<Option<String>>,
-    /// Whether it is in front, and on the screen, as the core last heard.
-    seen: Cell<Option<(bool, bool)>>,
     area: gtk::DrawingArea,
     /// Why the last load failed, while the bars from before are still drawn.
     failed: RefCell<Option<adw::Toast>>,
@@ -177,21 +175,11 @@ pub(crate) struct Ui {
     bar: toolbar::Toolbar,
     /// The tab's page: the header over the chart and the watchlist.
     root: adw::ToolbarView,
-    /// This tab's keyboard shortcuts (live while the tab is the one shown: crate::windows).
-    shortcuts: gtk::ShortcutController,
     /// The window's tabs (AdwTabView; the tab bar shows from two tabs).
     tabs: adw::TabView,
 }
 
 impl Ui {
-    /// What the core's shortcut `id` does in this tab.
-    fn on_keys(self: &Rc<Self>, id: &str, f: impl Fn(&Rc<Ui>) -> glib::Propagation + Clone + 'static) {
-        for t in shortcuts::accels(id).iter().filter_map(|k| gtk::ShortcutTrigger::parse_string(k)) {
-            let (ui, f) = (self.clone(), f.clone());
-            self.shortcuts.add_shortcut(gtk::Shortcut::new(Some(t), Some(gtk::CallbackAction::new(move |_, _| f(&ui)))));
-        }
-    }
-
     /// This tab's page in its window.
     pub(crate) fn page(&self) -> adw::TabPage {
         self.tabs.page(&self.root)
@@ -231,8 +219,7 @@ pub(crate) fn build_tab(id: &str, beside: Option<&Rc<Ui>>) -> Rc<Ui> {
     let legend_events = gtk::Box::builder().orientation(gtk::Orientation::Vertical).margin_start(6).halign(gtk::Align::Start).can_target(false).build();
     let legend_box = gtk::Box::builder().orientation(gtk::Orientation::Vertical).halign(gtk::Align::Start).valign(gtk::Align::Start).build();
     let (legend_rows, legend_fold) = legend::widgets();
-    let broker_warning = gtk::Button::builder().visible(false).css_classes(["flat", "error", "caption"]).tooltip_text(w("reconnectHelp")).build();
-    let source = feeds::source(&broker_warning);
+    let source = feeds::source();
     legend_box.append(&legend);
     for part in [legend_rows.upcast_ref::<gtk::Widget>(), legend_fold.upcast_ref(), compare_chips.upcast_ref(), legend_events.upcast_ref(), source.line.upcast_ref()] {
         legend_box.append(part);
@@ -280,8 +267,6 @@ pub(crate) fn build_tab(id: &str, beside: Option<&Rc<Ui>>) -> Rc<Ui> {
     // The watchlist on the right, as on the Mac.
     let split = adw::OverlaySplitView::builder().sidebar(&lists::resizable(&side)).content(&overlay).sidebar_position(gtk::PackType::End).build();
     toast.set_child(Some(&split));
-    let shortcuts = gtk::ShortcutController::new();
-    root.add_controller(shortcuts.clone());
     let (window, tabs) = beside.map_or_else(|| native_window(&view["frame"]), |b| (b.window.clone(), b.tabs.clone()));
     match beside.map(|b| b.page()) {
         Some(p) => tabs.add_page(&root, Some(&p)),
@@ -289,15 +274,15 @@ pub(crate) fn build_tab(id: &str, beside: Option<&Rc<Ui>>) -> Rc<Ui> {
     };
 
     let ui = Rc::new(Ui {
-        id: id.to_string(), view: Default::default(), grid: Default::default(), group: Default::default(), seen: Default::default(), failed: Default::default(),
+        id: id.to_string(), view: Default::default(), grid: Default::default(), group: Default::default(), failed: Default::default(),
         speaking: Default::default(), pins: Default::default(), list_view: Default::default(), rows: Default::default(), pane_rows: Default::default(),
         card: Default::default(), syncing: Default::default(), refresh_studies: Default::default(), refresh_tools: Default::default(), popups: Default::default(),
         compare_list: gtk::Box::new(gtk::Orientation::Vertical, 2), bar: toolbar::Toolbar::new(&search), tf: timeframes::widgets(),
         area, legend, list, toast, window, list_button, add_button, list_tabs, legend_box, legend_rows, legend_events, legend_fold, scale, type_drop, types, type_note,
-        compare_chips, source, split, search, root, shortcuts, tabs,
+        compare_chips, source, split, search, root, tabs,
     });
     // "Reconnect <broker>" when a broker has ended a sign-in (sources.rs).
-    ui.root.add_top_bar(&sources::reconnect_bar(&ui, &broker_warning));
+    ui.root.add_top_bar(&sources::reconnect_bar(&ui));
     fill_header(&ui, &header, &ruler);
     legend::install(&ui);
     pointer::install(&ui);
@@ -320,9 +305,15 @@ fn native_window(frame: &Value) -> (adw::ApplicationWindow, adw::TabView) {
     let body = adw::ToolbarView::new();
     body.add_top_bar(&adw::TabBar::builder().view(&tabs).autohide(true).build());
     body.set_content(Some(&tabs));
+    let side = |v: &Value| v.as_f64().unwrap_or(0.0) as i32;
     let size = match env("CHARTIZER_WINDOW_SIZE").and_then(|v| v.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)))) {
         Some(asked) => asked,
-        None => (frame[2].as_i64().unwrap_or(1360) as i32, frame[3].as_i64().unwrap_or(860) as i32),
+        None if frame.is_array() => (side(&frame[2]), side(&frame[3])),
+        None => {
+            let screen = gdk::Display::default().and_then(|d| d.monitors().item(0)).and_downcast::<gdk::Monitor>().map(|m| m.geometry());
+            let first = chartizer_ffi::call(&json!({"fn": "windowSize", "width": screen.map(|s| s.width()), "height": screen.map(|s| s.height())}));
+            (side(&first["width"]), side(&first["height"]))
+        }
     };
     // Never narrower than the fully folded toolbar needs (800 px with a crypto feed's button).
     let window = adw::ApplicationWindow::builder().title("Chartizer").default_width(size.0).default_height(size.1).width_request(800).height_request(400).content(&body).build();
@@ -332,7 +323,7 @@ fn native_window(frame: &Value) -> (adw::ApplicationWindow, adw::TabView) {
 }
 
 /// The header in the Mac's order: symbol and compare | timeframes | chart type, style, layout, grid, watchlist, indicators
-/// | panels; the quote, reload and the main menu at the right. And the core's shortcuts.
+/// | panels; the quote, reload and the main menu at the right.
 fn fill_header(ui: &Rc<Ui>, header: &adw::HeaderBar, ruler: &gtk::DrawingArea) {
     let bar = &ui.bar;
     // The left-hand controls in one row that scrolls sideways when even the folded bar (toolbar.rs) is short of room: the
@@ -373,32 +364,12 @@ fn fill_header(ui: &Rc<Ui>, header: &adw::HeaderBar, ruler: &gtk::DrawingArea) {
     scale::install(ui);
     toolbar::install(ui, ruler);
 
-    // The core's shortcuts, each by the name of what it runs. (The list, the chart and the search field have keys of their own.)
-    let of = |title: &'static str| chartizer_core::shortcuts::GROUPS.iter().filter(move |g| g.0 == title).flat_map(|g| g.1).map(|s| s.0);
-    for id in of("general").chain(of("panels")).chain(["compare", "indicators", "reload"]) {
-        ui.on_keys(id, move |ui| {
-            // A text field keeps its own undo.
-            if ["undo", "redo"].contains(&id) && typing(ui) {
-                return glib::Propagation::Proceed;
-            }
-            ui.run(id, Value::Null);
-            glib::Propagation::Stop
-        });
-    }
-    ui.on_keys("saveLayout", |ui| {
-        ui.run("save", Value::Null);
-        glib::Propagation::Stop
-    });
-    ui.on_keys("search", |ui| {
-        toolbar::search(ui, None);
-        glib::Propagation::Stop
-    });
     // Typing anywhere in the tab but in a field starts a symbol search with it.
     let keys = gtk::EventControllerKey::new();
     let u = ui.clone();
     keys.connect_key_pressed(move |_, key, _, mods| {
         let held = mods.intersects(gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK | gdk::ModifierType::SUPER_MASK);
-        let start = key.to_unicode().filter(|_| !held && !typing(&u)).and_then(|c| chartizer_core::search::starts(&c.to_string()));
+        let start = key.to_unicode().filter(|_| !held && !shortcuts::typing(&u.root)).and_then(|c| chartizer_core::search::starts(&c.to_string()));
         let Some(q) = start else { return glib::Propagation::Proceed };
         toolbar::search(&u, Some(&q));
         glib::Propagation::Stop
@@ -417,11 +388,6 @@ fn fill_header(ui: &Rc<Ui>, header: &adw::HeaderBar, ruler: &gtk::DrawingArea) {
     header.pack_end(&main);
     header.pack_end(&bar.reload);
     header.pack_end(&bar.quote);
-}
-
-/// Whether a text field has the keys.
-fn typing(ui: &Ui) -> bool {
-    gtk::prelude::GtkWindowExt::focus(&ui.window).is_some_and(|w| w.is::<gtk::Editable>() || w.is::<gtk::TextView>())
 }
 
 /// The Indicators button: "Settings…" (their inputs), a search, then the core's rows (picker.rs).

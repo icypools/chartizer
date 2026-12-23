@@ -27,7 +27,7 @@ fn an_app_asks_and_edits_without_passing_a_file() {
     // Preferences: the keys set, the rest kept.
     call(&json!({"fn": "prefsEdit", "set": {"curve.overlays": "1W"}}));
     assert_eq!(file("prefs.json"), json!({"mine": 1, "watchlist.flags": {"SPY": "red"}, "curve.overlays": "1W"}));
-    assert_eq!(call(&json!({"fn": "prefsValues", "keys": ["curve.overlays"]})), json!({"curve.overlays": "1W"}));
+    assert_eq!(chartizer_core::docs::pref("curve.overlays"), "1W");
     assert_eq!(call(&json!({"fn": "flags"}))["count"], 1);
     call(&json!({"fn": "flagEdit", "op": {"op": "clearAll"}}));
     assert_eq!(call(&json!({"fn": "flags"}))["count"], 0);
@@ -70,6 +70,6 @@ fn an_app_asks_and_edits_without_passing_a_file() {
     let was = std::fs::read_to_string(dir.join("prefs.json")).unwrap();
     assert!(chartizer_core::userfile::replace(&dir.join("prefs.json"), Some(&was), r#"{"mine": 2}"#).unwrap());
     assert_eq!(changed(), json!(["prefs"]));
-    assert_eq!(call(&json!({"fn": "prefsValues", "keys": ["curve.overlays"]})), json!({"curve.overlays": "1M"}));
+    assert_eq!(chartizer_core::docs::pref("curve.overlays"), "1M");
     let _ = std::fs::remove_dir_all(&dir);
 }

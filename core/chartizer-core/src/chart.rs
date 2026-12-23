@@ -14,6 +14,8 @@ use crate::timezones::{at, MONTHS};
 use chrono::{Datelike, Timelike};
 use chrono_tz::Tz;
 
+/// The share of the plot the volume bars take, at its bottom.
+pub const VOLUME_SHARE: f64 = 0.18;
 /// Width of the price axis on the right.
 pub const AXIS_WIDTH: f64 = 76.0;
 /// Height of the time axis at the bottom.
@@ -724,7 +726,7 @@ impl Chart {
             }
         }
         // Crosshair: through the panes, with price and date tags.
-        let bottom = if self.show_volume { plot.h * 0.18 } else { 22.0 };
+        let bottom = if self.show_volume { plot.h * VOLUME_SHARE } else { 22.0 };
         if let Some((hx, hy)) = self.hover {
             if let Some(c) = crate::axis::crosshair(&f, full, hx, hy, self.bars.len(), bottom) {
                 let mut cross = Path::new();
@@ -874,7 +876,7 @@ impl Chart {
             return;
         }
         let body_w = max2(f.per_bar * 0.7, 1.0);
-        let vh = plot.h * 0.18;
+        let vh = plot.h * VOLUME_SHARE;
         let (mut up, mut dn) = (Path::new(), Path::new());
         for i in f.start..f.end {
             let b = self.bars[i];

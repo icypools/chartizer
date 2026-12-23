@@ -4,7 +4,7 @@
 //!
 //! - "secrets" [{"account","secret": string | null}]: to keep in the secure store (null: to delete). Refused there:
 //!   `secretFailed` {"account","reason"}, and the page says so ("sources" in "pages").
-//! - "brokers" {"prompt","warning"}: broker_call.rs `brokerPrompt`, when it changed.
+//! - "brokers" {"prompt"}: broker_call.rs `brokerPrompt`, when it changed.
 //! - "sync" {"read": place, "names", "times": bool}: a shared place only the app reads (`open`'s "readsPlace", or a
 //!   "content:" address). "times": when its files changed, back with `syncTimes` {"times": {name: ms}}. Else their
 //!   texts, with `syncNow` {"remote","fileOnly"?}; the app writes the answer's "writeRemote" and ends with `syncCommit`
@@ -28,17 +28,17 @@ static BROKERS: Mutex<(Value, Option<Vec<&'static str>>)> = Mutex::new((Value::N
 pub(crate) fn brokers_changed(anew: bool) -> Option<Value> {
     keep(broker_call::secrets());
     let used: Vec<&str> = broker::ranked().into_iter().filter(|b| broker::is_on(*b)).map(|b| b.id()).collect();
-    let now = broker_call::prompt(&json!({}));
+    let now = json!([broker_call::prompt(&Value::Null), broker_call::warning()]);
     let mut was = lock(&BROKERS);
     if was.1.replace(used.clone()).is_some_and(|w| w != used) {
         crate::pages::run("sources", windows::reload);
     }
-    (std::mem::replace(&mut was.0, now.clone()) != now || anew).then(|| json!({"prompt": now["prompt"], "warning": now["warning"]}))
+    (std::mem::replace(&mut was.0, now.clone()) != now || anew).then(|| now[0].clone())
 }
 
-/// Secrets for the app's secure store.
+/// Secrets for the app's secure store (none with generated data).
 pub(crate) fn keep(secrets: Vec<Value>) {
-    if !secrets.is_empty() {
+    if !secrets.is_empty() && !crate::demo() {
         tell(|n| n.secrets.extend(secrets));
     }
 }
@@ -118,7 +118,7 @@ pub(crate) fn pass() {
 /// A pass ended: what it brought is on the screen (docs_call.rs `changed`).
 pub(crate) fn done() {
     READING.store(false, Ordering::Relaxed);
-    tell(|n| _ = n.pages.insert("sync".into()));
+    windows::tell_page("sync".into());
 }
 
 /// The files another device's pass can hold under a name of this app's: read once more where one didn't read.

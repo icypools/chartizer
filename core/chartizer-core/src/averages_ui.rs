@@ -31,9 +31,9 @@ pub fn label(m: &MovingAverage) -> String {
 }
 
 /// The editor for `list`: {"title","help","empty" (none yet: said so) | null,"add","items": [{"id","title","shown","color",
-/// "rows","remove"}],"defaults","footer"}. "remove": the menu item that takes it away. A row's id is "<average>:<field>"; the average's own id is the row of "shown" and "color"
-/// (`studyEdit`'s "field"). `hidden(id)`: the average is hidden on the chart; `saved`: the person has a set of their own.
-pub fn page(list: &[MovingAverage], hidden: impl Fn(&str) -> bool, saved: bool) -> Value {
+/// "rows","remove"}],"remove","defaults","footer"}. "remove": the menu item that takes it, or all of them, away. A row's id is "<average>:<field>"; the average's own id is the row of "shown" and "color"
+/// (`studyEdit`'s "field"). `hidden(id)`: the average is hidden on the chart; `mine`: study_ui.rs `default_buttons`'.
+pub fn page(list: &[MovingAverage], hidden: impl Fn(&str) -> bool, mine: Option<bool>) -> Value {
     let kinds: Vec<Value> = MaKind::ALL.iter().map(|k| json!({"value": k.name(), "title": k.title()})).collect();
     let sources: Vec<Value> = PriceSource::ALL.iter().map(|s| json!({"value": s.name(), "title": s.title()})).collect();
     let items: Vec<Value> = list
@@ -66,11 +66,12 @@ pub fn page(list: &[MovingAverage], hidden: impl Fn(&str) -> bool, saved: bool) 
         })
         .collect();
     json!({
-        "title": "Moving Averages", "help": "Drawn on the price chart, in this order.",
+        "id": "ma", "title": "Moving Averages", "help": "Drawn on the price chart, in this order.",
         "empty": if list.is_empty() { json!("No moving averages. Add one.") } else { Value::Null },
         "add": "Add Moving Average", "footer": "Your default is used on new charts and when you reset.",
-        "defaults": crate::study_ui::default_buttons(saved),
+        "defaults": crate::study_ui::default_buttons(mine),
         "items": items,
+        "remove": (!list.is_empty()).then(|| crate::study_ui::remove("ma")),
     })
 }
 
@@ -194,7 +195,7 @@ mod tests {
         assert!(edit(&mut l, "new", "length", &json!("0")));
         assert_eq!(l.last().unwrap().length, 1);
         assert!(!edit(&mut l, "nope", "length", &json!(3)));
-        let p = page(&l, |id| id == "new", false);
+        let p = page(&l, |id| id == "new", None);
         let r = p["items"].as_array().unwrap().last().unwrap().clone();
         assert_eq!(r["title"], "EMA 1 +500");
         assert_eq!(r["shown"], false);
@@ -202,6 +203,6 @@ mod tests {
         assert_eq!((row(1), row(3), row(4)), (("new:length", "1"), ("new:offset", "500"), ("new:width", "1.2")));
         assert!(edit(&mut l, "new", "width", &json!("2,5")));
         assert_eq!(l.last().unwrap().width, Some(2.5));
-        assert!(p["defaults"]["mine"].is_null());
+        assert_eq!(p["defaults"]["resets"][0]["id"], "shipped");
     }
 }

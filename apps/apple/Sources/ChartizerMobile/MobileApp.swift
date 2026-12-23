@@ -64,7 +64,7 @@ struct MobileRoot: View {
             // Only lower: the keyboard came up.
             if new.width == seen.width, new.height < seen.height { return }
             seen = new
-            let r = RustCore.answer("screenLayout", ["width": new.width, "height": new.height])
+            let r = store.here("screenLayout", ["width": new.width, "height": new.height])
             beside = r.on("beside")
             listWidth = r.number("listWidth")
             // Opened or closed, a foldable stays on the chart: the watchlist joins it or leaves it.
@@ -126,7 +126,7 @@ struct WatchlistsTab: View {
 
     @ToolbarContentBuilder private var menuItems: some ToolbarContent {
         ToolbarItem(placement: .principal) { listPicker }
-        ToolbarItem(placement: .topBarLeading) { EditButton() }
+        ToolbarItem(placement: .topBarLeading) { if !store.listPanel.on("readOnly") { EditButton() } }
         ToolbarItem(placement: .topBarTrailing) {
             Menu {
                 // (The title's picker lists the watchlists.)
@@ -275,7 +275,7 @@ struct ChartTab: View {
                         .transition(.opacity.combined(with: .scale(scale: 0.8)))
                     }
                     // Drawing tools: a glass button beside the timeframes.
-                    Button { withAnimation(.snappy(duration: 0.2)) { drawing.toggle(); if !drawing { store.edit(["cmd": "escape"]) } } } label: {
+                    Button { withAnimation(.snappy(duration: 0.2)) { drawing.toggle(); if !drawing { store.pick(tool: nil) } } } label: {
                         Image(systemName: "pencil.tip.crop.circle").font(.title3)
                             .foregroundStyle(drawing ? Color.accentColor : .primary)
                             .frame(width: 40, height: 34)
@@ -330,7 +330,7 @@ struct ChartTab: View {
             }
             .namePrompt(Bindable(store).nameAsk)
             .onChange(of: store.panelRequest) { _, r in
-                if let r { sheet = r.name == "none" ? nil : Page(id: r.name) }
+                if let r { sheet = r.name.isEmpty ? nil : Page(id: r.name) }
             }
             .task {
                 // Debug: CHARTIZER_SHEET=options|financials|curve… opens that page for screenshots, ma or study an
@@ -340,7 +340,7 @@ struct ChartTab: View {
                 if let name = Platform.debug("SHEET") {
                     try? await Task.sleep(for: .seconds(2))
                     switch name {
-                    case "ma": store.lineSettings = name
+                    case "ma": store.open(name)
                     case "study": store.lineSettings = (store.chart.command(any: ["cmd": "studies"]) as? [[String: Any]])?.first.map { "st:" + $0.id }
                     default: sheet = Page(id: name)
                     }
@@ -378,7 +378,7 @@ struct ChartTab: View {
             Menu {
                 // Everything of the chart, the Mac's right click included; the panels are the buttons beside it, the
                 // source is the chart's own label.
-                CoreMenuItems(items: store.menu("phone", ["wide": beside])) { store.run($0) }
+                CoreMenuItems(items: store.menu("phone")) { store.run($0) }
             } label: { Image(systemName: "slider.horizontal.3") }
             .accessibilityLabel(W("chartMenu"))
             if beside {
@@ -401,7 +401,7 @@ struct ChartTab: View {
                     HStack(spacing: 4) {
                         // The core's chips: the starred timeframes and the current one; the rest in the sheet.
                         ForEach(store.timeframes.list("chips"), id: \.name) { iv in
-                            let on = store.interval == iv.name
+                            let on = iv.on("current")
                             Button { store.interval = iv.name } label: {
                                 Text(iv.name).font(.subheadline.weight(on ? .bold : .regular))
                                     .foregroundStyle(on ? Color.accentColor : .primary)
@@ -521,8 +521,6 @@ struct SearchTab: View {
 struct MobileSettings: View {
     @Environment(Store.self) private var store
     @StateVar private var question: Question?
-    /// Bumped by Reset: the pages read their values again.
-    @StateVar private var resets = 0
     /// Debug: CHARTIZER_SETTINGS_PAGE=general|appearance|chart|data|sync opens that page.
     @StateVar private var path: [String] = Platform.debug("SETTINGS_PAGE").map { [$0] } ?? []
 
@@ -544,21 +542,22 @@ struct MobileSettings: View {
                     }
                 }
                 Section {
-                    Button(W("resetToDefaultsMore"), role: .destructive) { question = Question(now["reset"]) { store.reset(); resets += 1 } }
+                    Button(W("resetToDefaultsMore"), role: .destructive) { question = Question(now["reset"]) { store.reset() } }
                 } footer: {
                     Text(W("phoneSettingsNote"))
                 }
             }
-            .id(resets)
             .navigationTitle(W("settings"))
             .navigationDestination(for: String.self) { id in
                 Form { SettingsSectionContent(id: id) }
                     .keyboardDoneButton()
                     .navigationTitle(sections.first { $0.id == id }?.title ?? "")
                     .navigationBarTitleDisplayMode(.inline)
-                    .onAppear { Core.shared.setPrefs(["settings.section": id]) }
+                    .onAppear { RustCore.answer("windowRun", ["id": "settings:\(id)"]) }
             }
             .question($question)
+            // A page asked for from elsewhere (Reconnect: Data Sources) is the one Settings opens on.
+            .onChange(of: Core.shared.settingsRequests, initial: true) { _, n in if n > 0 { path = [CoreSettings.now.section] } }
         }
     }
 }
@@ -611,7 +610,7 @@ struct MobileDrawingBar: View {
                     }
                     .disabled(!drawn.on("canClear"))
                     .accessibilityLabel(W("removeDrawings"))
-                    Button { store.edit(["cmd": "escape"]); close() } label: {
+                    Button { store.pick(tool: nil); close() } label: {
                         Image(systemName: "xmark").font(.subheadline.weight(.semibold)).frame(width: 36, height: 34)
                     }
                     .accessibilityLabel(W("hideDrawingTools"))

@@ -17,8 +17,8 @@ private var paper: Color { T.bg }
 private final class ChartRef {
     /// Where the pointer is on the chart.
     var pointer: CGPoint?
-    /// What the core was last told that covers the chart.
-    var keepouts: [CGRect] = []
+    /// Where the legend and the drawing tools were when the core was last told what covers the chart.
+    var covered: [CGRect] = []
     /// The pointer's cursor over the chart ("resize", "hand"), as the core names it.
     var cursor: String?
     /// A finger resting on the chart, until it counts as holding it.
@@ -58,15 +58,15 @@ struct ChartView: View {
     @StateVar private var legendHover: String?
     @StateVar private var cardSize = CGSize(width: 294, height: 160)
 
-    /// Floating tools over the chart's left edge end at this window x (Mac): legends start past them.
-    @Environment(\.legendClearance) private var legendClearance
+    /// The legends start clear of the drawing tools floating over the chart's left edge (Mac).
+    @Environment(\.drawingTools) private var tools
     @StateVar private var globalOrigin: CGPoint = .zero
     @StateVar private var mainLegendHeight: CGFloat = 40
     @StateVar private var mainLegendWidth: CGFloat = 260
-    /// How far a legend spanning `top..<top+height` (chart coordinates) moves right: only when it sits beside the
-    /// floating drawing tools.
-    private func legendInset(top: CGFloat, height: CGFloat) -> CGFloat {
-        chart.legendInset(tools: legendClearance, x: globalOrigin.x, base: 8, top: globalOrigin.y + top, height: height)
+    /// Where a legend spanning `top..<top+height` starts.
+    private func legendLeft(top: CGFloat, height: CGFloat) -> CGFloat {
+        _ = tools
+        return chart.legendInset(8, top: top, height: height)
     }
 
     var body: some View {
@@ -89,30 +89,28 @@ struct ChartView: View {
                     // With a drawing tool in hand two quick clicks are two of its points: neither waits for the other.
                     .gesture(SpatialTapGesture(count: 2).onEnded { pointer("double", $0.location) },
                              including: editable && store.chartAnswer(["cmd": "drawState"])["tool"] is String ? .subviews : .all)
-                let inset = legendInset(top: plot.minY + 8, height: mainLegendHeight)
+                let left = legendLeft(top: plot.minY + 8, height: mainLegendHeight)
                 legend(shown)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { mainLegendHeight = $0 }
                     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { mainLegendWidth = $0 }
                     // Clear of the price axis.
-                    .frame(maxWidth: max(plot.maxX - inset - 12, 0), alignment: .leading)
-                    .padding(8).padding(.leading, inset).offset(y: plot.minY)
+                    .frame(maxWidth: max(plot.maxX - left - 4, 0), alignment: .leading)
+                    .padding(.leading, left).offset(y: plot.minY + 8)
                 paneLegends(shown)
                 if editable, store.view["card"] is [String: Any] { eventCard(plot: plot) }
                 #if os(iOS)
                 // The phone has no Delete key: the selected line gets a Remove button.
-                if editable, case let sel = chart.command(["cmd": "selection"]), let k = sel["series"] as? String {
+                if editable, case let sel = chart.command(["cmd": "selection"]), let remove = sel["remove"] as? [String: Any] {
                     HStack(spacing: 10) {
-                        Text(sel["title"] as? String ?? "").font(.callout.weight(.medium)).lineLimit(1)
-                        Button(role: .destructive) { run("remove:\(k)") } label: {
-                            Label(W("remove"), systemImage: "trash")
-                        }
+                        Text(sel.title).font(.callout.weight(.medium)).lineLimit(1)
+                        Button(role: .destructive) { run(remove.id) } label: { Label(remove.label, systemImage: "trash") }
                         Button { select(nil) } label: { Image(systemName: "xmark") }.accessibilityLabel(W("deselect"))
                     }
                     .padding(.horizontal, 14).padding(.vertical, 8)
                     .glassCapsule(interactive: true)
                     .frame(width: plot.width)
                     // Above the volume bars, so a selected volume stays in view.
-                    .offset(y: plot.maxY - plot.height * 0.18 - 50)
+                    .offset(y: parts.volumeTop - 50)
                 }
                 #endif
                 // The time zone, in the corner under the price axis.
@@ -149,14 +147,7 @@ struct ChartView: View {
             .focusable()
             .focused($chartFocused)
             .focusEffectDisabled()
-            #if os(macOS)
-            .onDeleteCommand { if editable { run("deleteDrawing") } }
-            #endif
-            .onKeyPress(phases: .down) { k in
-                guard Shortcut.pressed("stopDrawing", k) else { return .ignored }
-                store.edit(["cmd": "escape"])
-                return .handled
-            }
+            .keys("chart") { if editable { run($0) } }
             .stableContextMenu(chartMenu) { run($0, ref.menuOf) }
             .accessibilityElement(children: .contain)
             .accessibilityLabel(spoken)
@@ -241,22 +232,21 @@ struct ChartView: View {
     // MARK: Drawing
 
     /// The chart's parts at this size, as the session lays them out ("parts").
-    private struct Parts { var plot: CGRect, axis: CGFloat, timeAxis: CGFloat, labelBottom: CGFloat, corner: [String: Any] }
+    private struct Parts { var plot: CGRect, axis: CGFloat, timeAxis: CGFloat, labelBottom: CGFloat, volumeTop: CGFloat, corner: [String: Any] }
     private func parts(_ size: CGSize) -> Parts {
         let r = chart.command(["cmd": "parts", "w": Double(size.width), "h": Double(size.height)])
         let p = r["plot"] as? [Double] ?? [0, 0, 0, 0]
         return Parts(plot: CGRect(x: p[0], y: p[1], width: p[2], height: p[3]), axis: r.number("axis"), timeAxis: r.number("timeAxis"),
-                     labelBottom: r.number("sourceLabelBottom"), corner: r.object("corner"))
+                     labelBottom: r.number("sourceLabelBottom"), volumeTop: r.number("volumeTop"), corner: r.object("corner"))
     }
 
     private func draw(_ ctx: GraphicsContext, size: CGSize) {
-        // What drawing labels keep clear of: the legend, and the Mac's floating drawing tools, in this chart's coordinates.
+        // What drawing labels keep clear of: the legend (and the drawing tools, which the core knows).
         let top = parts(size).plot.minY + 8
-        var keepouts = [CGRect(x: 8 + legendInset(top: top, height: mainLegendHeight), y: top, width: mainLegendWidth, height: mainLegendHeight)]
-        if legendClearance != .zero { keepouts.append(legendClearance.offsetBy(dx: -globalOrigin.x, dy: -globalOrigin.y)) }
-        if keepouts != ref.keepouts {
-            ref.keepouts = keepouts
-            chart.command(["cmd": "keepouts", "boxes": keepouts.map { [$0.minX, $0.minY, $0.width, $0.height] }])
+        let legend = CGRect(x: legendLeft(top: top, height: mainLegendHeight), y: top, width: mainLegendWidth, height: mainLegendHeight)
+        if ref.covered != [legend, tools] {
+            ref.covered = [legend, tools]
+            chart.command(["cmd": "keepouts", "boxes": [[legend.minX, legend.minY, legend.width, legend.height]]])
         }
         chart.paint(ctx, size)
     }
@@ -276,7 +266,7 @@ struct ChartView: View {
             let top = CGFloat((r["y"] as? NSNumber)?.doubleValue ?? 0)
             settingsRow(r)
                 .font(.system(size: 11).monospacedDigit())
-                .padding(.leading, 8 + legendInset(top: top + 3, height: 18))
+                .padding(.leading, legendLeft(top: top + 3, height: 18))
                 .offset(y: top + 3)
         }
     }
@@ -399,23 +389,17 @@ struct ChartView: View {
 
     @ViewBuilder private func legend(_ v: [String: Any]) -> some View {
         if let head = v["head"] as? [String: Any] {
-            let rows = v.list("rows"), fold = v.object("fold")
-            // The indicator rows fold to a count (the chevron under them), as one setting for every chart.
-            let folded = fold.on("folded")
             VStack(alignment: .leading, spacing: 3) {
                 // What the chart is is shortened first when the chart is narrow.
                 HStack(spacing: 6) { runs(head["runs"]) }.lineLimit(1).truncationMode(.middle).minimumScaleFactor(0.8).allowsHitTesting(false)
-                if !folded {
-                    ForEach(Array(rows.enumerated()), id: \.offset) { _, r in
-                        settingsRow(r)
-                    }
-                }
-                if !rows.isEmpty {
-                    let tip = fold.text(folded ? "show" : "hide")
-                    Button { withAnimation(.snappy(duration: 0.15)) { Core.shared.setPrefs(["chart.legendFolded": !folded]); store.redraw() } } label: {
+                ForEach(Array(v.list("rows").enumerated()), id: \.offset) { _, r in settingsRow(r) }
+                // The indicator rows fold to a count (the chevron under them), as one setting for every chart.
+                if let fold = v["fold"] as? [String: Any] {
+                    let folded = fold.on("folded"), tip = fold.text("tip")
+                    Button { withAnimation(.snappy(duration: 0.15)) { run("foldLegend") } } label: {
                         HStack(spacing: 4) {
                             Image(systemName: folded ? "chevron.down" : "chevron.up").font(.system(size: 9, weight: .semibold))
-                            if folded { Text(fold.text("count")).font(.system(size: 11)) }
+                            if let n = fold["count"] as? String { Text(n).font(.system(size: 11)) }
                         }
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, 6).padding(.vertical, 3)
@@ -426,8 +410,7 @@ struct ChartView: View {
                     .tip(tip)
                     .accessibilityLabel(tip)
                 }
-                ForEach(Array(v.list("compares").enumerated()), id: \.offset) { _, r in legendRow(r) }
-                ForEach(v["events"] as? [String] ?? [], id: \.self) { Text($0) }
+                ForEach(Array((v.list("compares") + v.list("events")).enumerated()), id: \.offset) { _, r in legendRow(r) }
             }
             .font(.system(size: 12).monospacedDigit())
             .foregroundColor(T.textColor)
@@ -454,7 +437,7 @@ struct ChartView: View {
             // Why a compare or an indicator has no values.
             .help(r["noteDetail"] as? String ?? "")
             .opacity(isHidden ? 0.4 : 1)
-            if legendHover == key || isHidden {
+            if !buttons.isEmpty, legendHover == key || r["eye"] is [String: Any] {
                 HStack(spacing: 4) {
                     ForEach(Array(buttons.enumerated()), id: \.offset) { _, b in
                         let tip = b["tip"] as? String ?? ""
@@ -484,9 +467,8 @@ struct ChartView: View {
         })
         #endif
         #if os(iOS)
-        // No hover on the phone: a tap on a legend line opens its settings.
-        .highPriorityGesture(TapGesture().onEnded { run("settings", key) },
-                             including: buttons.contains { $0["id"] as? String == "settings" } ? .all : .subviews)
+        // No hover on the phone: a tap on a legend line does what the core says (it opens its settings).
+        .highPriorityGesture(TapGesture().onEnded { run(r.text("tap"), key) }, including: r["tap"] is String ? .all : .subviews)
         #endif
     }
 

@@ -241,16 +241,7 @@ public sealed partial class MainWindow
                     // A pin: set by hand.
                     currencies[i].Content = On(h, "pinned") ? new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Children = { new FontIcon { Glyph = "\uE718", FontSize = 9 }, shown } } : shown;
                     ToolTipService.SetToolTip(currencies[i], Text(h, "currencyHelp"));
-                    var menu = new MenuFlyout();
-                    void Pick(string? id, string label)
-                    {
-                        var item = new ToggleMenuFlyoutItem { Text = label, IsChecked = (string?)h["currency"] == id };
-                        item.Click += (_, _) => Act("holding", new JsonObject { ["i"] = i, ["currency"] = id });
-                        menu.Items.Add(item);
-                    }
-                    Pick(null, Text(h, "automatic"));
-                    foreach (var c in Arr(v["currencies"])) Pick(Text(c, "id"), Text(c, "label"));
-                    currencies[i].Flyout = menu;
+                    currencies[i].Flyout = CoreMenu(h["currencies"], id => Act("holding", new JsonObject { ["i"] = i, ["currency"] = id }));
                 }
                 addTo.Content = Text(v, "addToList");
                 addTo.Visibility = Shown(v["addToList"] != null);
@@ -298,8 +289,11 @@ public sealed partial class MainWindow
 
         // Opened on a portfolio's chart: that one.
         Act("open");
+        dlg.Closed += (_, _) =>
+        {
+            syncing = true;
+            Here(new { fn = "portfolioDo", op = "close" });
+        };
         await dlg.ShowAsync();
-        syncing = true;
-        Here(new { fn = "portfolioDo", op = "close" });
     }
 }

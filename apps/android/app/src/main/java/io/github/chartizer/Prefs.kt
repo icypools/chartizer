@@ -76,15 +76,13 @@ private fun SettingsRow(model: ChartModel, r: JSONObject, pickZone: () -> Unit) 
             if (picking) ChoiceSheet(r.text("label"), r.optJSONArray("choices").pairs(), r.text("value"), onDismiss = { picking = false }) { picking = false; set(it) }
         }
         "stepper" -> {
-            // Saved when the finger lets go.
-            var at by remember(r.optInt("value")) { mutableIntStateOf(r.optInt("value")) }
-            val low = r.optInt("min")
+            val now = r.optInt("value")
             ListItem(
-                headlineContent = { Text(r.optJSONArray("texts").strings().getOrElse(at - low) { r.text("label") }) },
+                headlineContent = { Text(r.text("text")) },
                 supportingContent = {
                     Column {
                         help?.invoke()
-                        Slider(at.toFloat(), { at = Math.round(it) }, onValueChangeFinished = { set(at) }, valueRange = low.toFloat()..r.optInt("max").toFloat())
+                        Slider(now.toFloat(), { Math.round(it).let { to -> if (to != now) set(to) } }, valueRange = r.optInt("min").toFloat()..r.optInt("max").toFloat())
                     }
                 },
             )
@@ -124,7 +122,7 @@ private fun ZoneSheet(model: ChartModel, onDismiss: () -> Unit) {
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Text(w("timeZone"), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
         ListItem(headlineContent = { Text(page.text("also")) }, supportingContent = { Text(w("zonesNote")) },
-            trailingContent = { Switch(page.optBoolean("showsLocal"), { model.setPref("chart.showLocalTime", it) }) })
+            trailingContent = { Switch(page.optBoolean("showsLocal"), { model.run("showLocalTime") }) })
         OutlinedTextField(q, { q = it }, placeholder = { Text(w("searchZones")) }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp))
         LazyColumn(Modifier.padding(bottom = 24.dp)) {
             for (part in page.optJSONArray("sections").objects()) {
@@ -133,7 +131,7 @@ private fun ZoneSheet(model: ChartModel, onDismiss: () -> Unit) {
                     ListItem(
                         headlineContent = { Text(z.text("title")) },
                         trailingContent = { if (z.optBoolean("on")) Icon(Icons.Filled.Check, null) },
-                        modifier = Modifier.clickable { model.setPref("chart.timeZone", z.text("id")); onDismiss() },
+                        modifier = Modifier.clickable { model.run(z.text("id")); onDismiss() },
                     )
                 }
             }

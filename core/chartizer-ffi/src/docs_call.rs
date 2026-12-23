@@ -33,7 +33,7 @@ fn files_of(f: &str) -> &'static [(&'static str, Doc, bool)] {
         "optionsDo" => &[("strategies", Strategies, true), ("prefs", Prefs, true)],
         "prefsEdit" | "flagEdit" => &[("prefs", Prefs, true)],
         "feedPick" => &[("prefs", Prefs, true)],
-        "prefsValues" | "flags" => &[("prefs", Prefs, false)],
+        "flags" => &[("prefs", Prefs, false)],
         _ => &[],
     }
 }
@@ -48,7 +48,7 @@ pub(crate) fn desks_of(files: &[&str]) -> Vec<&'static str> {
 /// what comes of it is the caller's.
 pub(crate) fn with_files(v: &Value, answer: impl FnOnce(&Value) -> Value) -> Value {
     let files = files_of(v["fn"].as_str().unwrap_or(""));
-    if files.is_empty() || docs::dir().is_none() {
+    if docs::dir().is_none() {
         return answer(v);
     }
     let mut q = v.clone();
@@ -136,6 +136,7 @@ pub(crate) fn change(d: Doc, f: impl FnOnce(&str) -> Option<String>) -> bool {
         None => (None, None),
     });
     if let Some(was) = &was {
+        crate::windows::turned(d.name());
         follow(d, was);
         chartizer_data::stream::poke();
     }

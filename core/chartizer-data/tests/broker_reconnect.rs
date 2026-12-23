@@ -82,7 +82,7 @@ fn the_end_comes_from_the_brokers_answer() {
     assert_eq!(sign_in_state(BrokerId::Etrade), SignIn::NeedsReconnect, "after a restart");
     let row = sources_json(false)["sources"].as_array().unwrap().iter().find(|r| r["id"] == "etrade").unwrap().clone();
     assert_eq!(row["signIn"], "needsReconnect");
-    assert_eq!(row["buttons"][0], serde_json::json!({"id": "reconnect", "label": "Reconnect E*TRADE", "look": "main"}));
+    assert_eq!(row["buttons"][0], serde_json::json!({"id": "reconnect", "label": "Reconnect E*TRADE", "look": "main", "folded": true}));
     assert!(!row.to_string().contains("dummy-access"), "no token in the list");
 
     // Never connected and connected are told apart from "connected before".

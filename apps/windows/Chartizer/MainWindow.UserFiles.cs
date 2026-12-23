@@ -21,20 +21,24 @@ public sealed partial class MainWindow
         Root.Children.Add(notices);
     }
 
-    /// <summary>A line that goes away by itself: why something wasn't done.</summary>
-    private void Notice(string? text)
+    /// <summary>A line that goes away by itself: why something wasn't done, or what an agent changed, with Undo.</summary>
+    private void Notice(JsonNode of)
     {
-        if (string.IsNullOrEmpty(text)) return;
         if (notice == null)
         {
             notice = new InfoBar { Severity = InfoBarSeverity.Informational, IsClosable = true };
+            var undo = new Button { Content = W("undo") };
+            undo.Click += (_, _) => { notice.IsOpen = false; Run("undo"); };
+            notice.ActionButton = undo;
             notices.Children.Add(notice);
-            noticeEnd = new DispatcherTimer { Interval = TimeSpan.FromSeconds(4) };
+            noticeEnd = new DispatcherTimer();
             noticeEnd.Tick += (_, _) => { noticeEnd.Stop(); notice.IsOpen = false; };
         }
-        notice.Message = text;
+        notice.Message = Text(of, "text");
+        notice.ActionButton.Visibility = Shown(On(of, "undo"));
         notice.IsOpen = true;
         noticeEnd!.Stop();
+        noticeEnd.Interval = TimeSpan.FromSeconds((double?)of["seconds"] ?? 4);
         noticeEnd.Start();
     }
 

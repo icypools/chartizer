@@ -7,25 +7,20 @@
 
 use crate::{esc, menus, Ui};
 use adw::prelude::*;
-use chartizer_core::chart::Rect;
-use chartizer_core::session::Session;
+use chartizer_ffi::windows::command;
 use serde_json::{json, Value};
 use std::rc::Rc;
-
-/// The setting for the folded rows (AI control's set_preferences legend_folded too).
-const FOLDED_KEY: &str = "chart.legendFolded";
 
 /// The core's texts beside each other: (text, color, dimmed).
 fn runs(v: &Value) -> Vec<(String, Option<String>, bool)> {
     v.as_array().into_iter().flatten().map(|r| (r[0].as_str().unwrap_or("").to_string(), r[1].as_str().map(str::to_string), r[2] == true)).collect()
 }
 
-/// Another chart's legend in a grid (the core's "legendLines"), painted in the chart at `f`: each line cut with an
-/// ellipsis at the price axis. The next paint keeps drawing labels clear of them and of the tools.
-pub fn paint_lines(cr: &gtk::cairo::Context, s: &mut Session, f: (f64, f64, f64, f64), tools: Option<Rect>, dark: bool) {
-    let mut covered: Vec<Rect> = tools.map(|t| in_chart(t, f)).into_iter().collect();
-    let tools = tools.map(|t| json!({"x": t.x, "y": t.y, "w": t.w, "h": t.h}));
-    let v = s.command(&json!({"cmd": "legendLines", "x": f.0, "y": f.1, "tools": tools}));
+/// Another chart's legend in a grid (the core's "legendLines"), painted in it: each line cut with an ellipsis at the
+/// price axis. The next paint keeps drawing labels clear of them.
+pub fn paint_lines(cr: &gtk::cairo::Context, chart: usize, dark: bool) {
+    let v = command(chart, &json!({"cmd": "legendLines"})).unwrap_or_default();
+    let mut boxes = vec![];
     cr.select_font_face("Inter", gtk::cairo::FontSlant::Normal, gtk::cairo::FontWeight::Normal);
     cr.set_font_size(12.0);
     let c = if dark { 0.85 } else { 0.15 };
@@ -46,21 +41,15 @@ pub fn paint_lines(cr: &gtk::cairo::Context, s: &mut Session, f: (f64, f64, f64,
             }
             x += cr.text_extents(&text).map(|e| e.x_advance()).unwrap_or(0.0) + 7.0;
         }
-        covered.push(Rect { x: n("x"), y: n("y") - 9.0, w: x - n("x"), h: 18.0 });
+        boxes.push([n("x"), n("y") - 9.0, x - n("x"), 18.0]);
     }
-    s.chart.label_keepouts = Some(covered);
+    command(chart, &json!({"cmd": "keepouts", "boxes": boxes}));
 }
 
-/// A box of the area in the coordinates of the chart at `f`.
-pub fn in_chart(r: Rect, f: (f64, f64, f64, f64)) -> Rect {
-    Rect { x: r.x - f.0, y: r.y - f.1, w: r.w, h: r.h }
-}
-
-/// The rows' box and the fold button under it, for the legend box.
+/// The rows' box and the button under it that folds them, for the legend box.
 pub fn widgets() -> (gtk::Box, gtk::Button) {
     let rows = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(1).margin_start(6).halign(gtk::Align::Start).build();
     let fold = gtk::Button::builder().css_classes(["flat", "caption", "dim-label", "legend-fold"]).halign(gtk::Align::Start).margin_start(6).visible(false).build();
-    fold.connect_clicked(|_| crate::app::set_prefs(json!({FOLDED_KEY: crate::app::pref(FOLDED_KEY) != true})));
     (rows, fold)
 }
 
@@ -83,6 +72,7 @@ fn markup(row: &Value) -> String {
     // A compared symbol's line starts with its color.
     let mut out = match row["dot"].as_str() {
         Some(c) => format!("<span foreground='{c}'>●</span> <b>{title}</b>"),
+        None if row["title"].is_null() => String::new(),
         None => format!("<span alpha='60%'>{title}</span>"),
     };
     for v in row["values"].as_array().into_iter().flatten() {
@@ -97,7 +87,7 @@ fn markup(row: &Value) -> String {
         out.push_str(&format!("  <span alpha='60%'>{}</span>", esc(note)));
     }
     // An event's line has no title.
-    let out = if title.is_empty() { out.replacen("  <span", "<span", 1) } else { out };
+    let out = if row["title"].is_null() { out.replacen("  <span", "<span", 1) } else { out };
     if hidden {
         format!("<span alpha='40%'>{out}</span>")
     } else {
@@ -193,7 +183,7 @@ fn fill(ui: &Rc<Ui>, row: &gtk::Box, v: &Value) {
         }
     }
     // Hidden, a line keeps its buttons: the eye brings it back.
-    let stay = v["hidden"] == true && !list.is_empty();
+    let stay = v["eye"].is_object();
     if stay { buttons.add_css_class("stay") } else { buttons.remove_css_class("stay") }
     let show = stay || (!list.is_empty() && row.state_flags().contains(gtk::StateFlags::PRELIGHT));
     if buttons.is_visible() != show {
@@ -230,16 +220,13 @@ pub fn show(ui: &Rc<Ui>) {
     if ui.legend.label() != head.as_str() {
         ui.legend.set_markup(&head);
     }
-    let rows = v["rows"].as_array().cloned().unwrap_or_default();
-    let fold = v["fold"]["folded"] == true && !rows.is_empty();
-    fill_all(ui, &ui.legend_rows, if fold { &[] } else { &rows });
-    // The compared symbols are never folded away (they aren't indicators).
-    fill_all(ui, &ui.compare_chips, v["compares"].as_array().map(Vec::as_slice).unwrap_or_default());
-    // Last, so that they come and go with the crosshair without moving the rows; no key, so no buttons.
-    let events: Vec<Value> = v["events"].as_array().into_iter().flatten().map(|e| json!({"title": "", "values": [{"text": e}]})).collect();
-    fill_all(ui, &ui.legend_events, &events);
+    let of = |k: &str| v[k].as_array().map(Vec::as_slice).unwrap_or_default();
+    fill_all(ui, &ui.legend_rows, of("rows"));
+    fill_all(ui, &ui.compare_chips, of("compares"));
+    // Last, so that they come and go with the crosshair without moving the rows.
+    fill_all(ui, &ui.legend_events, of("events"));
     if let Some(over) = ui.legend_box.parent().and_downcast::<gtk::Overlay>() {
-        let panes = v["panes"].as_array().cloned().unwrap_or_default();
+        let panes = of("panes");
         let mut shown = ui.pane_rows.borrow_mut();
         while shown.len() > panes.len() {
             if let Some(row) = shown.pop() {
@@ -252,41 +239,38 @@ pub fn show(ui: &Rc<Ui>) {
             over.add_overlay(&row);
             shown.push(row);
         }
-        for (row, v) in shown.iter().zip(&panes) {
+        for (row, v) in shown.iter().zip(panes) {
             fill(ui, row, v);
         }
     }
-    ui.legend_fold.set_visible(!rows.is_empty());
-    let word = |k: &str| v["fold"][k].as_str().unwrap_or("").to_string();
-    let (icon, text, tip) = if fold { ("pan-down-symbolic", word("count"), word("show")) } else { ("pan-up-symbolic", String::new(), word("hide")) };
-    if ui.legend_fold.tooltip_text().as_deref() != Some(tip.as_str()) || fold {
+    let (fold, count) = (&v["fold"], v["fold"]["count"].as_str());
+    ui.legend_fold.set_visible(fold.is_object());
+    let tip = crate::widgets::text(fold, "tip");
+    if ui.legend_fold.tooltip_text().as_deref() != Some(tip) || count.is_some() {
         let b = gtk::Box::new(gtk::Orientation::Horizontal, 4);
-        b.append(&gtk::Image::builder().icon_name(icon).pixel_size(10).build());
-        if !text.is_empty() {
-            b.append(&gtk::Label::new(Some(&text)));
+        b.append(&gtk::Image::builder().icon_name(if fold["folded"] == true { "pan-down-symbolic" } else { "pan-up-symbolic" }).pixel_size(10).build());
+        if count.is_some() {
+            b.append(&gtk::Label::new(count));
         }
         ui.legend_fold.set_child(Some(&b));
-        ui.legend_fold.set_tooltip_text(Some(&tip));
+        ui.legend_fold.set_tooltip_text(Some(tip));
     }
 }
 
-/// Notes the drawing tools' box and the legend's height for the paint that follows: the legends start clear of the tools.
-pub fn measure(ui: &Ui) {
-    let Some(over) = ui.legend_box.parent() else { return };
-    let mut g = ui.grid.borrow_mut();
+/// The drawing tools' box over the charts, for the core to keep the legends clear of.
+pub fn tools_box(ui: &Ui) -> Value {
+    let Some(over) = ui.legend_box.parent() else { return Value::Null };
     let tools = std::iter::successors(over.first_child(), |w| w.next_sibling()).find(|w| w.widget_name() == "drawing-tools" && w.is_visible());
-    g.tools = tools.and_then(|t| t.compute_bounds(&over)).filter(|b| b.width() > 0.0)
-        .map(|b| Rect { x: b.x() as f64, y: b.y() as f64, w: b.width() as f64, h: b.height() as f64 });
-    (g.legend_w, g.legend_h) = (ui.legend_box.width() as f64, ui.legend_box.height() as f64);
+    tools.and_then(|t| t.compute_bounds(&over)).filter(|b| b.width() > 0.0).map_or(Value::Null, |b| json!({"x": b.x(), "y": b.y(), "w": b.width(), "h": b.height()}))
 }
 
 /// Puts each pane's line at the top of its pane in the active chart; from the draw, on the next idle and only when
 /// one moved (a divider drag, a resize, another active chart).
 pub fn place_panes(ui: &Ui) {
     let (_, end, _) = crate::grid::legend_margins(ui);
-    let ((x, top, ..), tools) = { let g = ui.grid.borrow(); (g.frame(ui.active()), g.tools) };
+    let (x, top, ..) = ui.grid.borrow().frame(ui.active());
     for (row, (_, y)) in ui.pane_rows.borrow().iter().zip(ui.with(|s| s.pane_tops()).unwrap_or_default()) {
-        let left = x + chartizer_core::legend::inset(tools, x, 6.0, top + y + 3.0, 20.0);
+        let left = x + crate::grid::inset(ui.chart(), 6.0, y + 3.0, 20.0);
         let m = (left as i32, end, (top + y + 3.0) as i32);
         if (row.margin_start(), row.margin_end(), row.margin_top()) == m {
             continue;
@@ -303,6 +287,8 @@ pub fn place_panes(ui: &Ui) {
 /// The lines' look.
 pub fn install(ui: &Rc<Ui>) {
     crate::widgets::css(CSS);
+    let u = ui.clone();
+    ui.legend_fold.connect_clicked(move |_| u.run("foldLegend", Value::Null));
     // Debug hooks, once the chart shows: CHARTIZER_LEGEND_MENU=<n> opens the n-th line's menu (from 1: the rows,
     // the compares, the panes), CHARTIZER_LEGEND_HOVER=<n> shows it as under the pointer.
     for (var, menu) in [("CHARTIZER_LEGEND_MENU", true), ("CHARTIZER_LEGEND_HOVER", false)] {

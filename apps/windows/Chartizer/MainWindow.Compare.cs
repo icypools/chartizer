@@ -12,7 +12,7 @@ namespace Chartizer;
 public sealed partial class MainWindow
 {
     private readonly StackPanel compareList = new() { Spacing = 2 };
-    private readonly HyperlinkButton compareClear = new() { Content = W("removeAll"), HorizontalAlignment = HorizontalAlignment.Right };
+    private readonly HyperlinkButton compareClear = new() { HorizontalAlignment = HorizontalAlignment.Right };
 
     private void BuildCompare()
     {
@@ -27,7 +27,7 @@ public sealed partial class MainWindow
             hint.Text = why ?? W("compareAbout");
         });
         box.TextChanged += (_, e) => { if (e.Reason == AutoSuggestionBoxTextChangeReason.UserInput) hint.Text = W("compareAbout"); };
-        compareClear.Click += (_, _) => Run("clearCompares");
+        compareClear.Click += (_, _) => Run((string)compareClear.Tag);
         CompareButton.Flyout = new Flyout
         {
             Placement = FlyoutPlacementMode.Bottom,
@@ -46,20 +46,21 @@ public sealed partial class MainWindow
         compareList.Children.Clear();
         foreach (var c in Arr(v["compares"]))
         {
-            var (sym, name) = (Text(c, "symbol"), Text(c, "display"));
             // The core's text: the change over the bars in view (the axis tag's number), "loading…" or "unavailable".
             var change = Text(c, "changeText");
             var brush = HexBrush((string?)c!["color"]);
-            var remove = IconButton("\uE711", W("removeNamed", name), flat: true, size: 10);
-            remove.Click += (_, _) => Run("remove:cmp:" + sym);
+            var (id, label) = (Text(c["remove"], "id"), Text(c["remove"], "label"));
+            var remove = IconButton("\uE711", label, flat: true, size: 10);
+            remove.Click += (_, _) => Run(id);
             var panel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
             if ((string?)c["error"] is { Length: > 0 } why) ToolTipService.SetToolTip(panel, why);
             panel.Children.Add(new Microsoft.UI.Xaml.Shapes.Ellipse { Width = 9, Height = 9, Fill = brush, VerticalAlignment = VerticalAlignment.Center });
-            panel.Children.Add(new TextBlock { Text = name, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
+            panel.Children.Add(new TextBlock { Text = Text(c, "display"), FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
             panel.Children.Add(new TextBlock { Text = change, VerticalAlignment = VerticalAlignment.Center, Width = 80 });
             panel.Children.Add(remove);
             compareList.Children.Add(panel);
         }
-        compareList.Visibility = compareClear.Visibility = compareList.Children.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        compareList.Visibility = compareClear.Visibility = Shown(v["clear"] != null);
+        (compareClear.Content, compareClear.Tag) = (Text(v["clear"], "label"), Text(v["clear"], "id"));
     }
 }

@@ -72,32 +72,36 @@ public sealed partial class MainWindow
         tb.ButtonPressedBackgroundColor = dark ? Windows.UI.Color.FromArgb(14, 255, 255, 255) : Windows.UI.Color.FromArgb(10, 0, 0, 0);
     }
 
-    /// <summary>The chart's time zone: search every zone, pick one; the one in use is checked.</summary>
-    private AutoSuggestBox ZoneBox(JsonNode r, Func<JsonNode?> now)
+    /// <summary>The chart's time zones (timezones.rs `picker`): this device's time beside it or not, then every zone to search
+    /// and pick from, the one in use checked.</summary>
+    private Flyout ZoneFlyout()
     {
-        var zone = new AutoSuggestBox { Header = Text(r, "label"), PlaceholderText = Text(r, "text"), QueryIcon = new SymbolIcon(Symbol.Find), UpdateTextOnSelect = false };
-        ToolTipService.SetToolTip(zone, (string?)r["help"]);
-        List<TextBlock> Zones(string query)
+        var mine = new CheckBox();
+        mine.Click += (_, _) => Run("showLocalTime");
+        var box = new TextBox { PlaceholderText = W("searchZones") };
+        var list = new ListView { Height = 320, SelectionMode = ListViewSelectionMode.None, IsItemClickEnabled = true };
+        var fly = new Flyout { Content = new StackPanel { Spacing = 8, Width = 320, Children = { mine, Caption(W("zonesNote")), box, list } } };
+        void Fill()
         {
-            var rows = new List<TextBlock>();
-            foreach (var part in Arr(Cmd(new { cmd = "timeZones", query })?["sections"]))
+            var v = Cmd(new { cmd = "timeZones", query = box.Text });
+            (mine.Content, mine.IsChecked) = (Text(v, "also"), On(v, "showsLocal"));
+            list.Items.Clear();
+            foreach (var part in Arr(v?["sections"]))
             {
-                if ((string?)part?["title"] is { } title) rows.Add(Caption(title));
+                if ((string?)part?["title"] is { } title) list.Items.Add(Caption(title));
                 foreach (var z in Arr(part?["rows"]))
-                    rows.Add(new TextBlock { Text = (On(z, "on") ? "\u2713  " : "     ") + Text(z, "title"), Tag = Text(z, "id") });
+                    list.Items.Add(new TextBlock { Text = (On(z, "on") ? "\u2713  " : "     ") + Text(z, "title"), Tag = Text(z, "id") });
             }
-            return rows;
         }
-        zone.GotFocus += (_, _) => { zone.ItemsSource = Zones(zone.Text); zone.IsSuggestionListOpen = true; };
-        zone.TextChanged += (s, a) => { if (a.Reason == AutoSuggestionBoxTextChangeReason.UserInput) s.ItemsSource = Zones(s.Text); };
-        zone.QuerySubmitted += (s, a) =>
+        box.TextChanged += (_, _) => Fill();
+        list.ItemClick += (_, e) =>
         {
-            if (a.ChosenSuggestion is not TextBlock { Tag: string id }) return;
-            SetPref(Text(r, "key"), id);
-            s.Text = "";
-            s.PlaceholderText = Text(now(), "text");
+            if (e.ClickedItem is not TextBlock { Tag: string id }) return;
+            fly.Hide();
+            Run(id);
         };
-        return zone;
+        fly.Opening += (_, _) => { box.Text = ""; Fill(); };
+        return fly;
     }
 
     private ContentDialog? prefsDialog;
@@ -107,10 +111,13 @@ public sealed partial class MainWindow
     {
         var ui = Here(new { fn = "settingsUi" })!;
         var panel = new StackPanel { Spacing = 14, MinWidth = 420 };
-        var controls = new Dictionary<string, Control>();
-        JsonNode? Row(string key) => Arr(Here(new { fn = "settingsUi" })?["sections"]).SelectMany(s => Arr(s?["rows"])).FirstOrDefault(r => Text(r, "key") == key);
-        // One setting may decide which others apply.
-        void Enable() { foreach (var (key, c) in controls) c.IsEnabled = (bool?)Row(key)?["enabled"] != false; }
+        // The rows as they are now: one setting may decide which others apply, and another window or an agent may change them.
+        var shows = new Dictionary<string, Action<JsonNode>>();
+        void Refresh()
+        {
+            foreach (var r in Arr(Here(new { fn = "settingsUi" })?["sections"]).SelectMany(s => Arr(s?["rows"])))
+                if (shows.TryGetValue(Text(r, "key"), out var show)) show(r!);
+        }
         var tops = new List<(string Id, FrameworkElement At)>();
         foreach (var s in Arr(ui["sections"]))
         {
@@ -131,8 +138,8 @@ public sealed partial class MainWindow
                 panel.Children.Add(head);
                 foreach (var r in Arr(s?["rows"]))
                 {
-                    var c = SettingRow(r!, () => Row(Text(r, "key")), Enable);
-                    controls[Text(r, "key")] = c;
+                    var (c, show) = SettingRow(r!);
+                    shows[Text(r, "key")] = show;
                     panel.Children.Add(c);
                 }
                 if (Text(s, "footer") is { Length: > 0 } footer) panel.Children.Add(Caption(footer));
@@ -140,7 +147,8 @@ public sealed partial class MainWindow
             }
             tops.Add((id, (FrameworkElement)panel.Children[at]));
         }
-        Enable();
+        Refresh();
+        Follow(panel, "prefs", Refresh);
 
         var scroll = new ScrollViewer { Content = panel, MaxHeight = 560, Padding = new Thickness(0, 0, 16, 0) };
         // The section at the top is the one Settings opens on next time.
@@ -151,7 +159,7 @@ public sealed partial class MainWindow
         {
             if (e.IsIntermediate) return;
             var top = tops.LastOrDefault(t => t.At.TransformToVisual(scroll).TransformPoint(default).Y < 24).Id ?? section;
-            if (top != section) SetPref("settings.section", section = top);
+            if (top != section) Call(new { fn = "windowRun", id = "settings:" + (section = top) });
         };
 
         var dlg = new ContentDialog
@@ -166,9 +174,9 @@ public sealed partial class MainWindow
         if (result == ContentDialogResult.Secondary && await Confirmed(ui["reset"])) Here(new { fn = "reset" });
     }
 
-    /// <summary>One of the core's rows bound to its key: the label with the help under it, as Windows' Settings reads.
-    /// <paramref name="now"/> reads the row again; <paramref name="refill"/> runs after a choice others go by.</summary>
-    private Control SettingRow(JsonNode r, Func<JsonNode?> now, Action refill)
+    /// <summary>One of the core's rows bound to its key, and what shows the row's value: the label with the help under it, as
+    /// Windows' Settings reads.</summary>
+    private (Control, Action<JsonNode>) SettingRow(JsonNode r)
     {
         var (key, name) = (Text(r, "key"), Text(r, "label"));
         var label = new StackPanel { Children = { new TextBlock { Text = name } } };
@@ -178,37 +186,41 @@ public sealed partial class MainWindow
             help.MaxWidth = 480;
             label.Children.Add(help);
         }
+        // (A value put in isn't the person's choice.)
+        var showing = false;
+        void Set(JsonNode? value) { if (!showing) SetPref(key, value); }
+        Control control;
+        Action<JsonNode> put;
         switch (Text(r, "kind"))
         {
             case "toggle":
-                var t = new ToggleSwitch { Header = label, IsOn = On(r, "value") };
-                AutomationNameOf(t, name);
-                t.Toggled += (_, _) => SetPref(key, t.IsOn);
-                return t;
+                var t = new ToggleSwitch { Header = label };
+                t.Toggled += (_, _) => Set(t.IsOn);
+                (control, put) = (t, now => t.IsOn = On(now, "value"));
+                break;
             case "choice":
                 var choices = Arr(r["choices"]);
-                var c = new ComboBox
-                {
-                    Header = label, HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = choices.Select(x => (string?)x![1]).ToList(),
-                    SelectedIndex = Math.Max(0, choices.ToList().FindIndex(x => (string?)x![0] == Text(r, "value"))),
-                };
-                AutomationNameOf(c, name);
-                c.SelectionChanged += (_, _) =>
-                {
-                    if (c.SelectedIndex < 0) return;
-                    SetPref(key, (string?)choices[c.SelectedIndex]![0]);
-                    if (On(r, "refills")) refill();
-                };
-                return c;
+                var c = new ComboBox { Header = label, HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = choices.Select(x => (string?)x![1]).ToList() };
+                c.SelectionChanged += (_, _) => { if (c.SelectedIndex >= 0) Set((string?)choices[c.SelectedIndex]![0]); };
+                (control, put) = (c, now => c.SelectedIndex = Math.Max(0, choices.ToList().FindIndex(x => (string?)x![0] == Text(now, "value"))));
+                break;
             case "stepper":
-                // "Right Margin: 6 bars": the core has the title of each value.
-                var min = (double)r["min"]!;
-                NumberBox n = null!;
-                n = Number(name, (double)r["value"]!, min, (double)r["max"]!, 1, v => { n.Header = (string?)Arr(r["texts"]).ElementAtOrDefault((int)(v - min)); SetPref(key, v); });
-                n.Header = Text(r, "text");
-                return n;
+                // "Right Margin: 6 bars".
+                var n = Number(name, (double)r["value"]!, (double)r["min"]!, (double)r["max"]!, 1, v => Set(v));
+                (control, put) = (n, now => (n.Header, n.Value) = (Text(now, "text"), (double)now["value"]!));
+                break;
             default:
-                return ZoneBox(r, now);
+                var zone = new DropDownButton { Flyout = ZoneFlyout() };
+                (control, put) = (new ContentControl { Content = new StackPanel { Spacing = 4, Children = { label, zone } }, IsTabStop = false }, now => zone.Content = Text(now, "text"));
+                break;
         }
+        AutomationNameOf(control, name);
+        return (control, now =>
+        {
+            showing = true;
+            put(now);
+            showing = false;
+            control.IsEnabled = (bool?)now["enabled"] != false;
+        });
     }
 }

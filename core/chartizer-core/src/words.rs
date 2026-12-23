@@ -507,7 +507,7 @@ pub fn counted(key: &str, n: impl std::fmt::Display, m: impl std::fmt::Display) 
 
 /// The notice after an agent's change, shown with Undo: its text, and for how many seconds.
 pub fn agent_note(command: &str) -> Value {
-    json!({"text": named("changedByAgent", &command.replace('_', " ")), "seconds": 6})
+    json!({"text": named("changedByAgent", &command.replace('_', " ")), "seconds": 6, "undo": true})
 }
 
 /// Every text with the platform's keys in place, and those of the Data Sources and Sync pages, for the apps,

@@ -27,12 +27,12 @@ struct DelayBadge: View {
 
 /// A chart's source label, bottom left of it, always shown (pages.rs `chartSource`): "Yahoo · pre-market", "E*TRADE · after
 /// hours · Yahoo history". A crypto symbol's or an index name's is a menu to pick the source, with a perpetual's funding and
-/// open interest.
+/// open interest. On the active chart, the broker to sign in to again goes before it.
 struct SourceLabel: View {
     @Environment(Store.self) private var store
     let chart: CoreChart
 
-    /// "label" (null for a formula or a portfolio), "line", "menu".
+    /// "label" (null for a formula or a portfolio), "line", "menu", "warning".
     @MainActor static func text(_ chart: CoreChart) -> [String: Any] {
         _ = chart.drawn
         return RustCore.answer("chartSource", ["chart": chart.number])
@@ -40,21 +40,24 @@ struct SourceLabel: View {
 
     var body: some View {
         let r = Self.text(chart), text = r.text("label")
-        if r.on("menu") { SourceMenu(symbol: chart.symbol, text: text, line: r["line"] as? String) }
-        else if !text.isEmpty { Text(text).lineLimit(1).truncationMode(.middle) }
+        HStack(spacing: 6) {
+            BrokerWarning(text: r["warning"] as? String)
+            if r.on("menu") { SourceMenu(chart: chart, text: text, line: r["line"] as? String) }
+            else if !text.isEmpty { Text(text).lineLimit(1).truncationMode(.middle) }
+        }
     }
 }
 
 private struct SourceMenu: View {
     @Environment(Store.self) private var store
-    let symbol: String, text: String, line: String?
+    let chart: CoreChart, text: String, line: String?
     /// The markets come from the exchanges (the first time over the network).
     @StateVar private var items: [[String: Any]] = []
 
     var body: some View {
         Menu {
             CoreMenuItems(items: items) { id in
-                store.here("feedPick", ["symbol": symbol, "id": id])
+                store.here("feedPick", ["chart": chart.number, "id": id])
             }
         } label: {
             #if os(iOS)
@@ -76,8 +79,8 @@ private struct SourceMenu: View {
         .fixedSize()
         #endif
         .help(W("feedAbout"))
-        .task(id: [symbol] + ["prefs", "watchlists"].map { String(Core.shared.turn($0)) }) {
-            items = await RustCore.later("feedMenu", ["symbol": symbol]).list("items")
+        .task(id: [chart.symbol] + ["prefs", "watchlists"].map { String(Core.shared.turn($0)) }) {
+            items = await RustCore.later("feedMenu", ["chart": chart.number]).list("items")
         }
     }
 }
@@ -91,7 +94,7 @@ struct ChartSourcePill: View {
         let failed = store.chartAnswer(["cmd": "failedLoad"]).text("text")
         if label || !failed.isEmpty {
             HStack(spacing: 6) {
-                if label { BrokerWarning(); SourceLabel(chart: store.chart).foregroundStyle(.secondary) }
+                if label { SourceLabel(chart: store.chart).foregroundStyle(.secondary) }
                 if !failed.isEmpty { Text(failed).foregroundStyle(.red).lineLimit(1) }
             }
             .sourceCapsule().accessibilityIdentifier("sourceLabel")

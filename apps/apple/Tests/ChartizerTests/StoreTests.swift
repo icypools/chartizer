@@ -36,11 +36,12 @@ import XCTest
     }
 
     func testSettingsAreTheCores() {
-        XCTAssertEqual(Core.shared.pref("draw.railCollapsed") as? Bool, false)
+        let store = Core.shared.front
+        XCTAssertFalse(store.drawState.on("folded"))
         Core.shared.setPrefs(["draw.railCollapsed": true])
-        XCTAssertEqual(Core.shared.pref("draw.railCollapsed") as? Bool, true)
+        XCTAssertTrue(store.drawState.on("folded"))
         Core.shared.setPrefs(["draw.railCollapsed": NSNull()])
-        XCTAssertEqual(Core.shared.pref("draw.railCollapsed") as? Bool, false)
+        XCTAssertFalse(store.drawState.on("folded"))
     }
 
     /// A secret the core hands over is kept (a test copy's file, never the Keychain) and given back at the next launch.

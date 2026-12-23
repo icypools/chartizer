@@ -6,25 +6,26 @@
 //! A secret to write comes with the next `wait` ({"secrets": [{"account","secret": string | null}]}, null deletes the item;
 //! watch.rs), and what the store refused goes back with `secretFailed`. The order and on / off are among the preferences.
 //!
-//! - `brokerStores` → `{"service","accounts": [name…]}`: the secure-store items to read at start.
-//! - `brokerLoad` {"stored": {account: secret}, "fakeEnded"?} → list. `fakeEnded` (a debug hook): a broker id, with
+//! - `brokerStores` → `{"service","accounts": [name…]}`: the secure-store items to read at start (none with generated data).
+//! - `brokerLoad` {"stored": {account: secret}} → list. CHARTIZER_FAKE_ENDED (a debug hook): a broker id, with
 //!   ":dismissed" for the closed prompt, that gets a dummy sign-in the broker ended (never saved).
 //! - `brokerList` → `{"sources": [row…],"issuesUrl"}` (broker/mod.rs `sources_json`): a row has its `name`, `status`
-//!   {"label","tone" ("good" | "bad" | "plain")}, its form's `fields`, what shows (`switchable`, `canUp`, `canDown`,
-//!   `available`), and `step`, where connecting it stands; `opens`: with something to say, it unfolds.
+//!   {"label","tone" ("good" | "bad" | "plain")}, its form's `fields` (`placeholder`: what a field left empty stands for),
+//!   what shows (`switchable`, `switchTip`, `canUp`, `canDown`, `available`), and `step`, where connecting it stands.
 //! - `brokerStep` {"broker"} → a row's step: {"message","busy" (its buttons wait),"code": the label of the field for what
-//!   the broker's page gives back | null,"buttons": [{"id","label","look": "main" | "danger" | null}]}. The page
+//!   the broker's page gives back | null,"buttons": [{"id","label","look": "main" | "danger" | null,"folded": it shows
+//!   while the row is folded too}],"opens": there is something to read or fill in, the row unfolds}. The page
 //!   "broker/<id>" reads otherwise when it moved on, "sources" when the list did (what was typed in a form is used then).
 //! - `brokerDo` {"broker","act": a button's id, or "finish" with what the page gave back,"values"?: the form as it was filled
-//!   in (a field left alone may be missing),"code"?}, off the UI thread (it may wait for the network). The answer is what
+//!   in (a field left alone may be missing or empty),"code"?}, off the UI thread (it may wait for the network). The answer is what
 //!   only the app can do: `open` a page in the system browser ("noPage" when it couldn't), or the `form` in Settings →
 //!   Data Sources; `failed` and the `message` are in the step too.
 //! - `brokerSetEnabled` {"broker","enabled"}, `brokerMove` {"broker","delta"}, `brokerResetOrder` → list. Switching on a
 //!   broker that isn't connected is refused (`problem`); Reset: the shipped order, every broker off.
-//! - `brokerPrompt` → `{"prompt": null | {"broker","text","busy","button" | null,"code" | null},"warning": string | null}`:
-//!   the one "Reconnect <broker>" bar to show now (its button is "reconnect"; the code field takes its place);
-//!   `warning` ("E*TRADE not connected") once it was closed, for the chart's source label. `brokerDismissPrompt`
-//!   {"broker"}: closed until the broker ends a later sign-in.
+//! - `brokerPrompt` → {"prompt": null | {"broker","text","busy","button" | null,"code" | null}}: the one "Reconnect
+//!   <broker>" bar to show now (its button is "reconnect"; the code field takes its place). `brokerDismissPrompt`
+//!   {"broker"}: closed until the broker ends a later sign-in; the chart's source label warns meanwhile (pages.rs
+//!   `chartSource`).
 
 use chartizer_core::lock;
 use chartizer_data::broker::{self, reconnect, BrokerId, Creds};
@@ -59,10 +60,8 @@ const SHOWN: Duration = Duration::from_secs(15 * 60);
 
 fn say(b: BrokerId, text: &str, busy: bool) {
     lock(&STEPS).insert(b.id(), Step { text: text.into(), busy, at: Instant::now() });
-    crate::windows::tell(|n| {
-        n.pages.insert(format!("broker/{}", b.id()));
-        n.brokers = true;
-    });
+    crate::windows::tell_page(format!("broker/{}", b.id()));
+    crate::windows::tell(|n| n.brokers = true);
 }
 
 /// (text, busy) of a broker's step.
@@ -77,9 +76,8 @@ fn list(v: &Value) -> Value {
     let mut l = broker::sources_json(mobile(v));
     for r in l["sources"].as_array_mut().into_iter().flatten() {
         let (text, busy) = said(r["id"].as_str().unwrap_or(""));
-        let step = json!({"message": text, "busy": busy, "code": r["code"].take(), "buttons": r["buttons"].take()});
-        r["opens"] = json!(!text.is_empty() || !step["code"].is_null());
-        r["step"] = step;
+        let opens = !text.is_empty() || !r["code"].is_null();
+        r["step"] = json!({"message": text, "busy": busy, "code": r["code"].take(), "buttons": r["buttons"].take(), "opens": opens});
     }
     l
 }
@@ -90,7 +88,7 @@ fn step(v: &Value) -> Value {
 
 /// The Data Sources page reads otherwise.
 pub(crate) fn tell_page() {
-    crate::windows::tell(|n| _ = n.pages.insert("sources".into()));
+    crate::windows::tell_page("sources".into());
 }
 
 /// The order and switches among the preferences.
@@ -123,7 +121,12 @@ pub(crate) fn prompt(v: &Value) -> Value {
             p["text"] = json!(text);
         }
     }
-    json!({"prompt": p, "warning": broker::disconnected_warning(mobile(v))})
+    json!({"prompt": p})
+}
+
+/// "E*TRADE not connected", once its prompt was closed.
+pub(crate) fn warning() -> Option<String> {
+    broker::disconnected_warning(mobile(&Value::Null))
 }
 
 /// The credentials the core changed.
@@ -144,7 +147,7 @@ pub(crate) fn refuse(account: &str, reason: Option<&str>) {
         Some(why) => _ = r.insert(account.into(), format!("{}: {why}", word("saveFailed"))),
         None => _ = r.remove(account),
     }
-    crate::windows::tell(|n| _ = n.pages.insert(account.strip_prefix(ACCOUNT).map_or("sources".into(), |b| format!("broker/{b}"))));
+    crate::windows::tell_page(account.strip_prefix(ACCOUNT).map_or("sources".into(), |b| format!("broker/{b}")));
 }
 
 fn word(key: &str) -> String {
@@ -160,7 +163,9 @@ fn act(v: &Value, b: BrokerId) -> Value {
     let mut values = v["values"].as_object().cloned().unwrap_or_default();
     // A field left alone holds what it shows.
     for f in b.fields().iter().filter(|f| !f.placeholder.is_empty()) {
-        values.entry(f.key).or_insert_with(|| json!(f.placeholder));
+        if values.get(f.key).and_then(Value::as_str).is_none_or(|t| t.trim().is_empty()) {
+            values.insert(f.key.into(), json!(f.placeholder));
+        }
     }
     let values = &values;
     refuse(&store_account(b), None);
@@ -219,7 +224,8 @@ fn load(v: &Value) -> Value {
         broker::set_credential(b, c);
     }
     chartizer_data::fred::set_key(stored(crate::fred_call::STORE_ACCOUNT));
-    if let Some((id, rest)) = v["fakeEnded"].as_str().map(|s| s.split_once(':').unwrap_or((s, ""))) {
+    let fake = std::env::var("CHARTIZER_FAKE_ENDED").unwrap_or_default();
+    if let Some((id, rest)) = Some(fake.split_once(':').unwrap_or((&fake, ""))) {
         if let Some(b) = BrokerId::from_id(id) {
             let mut c = b.fields().iter().fold(Creds::default(), |c, f| c.with(f.key, "dummy"));
             for k in ["token", "tokenSecret", "refreshToken"] {
@@ -245,7 +251,7 @@ pub fn call(v: &Value) -> Value {
         "brokerStores" => {
             let mut a: Vec<String> = BrokerId::ALL.iter().map(|b| store_account(*b)).collect();
             a.extend([OLD_TRADIER.to_string(), crate::fred_call::STORE_ACCOUNT.to_string()]);
-            json!({"service": STORE_SERVICE, "accounts": a})
+            json!({"service": STORE_SERVICE, "accounts": if crate::demo() { vec![] } else { a }})
         }
         "brokerLoad" => {
             let r = load(v);

@@ -4,34 +4,27 @@ import SwiftUI
 /// native window or panel comes with its news and is done here.
 @MainActor enum AppCommands {
     static func run(_ ask: [String: Any]) {
-        let s = Core.shared.known(ask.text("window")) ?? Core.shared.front, args = ask.object("args")
+        let s = Core.shared.known(ask.text("window")) ?? Core.shared.front, page = ask.text("page")
         var done: [String: Any] = ["id": ask["id"] ?? NSNull()]
-        switch ask.text("command") {
+        let settings = NSApp.windows.first { $0.identifier?.rawValue == "chartizer.settings" }
+        switch ask.text("do") {
         case "screenshot":
-            if let png = windowPNG() { done["result"] = ["image_png_base64": png.base64EncodedString()] } else { done["error"] = W("noWindowToCapture") }
-        case "open_settings":
-            let win = NSApp.windows.first { $0.identifier?.rawValue == "chartizer.settings" }
-            if args.on("close") { win?.performClose(nil) }
-            else if let win, win.isVisible { win.makeKeyAndOrderFront(nil) }
-            else { Core.shared.openSettings() }
-        case "open_panel":
-            switch args.text("panel") {
-            case "search": s.search(args.text("query"))
-            case "settings": Core.shared.openSettings()
-            case let p: s.openPanel(p, ["name": args.text("query")])
-            }
-        default:
-            if ask.on("open") { s.openPanel(ask.text("panel"), ["builder": true]) }
+            if let png = windowPNG(s) { done["result"] = ["image_png_base64": png.base64EncodedString()] } else { done["error"] = W("noWindowToCapture") }
+        case "close":
+            if page.isEmpty { s.closePanels() }
+            settings?.performClose(nil)
+        case _ where page == "settings" && settings?.isVisible == true: settings?.makeKeyAndOrderFront(nil)
+        default: s.open(page, ask)
         }
         RustCore.answer("controlDone", done)
     }
 }
 
-/// PNG of the main window's content.
-@MainActor func windowPNG() -> Data? {
+/// PNG of a window's content.
+@MainActor func windowPNG(_ s: Store) -> Data? {
     // The live chart's window; a panel can be wider than it.
     let shown = NSApp.windows.filter { ($0.isVisible || $0.level.rawValue < 0) && $0.contentView != nil && $0.sheetParent == nil }
-    guard let main = WindowTracker.nsWindow(Core.shared.front.id) ?? shown.max(by: { $0.frame.width < $1.frame.width }) else { return nil }
+    guard let main = WindowTracker.nsWindow(s.id) ?? shown.max(by: { $0.frame.width < $1.frame.width }) else { return nil }
     // An open panel (Financials, Options, curve) is what's on screen: capture it instead.
     // Otherwise the window's layer tree, which also holds the chart's canvas (cacheDisplay leaves it blank).
     // A sheet attached to the window, else another window of the app in front of it (the portfolio panel).

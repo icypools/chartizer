@@ -14,7 +14,7 @@ struct DataSourcesSettings: View {
     }
 
     var body: some View {
-        let _ = Core.shared.turn("sources")
+        let _ = (Core.shared.turn("sources"), Core.shared.turn("prefs"))
         let list = RustCore.answer("brokerList")
         let all = sections(list)
         ForEach(Array(all.enumerated()), id: \.element.heading) { i, s in
@@ -28,7 +28,7 @@ struct DataSourcesSettings: View {
                     Text(s.heading)
                     Spacer()
                     if i == 0 {
-                        Button(W("resetOrder")) { sources("brokerResetOrder") }
+                        Button(W("resetOrder")) { RustCore.answer("brokerResetOrder") }
                             .buttonStyle(.borderless).font(.caption).textCase(nil)
                     }
                 }
@@ -37,12 +37,6 @@ struct DataSourcesSettings: View {
             }
         }
     }
-}
-
-/// A change of the sources, shown at once.
-@MainActor private func sources(_ fn: String, _ args: [String: Any] = [:]) {
-    RustCore.answer(fn, args)
-    Core.shared.turned("sources")
 }
 
 private struct BrokerRow: View {
@@ -63,9 +57,9 @@ private struct BrokerRow: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
                 // Off and disabled until the broker is connected (the gear's Connect or Sign in switches it on).
-                Toggle("", isOn: Binding(get: { row.on("enabled") }, set: { sources("brokerSetEnabled", ["broker": row.id, "enabled": $0]) })).labelsHidden()
+                Toggle("", isOn: Binding(get: { row.on("enabled") }, set: { RustCore.answer("brokerSetEnabled", ["broker": row.id, "enabled": $0]) })).labelsHidden()
                     .disabled(!row.on("switchable"))
-                    .tip(words(row.on("switchable") ? "use" : "connectFirst"))
+                    .tip(row.text("switchTip"))
                 VStack(alignment: .leading, spacing: 1) {
                     Text(row.text("name")).fontWeight(.medium)
                     Text(status.text("label")).font(.caption)
@@ -93,8 +87,7 @@ private struct BrokerRow: View {
             .buttonStyle(.borderless)
             VStack(alignment: .leading, spacing: 6) {
                 if expanded { setup }
-                // Folded, only Reconnect shows: the broker ended the sign-in, the keys are saved.
-                ForEach(step.list("buttons").filter { expanded || $0.id == "reconnect" }, id: \.id) { b in
+                ForEach(step.list("buttons").filter { expanded || $0.on("folded") }, id: \.id) { b in
                     Button(b.label, role: b.text("look") == "danger" ? .destructive : nil) {
                         brokerDo(b.id, row.id, openURL, ["values": values]) { expanded = true }
                     }
@@ -112,7 +105,7 @@ private struct BrokerRow: View {
     }
 
     private func arrow(_ icon: String, _ word: String, _ delta: Int, _ enabled: Bool) -> some View {
-        Button { sources("brokerMove", ["broker": row.id, "delta": delta]) } label: { Image(systemName: icon) }
+        Button { RustCore.answer("brokerMove", ["broker": row.id, "delta": delta]) } label: { Image(systemName: icon) }
             .disabled(!enabled).tip(W(word)).accessibilityLabel(W(word))
     }
 

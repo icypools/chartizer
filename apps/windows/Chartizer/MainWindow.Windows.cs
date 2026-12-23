@@ -66,8 +66,8 @@ public sealed partial class MainWindow
     private static RectInt32? Place(JsonNode? frame) =>
         frame is JsonArray { Count: 4 } f ? new RectInt32((int)(double)f[0]!, (int)(double)f[1]!, (int)(double)f[2]!, (int)(double)f[3]!) : null;
 
-    /// <summary>The window where it was last time; else, and when no screen shows that place, 1440 × 900 at 100 % (AppWindow
-    /// takes pixels, so scaled by the display's scaling) centred on the screen.</summary>
+    /// <summary>The window where it was last time; else, and when no screen shows that place, as large as the core says (in
+    /// points: AppWindow takes pixels) in the middle of the screen.</summary>
     private void PlaceWindow()
     {
         if (Place(view["frame"]) is { Width: >= 600, Height: >= 400 } r)
@@ -81,7 +81,8 @@ public sealed partial class MainWindow
         }
         var scale = Math.Max(1.0, GetDpiForWindow(WindowHandle) / 96.0);
         var area = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary).WorkArea;
-        var (w, h) = ((int)Math.Min(1440 * scale, area.Width * 0.92), (int)Math.Min(900 * scale, area.Height * 0.92));
+        var size = Call(new { fn = "windowSize", width = area.Width / scale, height = area.Height / scale });
+        var (w, h) = ((int)((double)size!["width"]! * scale), (int)((double)size["height"]! * scale));
         AppWindow.MoveAndResize(new RectInt32(area.X + (area.Width - w) / 2, area.Y + (area.Height - h) / 2, w, h));
     }
 
@@ -117,14 +118,13 @@ public sealed partial class MainWindow
             // (Closed by the core's word: it knows.)
             if (!closed) Here(new { fn = "windowClose" });
             closed = true;
-            if (OpenWindows.Count == 0) Application.Current.Exit();
+            if (OpenWindows.Count > 0) return;
+            Call(new { fn = "flush" });
+            Application.Current.Exit();
         };
     }
 
     private bool closed;
-
-    /// <summary>A new window, or a tab beside this one, with a copy of the active chart.</summary>
-    private void OpenNew(bool tab, string? symbol = null) => Call(new { fn = "windowOpen", from = windowId, tab, symbol });
 
     /// <summary>The app was started again: the window last in front comes forward (App.xaml.cs).</summary>
     internal static void ComeForward() => UiQueue.TryEnqueue(() => Front?.BringForward());
@@ -153,7 +153,7 @@ public sealed partial class MainWindow
         Root.RowDefinitions.Insert(1, new RowDefinition { Height = GridLength.Auto });
         foreach (var c in Root.Children.OfType<FrameworkElement>())
             if (Grid.GetRow(c) is >= 1 and var r) Grid.SetRow(c, r + 1);
-        tabStrip.AddTabButtonClick += (_, _) => OpenNew(tab: true);
+        tabStrip.AddTabButtonClick += (_, _) => Run("newTab");
         tabStrip.TabCloseRequested += (_, e) => (e.Tab.Tag as MainWindow)?.Close();
         tabStrip.SelectionChanged += (_, _) =>
         {

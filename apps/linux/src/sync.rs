@@ -36,14 +36,15 @@ pub fn page(ui: &Rc<Ui>) -> adw::PreferencesPage {
             folder.set_subtitle(text(s, "folderText"));
             folder.set_tooltip_text(s["folderTip"].as_str());
             now.set_sensitive(s["canSync"] == true);
-            if on.is_active() != (s["enabled"] == true) {
-                on.set_active(s["enabled"] == true);
-            }
+            // Where and how it stands, while it is on.
+            let enabled = s["enabled"] == true;
+            [&folder, &line].iter().for_each(|r| r.set_visible(enabled));
+            on.set_active(enabled);
         })
     };
     show(&s);
     let again = show.clone();
-    crate::app::follow(&line, "sync", move || again(&status()));
+    crate::app::follow(&group, "sync", move || again(&status()));
     // What a change answers: the status, and maybe a folder to pick first.
     let took: Rc<dyn Fn(Value)> = {
         let ui = ui.clone();

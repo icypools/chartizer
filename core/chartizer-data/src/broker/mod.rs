@@ -313,7 +313,6 @@ impl BrokerId {
     pub fn texts(self) -> Value {
         let t = self.title();
         json!({
-            "use": format!("Use {t}"), "connectFirst": format!("Connect {t} to switch it on"),
             "helpTip": format!("How to get {t} API access"), "helpLabel": format!("{t} setup help"), "helpTitle": format!("Connect {t}"),
             "devPage": format!("Open {t}'s Developer Page"), "setUp": format!("Set up {t}"), "hideSetUp": format!("Hide {t} setup"),
             "serves": format!("Serves: {}", self.capabilities().iter().map(|c| c.title()).collect::<Vec<_>>().join(", ")),
@@ -1757,9 +1756,10 @@ pub fn sources_json(mobile: bool) -> Value {
     })
 }
 
-/// The buttons of a broker's setup: [{"id": brokerDo's "act","label","look": "main" | "danger" | null}].
+/// The buttons of a broker's setup: [{"id": brokerDo's "act","label","look": "main" | "danger" | null,"folded": it shows
+/// while the setup is folded too}].
 fn buttons(b: BrokerId, st: &Status) -> Value {
-    let it = |id: &str, label: String, look: Option<&str>| json!({"id": id, "label": label, "look": look});
+    let it = |id: &str, label: String, look: Option<&str>| json!({"id": id, "label": label, "look": look, "folded": id == "reconnect"});
     let mut out = vec![];
     // Connected before, the broker ended the sign-in: with the keys already saved, no form to fill.
     if SignIn::of(st) == SignIn::NeedsReconnect {
@@ -1797,6 +1797,7 @@ fn row(b: BrokerId, st: &Status, now: f64, position: Option<usize>, enabled: boo
         "texts": b.texts(),
         "enabled": enabled,
         "switchable": switchable,
+        "switchTip": if switchable { format!("Use {}", b.title()) } else { format!("Connect {} to switch it on", b.title()) },
         "available": available,
         "testedLive": b.tested_live(),
     })

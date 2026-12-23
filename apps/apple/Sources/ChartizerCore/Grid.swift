@@ -12,13 +12,13 @@ private func rect(_ v: Any?) -> CGRect {
 
 /// The charts of one window, with draggable dividers.
 struct ChartGridView: View {
+    @Environment(\.drawingTools) private var tools
     @Environment(Store.self) private var store
 
     var body: some View {
         GeometryReader { geo in
             let _ = store.touched
-            let size: [String: Any] = ["w": geo.size.width, "h": geo.size.height, "gap": 1]
-            let at = store.here("windowFrames", size), frames = (at["frames"] as? [Any] ?? []).map(rect)
+            let at = store.here("windowFrames", ["w": geo.size.width, "h": geo.size.height, "tools": tools(in: geo)]), frames = (at["frames"] as? [Any] ?? []).map(rect)
             // The charts with a timeframe of their own (window.rs `marks`).
             let marks = store.charts.count > 1 ? store.reads("marks") as? [Any] ?? [] : []
             ZStack(alignment: .topLeading) {
@@ -27,22 +27,29 @@ struct ChartGridView: View {
                         .frame(width: c.1.width, height: c.1.height).offset(x: c.1.minX, y: c.1.minY)
                 }
                 ForEach(Array(at.list("dividers").enumerated()), id: \.offset) { _, d in
-                    GridDivider(vertical: d.on("vertical"), size: size).frame(width: rect(d["frame"]).width, height: rect(d["frame"]).height)
+                    GridDivider(vertical: d.on("vertical")).frame(width: rect(d["frame"]).width, height: rect(d["frame"]).height)
                         .offset(x: rect(d["frame"]).minX, y: rect(d["frame"]).minY)
                 }
             }
             .coordinateSpace(.named("grid"))
         }
     }
+
+    /// The box of the drawing tools that float over the charts, for the core to keep the legends clear of.
+    private func tools(in geo: GeometryProxy) -> Any {
+        guard tools != .zero else { return NSNull() }
+        let r = tools.offsetBy(dx: -geo.frame(in: .global).minX, dy: -geo.frame(in: .global).minY)
+        return ["x": r.minX, "y": r.minY, "w": r.width, "h": r.height]
+    }
 }
 
 /// The line between two charts of a grid: dragged to resize them, double-clicked (or tapped twice) to make them even.
 private struct GridDivider: View {
     @Environment(Store.self) private var store
-    let vertical: Bool, size: [String: Any]
+    let vertical: Bool
     @StateVar private var pressed = false
 
-    private func pointer(_ phase: String, _ p: CGPoint) { store.pointer(phase, size.merging(["x": p.x, "y": p.y, "touch": !Platform.isMac]) { a, _ in a }) }
+    private func pointer(_ phase: String, _ p: CGPoint) { store.pointer(phase, ["x": p.x, "y": p.y, "touch": !Platform.isMac]) }
 
     var body: some View {
         Rectangle().fill(Color.secondary.opacity(0.3))
@@ -64,24 +71,25 @@ private struct GridDivider: View {
 
 /// One chart of the grid. The active one has the top bar, the watchlist and the drawing tools.
 struct GridCellView: View {
-    @Environment(\.legendClearance) private var legendClearance
+    @Environment(\.drawingTools) private var tools
     @Environment(Store.self) private var store
-    @StateVar private var cellFrame: CGRect = .zero
+    @StateVar private var height: CGFloat = 0
     let chart: CoreChart
     let index: Int
     /// The pin of a chart with its own timeframe: its label, tooltip and the way back.
     let mark: [String: Any]?
 
-    /// How far right something at the cell's bottom left (`base` from its side, `bottom` above its bottom edge, `height`
-    /// tall) starts, clear of the drawing tools.
-    private func inset(_ base: CGFloat, bottom: CGFloat, height: CGFloat) -> CGFloat {
-        base + chart.legendInset(tools: legendClearance, x: cellFrame.minX, base: base, top: cellFrame.maxY - bottom - height, height: height)
+    /// How far right something at the cell's bottom left (`base` from its side, `bottom` above its bottom edge, `tall`)
+    /// starts, clear of the drawing tools.
+    private func inset(_ base: CGFloat, bottom: CGFloat, tall: CGFloat) -> CGFloat {
+        _ = tools
+        return chart.legendInset(base, top: height - bottom - tall, height: tall)
     }
 
     var body: some View {
         let multi = store.charts.count > 1, active = store.active == index
         ChartView(chart: chart, index: index, editable: active)
-        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { cellFrame = $0 }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
         .overlay(alignment: .bottomLeading) {
             // Name of the chart in the corner (the active one has the top bar), and a mark on charts with their own
             // timeframe: click or right-click it to go back to the window's shared timeframe.
@@ -104,7 +112,7 @@ struct GridCellView: View {
                 .padding(.horizontal, 7).padding(.vertical, 2).glassCapsule()
                 .padding(6)
                 // It moves right only when it sits beside the drawing tools.
-                .padding(.leading, inset(0, bottom: 0, height: 30))
+                .padding(.leading, inset(0, bottom: 0, tall: 30))
             }
         }
         .overlayPreferenceValue(SourceLabelBottomKey.self, alignment: .bottomLeading) { b in
@@ -125,7 +133,7 @@ struct GridCellView: View {
     private func sourceTag(last: Bool, bottom: CGFloat) -> some View {
         SourceLabel(chart: chart).foregroundStyle(.secondary)
             #if os(macOS)
-            .padding(.leading, inset(10, bottom: bottom, height: 22)).padding(.trailing, last ? 240 : 10).padding(.bottom, bottom)
+            .padding(.leading, inset(10, bottom: bottom, tall: 22)).padding(.trailing, last ? 240 : 10).padding(.bottom, bottom)
             #else
             .padding(.leading, 10).padding(.trailing, last ? 170 : 10).padding(.bottom, bottom)
             #endif
@@ -293,8 +301,6 @@ struct WindowTracker: NSViewRepresentable {
         if let shown = group.first(where: { $0.view.on("tabShown") }) { front(shown.id) }
     }
 
-    /// What the core was last told of each window's tabs.
-    @MainActor private static var told: [String: [String]] = [:]
     /// Tells which windows are tabs of one another, in which order and which is in front (the person drags them in and out).
     @MainActor static func tellTabs() {
         // At launch, not before every window is back: until then the saved groups are what they join by.
@@ -302,10 +308,7 @@ struct WindowTracker: NSViewRepresentable {
         for s in Core.shared.windows {
             guard let w = nsWindow(s.id) else { continue }
             let tabs = (w.tabbedWindows ?? []).compactMap { id(of: $0) }
-            let shown = tabs.count < 2 || w.tabGroup?.selectedWindow === w, now = tabs + [shown ? "shown" : ""]
-            guard told[s.id] != now else { continue }
-            told[s.id] = now
-            s.place(["tabs": tabs, "tabShown": shown])
+            s.place(["tabs": tabs, "tabShown": tabs.count < 2 || w.tabGroup?.selectedWindow === w])
         }
     }
 
@@ -374,7 +377,7 @@ struct WindowTracker: NSViewRepresentable {
                 DispatchQueue.main.asyncAfter(deadline: .now() + (core ? 0 : 0.4)) {
                     guard !WindowTracker.quitting else { return }
                     if !core, let next = Core.shared.closed(store) { WindowTracker.front(next) }
-                    WindowTracker.registry[id] = nil; WindowTracker.told[id] = nil; WindowTracker.closing.remove(id)
+                    WindowTracker.registry[id] = nil; WindowTracker.closing.remove(id)
                     WindowTracker.tellTabs()
                 }
             }
@@ -385,10 +388,10 @@ struct WindowTracker: NSViewRepresentable {
 
 struct NewWindowButton: View {
     var body: some View {
-        Button(W("newWindow")) { open(tab: false) }.keyboardShortcut(Shortcut.key("newWindow"))
-        Button(W("newTab")) { open(tab: true) }.keyboardShortcut(Shortcut.key("newTab"))
+        // (The core tells of the new window, which shows it.)
+        ForEach(["newWindow", "newTab"], id: \.self) { id in
+            Button(W(id)) { Core.shared.front.run(id) }.keyboardShortcut(Shortcut.key(id))
+        }
     }
-    /// (The core tells of the new window, which shows it.)
-    private func open(tab: Bool) { RustCore.answer("windowOpen", ["from": Core.shared.front.id, "tab": tab]) }
 }
 #endif

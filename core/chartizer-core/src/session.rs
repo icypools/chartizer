@@ -869,7 +869,37 @@ impl Session {
             }
             self.recompute();
         }
-        crate::averages_ui::page(&self.averages, |id| self.prefs.is_hidden(&format!("ma:{id}")), self.prefs.averages_default.is_some())
+        let mine = self.prefs.averages_default.as_ref().map(|t| *t == crate::averages_ui::saved_text(&self.averages));
+        crate::averages_ui::page(&self.averages, |id| self.prefs.is_hidden(&format!("ma:{id}")), mine)
+    }
+
+    /// The settings page of what is on the chart by its id: an indicator (study_ui.rs), "ma" or "volume".
+    fn study_page(&mut self, id: &str) -> Value {
+        match id {
+            "ma" => return self.averages_page(None),
+            "volume" if self.volume => {
+                return json!({"id": id, "title": self.series_title(id), "footer": builtin_detail(id), "remove": crate::study_ui::remove(id),
+                    "sections": [{"title": null, "rows": [{"kind": "toggle", "id": "shown", "label": crate::words::w("shown"), "value": !self.prefs.is_hidden(id)}]}]});
+            }
+            _ => {}
+        }
+        let Some(kind) = self.studies.iter().find(|s| s.id == id).map(|s| s.study.kind) else { return json!({"error": "no such indicator"}) };
+        let d = self.studies_json().as_array().and_then(|a| a.iter().find(|d| d["id"] == id).cloned()).unwrap_or_default();
+        let venues = (kind == StudyKind::NetVolume).then(|| self.net_volume_json(Some(id)));
+        let mut p = crate::study_ui::page(&d, self.is_default(id), self.interval, self.chart.tz, venues.as_ref().and_then(|x| x["detail"].as_str()));
+        p["waits"] = json!(venues.is_some_and(|x| x["loaded"] == false));
+        p
+    }
+
+    /// Whether an indicator is as the person's saved default for its kind (None: there is none).
+    fn is_default(&self, id: &str) -> Option<bool> {
+        let r = self.studies.iter().find(|s| s.id == id)?;
+        let plain = |t: &str| serde_json::from_str::<Value>(t).ok().map(|mut v| {
+            v["id"] = Value::Null;
+            v
+        });
+        let saved = plain(self.prefs.indicator_defaults.get(r.study.kind.name())?.as_str()?)?;
+        Some(plain(&crate::ui_state::indicator_template(&r.to_json(), "")).as_ref() == Some(&saved))
     }
 
     /// One command from an app, as JSON `{"cmd": …, …}`; returns the JSON answer (`{"error": …}` when unknown).
@@ -922,31 +952,35 @@ impl Session {
                 self.remove_study(id);
                 self.studies_json()
             }
-            // One indicator's settings page (study_ui.rs), and a row's edit on it ({id, row, value, field?}): the
-            // edit goes through `update_study`; the answer is the page again.
-            "studyPage" | "studyEdit" if id == "ma" => self.averages_page((c == "studyEdit").then_some(v)),
-            "studyPage" | "studyEdit" => {
-                if c == "studyEdit" {
-                    let d = self.studies_json().as_array().and_then(|a| a.iter().find(|d| d["id"] == id).cloned()).unwrap_or_default();
-                    if let Some(now) = self.studies.iter().find(|s| s.id == id) {
-                        let (row, field) = (v["row"].as_str().unwrap_or(""), v["field"].as_str());
-                        let value = crate::study_ui::clamped(&crate::study_ui::page(&d, false, self.interval, self.chart.tz, None), row, field, &v["value"]);
-                        if let Some(e) = value.map(|x| crate::study_ui::edit(row, &x, field, now, self.chart.tz)) {
-                            self.update_study(id, &e);
-                        }
+            // The settings of what is on the chart, {only?: one of them, by its id or its legend line's key} → {"title",
+            // "pages": each as `studyPage` answers it,"empty": what to say with none}.
+            "studyPages" => {
+                let ids: Vec<String> = match v["only"].as_str() {
+                    Some(k) => vec![k.trim_start_matches("st:").into()],
+                    None => ["ma", "volume"].into_iter().filter(|k| self.has_builtin(k)).map(String::from).chain(self.studies.iter().map(|s| s.id.clone())).collect(),
+                };
+                let pages: Vec<Value> = ids.iter().map(|id| self.study_page(id)).filter(|p| p["error"].is_null()).collect();
+                let title = pages.first().filter(|_| v["only"].is_string()).map_or(json!(crate::words::w("chartSettings")), |p| p["title"].clone());
+                json!({"title": title, "pages": pages, "empty": crate::words::w("noIndicators")})
+            }
+            // One of them, and a row's edit on it ({id, row, value, field?}): the edit goes through `update_study`; the
+            // answer is the page again.
+            "studyPage" => self.study_page(id),
+            "studyEdit" if id == "ma" => self.averages_page(Some(v)),
+            "studyEdit" if id == "volume" => {
+                self.set_hidden(id, v["value"] == false);
+                self.study_page(id)
+            }
+            "studyEdit" => {
+                let page = self.study_page(id);
+                if let Some(now) = self.studies.iter().find(|s| s.id == id) {
+                    let (row, field) = (v["row"].as_str().unwrap_or(""), v["field"].as_str());
+                    let value = crate::study_ui::clamped(&page, row, field, &v["value"]);
+                    if let Some(e) = value.map(|x| crate::study_ui::edit(row, &x, field, now, self.chart.tz)) {
+                        self.update_study(id, &e);
                     }
                 }
-                let kind = self.studies.iter().find(|s| s.id == id).map(|s| s.study.kind);
-                let saved = kind.is_some_and(|k| self.study_default(k).is_some());
-                match self.studies_json().as_array().and_then(|a| a.iter().find(|d| d["id"] == id).cloned()) {
-                    Some(d) => {
-                        let venues = kind.filter(|k| *k == StudyKind::NetVolume).map(|_| self.net_volume_json(Some(id)));
-                        let mut p = crate::study_ui::page(&d, saved, self.interval, self.chart.tz, venues.as_ref().and_then(|x| x["detail"].as_str()));
-                        p["waits"] = json!(venues.is_some_and(|x| x["loaded"] == false));
-                        p
-                    }
-                    None => json!({"error": "no such indicator"}),
-                }
+                self.study_page(id)
             }
             "averageAdd" => {
                 crate::averages_ui::add(&mut self.averages, new_id());
@@ -985,6 +1019,7 @@ impl Session {
                 let (r, h) = (self.chart.plot_rect(self.size.0, self.size.1), self.size.1);
                 json!({
                     "plot": [r.x, r.y, r.w, r.h], "axis": crate::chart::AXIS_WIDTH, "timeAxis": self.chart.time_axis_height(),
+                    "volumeTop": r.max_y() - r.h * crate::chart::VOLUME_SHARE,
                     "sourceLabelBottom": self.chart.source_label_bottom(self.size.0, h),
                     "corner": self.zone_corner(),
                 })
@@ -1007,6 +1042,7 @@ impl Session {
                     "hint": self.chart.active_tool.map(|t| t.tap_hint()),
                     "selected": self.chart.selected,
                     "canClear": !self.chart.drawings.is_empty(),
+                    "folded": crate::docs::pref("draw.railCollapsed") == true,
                     "color": self.chart.selected.as_ref().and_then(|s| self.chart.drawings.iter().find(|d| &d.id == s)).map(|d| d.color.clone()),
                 })
             }
@@ -1022,21 +1058,14 @@ impl Session {
                 }
                 json!({"locked": self.locked})
             }
-            // A tool in hand picked again is put down.
+            // A tool in hand picked again is put down, as with no tool named; what is selected no longer is.
             "setTool" => {
                 self.sync_drawings();
                 let had = self.chart.active_tool;
                 self.chart.active_tool = v.get("tool").and_then(Value::as_str).and_then(DrawingTool::from_name).filter(|t| !self.locked && Some(*t) != had);
                 self.chart.pending.clear();
-                self.chart.selected = None;
-                json!({"tool": self.chart.active_tool.map(|t| t.name())})
-            }
-            // Escape: the tool in hand and its points go, and what is selected.
-            "escape" => {
-                self.chart.active_tool = None;
-                self.chart.pending.clear();
                 (self.chart.selected, self.chart.selected_series) = (None, None);
-                json!({})
+                json!({"tool": self.chart.active_tool.map(|t| t.name())})
             }
             // The magnet button.
             "magnet" => {
@@ -1046,10 +1075,12 @@ impl Session {
                 }
                 json!({})
             }
-            // What covers the chart (its legend, the drawing tools), [[x, y, width, height]]: drawing labels keep clear.
+            // What covers the chart: its legend's box or lines ("boxes": [[x, y, width, height]]) and the drawing tools. Drawing
+            // labels keep clear.
             "keepouts" => {
                 let n = |b: &Value, i: usize| b[i].as_f64().unwrap_or(0.0);
-                self.chart.label_keepouts = Some(v["boxes"].as_array().into_iter().flatten().map(|b| crate::chart::Rect { x: n(b, 0), y: n(b, 1), w: n(b, 2), h: n(b, 3) }).collect());
+                let boxes = v["boxes"].as_array().into_iter().flatten().map(|b| crate::chart::Rect { x: n(b, 0), y: n(b, 1), w: n(b, 2), h: n(b, 3) });
+                self.chart.label_keepouts = Some(boxes.chain(crate::chart::Rect::from_json(&v["tools"])).collect());
                 json!({})
             }
             // What the pointer does (pointer.rs), in the chart's coordinates: "pointerDown" {x, y, touch}, "pointerMove"
@@ -1220,12 +1251,10 @@ impl Session {
             "legendLines" => self.legend_lines(v),
             // The chart in words, for a screen reader (read again as the bars or the crosshair change).
             "spoken" => json!({"text": self.spoken()}),
-            // How far in a legend line starts, clear of the drawing tools (legend::inset): {"tools": {x, y, w, h} | null,
-            // "x", "base", "top", "height"} → {"left"}.
+            // How far in a line of `height` at `top` starts: `base`, or clear of the drawing tools (legend::inset).
             "legendInset" => {
                 let n = |v: &Value| v.as_f64().unwrap_or(0.0);
-                let tools = crate::chart::Rect::from_json(&v["tools"]);
-                json!({"left": crate::legend::inset(tools, n(&v["x"]), n(&v["base"]), n(&v["top"]), n(&v["height"]))})
+                json!({"left": crate::legend::inset(crate::chart::Rect::from_json(&v["tools"]), n(&v["base"]), n(&v["top"]), n(&v["height"]))})
             }
             // A picker edit: {interval} or {title}, or a timeframe of the person's own ({count: as typed or a number, unit: one
             // of `units`' suffixes}).
@@ -1245,10 +1274,11 @@ impl Session {
                 }
                 json!({"key": self.chart.selected_series})
             }
-            // What is selected: a drawing's id, or a series by its key and title.
+            // What is selected: a drawing's id, or a series by its key and title, with the item that takes it away.
             "selection" => {
                 let series = self.chart.selected_series.clone();
-                json!({"drawing": self.chart.selected, "series": series, "title": series.map(|k| self.series_title(&k))})
+                let remove = series.as_ref().map(|k| json!({"id": format!("remove:{k}"), "label": crate::words::w("remove")}));
+                json!({"drawing": self.chart.selected, "title": series.as_ref().map(|k| self.series_title(k)), "series": series, "remove": remove})
             }
             // The chart's menu (menus::chart) for a right-click at {x, y}, or without them at the crosshair (the
             // phones' long-press): what's under the point from this session.
@@ -1637,8 +1667,10 @@ impl Session {
                     (None, false, None) => crate::words::w("loading").into(),
                 };
                 json!({"symbol": s, "display": display(s), "color": COMPARE_COLORS[k % COMPARE_COLORS.len()],
-                       "loaded": loaded, "change": change, "changeText": text, "error": error})
+                       "loaded": loaded, "change": change, "changeText": text, "error": error,
+                       "remove": {"id": format!("remove:cmp:{s}"), "label": crate::words::named("removeCompare", &display(s))}})
             }).collect::<Vec<_>>(),
+            "clear": (!self.compare_symbols.is_empty()).then(|| json!({"id": "clearCompares", "label": crate::words::w("removeAll")})),
             "percent": self.chart.options.percent,
             "log": self.chart.options.log,
             "missing": self.missing_compares(),

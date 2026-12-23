@@ -348,7 +348,7 @@ impl PortfolioDesk {
         }
     }
 
-    /// The window: `{"title","badge","saved","dirty","actions" (menu items for the open one: menus.rs `open_item`),
+    /// The window: `{"title","badge","saved","actions" (menu items for the open one: menus.rs `open_item`),
     /// "canChart","problem","running","note","draftName"(a new one, not in the list yet)|null,"from": menu items,"portfolios":[{"id","name","symbol","summary","gainText"|null,"up","selected","chartHelp",
     /// "editHelp"}],"form","editor":{…}}`; the editor is `portfolios::view`'s holdings, "now", problems and rules with
     /// the texts as typed.
@@ -371,6 +371,8 @@ impl PortfolioDesk {
             p["chartHelp"] = json!(named("chartNamed", &name));
             p["editHelp"] = json!(named("editNamed", &name));
         }
+        let codes: Vec<String> = e["currencies"].as_array().into_iter().flatten().filter_map(Value::as_str).map(String::from).collect();
+        let of = |id: &str, label: Value, on: bool| json!({"id": id, "label": label, "choice": true, "checked": on});
         for (i, h) in e["holdings"].as_array_mut().into_iter().flatten().enumerate() {
             let detected = h["detected"].as_str().map(String::from);
             h["weightText"] = json!(self.weights[i]);
@@ -379,10 +381,13 @@ impl PortfolioDesk {
             if h["shown"].is_null() {
                 h["shown"] = json!("…");
             }
+            // What it is priced in: from its quotes, or as set here.
+            let set = h["currency"].as_str().unwrap_or("").to_string();
+            h["currencies"] = json!([of("", h["automatic"].take(), set.is_empty()), {"separator": true}]);
+            h["currencies"].as_array_mut().into_iter().for_each(|l| l.extend(codes.iter().map(|c| of(c, json!(currency_label(c)), *c == set))));
             h["currencyHelp"] = json!(if h["pinned"] == true { w("currencySet").to_string() } else { named("currencyFrom", detected.as_deref().unwrap_or("…")) });
         }
-        let codes: Vec<Value> = e["currencies"].as_array().into_iter().flatten().filter_map(Value::as_str).map(|c| json!({"id": c, "label": currency_label(c)})).collect();
-        e["currencies"] = json!(codes);
+        e["currencies"] = json!(codes.iter().map(|c| of(c, json!(currency_label(c)), e["base"] == **c)).collect::<Vec<_>>());
         e["startText"] = json!(self.start_text);
         e["title"] = json!(if saved { named("editingNamed", &d.name) } else { w("newPortfolio").into() });
         e["chartsAs"] = json!(format!("{}  ·  {}", named("chartsAs", &d.symbol()), named("geoIndex", &d.geo_symbol())));
@@ -403,7 +408,6 @@ impl PortfolioDesk {
             "title": if d.name.trim().is_empty() { w("portfolio") } else { &d.name },
             "badge": if !dirty { "" } else if saved { w("edited") } else { w("newDraft") },
             "saved": saved,
-            "dirty": dirty,
             "actions": crate::menus::open_item((if saved { "saveChanges" } else { "save" }, dirty && chartable), saved && dirty, saved, false, false),
             "canChart": chartable,
             // Why the last step did nothing (a basket that has no symbols, a name that is taken).
@@ -474,7 +478,7 @@ mod tests {
         d.act(&json!({"op": "removeHolding", "i": 0}));
         assert_eq!(d.view(&Nothing)["badge"], "Edited");
         d.act(&json!({"op": "revert"}));
-        assert_eq!(d.view(&Nothing)["dirty"], false);
+        assert_eq!(d.view(&Nothing)["badge"], "");
         assert!(!d.view(&Nothing)["actions"].to_string().contains("revert"));
         assert_eq!(d.act(&json!({"op": "delete"}))["file"].as_str().map(|t| PortfoliosFile::parse(t).portfolios.len()), Some(0));
         assert_eq!(d.view(&Nothing)["saved"], false);

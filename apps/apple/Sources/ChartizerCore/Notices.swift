@@ -6,11 +6,8 @@ import SwiftUI
 final class NoticeBoard {
     var files: [String] = []
     var problem: String?
-    /// The core's `brokerPrompt`: which broker, what to say; and the mark on the chart's source label once it was closed.
-    private(set) var broker: [String: Any]?
-    private(set) var warning: String?
-
-    func brokers(_ r: [String: Any]) { (broker, warning) = (r["prompt"] as? [String: Any], r["warning"] as? String) }
+    /// The core's `brokerPrompt`: which broker, what to say.
+    var broker: [String: Any]?
 }
 
 /// The notices, one under the other, each until it is closed. Banners rather than alerts: nothing is presented (the

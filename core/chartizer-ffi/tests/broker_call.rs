@@ -18,9 +18,9 @@ fn data_sources_page() {
     assert_eq!(rows.len(), 10);
     assert_eq!(rows[0]["id"], "ibkr");
     assert!(rows.iter().all(|r| r["status"]["state"] == "notSetUp"));
-    assert_eq!(l["sources"][0]["texts"]["use"], format!("Use {}", l["sources"][0]["title"].as_str().unwrap()));
+    assert_eq!(l["sources"][0]["switchTip"], "Connect Interactive Brokers to switch it on");
     let schwab = rows.iter().find(|r| r["id"] == "schwab").unwrap();
-    assert_eq!(schwab["step"], json!({"message": "", "busy": false, "code": null, "buttons": [{"id": "connect", "label": "Sign In at Schwab…", "look": "main"}]}));
+    assert_eq!(schwab["step"], json!({"message": "", "busy": false, "code": null, "opens": false, "buttons": [{"id": "connect", "label": "Sign In at Schwab…", "look": "main", "folded": false}]}));
     assert!(schwab["steps"][0].as_str().unwrap().starts_with("1. "));
     assert_eq!(schwab["fields"][1]["kind"], "secret");
 
@@ -40,7 +40,7 @@ fn data_sources_page() {
     let e = call(&json!({"fn": "brokerSetEnabled", "broker": "tradier", "enabled": true}));
     assert!(e["problem"].as_str().unwrap().contains("isn't connected"), "{e}");
     let row = e["sources"].as_array().unwrap().iter().find(|r| r["id"] == "tradier").unwrap();
-    assert_eq!((&row["step"]["message"], row["opens"] == true), (&e["problem"], true), "in its row, which opens");
+    assert_eq!((&row["step"]["message"], row["step"]["opens"] == true), (&e["problem"], true), "in its row, which opens");
     assert!(e["sources"].as_array().unwrap().iter().all(|r| r["enabled"] == false));
     // Connecting switches it on and saves that (Reset left every broker switched off in prefs.json).
     let c = call(&json!({"fn": "brokerDo", "act": "connect", "broker": "tradier", "values": {"token": "dummy-token"}}));
@@ -50,7 +50,7 @@ fn data_sources_page() {
     let step = call(&json!({"fn": "brokerStep", "broker": "tradier"}));
     assert_eq!(step["buttons"].as_array().unwrap().iter().map(|b| b["id"].as_str().unwrap()).collect::<Vec<_>>(), ["connect", "test", "disconnect"]);
     let tr = l["sources"].as_array().unwrap().iter().find(|r| r["id"] == "tradier").unwrap().clone();
-    assert_eq!((tr["enabled"].clone(), tr["switchable"].clone()), (json!(true), json!(true)));
+    assert_eq!((tr["enabled"].clone(), tr["switchable"].clone(), tr["switchTip"].clone()), (json!(true), json!(true), json!("Use Tradier")));
     let prefs: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(dir.join("prefs.json")).unwrap()).unwrap();
     assert_eq!(prefs["data.sources.off"], json!(["alpaca", "etrade", "ibkr", "moomoo", "public", "schwab", "tastytrade", "tradestation", "webull"]));
     // Two set up: the "Connected" section, in the person's order (Tradier before Alpaca), and the arrows swap them.
@@ -109,7 +109,7 @@ fn data_sources_page() {
     call(&json!({"fn": "prefsEdit", "set": {"data.sources.off": null}}));
     let l = call(&json!({"fn": "brokerLoad", "stored": {"broker.tradier": ended}}));
     let row = l["sources"].as_array().unwrap().iter().find(|r| r["id"] == "tradier").unwrap().clone();
-    assert_eq!((row["step"]["buttons"][0]["id"].as_str(), row["enabled"].as_bool()), (Some("reconnect"), Some(false)));
+    assert_eq!((&row["step"]["buttons"][0]["id"], &row["step"]["buttons"][0]["folded"], &row["enabled"]), (&json!("reconnect"), &json!(true), &json!(false)));
     let p = call(&json!({"fn": "brokerPrompt"}));
     assert_eq!(p["prompt"]["broker"], "tradier", "{p}");
     secrets();
@@ -130,11 +130,16 @@ fn data_sources_page() {
     let row = l["sources"].as_array().unwrap().iter().find(|r| r["id"] == "tradier").unwrap();
     assert!(row["step"]["message"].as_str().unwrap().ends_with(": locked"), "{row}");
     // The debug hook's sign-in that ended, its prompt open or closed.
-    call(&json!({"fn": "brokerLoad", "stored": {}, "fakeEnded": "etrade"}));
+    std::env::set_var("CHARTIZER_FAKE_ENDED", "etrade");
+    call(&json!({"fn": "brokerLoad", "stored": {}}));
     assert_eq!(call(&json!({"fn": "brokerPrompt"}))["prompt"]["button"], "Reconnect E*TRADE");
-    call(&json!({"fn": "brokerLoad", "stored": {}, "fakeEnded": "etrade:dismissed"}));
-    let p = call(&json!({"fn": "brokerPrompt"}));
-    assert_eq!((p["prompt"].is_null(), p["warning"].as_str()), (true, Some("E*TRADE not connected")));
+    std::env::set_var("CHARTIZER_FAKE_ENDED", "etrade:dismissed");
+    call(&json!({"fn": "brokerLoad", "stored": {}}));
+    assert!(call(&json!({"fn": "brokerPrompt"}))["prompt"].is_null());
+    let w = call(&json!({"fn": "windowOpen", "start": {"symbol": "BTC-USD", "grid": "2"}}));
+    let source = |k: usize| call(&json!({"fn": "chartSource", "chart": w["charts"][k]["chart"]}));
+    assert_eq!((source(0)["warning"].as_str(), source(0)["menu"] == true, source(1)["warning"].is_null()), (Some("E*TRADE not connected"), true, true));
+    std::env::remove_var("CHARTIZER_FAKE_ENDED");
     call(&json!({"fn": "brokerLoad", "stored": {}}));
     let _ = std::fs::remove_dir_all(&dir);
 }

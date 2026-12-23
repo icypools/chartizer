@@ -16,6 +16,7 @@ It looks for signs, line by line, comments left out; it can't tell what code mea
   list     three names or more written out in the app (menu items, timeframes, symbols)
   rule     a decision on what a symbol, a study or a timeframe is
   default  a number, a word or "on" used when the core or a file gives none (0, 1 and "" are no values)
+  setting  a setting read or written by its name in the app (a row of the core's brings its key, an item of the core's its id)
   file     a file or the system's settings read or written
   keep     data that stays in the app: a list, a table or an answer of the core in a static or a field that outlives a view
 A line that is right where it is goes in scripts/app-logic-allowed.txt, under the reason why:
@@ -43,13 +44,14 @@ SIGNS = {
     "order": r'\.sorted\b|\.sort\w*\s*[({]|\.sort\(\)|\bOrderBy\w*\(|\.ThenBy|sortedBy|sortedWith|compareBy|\.(?:max|min)(?:By|_by|By\w+|_by_key)\s*[({]|\.(?:max|min)\(by:|\.(?:Max|Min)By\(',
     # (A stand-in that only means "nothing" is none: null, [], {}, a dash, the neutral grey.)
     "default": r'(?:\?\?|\?:|unwrap_or\(|opt(?:Int|Double|Long|String)\("[^"]*",) ?(?:-?(?!(?:0|1)(?:\.0)?[fL]?(?![\d.]))\d[\d._]*|"(?!null"|\[\]"|\{\}"|—"|…"|\?"|#(?:888888|787B86|000000)")[^"]+")|\?\? true|unwrap_or\(true\)|\?: true|optBoolean\("[^"]*", ?true',
+    "setting": r'(?:[sS]etPrefs?|set_prefs|\b[pP]ref)\((?:\[|json!\(\{|new\(\) \{ \[)?\s*"\w',
     "file": r'UserDefaults|AppStorage|SceneStorage|[sS]haredPreferences|LocalSettings|DataStore|rememberSaveable|\bFile\.(?:Read|Write|Append|Open|Create)|StorageFile|\.(?:write|read)(?:Text|Bytes)\(|\.write\(to|(?:Data|String|Image)\(contentsOf(?:File)?:|\bfs::(?:read|write|File)|File::(?:open|create)|openFile(?:Out|In)put|open(?:Out|In)putStream|gio::Settings|(?:replace|load)_contents',
 }
 SIGNS = {k: re.compile(v) for k, v in SIGNS.items()}
 # Data kept in an app, by language: fields and statics (never a local) whose type holds data, not controls or places on screen.
 VIEWS = r"(?!.*(?:CGRect|CGFloat|Rect\b|Point\b|gtk::|adw::|glib::|Window\b|Ui>|Button|NSObjectProtocol|URLSession|Weak\b|StateVar|\bremember\b))"
 KEEP = {
-    ".swift": r"^ {0,4}(?!let )(?:@\w+ |nonisolated\(unsafe\) |private(?:\(set\))? |static |lazy )*(?:var|let) \w+(?:: ?(?:\[|Set<|\((?!.*->))[^{=]*(?:=|$|\?$)| = (?:Set<|\[)|.*NSCache)|^ {0,4}(?:private )?static (?:var|let) \w+.*= .*(?:[cC]all|answer|command)\(",
+    ".swift": r"^ {0,4}(?!let )(?:@\w+ |nonisolated\(unsafe\) |private(?:\(set\))? |static |lazy )*(?:var|let) \w+(?:: ?(?:\[|Set<|\((?!.*->))[^{=]*(?:=|$|\?$)| = (?:Set<|\[)|.*NSCache)|^(?: {0,4}(?:private )?static |(?:private |fileprivate )?)(?:var|let) \w+.*= .*(?:[cC]all|answer|command)\(",
     ".kt": r"^ {0,4}(?:private |internal )?va[lr] \w+.*(?:mutable(?:State)?(?:Map|List|Set)Of|HashMap|LruCache|by lazy|mutableStateOf(?:<(?:JSON|List|Map|Set)|\((?:JSON|core|empty|listOf|mapOf)))|^private var \w+: JSON",
     ".cs": r"^ {0,8}(?:private |internal |public |static |readonly )+(?:(?:Concurrent)?Dictionary<|HashSet<|List<|Queue<|Json(?:Node|Object|Array)\b)[^(]*(?:;|=(?!>))",
     ".rs": r"^ {0,4}(?:pub(?:\(crate\))? )?(?:static )?\w+: (?!Rc<dyn)(?:.*(?:RefCell|Lock|Mutex)<.*(?:HashMap|HashSet|Vec|Value|String)\b.*)[,;(]|thread_local!\(static",
@@ -146,6 +148,7 @@ SAMPLES = [
     (".kt", 'val tf = listOf("1m", "5m", "1h")', "list"), (".swift", 'for t in ["Copy", "Rename", "Delete"] {', "list"),
     (".kt", 'if (kind == "crypto") show()', "rule"), (".swift", 'case "volume": break', "rule"),
     (".swift", 'let n = p["length"] as? Int ?? 14', "default"), (".rs", 'v["w"].as_f64().unwrap_or(1.5)', "default"), (".kt", 'p.optBoolean("on", true)', "default"), (".cs", 'var s = (string?)p["k"] ?? "system";', "default"),
+    (".cs", 'if (On(Pref("draw.magnet"))) return;', "setting"), (".swift", 'Core.shared.setPrefs(["chart.eth": true])', "setting"), (".kt", 'model.setPref(r.text("key"), v)', None),
     (".swift", 'let s = UserDefaults.standard.string(forKey: k)', "file"), (".rs", 'let t = std::fs::read_to_string(p);', "file"),
     (".swift", '    private var quotes: [String: Quote] = [:]', "keep"), (".kt", 'private val seen = HashMap<String, JSONObject>()', "keep"),
     (".cs", '    private static readonly Dictionary<string, JsonNode> rows = new();', "keep"), (".rs", '    static ROWS: RefCell<HashMap<String, Value>> = RefCell::default();', "keep"),

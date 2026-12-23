@@ -96,25 +96,25 @@ fn place(ui: &Ui, mut v: Value) {
     ui.here(v);
 }
 
-/// Which tab of a window is on the screen and in front; only its keyboard shortcuts are live.
+/// Tells the core which tab of a window is on the screen and in front.
 fn follow_shown(tabs: &adw::TabView) {
     for ui in tabs_of(tabs) {
         let shown = is_shown(&ui);
-        ui.shortcuts.set_scope(if shown { gtk::ShortcutScope::Global } else { gtk::ShortcutScope::Local });
         let front = shown && ui.window.is_active();
         if front {
             LAST.with_borrow_mut(|l| *l = ui.id.clone());
         }
-        let now = (front, shown && !ui.window.is_suspended());
-        if ui.seen.replace(Some(now)) != Some(now) {
-            place(&ui, json!({"front": now.0, "visible": now.1}));
-        }
+        place(&ui, json!({"front": front, "visible": shown && !ui.window.is_suspended()}));
     }
 }
 
 /// A native window tells the core what the person does with it and its tabs.
 fn wire(ui: &Rc<Ui>) {
     let (tabs, window) = (&ui.tabs, &ui.window);
+    let t = tabs.clone();
+    crate::shortcuts::at(window, chartizer_core::shortcuts::At::Window, move |id| if let Some(ui) = t.selected_page().and_then(|p| of(&p)) {
+        ui.run(id, Value::Null);
+    });
     tabs.connect_selected_page_notify(|t| {
         follow_shown(t);
         if let Some(ui) = t.selected_page().and_then(|p| of(&p)).filter(|_| !ARRANGING.get()) {
@@ -153,7 +153,10 @@ fn wire(ui: &Rc<Ui>) {
     });
     for of in ["is-active", "suspended"] {
         let t = tabs.clone();
-        window.connect_notify_local(Some(of), move |_, _| follow_shown(&t));
+        window.connect_notify_local(Some(of), move |_, _| {
+            crate::shortcuts::let_go();
+            follow_shown(&t);
+        });
     }
     for side in ["default-width", "default-height"] {
         let t = tabs.clone();
@@ -163,11 +166,6 @@ fn wire(ui: &Rc<Ui>) {
             }
         });
     }
-}
-
-/// A new window with a copy of the active chart, or a tab beside this one.
-pub fn open(ui: &Ui, tab: bool, symbol: Option<&str>) {
-    chartizer_ffi::call(&json!({"fn": "windowOpen", "from": ui.id, "tab": tab, "symbol": symbol}));
 }
 
 /// Shows a tab and brings its window to the front.

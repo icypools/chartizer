@@ -36,7 +36,7 @@ struct FinancialsView: View {
             }
             if shown {
                 // (The core remembers the tab.)
-                Picker("", selection: Binding(get: { page.text("tab") }, set: { _ = ask(["tab": $0]); Core.shared.turned("prefs") })) {
+                Picker("", selection: Binding(get: { page.text("tab") }, set: { _ = ask(["tab": $0]) })) {
                     ForEach(page.pairs("tabs"), id: \.0) { Text($0.1).tag($0.0) }
                 }
                 .pickerStyle(.segmented).labelsHidden()

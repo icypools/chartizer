@@ -35,14 +35,14 @@ fn the_socket_follows_the_switch() {
 
     // What only the app can do is asked of it, and its answer is the command's.
     let app = std::thread::spawn(move || {
-        for (command, does) in [("screenshot", json!({"result": {"image_png_base64": "cG5n"}})), ("open_settings", json!({})), ("screenshot", json!({"error": "No window"}))] {
+        for (kind, does) in [("screenshot", json!({"result": {"image_png_base64": "cG5n"}})), ("open", json!({})), ("screenshot", json!({"error": "No window"}))] {
             let ask = loop {
                 let r = call(&json!({"fn": "wait", "ms": 5000}));
                 if r["asks"].is_array() {
                     break r["asks"][0].clone();
                 }
             };
-            assert_eq!((&ask["command"], &ask["window"]), (&json!(command), &main));
+            assert_eq!((&ask["do"], &ask["window"]), (&json!(kind), &main));
             let mut done = does.clone();
             (done["fn"], done["id"]) = (json!("controlDone"), ask["id"].clone());
             call(&done);
@@ -51,7 +51,7 @@ fn the_socket_follows_the_switch() {
     assert_eq!(send(r#"{"command": "screenshot"}"#), json!({"ok": true, "result": {"image_png_base64": "cG5n"}}));
     let r = send(r#"{"command": "open_settings", "args": {"section": "sync"}}"#);
     assert_eq!(r["ok"], true, "{r}");
-    assert_eq!(call(&json!({"fn": "prefsValues", "keys": ["settings.section"]}))["settings.section"], "sync");
+    assert_eq!(chartizer_core::docs::pref("settings.section"), "sync");
     assert_eq!(send(r#"{"command": "screenshot"}"#), json!({"ok": false, "error": "No window"}));
     app.join().unwrap();
 

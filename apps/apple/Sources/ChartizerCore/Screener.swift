@@ -58,6 +58,7 @@ struct ScreenerView: View {
                 if let r = desk.table {
                     Section {
                         ForEach(r.list("rows"), id: \.symbol) { phoneRow($0, r) }
+                        if page["empty"] != nil { Text(page.object("empty").text("text")).foregroundStyle(.secondary) }
                     } header: {
                         HStack { Text(text("status")); Spacer(); watchlistMenu }
                     } footer: {
@@ -280,13 +281,9 @@ struct ScreenerView: View {
     }
 
     private var watchlistMenu: some View {
-        let to = page.list("addTo") // (the first: a new list)
-        func add(_ l: [String: Any]) { act("addMatches", ["list": l["id"] ?? NSNull()]) }
-        return Menu {
-            if let new = to.first { Button(new.label) { add(new) } }
-            Section(W("screener.addTo")) { ForEach(to.dropFirst(), id: \.id) { l in Button(l.label) { add(l) } } }
-        } label: { Label(W("addToWatchlist"), systemImage: "text.badge.plus") }
-        .disabled(!page.on("canAdd"))
+        let to = page.list("addTo")
+        return Menu { CoreMenuItems(items: to) { act("menu", ["item": $0]) } } label: { Label(W("addToWatchlist"), systemImage: "text.badge.plus") }
+            .disabled(to.isEmpty)
     }
 
     /// A match's menu (list_ui.rs, "match").
@@ -390,7 +387,7 @@ struct ScreenerView: View {
                             .help(row.text("chartHelp"))
                             .contextMenu { rowMenu(row.symbol) }
                         }
-                        if !page.on("canAdd") { Text(W("screener.emptyBody")).foregroundStyle(.secondary).padding(30) }
+                        if page["empty"] != nil { Text(page.object("empty").text("text")).foregroundStyle(.secondary).padding(30) }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }

@@ -26,9 +26,9 @@ import androidx.compose.ui.unit.dp
 import org.json.JSONArray
 import org.json.JSONObject
 
-// Timeframes (TimeframePicker): the starred ones as chips, every timeframe in a sheet grouped Minutes … Months with a
-// star each (prefs.json "tf.favorites"). A group's heading folds it ("tf.collapsed"); "Add Timeframe" at the end adds
-// one of the person's own (any whole number of minutes, hours, days, weeks or months; "tf.custom"), removable. Scale switches (ScaleControls): % log invert ETH auto, saved with the chart.
+// Timeframes: the starred ones as chips, every timeframe in a sheet grouped Minutes … Months with a star each. A group's
+// heading folds it; "Add Timeframe" at the end adds one of the person's own (any whole number of minutes, hours, days,
+// weeks or months), removable. Scale switches: % log invert ETH auto, saved with the chart.
 
 /** The picker's groups, stars and current timeframe (Session::command "timeframes"). */
 @Composable
@@ -41,16 +41,16 @@ private fun rememberTimeframes(model: ChartModel): JSONObject =
 fun TimeframeChips(model: ChartModel, onPick: (String) -> Unit, onMore: () -> Unit) {
     val tf = rememberTimeframes(model)
     // The core's chips: the starred timeframes and the current one, in order (the same on every platform).
-    val shown = tf.optJSONArray("chips").objects().map { it.optString("name") }
+    val shown = tf.optJSONArray("chips").objects()
     // The current timeframe's chip scrolled into view, as on the iPhone (a timeframe from the sheet is the last chip).
     val current = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
     LaunchedEffect(model.interval, shown.size) { runCatching { current.bringIntoView() } }
     shown.forEach { iv ->
-        val on = model.interval == iv
-        FilterChip(selected = on, onClick = { if (iv != model.interval) onPick(iv) }, label = { Text(iv) },
+        val on = iv.optBoolean("current")
+        FilterChip(selected = on, onClick = { if (!on) onPick(iv.text("name")) }, label = { Text(iv.text("name"), Modifier.semantics { contentDescription = iv.text("long") }) },
             modifier = if (on) Modifier.bringIntoViewRequester(current) else Modifier)
     }
-    AssistChip(onClick = onMore, label = { Text(w("more")) }, trailingIcon = { Icon(Icons.Filled.ArrowDropDown, w("allTimeframes"), Modifier.size(18.dp)) })
+    AssistChip(onClick = onMore, label = { Text(w("more")) }, trailingIcon = { Icon(Icons.Filled.ArrowDropDown, tf.text("tip"), Modifier.size(18.dp)) })
 }
 
 /** Every timeframe by group; a row switches the chart to it, its star adds it to the chips or takes it away. */
@@ -83,22 +83,22 @@ fun TimeframeSheet(model: ChartModel, onPick: (String) -> Unit, onDismiss: () ->
                 for (i in 0 until ivs.length()) {
                     val iv = ivs.getJSONObject(i)
                     val name = iv.optString("name")
-                    val starred = iv.optBoolean("starred")
+                    val on = iv.optBoolean("current")
                     item(key = "i$name") {
                         ListItem(
                             headlineContent = {
-                                Text(iv.optString("long"), fontWeight = if (name == model.interval) FontWeight.SemiBold else FontWeight.Normal,
-                                    color = if (name == model.interval) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+                                Text(iv.optString("long"), fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
                             },
                             leadingContent = { Text(name, style = MaterialTheme.typography.labelLarge, modifier = Modifier.width(36.dp)) },
                             trailingContent = {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     if (iv.optBoolean("custom")) {
-                                        IconButton(onClick = { model.edit("removeTimeframe", "interval" to name) }) { Icon(Icons.Filled.Delete, w("removeNamed", name)) }
+                                        IconButton(onClick = { model.edit("removeTimeframe", "interval" to name) }) { Icon(Icons.Filled.Delete, iv.text("removeTip")) }
                                     }
                                     IconButton(onClick = { model.edit("toggleFavorite", "interval" to name) }) {
-                                        if (starred) Icon(Icons.Filled.Star, w("removeFromFavorites"), tint = MaterialTheme.colorScheme.primary)
-                                        else Icon(Icons.Filled.StarBorder, w("addToFavorites"))
+                                        if (iv.optBoolean("starred")) Icon(Icons.Filled.Star, iv.text("starTip"), tint = MaterialTheme.colorScheme.primary)
+                                        else Icon(Icons.Filled.StarBorder, iv.text("starTip"))
                                     }
                                 }
                             },
@@ -107,19 +107,18 @@ fun TimeframeSheet(model: ChartModel, onPick: (String) -> Unit, onDismiss: () ->
                     }
                 }
             }
-            item(key = "add") { AddTimeframeRow(model, tf.optJSONArray("units") ?: JSONArray()) }
+            item(key = "add") { AddTimeframeRow(model, tf) }
         }
     }
 }
 
 /** "Add Timeframe": a count and a unit (minutes … months); the core says why when it refuses. */
 @Composable
-private fun AddTimeframeRow(model: ChartModel, units: JSONArray) {
-    var count by remember { mutableStateOf("") }
+private fun AddTimeframeRow(model: ChartModel, tf: JSONObject) {
+    var count by remember { mutableStateOf(tf.text("count")) }
     var unit by remember { mutableIntStateOf(0) }
     var error by remember { mutableStateOf<String?>(null) }
-    val names = units.objects().map { it.optString("name") }
-    val suffixes = units.objects().map { it.optString("suffix") }
+    val units = tf.optJSONArray("units").objects()
     Column(Modifier.padding(horizontal = 24.dp, vertical = 12.dp)) {
         HorizontalDivider(Modifier.padding(bottom = 12.dp))
         Text(w("addTimeframe"), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
@@ -129,12 +128,12 @@ private fun AddTimeframeRow(model: ChartModel, units: JSONArray) {
                 label = { Text(w("timeframeCount")) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.width(120.dp),
             )
             Button(onClick = {
-                error = model.edit("addTimeframe", "count" to count, "unit" to suffixes.getOrNull(unit))?.text("error")?.ifEmpty { null }
-                if (error == null) count = ""
+                error = model.edit("addTimeframe", "count" to count, "unit" to units.getOrNull(unit)?.text("suffix"))?.text("error")?.ifEmpty { null }
+                if (error == null) count = tf.text("count")
             }) { Text(w("add")) }
         }
         Row(Modifier.padding(top = 4.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            names.forEachIndexed { k, n -> FilterChip(selected = unit == k, onClick = { unit = k; error = null }, label = { Text(n) }) }
+            units.forEachIndexed { k, u -> FilterChip(selected = unit == k, onClick = { unit = k; error = null }, label = { Text(u.text("name")) }) }
         }
         error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp)) }
     }

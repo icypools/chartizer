@@ -45,7 +45,7 @@ suspend fun PointerInputScope.chartGestures(model: ChartModel) {
         val down = awaitFirstDown(requireUnconsumed = false)
         var last = down.position
         var pinched = false
-        model.pointer("down", last, size, density)
+        model.pointer("down", last, density)
         do {
             val event = awaitPointerEvent()
             // (Also the moves the hold took: the crosshair follows them.)
@@ -54,27 +54,27 @@ suspend fun PointerInputScope.chartGestures(model: ChartModel) {
             on.firstOrNull()?.let { last = it.position }
             val takes = if (on.size > 1) {
                 pinched = true
-                moved && model.pointer("pinch", last, size, density, "fingers" to JSONArray(listOf(at(on[0].position), at(on[1].position)))).optBoolean("moved")
+                moved && model.pointer("pinch", last, density, "fingers" to JSONArray(listOf(at(on[0].position), at(on[1].position)))).optBoolean("moved")
             } else {
                 // The finger that stays goes on by itself.
-                if (pinched) model.pointer("pinchEnd", last, size, density)
+                if (pinched) model.pointer("pinchEnd", last, density)
                 pinched = false
-                moved && on.isNotEmpty() && model.pointer("move", last, size, density).optBoolean("moved")
+                moved && on.isNotEmpty() && model.pointer("move", last, density).optBoolean("moved")
             }
             if (takes) event.changes.forEach { it.consume() }
         } while (on.isNotEmpty())
-        model.pointer("cancel", last, size, density)
+        model.pointer("cancel", last, density)
     }
 }
 
 /** The taps and holds on the charts. `placing`: a drawing tool is picked, and every tap is a point of it: none waits to
  *  see if a second follows. `held`: the finger shows the crosshair. */
 suspend fun PointerInputScope.chartTaps(model: ChartModel, placing: Boolean, held: () -> Unit) {
-    val double: (Offset) -> Unit = { model.pointer("double", it, size, density) }
+    val double: (Offset) -> Unit = { model.pointer("double", it, density) }
     detectTapGestures(
         onDoubleTap = double.takeUnless { placing },
-        onTap = { model.pointer("tap", it, size, density) },
-        onLongPress = { if (model.pointer("hold", it, size, density).optBoolean("held")) held() },
+        onTap = { model.pointer("tap", it, density) },
+        onLongPress = { if (model.pointer("hold", it, density).optBoolean("held")) held() },
     )
 }
 
@@ -99,19 +99,20 @@ fun DrawingTools(model: ChartModel, modifier: Modifier = Modifier, moreOpen: Boo
     fun setTool(name: String?) { model.edit("setTool", "tool" to name) }
     // Where they are, for the legends to keep clear of.
     val density = LocalDensity.current.density
-    val placed = modifier.onGloballyPositioned { c -> model.toolsBox = c.boundsInParent().let { Rect(it.left / density, it.top / density, it.right / density, it.bottom / density) } }
-    DisposableEffect(Unit) { onDispose { model.toolsBox = null } }
-    // Folded to one button (the Mac's ToolRail; prefs.json "draw.railCollapsed").
-    if (model.railFolded) {
+    fun at(box: Rect?) { if (box != model.toolsBox) { model.toolsBox = box; model.redraw() } }
+    val placed = modifier.onGloballyPositioned { c -> at(c.boundsInParent().let { Rect(it.left / density, it.top / density, it.right / density, it.bottom / density) }) }
+    DisposableEffect(Unit) { onDispose { at(null) } }
+    // Folded to one button (the Mac's ToolRail).
+    if (ds.on("folded")) {
         Surface(placed, shape = MaterialTheme.shapes.large, tonalElevation = 3.dp, shadowElevation = 2.dp) {
-            IconButton(onClick = { model.setPref("draw.railCollapsed", false) }) { Icon(Icons.Filled.Draw, w("showDrawingTools")) }
+            IconButton(onClick = { model.run("foldTools") }) { Icon(Icons.Filled.Draw, w("showDrawingTools")) }
         }
         return
     }
     Surface(placed, shape = MaterialTheme.shapes.large, tonalElevation = 3.dp, shadowElevation = 2.dp) {
         // Scrolls when the chart is shorter than the strip (a phone held upright), so remove-all stays reachable.
         Column(Modifier.verticalScroll(rememberScrollState()).padding(2.dp)) {
-            IconButton(onClick = { model.setPref("draw.railCollapsed", true) }, modifier = Modifier.height(28.dp)) {
+            IconButton(onClick = { model.run("foldTools") }, modifier = Modifier.height(28.dp)) {
                 Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, w("hideDrawingTools"), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             // The cursor: lit while no tool is being placed; a tap puts the tool down (the Mac's).

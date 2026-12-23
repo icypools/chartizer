@@ -16,9 +16,8 @@ struct SyncSettingsSection: View {
 
     private func set(_ what: [String: Any]) { took(RustCore.answer("syncSet", what)) }
     private func choose(_ id: String) { took(RustCore.answer("syncChoose", ["id": id])) }
-    /// Shows what changed, and the window the answer asks for.
+    /// Shows the window the answer asks for.
     private func took(_ r: [String: Any]) {
-        Core.shared.turned("sync")
         guard let a = r["ask"] as? [String: Any] else { return }
         ask = a
         switch a.text("kind") {
@@ -58,7 +57,7 @@ struct SyncSettingsSection: View {
             HStack {
                 Text(s.text("text")).font(.caption).foregroundStyle(.secondary)
                 Spacer()
-                Button(W("sync.now")) { Task { await RustCore.later("syncNow"); Core.shared.turned("sync") } }.disabled(!s.on("canSync"))
+                Button(W("sync.now")) { Task { await RustCore.later("syncNow") } }.disabled(!s.on("canSync"))
             }
         }
         HStack {

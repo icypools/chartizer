@@ -41,6 +41,14 @@ enum Zone {
     PnlAxis,
 }
 
+/// Two fingers on the payoff chart: the ranges shown when they came down, where between them, and how far apart.
+#[derive(Clone, Debug)]
+struct Pinch {
+    view: PayoffView,
+    x: f64,
+    spread: f64,
+}
+
 /// A drag on the payoff chart: where it began and the ranges shown then.
 #[derive(Clone, Debug)]
 struct Drag {
@@ -82,7 +90,7 @@ pub struct OptionsDesk {
     greeks: bool,
     hover: Option<f64>,
     drag: Option<Drag>,
-    pinch: Option<PayoffView>,
+    pinch: Option<Pinch>,
     look: Look,
     menu: Value,
 }
@@ -257,9 +265,9 @@ impl OptionsDesk {
     ///   the chart shows). Another symbol than the desk's starts a new strategy. `close`: writes a saved strategy's zoom.
     /// - `symbol` {symbol}, `expiry` {t}, `reload`, `preset` {name}
     /// - the legs' edits (options_view.rs `edit`): quote, add, bump, strike, expiryOf, price, iv, remove, clear
-    /// - `days` {v}, `ivShift` {v: percent}, `hover` {x: null when the pointer left}
-    /// - `payoffDown` {x, y}, `payoffDrag` {x, y}, `payoffUp`, `payoffPinch` {m, x}, `payoffPinchEnd`,
-    ///   `payoffWheel` {x, dx, dy, precise}, `payoffZoom` {factor}, `payoffReset`
+    /// - `days` {v}, `ivShift` {v: percent}
+    /// - `pointer`: the mouse, a trackpad or fingers on the payoff chart, in windows/pointer.rs' words: {phase: move | leave |
+    ///   down | up | cancel | double | wheel {dx, dy, precise} | pinch {fingers, or magnification at x} | pinchEnd, x, y, touch?}
     /// - `strikes` {d}, `allStrikes` {on}, `twoSided` {on}, `greeks` {on}, `column` {key, on}, `resetChain`
     /// - `save` {name}, `load` {id}, `delete` {id}
     pub fn act(&mut self, v: &Value, now: f64, new_id: impl Fn() -> String) -> Map<String, Value> {
@@ -318,8 +326,7 @@ impl OptionsDesk {
             }
             "days" => self.days_forward = num("v").unwrap_or(self.days_forward).round().max(0.0),
             "ivShift" => self.iv_shift = (num("v").unwrap_or(0.0).round() / 100.0).clamp(-IV_LIMIT, IV_LIMIT),
-            "hover" => self.hover = num("x"),
-            op if op.starts_with("payoff") => self.payoff_step(op, v, now),
+            "pointer" => self.pointer(v, now),
             "strikes" => {
                 let n = (self.strikes() + num("d").unwrap_or(0.0) as i64).clamp(MIN_STRIKES, MAX_STRIKES);
                 self.set_pref(&mut out, "options.strikes", json!(n));
@@ -509,70 +516,80 @@ impl OptionsDesk {
         }
     }
 
-    fn payoff_step(&mut self, op: &str, v: &Value, now: f64) {
-        match op {
-            "payoffUp" => {
+    fn pointer(&mut self, v: &Value, now: f64) {
+        let r = ov::payoff_rect(self.look.w, self.look.h);
+        let n = |k: &str| v[k].as_f64().filter(|x| x.is_finite()).unwrap_or(0.0);
+        let (x, y, spot, touch) = (n("x"), n("y"), self.spot, v["touch"] == true);
+        let fraction = |x: f64| ((x - r.x) / r.w).clamp(0.0, 1.0);
+        match v["phase"].as_str().unwrap_or("move") {
+            "leave" if self.drag.is_none() => self.hover = None,
+            "double" => self.zoom_to(None),
+            "pinchEnd" => self.pinch = None,
+            // Without moving it is a click: a finger's shows the line there.
+            phase @ ("up" | "cancel") => {
+                if let Some(d) = self.drag.take().filter(|d| !d.moved && phase == "up") {
+                    self.hover = Some(d.x);
+                }
+            }
+            "down" => self.press(x, y, now),
+            "move" if self.pinch.is_some() => {}
+            // (The finger that stays after two goes on from where it is.)
+            "move" if self.drag.is_none() && touch => self.press(x, y, now),
+            "move" => {
+                // From where it began, so the curves needn't be worked out for each move.
+                let Some(d) = &mut self.drag else {
+                    self.hover = Some(x);
+                    return;
+                };
+                let (dx, dy) = (x - d.x, y - d.y);
+                d.moved |= dx.hypot(dy) >= crate::viewport::SLOP;
+                if d.moved {
+                    let to = match d.zone {
+                        Zone::Plot => ov::payoff_dragged(&d.view, dx / r.w, dy / r.h, spot),
+                        Zone::PriceAxis => ov::payoff_price_axis_dragged(&d.view, dx, spot),
+                        Zone::PnlAxis => ov::payoff_pnl_axis_dragged(&d.view, dy, d.pnl.0, d.pnl.1, spot),
+                    };
+                    self.hover = None;
+                    self.zoom_to(Some(to));
+                }
+            }
+            "wheel" => {
+                let Some((shown, _)) = self.shown(now) else { return };
+                let precise = v["precise"] == true;
+                match ov::payoff_scrolled(if precise { n("dx") } else { n("dx") * NOTCH }, n("dy"), precise, fraction(x), r.w, shown.lo, shown.hi) {
+                    (Some(dp), _) => self.zoom_to(Some(ov::payoff_panned(&shown, dp, spot))),
+                    (None, Some((f, px))) => self.zoom_to(Some(ov::payoff_zoomed(&shown, f, px, spot))),
+                    _ => {}
+                }
+            }
+            "pinch" => {
                 self.drag = None;
-                return;
-            }
-            "payoffPinchEnd" => {
-                self.pinch = None;
-                return;
-            }
-            "payoffReset" => {
-                self.zoom_to(None);
-                return;
+                let two = crate::viewport::fingers(v);
+                if self.pinch.is_none() {
+                    let Some((view, _)) = self.shown(now) else { return };
+                    self.pinch = Some(two.map_or(Pinch { view, x, spread: 1.0 }, |((x, _), spread)| Pinch { view, x, spread }));
+                }
+                let Some(p) = &self.pinch else { return };
+                let m = two.map_or(v["magnification"].as_f64().unwrap_or(1.0), |t| t.1 / p.spread);
+                self.zoom_to(Some(ov::payoff_pinched(&p.view, m, fraction(p.x), spot)));
             }
             _ => {}
         }
-        let r = ov::payoff_rect(self.look.w, self.look.h);
-        let n = |k: &str| v[k].as_f64().filter(|x| x.is_finite()).unwrap_or(0.0);
-        let (x, y, spot) = (n("x"), n("y"), self.spot);
-        if op == "payoffDrag" {
-            // From where it began, so the curves needn't be worked out for each move.
-            let Some(d) = &mut self.drag else { return };
-            let (dx, dy) = (x - d.x, y - d.y);
-            d.moved |= dx.hypot(dy) >= 2.0;
-            if d.moved {
-                let to = match d.zone {
-                    Zone::Plot => ov::payoff_dragged(&d.view, dx / r.w, dy / r.h, spot),
-                    Zone::PriceAxis => ov::payoff_price_axis_dragged(&d.view, dx, spot),
-                    Zone::PnlAxis => ov::payoff_pnl_axis_dragged(&d.view, dy, d.pnl.0, d.pnl.1, spot),
-                };
-                self.zoom_to(Some(to));
-            }
-            return;
-        }
-        let Some(a) = self.analysis(now) else { return };
-        let (Some(lo), Some(hi)) = (a.prices.first().copied(), a.prices.last().copied()) else { return };
+    }
+
+    /// The ranges the payoff chart shows, and its P&L range.
+    fn shown(&self, now: f64) -> Option<(PayoffView, (f64, f64))> {
+        let a = self.analysis(now)?;
         let old = self.strategy.view;
-        let shown = PayoffView { lo, hi, pnl_lo: old.and_then(|v| v.pnl_lo), pnl_hi: old.and_then(|v| v.pnl_hi) };
-        let fraction = ((x - r.x) / r.w).clamp(0.0, 1.0);
-        let next = match op {
-            "payoffDown" => {
-                let zone = if x < r.x { Zone::PnlAxis } else if y > r.max_y() { Zone::PriceAxis } else { Zone::Plot };
-                self.drag = Some(Drag { x, y, zone, view: shown, pnl: ov::pnl_range(&a, old.as_ref()), moved: false });
-                None
-            }
-            "payoffPinch" => {
-                self.drag = None;
-                let from = *self.pinch.get_or_insert(shown);
-                Some(ov::payoff_pinched(&from, v["m"].as_f64().unwrap_or(1.0), fraction, spot))
-            }
-            "payoffWheel" => {
-                let precise = v["precise"] == true;
-                match ov::payoff_scrolled(if precise { n("dx") } else { n("dx") * NOTCH }, n("dy"), precise, fraction, r.w, lo, hi) {
-                    (Some(dp), _) => Some(ov::payoff_panned(&shown, dp, spot)),
-                    (None, Some((f, px))) => Some(ov::payoff_zoomed(&shown, f, px, spot)),
-                    _ => None,
-                }
-            }
-            "payoffZoom" => v["factor"].as_f64().map(|f| ov::payoff_zoomed(&shown, f, (lo + hi) / 2.0, spot)),
-            _ => None,
-        };
-        if next.is_some() {
-            self.zoom_to(next);
-        }
+        let (lo, hi) = (*a.prices.first()?, *a.prices.last()?);
+        Some((PayoffView { lo, hi, pnl_lo: old.and_then(|v| v.pnl_lo), pnl_hi: old.and_then(|v| v.pnl_hi) }, ov::pnl_range(&a, old.as_ref())))
+    }
+
+    /// A press on the plot or an axis of the payoff chart.
+    fn press(&mut self, x: f64, y: f64, now: f64) {
+        let r = ov::payoff_rect(self.look.w, self.look.h);
+        let zone = if x < r.x { Zone::PnlAxis } else if y > r.max_y() { Zone::PriceAxis } else { Zone::Plot };
+        self.drag = self.shown(now).map(|(view, pnl)| Drag { x, y, zone, view, pnl, moved: false });
     }
 
     // MARK: - What the window shows
@@ -626,6 +643,8 @@ impl OptionsDesk {
             // How much the table's columns shrink or grow to fit the room it has.
             "fit": self.chain.as_ref().map(|c| ov::fit_scale(&ov::table_columns(c, &o.columns), l.table, l.phone)),
             // "empty": what to do while there are no legs (with legs but no price there is no payoff). The tab's label counts them.
+            // "save": the name to ask for (null: nothing to save), then the step `op` with it.
+            "save": (!s.legs.is_empty()).then(|| json!({"op": "save", "title": w("options.saveTitle"), "message": w("options.saveNote"), "name": s.name, "placeholder": w("name")})),
             "strategy": strategy, "payoff": payoff, "empty": s.legs.is_empty().then(|| w(if l.phone { "options.emptyPhone" } else { "options.empty" })), "saved": self.menu,
             "strategyTab": if s.legs.is_empty() { w("options.strategy").to_string() } else { format!("{} ({})", w("options.strategy"), s.legs.len()) },
         });

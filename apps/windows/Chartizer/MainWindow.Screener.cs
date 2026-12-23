@@ -42,8 +42,7 @@ public sealed partial class MainWindow
         var formScroll = new ScrollViewer { Content = form, MaxHeight = 280 };
         right.Children.Add(formScroll);
         var statusRow = new Grid { ColumnSpacing = 10, ColumnDefinitions = { new ColumnDefinition { Width = GridLength.Auto }, new ColumnDefinition(), new ColumnDefinition { Width = GridLength.Auto } } };
-        var toList = new MenuFlyout();
-        var addTo = new DropDownButton { Content = W("addToWatchlist"), Flyout = toList };
+        var addTo = new DropDownButton { Content = W("addToWatchlist") };
         ToolTipService.SetToolTip(addTo, W("screener.addToHelp"));
         Grid.SetColumn(said, 1);
         Grid.SetColumn(addTo, 2);
@@ -106,16 +105,8 @@ public sealed partial class MainWindow
             (said.Text, notes.Text) = (Text(r, "problem"), Text(r, "notes"));
             if (said.Text.Length == 0) said.Text = Text(r, "note");
             notes.Visibility = Shown(notes.Text.Length > 0);
-            addTo.IsEnabled = On(r, "canAdd");
-            toList.Items.Clear();
-            foreach (var l in Arr(r["addTo"]))
-            {
-                var item = new MenuFlyoutItem { Text = Text(l, "label") };
-                var id = (string?)l!["id"];
-                item.Click += (_, _) => Act("addMatches", new JsonObject { ["list"] = id });
-                toList.Items.Add(item);
-                if (id == null) toList.Items.Add(new MenuFlyoutSeparator());
-            }
+            if (!JsonNode.DeepEquals(old["addTo"], r["addTo"])) addTo.Flyout = CoreMenu(r["addTo"], item => RunItem(item, addTo));
+            addTo.IsEnabled = Arr(r["addTo"]).Count > 0;
             if (r["tableKey"] == null || r["table"] != null) RenderResults(r["table"]);
         }
 
@@ -200,7 +191,7 @@ public sealed partial class MainWindow
                 MenuOn(item, () => WatchMenu("match", new { symbol = sym }, why => said.Text = why));
                 table.Items.Add(item);
             }
-            if (table.Items.Count == 0) table.Items.Add(new ListViewItem { Content = new TextBlock { Text = W("screener.emptyBody"), Foreground = Secondary }, IsEnabled = false });
+            if (last["empty"] is { } none) table.Items.Add(new ListViewItem { Content = new StackPanel { Children = { Strong(Text(none, "title")), Caption(Text(none, "text")) } }, IsEnabled = false });
         }
 
         void RenderForm()
@@ -317,8 +308,11 @@ public sealed partial class MainWindow
         table.ItemClick += (_, e) => { if (e.ClickedItem is Grid { Tag: string symbol }) _ = RunWatchItem("open", new { symbol }); };
 
         Act("open", new JsonObject { ["name"] = open });
+        dlg.Closed += (_, _) =>
+        {
+            syncing = true;
+            Here(new { fn = "screenerDo", op = "close" });
+        };
         await dlg.ShowAsync();
-        syncing = true;
-        Here(new { fn = "screenerDo", op = "close" });
     }
 }

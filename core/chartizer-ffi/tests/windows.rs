@@ -27,8 +27,13 @@ fn chart(v: &Value, k: usize) -> usize {
 
 /// A command as an app sends one to a chart.
 fn command(chart: usize, v: Value) -> Value {
+    sent(v, |text| chartizer_ffi::cz_chart_command(chart, text))
+}
+
+/// Through the C functions, whose answers tell what they changed too.
+fn sent(v: Value, to: impl Fn(*const std::ffi::c_char) -> *mut std::ffi::c_char) -> Value {
     let text = std::ffi::CString::new(v.to_string()).unwrap();
-    let p = chartizer_ffi::cz_chart_command(chart, text.as_ptr());
+    let p = to(text.as_ptr());
     let r = serde_json::from_str(unsafe { std::ffi::CStr::from_ptr(p) }.to_str().unwrap()).unwrap();
     chartizer_ffi::cz_free(p);
     r
@@ -120,7 +125,6 @@ fn pointer(main: &str, charts: &[usize; 2]) {
     assert!(ids(&m).contains(&"resetView".into()) && !ids(&m).contains(&"undo".into()));
     let m = menu(json!({"menu": "main", "platform": "linux"}));
     assert!(m.iter().any(|i| i["id"] == "newTab"), "{m:?}");
-    assert_eq!(call(&json!({"fn": "windowRun", "window": main, "id": "newTab"})), json!({"open": "newTab"}));
     assert_eq!(menu(json!({"menu": "layouts", "platform": "windows"})).last().unwrap()["id"], "shortcuts");
     let m = menu(json!({"menu": "phone", "platform": "android", "wide": true}));
     let arrange = m.iter().find(|i| i["id"] == "arrange").unwrap();
@@ -140,6 +144,37 @@ fn pointer(main: &str, charts: &[usize; 2]) {
     window("windowRun", main, json!({"id": "toggleHidden", "key": "volume"}));
     assert!(run("saveAs")["ask"].is_object());
     window("windowDo", main, json!({"op": "activate", "cell": 0}));
+}
+
+/// What the core keeps once it is told (the drawing tools' place, the screen's shape), and the steps an id alone runs.
+fn kept(main: &str, charts: &[usize; 2]) {
+    let tools = |tools: Value| window("windowFrames", main, json!({"w": 1000.0, "h": 500.0, "tools": tools}));
+    let inset = |k: usize| command(charts[k], json!({"cmd": "legendInset", "base": 12.0, "top": 200.0, "height": 20.0}))["left"].as_f64().unwrap();
+    tools(json!({"x": 8.0, "y": 150.0, "w": 40.0, "h": 200.0}));
+    assert!(inset(0) >= 48.0 && inset(1) == 12.0, "{} {}", inset(0), inset(1));
+    tools(Value::Null);
+    assert_eq!((inset(0), inset(1)), (12.0, 12.0));
+
+    let run = |id: &str| window("windowRun", main, json!({"id": id}));
+    let pref = |k: &str| chartizer_core::docs::pref(k);
+    for (id, key) in [("foldLegend", "chart.legendFolded"), ("foldTools", "draw.railCollapsed"), ("showLocalTime", "chart.showLocalTime")] {
+        let was = pref(key) == true;
+        let r = sent(json!({"fn": "windowRun", "window": main, "id": id}), |text| chartizer_ffi::cz_call(text));
+        assert!(r["turned"].as_array().unwrap().contains(&json!("prefs")), "{id}: {r}");
+        assert_eq!(pref(key) == true, !was, "{id}");
+        run(id);
+        assert_eq!(pref(key) == true, was, "{id}");
+    }
+    run("timeZone:Asia/Tokyo");
+    assert_eq!(pref("chart.timeZone"), "Asia/Tokyo");
+    run("timeZone:exchange");
+    assert_eq!((run("settings:sync")["open"].clone(), pref("settings.section")), (json!("settings"), json!("sync")));
+    // A page asked for without a symbol is of the active chart's.
+    let symbol = window("windowView", main, json!({}))["charts"][0]["symbol"].clone();
+    window("windowDo", main, json!({"op": "activate", "cell": 0}));
+    let v = window("optionsDo", main, json!({"desk": main, "op": "open"}));
+    assert_eq!(v["symbol"], symbol, "{v}");
+    window("optionsDo", main, json!({"desk": main, "op": "close"}));
 }
 
 #[test]
@@ -199,9 +234,9 @@ fn windows_are_the_cores() {
     until("the new symbol loads", || loaded(a));
     until("the change can be undone", || window("windowView", &main, json!({}))["canUndo"] == true);
     until("the change is saved", || file("grid.json")["windows"][0]["cells"][0]["symbol"] == "AAPL");
-    assert_eq!(call(&json!({"fn": "undo", "window": main}))["window"], json!(main));
+    assert_eq!(call(&json!({"fn": "windowRun", "window": main, "id": "undo"}))["window"], json!(main));
     assert_eq!(window("windowView", &main, json!({}))["charts"][0]["symbol"], "SPY");
-    assert_eq!(call(&json!({"fn": "undo", "window": main, "redo": true}))["window"], json!(main));
+    assert_eq!(call(&json!({"fn": "windowRun", "window": main, "id": "redo"}))["window"], json!(main));
     assert_eq!(window("windowView", &main, json!({}))["charts"][0]["symbol"], "AAPL");
 
     // A grid: every chart loads, the lines between them can be dragged and made even.
@@ -226,6 +261,7 @@ fn windows_are_the_cores() {
     assert_eq!((near(false), near(true)), (false, true), "a finger holds the line from farther away");
 
     pointer(&main, &[a, b]);
+    kept(&main, &[a, b]);
 
     // A timeframe picked for the active chart is its own; for the only chart, or with the same one for all, it is shared.
     let own = || window("windowRead", &main, json!({"op": "marks"}))["result"].clone();
@@ -316,7 +352,7 @@ fn windows_are_the_cores() {
     assert_eq!(symbols(&id2), ["MSFT"]);
     // What needs a native window is the app's.
     let r = agent("open_settings", json!({}));
-    assert_eq!((&r["ok"], &r["app"]["command"], &r["app"]["window"]), (&json!(true), &json!("open_settings"), &json!(main)), "{r}");
+    assert_eq!((&r["ok"], &r["app"]), (&json!(true), &json!({"do": "open", "page": "settings", "window": main})), "{r}");
     assert_eq!(agent("no_such_tool", json!({}))["ok"], false);
 
     // An event's card is the window's: what an agent opens is what its view and an agent read, until it is closed.

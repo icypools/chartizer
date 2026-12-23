@@ -279,13 +279,9 @@ fn fill_status(desk: &Rc<Desk>, r: &Value) {
     } else if !text(r, "note").is_empty() {
         status.append(&gtk::Label::builder().label(text(r, "note")).xalign(0.0).ellipsize(pango::EllipsizeMode::End).css_classes(["dim-label"]).build());
     }
-    let to_list = gtk::MenuButton::builder().label(w("addToWatchlist")).hexpand(true).halign(gtk::Align::End).sensitive(r["canAdd"] == true).tooltip_text(w("screener.addToHelp")).build();
-    let pb = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(1).margin_top(6).margin_bottom(6).margin_start(6).margin_end(6).build();
-    let pop = gtk::Popover::builder().child(&pb).build();
-    for l in list(r, "addTo") {
-        menu_row(&pb, &pop, desk, text(l, "label"), "addMatches", json!({"list": l["id"]}));
-    }
-    to_list.set_popover(Some(&pop));
+    let to_list = gtk::MenuButton::builder().label(w("addToWatchlist")).hexpand(true).halign(gtk::Align::End).sensitive(list(r, "addTo").next().is_some()).tooltip_text(w("screener.addToHelp")).build();
+    let (d, items) = (desk.clone(), r["addTo"].clone());
+    menus::hang(&to_list, move || items.clone(), move |it| d.act("menu", json!({"item": it["id"]})));
     status.append(&to_list);
 }
 
@@ -353,8 +349,8 @@ fn fill_results(desk: &Rc<Desk>, r: &Value) {
     }
     let ui = desk.ui.clone();
     rows.connect_row_activated(move |_, row| _ = lists::run_item(&ui, json!("open"), &json!({"symbol": row.widget_name().as_str()})));
-    if r["canAdd"] != true {
-        root.append(&adw::StatusPage::builder().icon_name("edit-find-symbolic").title(w("screener.empty")).description(w("screener.emptyBody")).vexpand(true).build());
+    if r["empty"].is_object() {
+        root.append(&adw::StatusPage::builder().icon_name("edit-find-symbolic").title(text(&r["empty"], "title")).description(text(&r["empty"], "text")).vexpand(true).build());
     } else {
         table.append(&gtk::ScrolledWindow::builder().child(&rows).hscrollbar_policy(gtk::PolicyType::Never).vexpand(true).build());
         root.append(&gtk::ScrolledWindow::builder().child(&table).vscrollbar_policy(gtk::PolicyType::Never).vexpand(true).build());

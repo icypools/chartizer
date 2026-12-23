@@ -19,12 +19,14 @@ public sealed partial class MainWindow
         panel.Children.Add(Caption(W("sync.footer")));
         var on = new ToggleSwitch { Header = W("sync.on") };
         panel.Children.Add(on);
-        // A line's name with what it says under it, and its button.
+        // While it is on: a line's name with what it says under it, and its button.
+        var lines = new StackPanel { Spacing = 14 };
+        panel.Children.Add(lines);
         TextBlock Line(string name, Button button)
         {
             var text = Caption();
             text.IsTextSelectionEnabled = true;
-            panel.Children.Add(Ends(new StackPanel { Children = { new TextBlock { Text = name }, text } }, button));
+            lines.Children.Add(Ends(new StackPanel { Children = { new TextBlock { Text = name }, text } }, button));
             return text;
         }
         // The cloud services' folders on this computer, then any other.
@@ -45,6 +47,7 @@ public sealed partial class MainWindow
             status.Text = Text(s, "text");
             now.IsEnabled = On(s, "canSync");
             on.IsOn = On(s, "enabled");
+            lines.Visibility = Shown(on.IsOn);
         }
         // What a change answers: the status, and maybe a folder to pick first.
         async void Took(JsonNode? s)

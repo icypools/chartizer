@@ -5,8 +5,10 @@
 //! - Mac and Linux: a Unix socket that only this user can open, served here (its place: channel.rs).
 //! - Windows: a named pipe, which the app makes for this user alone: `wait`'s "control" {"on","pipe"} says when, and each
 //!   line it reads is a call of `control` {"command","args"}. Blocks.
-//! - What a command leaves to the app comes with `wait`, after the windows it is about: "asks" [{"id","window", and
-//!   "command","args" (open_settings, open_panel, screenshot) or "panel","open": the options panel, when none is open yet}]. The app does it and says so with
+//! - What a command leaves to the app comes with `wait`, after the windows it is about: "asks" [{"id","window","do"}]:
+//!   "screenshot"; "close" (every panel over the window and Settings, or its "page"); "open" the "page" as `windowRun`'s
+//!   "open" names it, with the "name" to show in it, "builder": on the strategy just built, "over" false: only when no
+//!   panel is open. The app does it and says so with
 //!   `controlDone` {"id","result"? (the picture), "error"?}.
 
 use crate::{agent, docs_call, windows};

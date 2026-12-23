@@ -17,32 +17,12 @@ public sealed partial class MainWindow
     private ToggleButton? lockButton;
     private Button? drawColorButton, deleteDrawingButton, clearDrawingsButton;
     private bool syncingTools;
+    /// <summary>The strip in full, and folded to one button.</summary>
     private Border? toolRailHost;
-    private StackPanel? toolRail;
+    private UIElement? toolRail, toolRailFolded;
 
     /// <summary>The "More drawing tools" button and its tools (CI: the menu with the tool in use checked).</summary>
     private (Button Button, List<string> Names)? moreTools;
-
-    /// <summary>Folds the drawing-tools strip to one button in every window, or shows it in full.</summary>
-    private static void SetToolRailFolded(bool folded) => SetPref("draw.railCollapsed", folded);
-
-    private void ShowToolRail()
-    {
-        if (toolRailHost == null || toolRail == null) return;
-        if ((bool?)Pref("draw.railCollapsed") == true)
-        {
-            var open = new Button
-            {
-                Content = new FontIcon { Glyph = "\uE70F", FontSize = 15 }, Width = 36, Height = 34, Padding = new Thickness(0),
-                Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent), BorderThickness = new Thickness(0),
-            };
-            ToolTipService.SetToolTip(open, W("showDrawingTools"));
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(open, W("showDrawingTools"));
-            open.Click += (_, _) => SetToolRailFolded(false);
-            toolRailHost.Child = new Border { Child = open, Padding = new Thickness(4) };
-        }
-        else toolRailHost.Child = toolRail;
-    }
 
     private static PathIcon Glyph(string path) => new()
     {
@@ -73,7 +53,7 @@ public sealed partial class MainWindow
         // Fold the strip to one button (as the Mac's chevron at its top).
         var fold = Plain(new FontIcon { Glyph = "\uE76B", FontSize = 10, Opacity = 0.7 }, W("hideDrawingTools"));
         fold.Height = 20;
-        fold.Click += (_, _) => SetToolRailFolded(true);
+        fold.Click += (_, _) => Run("foldTools");
         bar.Children.Add(fold);
         // The cursor: lit while no tool is being placed; a click puts the tool down (the Mac's).
         cursorButton = new ToggleButton { Content = new FontIcon { Glyph = "\uE8B0", FontSize = 14 }, Width = 36, Height = 34, Padding = new Thickness(0), BorderThickness = new Thickness(0) };
@@ -128,9 +108,17 @@ public sealed partial class MainWindow
         clearDrawingsButton = Plain(new FontIcon { Glyph = "\uE74D", FontSize = 14 }, W("removeDrawings"));
         clearDrawingsButton.Click += (_, _) => { Cmd(new { cmd = "clearDrawings" }); RefreshDrawTools(); Canvas.Invalidate(); };
         bar.Children.Add(clearDrawingsButton);
+        var open = new Button
+        {
+            Content = new FontIcon { Glyph = "\uE70F", FontSize = 15 }, Width = 36, Height = 34, Padding = new Thickness(0),
+            Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent), BorderThickness = new Thickness(0),
+        };
+        ToolTipService.SetToolTip(open, W("showDrawingTools"));
+        AutomationNameOf(open, W("showDrawingTools"));
+        open.Click += (_, _) => Run("foldTools");
         var host = new Border
         {
-            Child = bar, CornerRadius = new CornerRadius(8), Margin = new Thickness(8, 0, 0, 0),
+            CornerRadius = new CornerRadius(8), Margin = new Thickness(8, 0, 0, 0),
             HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center,
             Background = (Brush)Application.Current.Resources["AcrylicInAppFillColorDefaultBrush"],
             BorderBrush = (Brush)Application.Current.Resources["CardStrokeColorDefaultBrush"], BorderThickness = new Thickness(1),
@@ -138,20 +126,11 @@ public sealed partial class MainWindow
         ChartGrid.Children.Add(host);
         // The chart's labels keep clear of it (PaintGrid).
         host.SizeChanged += (_, _) => Canvas.Invalidate();
-        (toolRailHost, toolRail) = (host, bar);
-        ShowToolRail();
+        (toolRailHost, toolRail, toolRailFolded) = (host, bar, new Border { Child = open, Padding = new Thickness(4) });
         Root.KeyDown += (_, e) =>
         {
-            if (e.OriginalSource is TextBox or AutoSuggestBox) return;
-            switch (Shortcut(e))
-            {
-                case "stopDrawing":
-                    Cmd(new { cmd = "escape" });
-                    AfterPointer();
-                    break;
-                case "delete": Run("deleteDrawing"); break;
-                default: return;
-            }
+            if (InField(e.OriginalSource) || Shortcut("chart", e) is not { } id) return;
+            Run(id);
             e.Handled = true;
         };
         // Ctrl turns the magnet the other way while it is down.
@@ -166,6 +145,7 @@ public sealed partial class MainWindow
     {
         var ds = Cmd(new { cmd = "drawState" });
         if (ds == null || magnetButton == null) return;
+        toolRailHost!.Child = On(ds, "folded") ? toolRailFolded : toolRail;
         syncingTools = true;
         foreach (var (name, b) in toolButtons) b.IsChecked = (string?)ds["tool"] == name;
         if (cursorButton != null) cursorButton.IsChecked = ds["tool"] == null;

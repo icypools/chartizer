@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.json.JSONArray
 import org.json.JSONObject
+import androidx.compose.ui.geometry.Offset
 
 // The Options sheet (OptionsView on the phone): Chain (calls | strike | puts with the phone's columns; tap a bid to
 // sell, an ask to buy) and Strategy (presets, legs, the payoff chart with days and IV sliders, stats). Its state, its
@@ -49,23 +50,20 @@ import org.json.JSONObject
 /** The Strategies menu, which never changes. */
 private val optionPresets by lazy { core("optionsPresets").optJSONArray("presets") ?: JSONArray() }
 
-/** A phone's columns; a window with room (a tablet, a foldable open) has the desktops'. */
-private var phone by mutableStateOf(true)
-
-
 private val none get() = JSONObject()
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun OptionsSheet(model: ChartModel, startPreset: String?, columnsHook: Boolean = false, saveHook: String? = null, zoomHook: Double? = null, presetsHook: Boolean = false, onDismiss: () -> Unit) {
-    phone = !model.beside
+    // A phone's columns; a window with room (a tablet, a foldable open) has the desktops'.
+    val phone = !model.beside
     // The chart's symbol; the title switches it in place (the chart follows).
     val symbol = model.symbol
     val desk = remember {
-        Desk(model, "optionsDo", "options", "table", "chain").apply { act("open", "symbol" to symbol, "phone" to phone, "preset" to startPreset) }
+        Desk(model, "optionsDo", "options", "table", "chain").apply { act("open", "symbol" to symbol, "preset" to startPreset) }
     }
     LaunchedEffect(symbol) { if (!desk.page.optString("symbol").equals(symbol, ignoreCase = true)) desk.act("symbol", "symbol" to symbol) }
-    LaunchedEffect(phone) { desk.act("", "phone" to phone) }
+    LaunchedEffect(phone) { desk.act("") }
     desk.Follow()
     // Debug hooks: save=<name> saves the strategy shown under that name and opens Saved; zoom=<factor> zooms the payoff once.
     var savedMenu by remember { mutableStateOf(false) }
@@ -73,7 +71,7 @@ fun OptionsSheet(model: ChartModel, startPreset: String?, columnsHook: Boolean =
     LaunchedEffect(built) {
         if (!built) return@LaunchedEffect
         if (saveHook != null && !savedMenu) { desk.act("save", "name" to saveHook); savedMenu = true }
-        if (zoomHook != null) desk.act("payoffZoom", "factor" to zoomHook)
+        if (zoomHook != null) { desk.act("pointer", "phase" to "pinch", "x" to 200, "magnification" to zoomHook); desk.act("pointer", "phase" to "pinchEnd") }
     }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         sheetMaxWidth = if (phone) BottomSheetDefaults.SheetMaxWidth else Dp.Unspecified) {
@@ -132,7 +130,7 @@ private fun OptionsBody(desk: Desk, symbol: String, startTab: Int, columnsHook: 
                     }
                 }
             }
-            SavedStrategies(m.optJSONArray("saved") ?: JSONArray(), strategy.optString("name"), m.isNull("empty"), savedMenu, setSavedMenu, desk)
+            SavedStrategies(m.optJSONArray("saved") ?: JSONArray(), m.optJSONObject("save"), savedMenu, setSavedMenu, desk)
             m.text("failed").ifEmpty { null }?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp) }
             val pay = m.optJSONObject("payoff")
             if (!m.isNull("empty")) Text(m.text("empty"), color = dim)
@@ -153,7 +151,7 @@ private fun Payoff(pay: JSONObject, desk: Desk) {
     Canvas(Modifier.fillMaxWidth().height(240.dp)
         .onSizeChanged { desk.act("", "w" to it.width / density.toDouble(), "h" to it.height / density.toDouble()) }
         .pointerInput(Unit) { payoffGestures(density, desk) }
-        .pointerInput(Unit) { detectTapGestures(onDoubleTap = { desk.act("payoffReset") }) }
+        .pointerInput(Unit) { detectTapGestures(onDoubleTap = { desk.act("pointer", "phase" to "double") }) }
     ) { drawIntoCanvas { ChartPainter.paint(it.nativeCanvas, pay.optString("ops"), density) } }
     if (!pay.isNull("zoomed")) Text(pay.text("zoomed"), fontSize = 11.sp, color = dim)
     Labeled("options.date", pay.optString("dateLabel"))
@@ -357,11 +355,10 @@ private fun ChainBar(set: JSONObject, openAtStart: Boolean, desk: Desk) {
     )
 }
 
-/** Saved (load or delete), Save… and Clear, as the builder's header on the Mac and iPhone. */
+/** Saved (load or delete), and with legs Save… (`save`: what it asks) and Clear, as the builder's header on the Mac and iPhone. */
 @Composable
-private fun SavedStrategies(saved: JSONArray, current: String, hasLegs: Boolean, menu: Boolean, setMenu: (Boolean) -> Unit, desk: Desk) {
-    var saving by remember { mutableStateOf(false) }
-    var name by remember { mutableStateOf("") }
+private fun SavedStrategies(saved: JSONArray, save: JSONObject?, menu: Boolean, setMenu: (Boolean) -> Unit, desk: Desk) {
+    var saving by remember { mutableStateOf<JSONObject?>(null) }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         Box {
             OutlinedButton(onClick = { setMenu(true) }) { Text(w("options.saved")) }
@@ -375,54 +372,37 @@ private fun SavedStrategies(saved: JSONArray, current: String, hasLegs: Boolean,
                 }
             }
         }
-        if (hasLegs) {
-            Button(onClick = { name = current; saving = true }) { Text(w("options.save")) }
+        if (save != null) {
+            Button(onClick = { saving = save }) { Text(w("options.save")) }
             OutlinedButton(onClick = { desk.act("clear") }) { Text(w("options.clear")) }
         }
     }
-    if (saving) AlertDialog(
-        onDismissRequest = { saving = false },
-        confirmButton = { TextButton(onClick = { saving = false; desk.act("save", "name" to name) }) { Text(w("save")) } },
-        dismissButton = { TextButton(onClick = { saving = false }) { Text(w("cancel")) } },
-        title = { Text(w("options.saveTitle")) },
-        text = {
-            Column {
-                OutlinedTextField(name, { name = it }, label = { Text(w("name")) }, singleLine = true)
-                Text(w("options.saveNote"), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        },
-    )
+    saving?.let { q -> NameDialog(q, { saving = null }) { desk.act(q.text("op"), "name" to it) } }
 }
 
-/** Fingers on the payoff chart, sent to the core as they move. */
+/** Fingers on the payoff chart, sent to the core as they move. Moves short of the system's own slop are left for the double tap. */
 private suspend fun PointerInputScope.payoffGestures(density: Float, desk: Desk) {
-    fun at(op: String, x: Float, y: Float) = desk.act(op, "x" to x / density.toDouble(), "y" to y / density.toDouble())
+    fun dp(px: Float) = (px / density).toDouble()
+    fun send(phase: String, at: Offset, vararg more: Pair<String, Any?>) { desk.act("pointer", "phase" to phase, "x" to dp(at.x), "y" to dp(at.y), "touch" to true, *more) }
     awaitEachGesture {
         val down = awaitFirstDown().position
+        var last = down
         var moved = false
-        var apart = 0f
-        var middle = 0f
-        while (true) {
+        var pinched = false
+        send("down", down)
+        do {
             val e = awaitPointerEvent()
-            val ps = e.changes.filter { it.pressed }.map { it.position }
-            if (ps.isEmpty()) break
-            if (ps.size >= 2) {
-                val d = (ps[0] - ps[1]).getDistance()
-                if (apart == 0f) {
-                    if (moved) desk.act("payoffUp")
-                    apart = maxOf(d, 1f)
-                    middle = (ps[0].x + ps[1].x) / 2
-                }
-                moved = true
-                desk.act("payoffPinch", "x" to middle / density.toDouble(), "m" to (d / apart).toDouble())
-            } else if (apart == 0f) {
-                if (!moved && (ps[0] - down).getDistance() < viewConfiguration.touchSlop) continue
-                if (!moved) { desk.act("hover", "x" to null); at("payoffDown", down.x, down.y) }
-                moved = true
-                at("payoffDrag", ps[0].x, ps[0].y)
+            val on = e.changes.filter { it.pressed }.map { it.position }
+            on.firstOrNull()?.let { last = it }
+            moved = moved || on.size > 1 || (last - down).getDistance() >= viewConfiguration.touchSlop
+            if (on.size > 1) send("pinch", last, "fingers" to JSONArray(on.take(2).map { JSONArray(listOf(dp(it.x), dp(it.y))) }))
+            else {
+                if (pinched) send("pinchEnd", last)
+                if (on.isNotEmpty() && moved) send("move", last)
             }
-            e.changes.forEach { it.consume() }
-        }
-        when { apart != 0f -> desk.act("payoffPinchEnd"); moved -> desk.act("payoffUp"); else -> at("hover", down.x, down.y) }
+            pinched = on.size > 1
+            if (moved) e.changes.forEach { it.consume() }
+        } while (on.isNotEmpty())
+        send("up", last)
     }
 }

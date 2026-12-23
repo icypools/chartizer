@@ -42,7 +42,8 @@ fun DateField(row: JSONObject, modifier: Modifier = Modifier, live: Boolean = fa
     val zone = ZoneId.systemDefault()
     fun dayOf(key: String) = Instant.ofEpochSecond(row.optLong(key)).atZone(zone)
     val (at, time) = dayOf("value") to row.optBoolean("time")
-    val shown = formatDate(at.toLocalDate()) + if (time) at.format(DateTimeFormatter.ofPattern(" HH:mm")) else ""
+    val clock = android.text.format.DateFormat.getTimeFormat(androidx.compose.ui.platform.LocalContext.current)
+    val shown = formatDate(at.toLocalDate()) + if (time) " " + clock.format(java.util.Date.from(at.toInstant())) else ""
     /** The date that makes (null: it isn't one). */
     fun change(what: Pair<String, Any>): Long? = core("dateChange", "row" to row, what, "dayFirst" to dayFirst).takeIf { it.has("value") }?.optLong("value")
     fun take(to: Long?) { draft = null; if (to != null && to != row.optLong("value")) set(to) }

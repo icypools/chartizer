@@ -20,11 +20,19 @@ fn window(v: &Value) -> Option<String> {
     named.map(String::from).or_else(|| windows::target(&json!({})))
 }
 
-/// What a page's question is about, where it doesn't say: the window's active chart. A watchlist menu's item is told the
-/// symbol it shows ("charted"), the options and portfolios open on it.
+/// What a page's question is about, where it doesn't say: the window's active chart ("chart": another of its charts), as
+/// a phone's page when the window has no more room than that. A watchlist menu's item is told the symbol it shows
+/// ("charted"), the options and portfolios open on it.
 pub(crate) fn fill(name: &str, v: &Value, q: &mut Value) {
     let now = || with(windows::chart_state(&window(v)?)?.0, |s| s.command(&json!({"cmd": "portfolio"}))["now"].take());
+    if matches!(name, "finView" | "finCard" | "optionsDo") && v["phone"].is_null() {
+        q["phone"] = json!(window(v).is_none_or(|w| windows::narrow(&w)) && crate::phone());
+    }
     match name {
+        "finView" | "finCard" | "curveView" | "feedMenu" | "feedPick" if v["symbol"].is_null() => {
+            let chart = v["chart"].as_u64().map(|c| c as usize).or_else(|| windows::chart_state(&window(v)?).map(|s| s.0));
+            q["symbol"] = json!(chart.and_then(|c| with(c, |s| s.symbol.clone())));
+        }
         "listRun" if v["charted"].is_null() => q["charted"] = now().unwrap_or_default()["symbol"].take(),
         // (The phones have no menu bar for them.)
         "listMenu" if v["menu"] == "lists" && matches!(chartizer_core::platform(v), "ios" | "android") => {

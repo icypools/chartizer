@@ -3,13 +3,11 @@ import Foundation
 /// Where the brokers' secrets and the FRED key are kept, under the names the core gives them (watch.rs): the Keychain, never
 /// a settings file, the shared folder or a log.
 enum Secrets {
-    /// The stored ones into the core. In a test copy CHARTIZER_FAKE_ENDED=<broker id>[:dismissed] shows a sign-in the broker
-    /// ended (dummy values).
+    /// The stored ones into the core.
     static func load() {
         var stored: [String: String] = [:]
         for a in RustCore.answer("brokerStores").texts("accounts") { stored[a] = Keychain.read(a) }
-        let fake = Platform.dataDir == nil ? nil : Platform.debug("FAKE_ENDED")
-        RustCore.answer("brokerLoad", ["stored": stored, "fakeEnded": fake ?? NSNull()])
+        RustCore.answer("brokerLoad", ["stored": stored])
     }
 
     /// Those the core changed; it is told of one that couldn't be kept.

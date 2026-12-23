@@ -117,15 +117,15 @@ fn an_app_only_asks_and_draws() {
     assert_eq!(run("listRun", json!({"window": win, "id": "nextSymbol"}))["row"], "MSFT");
     assert_eq!(symbol(&win), "MSFT", "the arrow keys go through the list");
     run("flush", json!({}));
-    let undone = run("undo", json!({"window": win}));
+    let undone = run("windowRun", json!({"window": win, "id": "undo"}));
     let lists = || std::fs::read_to_string(dir.join("watchlists.json")).unwrap();
     assert!(undone["window"] == json!(win) && !lists().contains("Mine"), "{undone}");
-    run("undo", json!({"window": win, "redo": true}));
+    run("windowRun", json!({"window": win, "id": "redo"}));
     assert!(lists().contains("Mine"));
 
     run("prefsEdit", json!({"set": {"flashTicks": false}}));
     run("reset", json!({"window": win}));
-    assert_eq!(run("prefsValues", json!({"keys": ["flashTicks"]}))["flashTicks"], true);
+    assert_eq!(chartizer_core::docs::pref("flashTicks"), true);
     assert!(lists().contains("Mine"), "a reset leaves the lists");
 
     // A row's price before or after the session, a pick from the source menu that adds a row, and why a row has no price.
@@ -204,13 +204,14 @@ fn an_app_only_asks_and_draws() {
     assert_eq!(std::fs::read(l["png"].as_str().unwrap()).unwrap(), [1, 2, 3]);
     assert!(l["light"].is_array() && l["dark"].is_array());
 
-    // The brokers: a prompt comes by itself, a secret goes to the app's store alone, a refusal is said in its row.
-    run("brokerLoad", json!({"fakeEnded": "etrade"}));
+    // The brokers: a prompt comes by itself, nothing generated goes to the app's store, a refusal is said in its row.
+    std::env::set_var("CHARTIZER_FAKE_ENDED", "etrade");
+    run("brokerLoad", json!({}));
     app.until("a prompt", |a| a.brokers["prompt"]["broker"] == "etrade");
     let gone = run("brokerDo", json!({"broker": "etrade", "act": "disconnect"}));
     assert!(gone["saves"].is_null());
-    app.until("the secret", |a| a.secrets.iter().any(|s| s["account"] == "broker.etrade" && s["secret"].is_null()));
     app.until("no prompt", |a| a.brokers["prompt"].is_null());
+    assert!(app.secrets.is_empty());
     run("secretFailed", json!({"account": "broker.etrade", "reason": "locked"}));
     app.page("sources");
     let row = |r: Value| r["sources"].as_array().unwrap().iter().find(|r| r["id"] == "etrade").unwrap()["step"]["message"].as_str().unwrap_or("").to_string();

@@ -13,12 +13,10 @@ namespace Chartizer;
 
 /// <summary>AI control (MCP): the core does what a command says (chartizer-ffi's serve.rs) and says when the chartizer-mcp
 /// bridge may reach it. On Windows it does over a named pipe, which only the app can make for this user alone: a line it
-/// reads is a call of `control`. Each change an agent makes shows a notice with Undo.</summary>
+/// reads is a call of `control`.</summary>
 public sealed partial class MainWindow
 {
     private static CancellationTokenSource? controlCts;
-    private InfoBar? agentBar;
-    private int agentBarToken;
 
     /// <summary>Opens the pipe, or closes it.</summary>
     private static void ServeControl(bool on, string pipe)
@@ -75,35 +73,6 @@ public sealed partial class MainWindow
         }
     }
 
-    /// <summary>The notice after an agent's change, with Undo.</summary>
-    private void ShowAgentNotice(string text, double seconds)
-    {
-        var bar = agentBar;
-        if (bar == null)
-        {
-            bar = new InfoBar
-            {
-                Severity = InfoBarSeverity.Informational,
-                IsClosable = true,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Bottom,
-                Margin = new Thickness(0, 0, 0, 96),
-            };
-            var undo = new Button { Content = W("undo") };
-            var b = bar;
-            undo.Click += (_, _) => { b.IsOpen = false; Run("undo"); };
-            bar.ActionButton = undo;
-            Grid.SetRowSpan(bar, Root.RowDefinitions.Count);
-            Grid.SetColumnSpan(bar, 2);
-            Root.Children.Add(bar);
-            agentBar = bar;
-        }
-        bar.Message = text;
-        bar.IsOpen = true;
-        var token = ++agentBarToken;
-        _ = Task.Delay(TimeSpan.FromSeconds(seconds)).ContinueWith(_ => UiQueue.TryEnqueue(() => { if (token == agentBarToken) bar.IsOpen = false; }));
-    }
-
     /// <summary>What an element shows, as a PNG.</summary>
     private static async Task<byte[]> Png(UIElement of)
     {
@@ -116,7 +85,7 @@ public sealed partial class MainWindow
         await enc.FlushAsync();
         stream.Seek(0);
         var bytes = new byte[stream.Size];
-        await stream.AsStream().ReadAsync(bytes);
+        await stream.AsStream().ReadExactlyAsync(bytes);
         return bytes;
     }
 }

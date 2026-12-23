@@ -236,8 +236,13 @@ pub fn feed_for(feeds: &Value, symbol: &str) -> Option<String> {
     feeds.get(symbol.trim().to_uppercase()).and_then(Value::as_str).map(str::to_string)
 }
 
-/// prefs.json's text with a symbol's feed set (None: back to the default). Other keys are kept.
-pub fn set_feed_in_prefs(file: &str, symbol: &str, feed: Option<&str>) -> String {
+/// prefs.json's text with a symbol's feed set (None: back to the default). Other keys are kept. Refused: another coin's
+/// market (a menu still open from the symbol before).
+pub fn set_feed_in_prefs(file: &str, symbol: &str, feed: Option<&str>) -> Result<String, String> {
     let feed = feed.map(|f| f.trim().to_uppercase()).filter(|f| !f.is_empty());
-    crate::prefs::set_pick(file, "crypto.feeds", symbol, feed.as_deref())
+    let coin = |s: &str| symbols::crypto_parts(s).map(|p| p.1);
+    if let Some(f) = feed.as_deref().filter(|f| coin(f).is_none() || coin(f) != coin(symbol)) {
+        return Err(format!("{f} isn't a market of {}", symbols::display(symbol)));
+    }
+    Ok(crate::prefs::set_pick(file, "crypto.feeds", symbol, feed.as_deref()))
 }

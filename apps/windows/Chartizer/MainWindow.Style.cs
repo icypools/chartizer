@@ -17,7 +17,7 @@ public sealed partial class MainWindow
         var b = Cmd(new { cmd = "chartType" });
         var was = syncingHeader;
         syncingHeader = true;
-        TypeBox.SelectedIndex = Math.Max(0, typeIds.IndexOf((string?)b?["type"] ?? ""));
+        TypeBox.SelectedItem = TypeBox.Items.OfType<ComboBoxItem>().FirstOrDefault(i => (string)i.Tag == Text(b, "type"));
         syncingHeader = was;
         ToolTipService.SetToolTip(TypeBox, (string?)b?["tip"]);
         TypeBox.Opacity = b?["note"] != null ? 0.45 : 1;

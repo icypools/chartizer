@@ -79,16 +79,14 @@ fn pick(ui: &Rc<Ui>, name: &str) {
 /// Rebuilds the chips from the stars and marks the current timeframe.
 pub fn refresh(ui: &Rc<Ui>) {
     let tf = ui.cmd(json!({"cmd": "timeframes"}));
-    let cur = tf["current"].as_str().unwrap_or("");
+    ui.tf.picker.set_tooltip_text(tf["tip"].as_str());
     let chips = &ui.tf.chips;
     crate::widgets::clear(chips);
     // The core's chips (the starred timeframes and the current one, in order), as on every platform.
     for c in tf["chips"].as_array().into_iter().flatten() {
         let (f, long) = (c["name"].as_str().unwrap_or(""), c["long"].as_str().unwrap_or(""));
-        let b = gtk::ToggleButton::builder().label(f).active(f == cur).visible(f == cur || !ui.tf.compact.get()).tooltip_text(long).build();
-        if f == cur {
-            ui.tf.picker.set_tooltip_text(Some(&chartizer_core::words::named("timeframesNow", long)));
-        }
+        let on = c["current"] == true;
+        let b = gtk::ToggleButton::builder().label(f).active(on).visible(on || !ui.tf.compact.get()).tooltip_text(long).build();
         b.add_css_class("numeric");
         let (ui, name) = (ui.clone(), f.to_string());
         b.connect_clicked(move |_| pick(&ui, &name));
@@ -99,7 +97,6 @@ pub fn refresh(ui: &Rc<Ui>) {
 /// The popover's list: each group, each timeframe with its star.
 fn fill_list(ui: &Rc<Ui>) {
     let tf = ui.cmd(json!({"cmd": "timeframes"}));
-    let cur = tf["current"].as_str().unwrap_or("").to_string();
     let list = &ui.tf.list;
     crate::widgets::clear(list);
     for g in tf["groups"].as_array().into_iter().flatten() {
@@ -125,10 +122,9 @@ fn fill_list(ui: &Rc<Ui>) {
         }
         for i in g["intervals"].as_array().into_iter().flatten() {
             let name = i["name"].as_str().unwrap_or("").to_string();
-            let starred = i["starred"].as_bool().unwrap_or(false);
             let row = gtk::Box::new(gtk::Orientation::Horizontal, 2);
             let label = gtk::Label::builder().label(i["long"].as_str().unwrap_or(&name)).xalign(0.0).hexpand(true).build();
-            if name == cur {
+            if i["current"] == true {
                 label.add_css_class("heading");
                 label.add_css_class("accent");
             }
@@ -143,9 +139,9 @@ fn fill_list(ui: &Rc<Ui>) {
                 });
             }
             let star = gtk::Button::builder()
-                .icon_name(if starred { "starred-symbolic" } else { "non-starred-symbolic" })
+                .icon_name(if i["starred"] == true { "starred-symbolic" } else { "non-starred-symbolic" })
                 .css_classes(["flat", "circular"])
-                .tooltip_text(if starred { crate::w("removeFromFavorites") } else { crate::w("addToFavorites") })
+                .tooltip_text(i["starTip"].as_str().unwrap_or(""))
                 .valign(gtk::Align::Center)
                 .build();
             {
@@ -153,8 +149,8 @@ fn fill_list(ui: &Rc<Ui>) {
                 star.connect_clicked(move |_| edit(&ui, json!({"cmd": "toggleFavorite", "interval": name})));
             }
             row.append(&go);
-            if i["custom"].as_bool() == Some(true) {
-                let remove = gtk::Button::builder().icon_name("user-trash-symbolic").css_classes(["flat", "circular"]).tooltip_text(crate::w("removeTimeframe")).valign(gtk::Align::Center).build();
+            if let Some(tip) = i["removeTip"].as_str() {
+                let remove = gtk::Button::builder().icon_name("user-trash-symbolic").css_classes(["flat", "circular"]).tooltip_text(tip).valign(gtk::Align::Center).build();
                 let (ui, name) = (ui.clone(), name.clone());
                 remove.connect_clicked(move |_| edit(&ui, json!({"cmd": "removeTimeframe", "interval": name})));
                 row.append(&remove);
@@ -166,7 +162,7 @@ fn fill_list(ui: &Rc<Ui>) {
     // Add timeframe: a count and a unit.
     list.append(&gtk::Separator::builder().margin_top(6).margin_bottom(6).build());
     let add_row = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).spacing(6).margin_start(8).margin_end(8).build();
-    let count = gtk::Entry::builder().text("1").width_chars(4).max_width_chars(4).input_purpose(gtk::InputPurpose::Digits).build();
+    let count = gtk::Entry::builder().text(tf["count"].as_str().unwrap_or("")).width_chars(4).max_width_chars(4).input_purpose(gtk::InputPurpose::Digits).build();
     count.set_tooltip_text(Some(crate::w("timeframeCountHelp")));
     let units = tf["units"].as_array().cloned().unwrap_or_default();
     let unit = gtk::DropDown::from_strings(&units.iter().filter_map(|u| u["name"].as_str()).collect::<Vec<_>>());

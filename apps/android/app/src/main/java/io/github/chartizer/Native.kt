@@ -41,6 +41,16 @@ object Core {
         Jna.load("chartizer_ffi", CoreLib::class.java).also { it.cz_set_text_measure(measure) }
     }
 
+    /** Told each file and page a call says it changed ("turned"), on the main thread: what shows them is read again at
+     *  once (`wait` tells it a moment later). */
+    var turned: (String) -> Unit = {}
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+    fun told(answer: JSONObject?): JSONObject? {
+        val names = answer?.optJSONArray("turned").strings()
+        if (names.isNotEmpty()) { if (main.looper.isCurrentThread) names.forEach(turned) else main.post { names.forEach(turned) } }
+        return answer
+    }
+
     fun take(p: Pointer?): String? {
         if (p == null) return null
         val s = p.getString(0, "UTF-8")
@@ -53,7 +63,7 @@ private fun request(name: String, value: String, kv: Array<out Pair<String, Any?
     JSONObject().put(name, value).apply { kv.forEach { (k, v) -> if (v != null) put(k, v) } }
 
 /** A call to the core (an argument that is null is left out) with its answer: an object, or a list. */
-fun core(fn: String, vararg kv: Pair<String, Any?>): JSONObject = json(coreText(fn, kv)) ?: JSONObject()
+fun core(fn: String, vararg kv: Pair<String, Any?>): JSONObject = Core.told(json(coreText(fn, kv))) ?: JSONObject()
 fun coreList(fn: String, vararg kv: Pair<String, Any?>): List<JSONObject> = jsonList(coreText(fn, kv)).objects()
 private fun coreText(fn: String, kv: Array<out Pair<String, Any?>>) = Core.take(Core.lib.cz_call(request("fn", fn, kv).toString()))
 
@@ -61,7 +71,7 @@ private fun coreText(fn: String, kv: Array<out Pair<String, Any?>>) = Core.take(
 fun chartText(chart: Long, name: String, vararg kv: Pair<String, Any?>): String? =
     Core.take(Core.lib.cz_chart_command(NativeLong(chart), request("cmd", name, kv).toString()))
 
-fun chartAsk(chart: Long, name: String, vararg kv: Pair<String, Any?>): JSONObject? = json(chartText(chart, name, *kv))
+fun chartAsk(chart: Long, name: String, vararg kv: Pair<String, Any?>): JSONObject? = Core.told(json(chartText(chart, name, *kv)))
 
 /** One of the core's switches that its answers leave out while it is on ("enabled" of a menu's item). */
 fun JSONObject.on(key: String): Boolean = opt(key) != false

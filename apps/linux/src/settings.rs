@@ -28,69 +28,41 @@ fn later(f: impl Fn() + Clone + 'static) -> Rc<dyn Fn()> {
     Rc::new(move || _ = glib::idle_add_local_once(f.clone()))
 }
 
-/// The dialog, opened on `page` ("studies" or "averages"), or for one legend line only ("st:<id>", "ma").
+/// The dialog with the settings of everything on the chart, or of one legend line only (`page`: "st:<id>", "ma").
 pub fn open(ui: &Rc<Ui>, page: &str) {
-    let dialog = adw::PreferencesDialog::builder().title(w("chartSettings")).search_enabled(false).build();
-    let add = |name: &str, title: &str, icon: &str, only: Option<&str>| {
-        let page = adw::PreferencesPage::builder().title(w(title)).icon_name(icon).name(name).build();
-        dialog.add(&page);
-        fill(ui, &page, &Rc::default(), only);
-    };
-    if let Some(key) = Some(page).filter(|p| *p == "ma" || p.starts_with("st:")) {
-        let id = key.trim_start_matches("st:");
-        dialog.set_title(text(&ui.cmd(json!({"cmd": "studyPage", "id": id})), "title"));
-        add(key, "indicators", "emblem-system-symbolic", Some(id));
-    } else {
-        add("studies", "indicators", "emblem-system-symbolic", None);
-        add("averages", "movingAverages", "view-list-symbolic", Some("ma"));
-        dialog.set_visible_page_name(page);
-    }
+    let dialog = adw::PreferencesDialog::builder().search_enabled(false).build();
+    let body = adw::PreferencesPage::new();
+    dialog.add(&body);
+    fill(ui, &dialog, &body, &Rc::default(), Some(page).filter(|p| *p != "studies"));
     dialog.present(Some(&ui.window));
 }
 
 type Groups = Rc<std::cell::RefCell<Vec<adw::PreferencesGroup>>>;
 
-/// The groups of what is on the chart; `only`: of that indicator ("ma": the moving averages), and the dialog closes once
-/// it is removed.
-fn fill(ui: &Rc<Ui>, page: &adw::PreferencesPage, groups: &Groups, only: Option<&str>) {
+/// The core's pages as groups; the dialog of a single one closes once that is removed.
+fn fill(ui: &Rc<Ui>, dialog: &adw::PreferencesDialog, body: &adw::PreferencesPage, groups: &Groups, only: Option<&str>) {
     for g in groups.borrow_mut().drain(..) {
-        page.remove(&g);
+        body.remove(&g);
     }
     let add = |g: &adw::PreferencesGroup| {
-        page.add(g);
+        body.add(g);
         groups.borrow_mut().push(g.clone());
     };
     let refill = {
-        let (ui, page, groups, only) = (ui.clone(), page.clone(), groups.clone(), only.map(str::to_string));
-        later(move || fill(&ui, &page, &groups, only.as_deref()))
+        let (ui, dialog, body, groups, only) = (ui.clone(), dialog.clone(), body.clone(), groups.clone(), only.map(str::to_string));
+        later(move || fill(&ui, &dialog, &body, &groups, only.as_deref()))
     };
-    if let Some(id) = only {
-        let pg = ui.cmd(json!({"cmd": "studyPage", "id": id}));
-        if pg["error"].is_null() {
-            study(ui, id, &pg, &refill, &add);
-        } else if let Some(d) = page.ancestor(adw::PreferencesDialog::static_type()).and_downcast::<adw::PreferencesDialog>() {
-            d.close();
-        }
-        return;
-    }
-    // The moving averages and the volume, while on the chart: shown or hidden, and removed, like any indicator.
-    let builtins = ui.cmd(json!({"cmd": "builtins"}));
-    for b in builtins.as_array().into_iter().flatten().filter(|b| b["on"] == true) {
-        let key = text(b, "key");
-        let g = adw::PreferencesGroup::builder().title(crate::esc(text(b, "title"))).description(text(b, "detail")).build();
-        g.set_header_suffix(Some(&trash(ui, &json!({"id": format!("remove:{key}"), "label": w("removeIndicator")}), &refill)));
-        let shown = adw::SwitchRow::builder().use_markup(false).title(w("shown")).active(b["hidden"] != true).build();
-        let (u, about) = (ui.clone(), json!({"key": key}));
-        shown.connect_active_notify(move |_| u.run("toggleHidden", about.clone()));
-        g.add(&shown);
-        add(&g);
-    }
-    for s in ui.cmd(json!({"cmd": "studies"})).as_array().into_iter().flatten() {
-        let id = text(s, "id");
-        study(ui, id, &ui.cmd(json!({"cmd": "studyPage", "id": id})), &refill, &add);
+    let v = ui.cmd(json!({"cmd": "studyPages", "only": only}));
+    dialog.set_title(text(&v, "title"));
+    for pg in list(&v, "pages") {
+        study(ui, pg, &refill, &add);
     }
     if groups.borrow().is_empty() {
-        add(&adw::PreferencesGroup::builder().description(w("noIndicators")).build());
+        if only.is_some() {
+            dialog.close();
+        } else {
+            add(&adw::PreferencesGroup::builder().description(text(&v, "empty")).build());
+        }
     }
 }
 
@@ -105,30 +77,51 @@ fn trash(ui: &Rc<Ui>, item: &Value, refill: &Rc<dyn Fn()>) -> gtk::Button {
     b
 }
 
+/// One of the pages as it is edited: which it is, what draws it anew, and what follows an edit at once (its default's buttons).
+struct Page {
+    ui: Rc<Ui>,
+    id: String,
+    refill: Rc<dyn Fn()>,
+    said: Box<dyn Fn(&Value)>,
+}
+
+impl Page {
+    /// The core's `studyEdit` of a row; the page as it is then.
+    fn edit(&self, row: &Value, value: Value, field: Option<&str>) -> Value {
+        let page = self.ui.cmd(json!({"cmd": "studyEdit", "id": self.id, "row": row, "value": value, "field": field}));
+        (self.said)(&page);
+        page
+    }
+}
+
 /// The core's page of an indicator (study_ui.rs) or the moving averages (averages_ui.rs), as groups.
-fn study(ui: &Rc<Ui>, id: &str, pg: &Value, refill: &Rc<dyn Fn()>, add: &dyn Fn(&adw::PreferencesGroup)) {
-    let averages = pg["items"].is_array();
-    let about = if averages { pg["empty"].as_str().unwrap_or(text(pg, "help")) } else { text(pg, "footer") };
+fn study(ui: &Rc<Ui>, pg: &Value, refill: &Rc<dyn Fn()>, add: &dyn Fn(&adw::PreferencesGroup)) {
+    let id = text(pg, "id").to_string();
+    let about = pg["empty"].as_str().or(pg["help"].as_str()).unwrap_or(text(pg, "footer"));
     let g = adw::PreferencesGroup::builder().title(crate::esc(text(pg, "title"))).description(about).build();
     if pg["waits"] == true {
         // It is drawn again once the data it waits for has come.
-        let (ui, id, refill) = (ui.clone(), id.to_string(), refill.clone());
+        let (ui, id, refill) = (ui.clone(), id.clone(), refill.clone());
         crate::app::follow(&g, "charts", move || if ui.cmd(json!({"cmd": "studyPage", "id": id}))["waits"] != true {
             refill();
         });
     }
     let actions = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-    let (save_default, reset) = {
-        let (u, i) = (ui.clone(), id.to_string());
-        let (ui, id, refill) = (ui.clone(), id.to_string(), refill.clone());
-        crate::widgets::default_buttons(&pg["defaults"], move || _ = u.cmd(json!({"cmd": "saveStudyDefault", "id": i})), move |to| {
-            ui.cmd(json!({"cmd": "resetStudy", "id": id, "to": to}));
+    let mut said: Box<dyn Fn(&Value)> = Box::new(|_| {});
+    if pg["defaults"].is_object() {
+        let (ui, id, refill) = (ui.clone(), id.clone(), refill.clone());
+        let (buttons, follow) = crate::widgets::default_buttons(&pg["defaults"], move |to| {
+            ui.cmd(match to {
+                Some(to) => json!({"cmd": "resetStudy", "id": id, "to": to}),
+                None => json!({"cmd": "saveStudyDefault", "id": id}),
+            });
             refill();
-        })
-    };
-    actions.append(&save_default);
-    actions.append(&reset);
-    if averages {
+        });
+        actions.append(&buttons);
+        said = Box::new(move |page| follow(&page["defaults"]));
+    }
+    let page = Rc::new(Page { ui: ui.clone(), id, refill: refill.clone(), said });
+    if pg["items"].is_array() {
         let b = gtk::Button::builder().icon_name("list-add-symbolic").css_classes(["flat"]).tooltip_text(text(pg, "add")).build();
         let (ui, refill) = (ui.clone(), refill.clone());
         b.connect_clicked(move |_| {
@@ -136,13 +129,14 @@ fn study(ui: &Rc<Ui>, id: &str, pg: &Value, refill: &Rc<dyn Fn()>, add: &dyn Fn(
             refill();
         });
         actions.append(&b);
-    } else {
+    }
+    if pg["remove"].is_object() {
         actions.append(&trash(ui, &pg["remove"], refill));
     }
     g.set_header_suffix(Some(&actions));
     add(&g);
     for (k, m) in list(pg, "items").enumerate() {
-        g.add(&average(ui, m, k == 0, refill));
+        g.add(&average(&page, m, k == 0));
     }
     for (k, sec) in list(pg, "sections").enumerate() {
         // The first section shares the indicator's group (its title and buttons); the others get their own.
@@ -151,7 +145,7 @@ fn study(ui: &Rc<Ui>, id: &str, pg: &Value, refill: &Rc<dyn Fn()>, add: &dyn Fn(
             add(&sg);
         }
         for r in list(sec, "rows") {
-            page_row(ui, id, r, &|row| sg.add(row), refill);
+            page_row(&page, r, &|row| sg.add(row));
         }
     }
 }
@@ -162,11 +156,11 @@ thread_local! {
 }
 
 /// One moving average: shown or not, its color and its rows folded under its title.
-fn average(ui: &Rc<Ui>, m: &Value, first: bool, refill: &Rc<dyn Fn()>) -> adw::ExpanderRow {
+fn average(page: &Rc<Page>, m: &Value, first: bool) -> adw::ExpanderRow {
     let id = text(m, "id").to_string();
     let edit = {
-        let (ui, id) = (ui.clone(), id.clone());
-        move |field: &str, value: Value| _ = ui.cmd(json!({"cmd": "studyEdit", "id": "ma", "row": id, "field": field, "value": value}))
+        let (page, id) = (page.clone(), m["id"].clone());
+        move |field: &str, value: Value| _ = page.edit(&id, value, Some(field))
     };
     let row = adw::ExpanderRow::builder().use_markup(false).title(text(m, "title")).show_enable_switch(true).enable_expansion(m["shown"] != false).build();
     let e = edit.clone();
@@ -174,9 +168,9 @@ fn average(ui: &Rc<Ui>, m: &Value, first: bool, refill: &Rc<dyn Fn()>) -> adw::E
     let color = color_button(text(m, "color"), move |c| edit("color", json!(c)));
     color.set_tooltip_text(Some(w("color")));
     row.add_prefix(&color);
-    row.add_suffix(&trash(ui, &m["remove"], refill));
+    row.add_suffix(&trash(&page.ui, &m["remove"], &page.refill));
     for r in list(m, "rows") {
-        page_row(ui, "ma", r, &|x| row.add_row(x), refill);
+        page_row(page, r, &|x| row.add_row(x));
     }
     row.set_expanded(OPENED.with_borrow(|o| o.contains(&id)) || first && crate::env("CHARTIZER_POPUP").is_some());
     row.connect_expanded_notify(move |x| {
@@ -185,19 +179,19 @@ fn average(ui: &Rc<Ui>, m: &Value, first: bool, refill: &Rc<dyn Fn()>) -> adw::E
     row
 }
 
-/// One row of the core's page with GNOME's controls; an edit goes back as the core's `studyEdit`. `refill` draws the
-/// page again, for a row others come and go with, or whose notes follow the data it loads.
-fn page_row(ui: &Rc<Ui>, id: &str, r: &Value, add: &dyn Fn(&gtk::Widget), refill: &Rc<dyn Fn()>) {
+/// One row of the core's page with GNOME's controls. The page is drawn again for a row others come and go with, or whose
+/// notes follow the data it loads.
+fn page_row(page: &Rc<Page>, r: &Value, add: &dyn Fn(&gtk::Widget)) {
     let send = {
-        let (ui, id, row, refill) = (ui.clone(), id.to_string(), r["id"].clone(), refill.clone());
+        let (page, row) = (page.clone(), r["id"].clone());
         // (The page a load answers says it waits, and is drawn again after it.)
         let redraw = r["redraw"] == true || r["loads"] == true;
         Rc::new(move |value: Value, field: Option<&str>| {
-            let page = ui.cmd(json!({"cmd": "studyEdit", "id": id, "row": row, "value": value, "field": field}));
+            let now = page.edit(&row, value, field);
             if redraw {
-                refill();
+                (page.refill)();
             }
-            page
+            now
         })
     };
     let label = text(r, "label");
@@ -280,8 +274,8 @@ fn page_row(ui: &Rc<Ui>, id: &str, r: &Value, add: &dyn Fn(&gtk::Widget), refill
         "toggles" => {
             for it in list(r, "items") {
                 let row = adw::SwitchRow::builder().use_markup(false).title(text(it, "long")).active(it["value"] == true).build();
-                let (ui, id, item) = (ui.clone(), id.to_string(), it["id"].clone());
-                row.connect_active_notify(move |x| _ = ui.cmd(json!({"cmd": "studyEdit", "id": id, "row": item, "value": x.is_active()})));
+                let (page, item) = (page.clone(), it["id"].clone());
+                row.connect_active_notify(move |x| _ = page.edit(&item, json!(x.is_active()), None));
                 add(row.upcast_ref());
             }
         }

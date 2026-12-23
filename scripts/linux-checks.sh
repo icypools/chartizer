@@ -295,7 +295,7 @@ listed futures-names 'ZC1! ZCZ26 CL2! ES1! GC1! SPY'
 # The scale capsule (inverted, axis stretched), volume profiles and net dollar volume (venue sums load after
 # the bars: a longer wait).
 # An indicator pane squeezed on its own axis (RSI's 30 / 70 lines closer together), the price chart untouched.
-run tools-folded CHARTIZER_DEMO=1 CHARTIZER_TOOLS_FOLDED=1
+run tools-folded CHARTIZER_DEMO=1 CHARTIZER_PREFS='{"draw.railCollapsed":true}'
 run pane-stretch CHARTIZER_DEMO=1 CHARTIZER_STUDIES=RSI,MACD CHARTIZER_SCALE=pane
 run scale-inverted CHARTIZER_DEMO=1 CHARTIZER_SCALE=invert,stretch
 run volume-profile CHARTIZER_SYMBOL=SPY CHARTIZER_INTERVAL=D CHARTIZER_STUDIES=VPVR,VP CHARTIZER_SCREENSHOT_DELAY=6000

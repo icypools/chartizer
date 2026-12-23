@@ -58,11 +58,8 @@ pub(crate) fn follow(edited: bool) {
         }
         *told = Some(now);
     }
-    let desks = windows::ids();
-    windows::tell(|n| {
-        n.pages.extend(["theme", "financials", "curve"].map(String::from));
-        n.pages.extend(desks.iter().map(|d| format!("options/{d}")));
-    });
+    let desks = windows::ids().into_iter().map(|d| format!("options/{d}"));
+    ["theme", "financials", "curve"].map(String::from).into_iter().chain(desks).for_each(windows::tell_page);
 }
 
 fn redraw() {

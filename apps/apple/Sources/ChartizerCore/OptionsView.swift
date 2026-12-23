@@ -47,10 +47,7 @@ struct OptionsView: View {
                 HStack(spacing: 0) {
                     OptionChainView(o: o).frame(maxWidth: .infinity)
                     Divider().overlay {
-                        SplitHandle(width: width) { to in
-                            RustCore.answer("strategyWidth", ["total": g.size.width, "to": to])
-                            Core.shared.turned("prefs")
-                        }
+                        SplitHandle(width: width) { to in RustCore.answer("strategyWidth", ["total": g.size.width, "to": to]) }
                         .help(W("options.resizeHint"))
                     }
                     StrategyBuilderView(o: o).frame(width: width)
@@ -293,10 +290,7 @@ private extension [String: Any] {
 
 private struct StrategyBuilderView: View {
     let o: Desk
-    @StateVar private var saving = false
-    @StateVar private var saveName = ""
-    /// Why the last save didn't.
-    @StateVar private var failed: String?
+    @StateVar private var naming: NameAsk?
 
     var body: some View {
         let s = o.page.object("strategy"), legs = s.list("legs")
@@ -336,12 +330,11 @@ private struct StrategyBuilderView: View {
                     }
                     .fixedSize().help(W("options.addLegHint"))
                     Spacer()
-                    if !legs.isEmpty {
-                        Button(W("options.save")) { saveName = s.name; failed = nil; saving = true }.glassProminentButton()
+                    if let ask = s["save"] as? [String: Any] {
+                        Button(W("options.save")) { naming = NameAsk(ask) { o.act(ask.text("op"), ["name": $0]) } }.glassProminentButton()
                         Button(W("options.clear")) { o.act("clear") }.glassButton()
                     }
                 }
-                if let failed { Text(failed).font(.callout).foregroundStyle(.red) }
                 if let empty = o.page["empty"] as? String {
                     Text(empty)
                         .font(.callout).foregroundStyle(.secondary).padding(.vertical, 30).frame(maxWidth: .infinity)
@@ -354,11 +347,7 @@ private struct StrategyBuilderView: View {
             }
             .padding(12)
         }
-        .alert(W("options.saveTitle"), isPresented: $saving) {
-            TextField(W("name"), text: $saveName)
-            Button(W("save")) { o.act("save", ["name": saveName]); failed = o.page["failed"] as? String }
-            Button(W("cancel"), role: .cancel) {}
-        } message: { Text(W("options.saveNote")) }
+        .namePrompt($naming)
     }
 
     /// The core's market view as an SF Symbol.
@@ -496,45 +485,47 @@ private extension [String: Any] {
 
 // MARK: - Payoff chart
 
-/// The payoff chart the core draws. Its gestures go to the core as they come, as the main chart's do: scroll or pinch
-/// zooms, a drag pans or stretches an axis, a double-click fits it again.
+/// The payoff chart the core draws. Its gestures go to the core as they come (options_desk.rs `pointer`), as the main
+/// chart's do.
 private struct PayoffChart: View {
     let o: Desk
     @StateVar private var dragging = false
     @StateVar private var wheel = Wheel()
     /// The scroll monitor and where the pointer is.
     private final class Wheel { var monitor: Any?; var x: Double? }
+    private func pointer(_ phase: String, _ at: CGPoint = .zero, _ more: [String: Any] = [:]) {
+        o.act("pointer", more.merging(["phase": phase, "x": at.x, "y": at.y]) { a, _ in a })
+    }
 
     var body: some View {
         let ops = o.payoff?["ops"] as? String ?? "[]"
         Canvas { ctx, _ in DrawListPainter.paint(ctx, ops: ops) }
             .onContinuousHover { phase in
-                if case .active(let p) = phase { wheel.x = p.x } else { wheel.x = nil }
-                if !dragging { o.act("hover", ["x": wheel.x ?? NSNull()]) }
+                if case .active(let p) = phase { wheel.x = p.x; if !dragging { pointer("move", p) } } else { wheel.x = nil; pointer("leave") }
             }
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 2)
                 .onChanged { g in
-                    if !dragging { dragging = true; o.act("payoffDown", ["x": g.startLocation.x, "y": g.startLocation.y]) }
-                    o.act("payoffDrag", ["x": g.location.x, "y": g.location.y])
+                    if !dragging { dragging = true; pointer("down", g.startLocation) }
+                    pointer("move", g.location)
                 }
-                .onEnded { _ in dragging = false; o.act("payoffUp") })
+                .onEnded { g in dragging = false; pointer("up", g.location) })
             .simultaneousGesture(MagnifyGesture()
-                .onChanged { g in o.act("payoffPinch", ["m": g.magnification, "x": g.startLocation.x]) }
-                .onEnded { _ in o.act("payoffPinchEnd") })
-            .gesture(SpatialTapGesture(count: 2).onEnded { _ in o.act("payoffReset") }
-                .exclusively(before: SpatialTapGesture().onEnded { g in o.act("hover", ["x": g.location.x]) }))
+                .onChanged { g in pointer("pinch", g.startLocation, ["magnification": g.magnification]) }
+                .onEnded { _ in pointer("pinchEnd") })
+            .gesture(SpatialTapGesture(count: 2).onEnded { g in pointer("double", g.location) }
+                .exclusively(before: SpatialTapGesture().onEnded { g in pointer("move", g.location) }))
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("payoffChart")
             .onGeometryChange(for: CGSize.self) { $0.size } action: { s in o.act("", ["w": s.width, "h": s.height]) }
             #if os(macOS)
             .onAppear {
                 guard wheel.monitor == nil else { return }
-                let (w, o) = (wheel, o)
+                let w = wheel
                 w.monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { e in
                     guard let x = w.x, e.window?.identifier?.rawValue != "chartizer.settings" else { return e }
                     MainActor.assumeIsolated {
-                        _ = o.act("payoffWheel", ["x": x, "dx": e.scrollingDeltaX, "dy": e.scrollingDeltaY, "precise": e.hasPreciseScrollingDeltas])
+                        pointer("wheel", CGPoint(x: x, y: 0), ["dx": e.scrollingDeltaX, "dy": e.scrollingDeltaY, "precise": e.hasPreciseScrollingDeltas])
                     }
                     return nil
                 }

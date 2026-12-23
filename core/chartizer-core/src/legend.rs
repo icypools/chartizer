@@ -5,12 +5,11 @@
 use crate::chart::Frame;
 use crate::Bar;
 
-/// How far into its chart a legend line starts: `base`, or clear of the floating drawing tools when the line
-/// (`top`..`top + height`) sits beside them. `tools` is their box, and `x` the chart's left edge, in the window's or
-/// the grid's coordinates (the line's too).
-pub fn inset(tools: Option<crate::chart::Rect>, x: f64, base: f64, top: f64, height: f64) -> f64 {
+/// How far into its chart a legend line starts: `base`, or clear of the floating drawing tools (`tools`: their box) when
+/// the line (`top`..`top + height`) sits beside them.
+pub fn inset(tools: Option<crate::chart::Rect>, base: f64, top: f64, height: f64) -> f64 {
     match tools {
-        Some(r) if top + height > r.y - 2.0 && top < r.max_y() + 2.0 => base.max(r.max_x() + 6.0 - x),
+        Some(r) if top + height > r.y - 2.0 && top < r.max_y() + 2.0 => base.max(r.max_x() + 6.0),
         _ => base,
     }
 }
@@ -44,11 +43,12 @@ mod tests {
     #[test]
     fn lines_clear_the_drawing_tools() {
         let tools = Some(crate::chart::Rect { x: 6.0, y: 100.0, w: 40.0, h: 300.0 });
-        assert_eq!(inset(tools, 0.0, 10.0, 8.0, 40.0), 10.0, "above them");
-        assert_eq!(inset(tools, 0.0, 10.0, 80.0, 40.0), 52.0, "beside them");
-        assert_eq!(inset(tools, 0.0, 10.0, 420.0, 20.0), 10.0, "below them");
-        assert_eq!(inset(tools, 500.0, 10.0, 200.0, 20.0), 10.0, "a chart further right");
-        assert_eq!(inset(None, 0.0, 10.0, 200.0, 20.0), 10.0);
+        assert_eq!(inset(tools, 10.0, 8.0, 40.0), 10.0, "above them");
+        assert_eq!(inset(tools, 10.0, 80.0, 40.0), 52.0, "beside them");
+        assert_eq!(inset(tools, 10.0, 420.0, 20.0), 10.0, "below them");
+        let left_of_it = tools.map(|t| crate::chart::Rect { x: t.x - 500.0, ..t });
+        assert_eq!(inset(left_of_it, 10.0, 200.0, 20.0), 10.0, "a chart further right");
+        assert_eq!(inset(None, 10.0, 200.0, 20.0), 10.0);
     }
     use crate::chart::{ChartOptions, Rect};
 

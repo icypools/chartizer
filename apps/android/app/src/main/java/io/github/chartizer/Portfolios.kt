@@ -39,18 +39,16 @@ private fun Typed(form: Any?, value: String, label: String, modifier: Modifier =
         keyboardOptions = KeyboardOptions(keyboardType = if (number) KeyboardType.Decimal else KeyboardType.Text))
 }
 
-/** A button with a menu of `items` (id, label), the picked one checked; `pin`: a pin before it, and what it says. */
+/** A button with a menu of the core's `items`; `pin`: a pin before it, and what it says. */
 @Composable
-private fun PickMenu(label: String, items: List<Pair<String?, String>>, picked: String?, pin: String? = null, onPick: (String?) -> Unit) {
+private fun PickMenu(label: String, items: JSONArray?, pin: String? = null, onPick: (String) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
         TextButton(onClick = { open = true }, contentPadding = PaddingValues(horizontal = 8.dp)) {
             if (pin != null) Icon(Icons.Filled.PushPin, pin, Modifier.size(14.dp))
             Text(label)
         }
-        DropdownMenu(open, { open = false }) {
-            for ((id, text) in items) DropdownMenuItem(text = { Text(text) }, leadingIcon = { CheckMark(id == picked) }, onClick = { open = false; onPick(id) })
-        }
+        DropdownMenu(open, { open = false }) { CoreMenuItems(items ?: JSONArray(), close = { open = false }, run = onPick) }
     }
 }
 
@@ -148,10 +146,9 @@ fun PortfoliosSheet(model: ChartModel, startEditing: Boolean = false, onDismiss:
             val opts = e.optJSONArray("rebalanceOptions").objects()
             Segments(opts.map { it.text("title") }, opts.indexOfFirst { it.text("value") == e.text("rebalance") }, size = 12.sp) { desk.set("rebalance", opts[it].text("value")) }
             SwitchRow(w("reinvest"), w("reinvestHelp"), e.optBoolean("dividends")) { desk.set("dividends", it) }
-            val currencies = e.optJSONArray("currencies").objects().map { it.text("id") to it.text("label") }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(w("baseCurrency"), Modifier.weight(1f))
-                PickMenu(currencies.firstOrNull { it.first == e.text("base") }?.second ?: e.text("base"), currencies, e.text("base")) { desk.set("base", it ?: "") }
+                PickMenu(e.text("base"), e.optJSONArray("currencies")) { desk.set("base", it) }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(w("holdings"), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
@@ -171,8 +168,7 @@ fun PortfoliosSheet(model: ChartModel, startEditing: Boolean = false, onDismiss:
                 if (search.text.isNotBlank()) SymbolSuggestions(model, search) { sym -> search.text = ""; desk.act("holding", "i" to i, "symbol" to sym); picks++ }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(h.text("display"), Modifier.weight(1f), fontSize = 12.sp, color = dim, maxLines = 1)
-                    PickMenu(h.text("shown"), listOf<Pair<String?, String>>(null to h.text("automatic")) + currencies, h.text("currency").ifEmpty { null },
-                        pin = if (h.optBoolean("pinned")) h.text("currencyHelp") else null) { desk.act("holding", "i" to i, "currency" to it) }
+                    PickMenu(h.text("shown"), h.optJSONArray("currencies"), pin = if (h.optBoolean("pinned")) h.text("currencyHelp") else null) { desk.act("holding", "i" to i, "currency" to it) }
                 }
             } }
             Text(e.text("weightSummary"), fontSize = 12.sp, color = if (e.optBoolean("overLong")) warnColor else dim)

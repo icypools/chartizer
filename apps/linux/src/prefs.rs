@@ -23,9 +23,10 @@ pub fn appearance() {
 
 /// Settings at the chart's time zone picker (the corner button under the price axis).
 pub fn open_zone(ui: &Rc<Ui>) {
-    let dialog = open(ui);
-    dialog.set_visible_page_name("chart");
-    zone_page(&dialog, ui);
+    ui.run("settings:chart", Value::Null);
+    if let Some(d) = opened() {
+        zone_page(&d, ui);
+    }
 }
 
 thread_local! {
@@ -52,7 +53,7 @@ pub fn open(ui: &Rc<Ui>) -> adw::PreferencesDialog {
     dialog.set_title(crate::w("settings"));
     fill(&dialog, ui);
     dialog.connect_visible_page_name_notify(|d| if let Some(n) = d.visible_page_name().filter(|_| !FILLING.get()) {
-        set_prefs(json!({"settings.section": n.as_str()}));
+        chartizer_ffi::call(&json!({"fn": "windowRun", "id": format!("settings:{n}")}));
     });
     OPEN.set(Some(dialog.clone()));
     dialog.connect_closed(|_| {
@@ -92,20 +93,35 @@ fn fill(dialog: &adw::PreferencesDialog, ui: &Rc<Ui>) {
     FILLING.set(false);
 }
 
-/// A section that is nothing but settings.
+/// A section that is nothing but settings: its rows follow them, whoever changes one.
 fn settings_page(s: &Value, dialog: &adw::PreferencesDialog, ui: &Rc<Ui>) -> adw::PreferencesPage {
-    let icon = match text(s, "id") {
+    let id = text(s, "id").to_string();
+    let icon = match id.as_str() {
         "general" => "emblem-system-symbolic",
         "appearance" => "applications-graphics-symbolic",
         "chart" => "x-office-presentation-symbolic",
         _ => "system-run-symbolic",
     };
-    let page = adw::PreferencesPage::builder().title(text(s, "title")).name(text(s, "id")).icon_name(icon).build();
+    let page = adw::PreferencesPage::builder().title(text(s, "title")).name(&id).icon_name(icon).build();
     let group = adw::PreferencesGroup::builder().description(crate::esc(text(s, "footer"))).build();
-    list(s, "rows").filter_map(|r| core_row(r, dialog, ui)).for_each(|r| group.add(&r));
+    let rows: Vec<Row> = list(s, "rows").filter_map(|r| core_row(r, dialog, ui)).collect();
+    rows.iter().for_each(|r| group.add(&r.0));
+    let u = ui.clone();
+    crate::app::follow(&group, "prefs", move || {
+        let core = u.here(json!({"fn": "settingsUi"}));
+        for s in list(&core, "sections").filter(|s| s["id"] == id.as_str()) {
+            rows.iter().zip(list(s, "rows")).for_each(|(row, r)| {
+                row.0.set_sensitive(r["enabled"] != false);
+                row.1(r);
+            });
+        }
+    });
     page.add(&group);
     page
 }
+
+/// A row, and what puts the setting on it.
+type Row = (gtk::Widget, Box<dyn Fn(&Value)>);
 
 /// Reset to Defaults, once the person said yes.
 fn reset_button(confirm: &Value, dialog: &adw::PreferencesDialog, ui: &Rc<Ui>) -> adw::PreferencesGroup {
@@ -113,63 +129,61 @@ fn reset_button(confirm: &Value, dialog: &adw::PreferencesDialog, ui: &Rc<Ui>) -
     let btn = gtk::Button::builder().label(crate::w("resetToDefaultsMore")).halign(gtk::Align::Center).css_classes(["destructive-action", "pill"]).build();
     let (d, ui, confirm) = (dialog.clone(), ui.clone(), confirm.clone());
     btn.connect_clicked(move |_| {
-        let (d2, ui) = (d.clone(), ui.clone());
-        crate::menus::ask_confirm(Some(&d), &confirm, move || {
-            ui.here(json!({"fn": "reset"}));
-            refill(&d2, &ui);
-        });
+        let ui = ui.clone();
+        crate::menus::ask_confirm(Some(&d), &confirm, move || _ = ui.here(json!({"fn": "reset"})));
     });
     group.add(&btn);
     group
 }
 
 /// One of the core's rows (settings_ui.rs) as a libadwaita row bound to its prefs key; the help is the subtitle.
-fn core_row(r: &Value, dialog: &adw::PreferencesDialog, ui: &Rc<Ui>) -> Option<gtk::Widget> {
+fn core_row(r: &Value, dialog: &adw::PreferencesDialog, ui: &Rc<Ui>) -> Option<Row> {
     let (key, label, help) = (text(r, "key").to_string(), text(r, "label"), text(r, "help"));
-    let row: gtk::Widget = match text(r, "kind") {
+    let (row, show): Row = match text(r, "kind") {
         "toggle" => {
-            let row = adw::SwitchRow::builder().use_markup(false).title(label).subtitle(help).active(r["value"] == true).build();
+            let row = adw::SwitchRow::builder().use_markup(false).title(label).subtitle(help).build();
+            let w = row.clone();
+            let show = move |r: &Value| w.set_active(r["value"] == true);
+            show(r);
             row.connect_active_notify(move |w| set_prefs(json!({ key.as_str(): w.is_active() })));
-            row.upcast()
+            (row.upcast(), Box::new(show))
         }
         "choice" => {
             let (ids, names): (Vec<Value>, Vec<&str>) = list(r, "choices").map(|c| (c[0].clone(), c[1].as_str().unwrap_or(""))).unzip();
             let row = adw::ComboRow::builder().use_markup(false).title(label).model(&gtk::StringList::new(&names)).build();
-            row.set_selected(ids.iter().position(|id| *id == r["value"]).unwrap_or(0) as u32);
-            let (d, ui, refills) = (dialog.clone(), ui.clone(), r["refills"] == true);
-            row.connect_selected_notify(move |w| {
-                set_prefs(json!({ key.as_str(): ids.get(w.selected() as usize) }));
-                // It decides which other rows apply.
-                if refills {
-                    refill(&d, &ui);
-                }
-            });
-            row.upcast()
+            let (w, all) = (row.clone(), ids.clone());
+            let show = move |r: &Value| w.set_selected(all.iter().position(|id| *id == r["value"]).unwrap_or(0) as u32);
+            show(r);
+            row.connect_selected_notify(move |w| set_prefs(json!({ key.as_str(): ids.get(w.selected() as usize) })));
+            (row.upcast(), Box::new(show))
         }
         "stepper" => {
-            // "Right Margin: 6 bars": the core has the title of each value.
-            let (min, r) = (r["min"].as_f64().unwrap_or(0.0), r.clone());
-            let row = adw::SpinRow::with_range(min, r["max"].as_f64().unwrap_or(0.0), 1.0);
+            // "Right Margin: 6 bars".
+            let row = adw::SpinRow::with_range(r["min"].as_f64().unwrap_or(0.0), r["max"].as_f64().unwrap_or(0.0), 1.0);
             row.set_subtitle(help);
-            row.set_value(r["value"].as_f64().unwrap_or(0.0));
-            row.set_title(text(&r, "text"));
-            row.connect_value_notify(move |w| {
-                w.set_title(r["texts"][(w.value() - min) as usize].as_str().unwrap_or(""));
-                set_prefs(json!({ key.as_str(): w.value() }));
-            });
-            row.upcast()
+            let w = row.clone();
+            let show = move |r: &Value| {
+                w.set_title(text(r, "text"));
+                w.set_value(r["value"].as_f64().unwrap_or(0.0));
+            };
+            show(r);
+            row.connect_value_notify(move |w| set_prefs(json!({ key.as_str(): w.value() })));
+            (row.upcast(), Box::new(show))
         }
         "timeZone" => {
-            let row = adw::ActionRow::builder().use_markup(false).title(label).subtitle(text(r, "text")).activatable(true).build();
+            let row = adw::ActionRow::builder().use_markup(false).title(label).activatable(true).build();
             row.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
+            let w = row.clone();
+            let show = move |r: &Value| w.set_subtitle(text(r, "text"));
+            show(r);
             let (d, ui) = (dialog.clone(), ui.clone());
             row.connect_activated(move |_| zone_page(&d, &ui));
-            row.upcast()
+            (row.upcast(), Box::new(show))
         }
         _ => return None,
     };
     row.set_sensitive(r["enabled"] != false);
-    Some(row)
+    Some((row, show))
 }
 
 /// The switch for this device's times too, then exchange, UTC, Local, recent zones, and every zone with a search field.
@@ -186,7 +200,8 @@ fn zone_page(dialog: &adw::PreferencesDialog, ui: &Rc<Ui>) {
     let scroll = gtk::ScrolledWindow::builder().child(&rows).vexpand(true).hscrollbar_policy(gtk::PolicyType::Never).build();
     let zones = ui.cmd(json!({"cmd": "timeZones"}));
     let mine = adw::SwitchRow::builder().use_markup(false).title(text(&zones, "also")).active(zones["showsLocal"] == true).build();
-    mine.connect_active_notify(|r| set_prefs(json!({"chart.showLocalTime": r.is_active()})));
+    let u = ui.clone();
+    mine.connect_active_notify(move |_| u.run("showLocalTime", Value::Null));
     let own = gtk::ListBox::builder().css_classes(["boxed-list"]).selection_mode(gtk::SelectionMode::None).build();
     own.append(&mine);
     b.append(&own);
@@ -209,9 +224,9 @@ fn zone_page(dialog: &adw::PreferencesDialog, ui: &Rc<Ui>) {
                     if z["on"] == true {
                         row.add_suffix(&gtk::Image::from_icon_name("object-select-symbolic"));
                     }
-                    let dialog = dialog.clone();
+                    let (ui, dialog) = (ui.clone(), dialog.clone());
                     row.connect_activated(move |_| {
-                        set_prefs(json!({"chart.timeZone": id}));
+                        ui.run(&id, Value::Null);
                         dialog.pop_subpage();
                     });
                     rows.append(&row);
@@ -221,9 +236,5 @@ fn zone_page(dialog: &adw::PreferencesDialog, ui: &Rc<Ui>) {
     };
     show("");
     entry.connect_search_changed(move |e| show(&e.text()));
-    {
-        let (d, ui) = (dialog.clone(), ui.clone());
-        page.connect_hidden(move |_| refill(&d, &ui));
-    }
     dialog.push_subpage(&page);
 }

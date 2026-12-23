@@ -68,13 +68,9 @@ fun ScreenerSheet(model: ChartModel, open: String? = null, onDismiss: () -> Unit
                 else if (!editing) {
                     var listMenu by remember { mutableStateOf(false) }
                     Box {
-                        IconButton(onClick = { listMenu = true }, enabled = p.optBoolean("canAdd")) { Icon(Icons.AutoMirrored.Filled.PlaylistAdd, w("addToWatchlist")) }
-                        DropdownMenu(listMenu, { listMenu = false }) {
-                            for (l in p.optJSONArray("addTo").objects()) {
-                                DropdownMenuItem(text = { Text(l.optString("label")) }, onClick = { listMenu = false; desk.act("addMatches", "list" to l.get("id")) })
-                                if (l.isNull("id")) HorizontalDivider()
-                            }
-                        }
+                        val to = p.optJSONArray("addTo") ?: JSONArray()
+                        IconButton(onClick = { listMenu = true }, enabled = to.length() > 0) { Icon(Icons.AutoMirrored.Filled.PlaylistAdd, w("addToWatchlist")) }
+                        DropdownMenu(listMenu, { listMenu = false }) { CoreMenuItems(to, close = { listMenu = false }, run = { runItem(it, null) }) }
                     }
                     IconButton(onClick = { editing = true }) { Icon(Icons.Filled.Tune, w("screener.edit")) }
                 }
@@ -192,9 +188,13 @@ private fun ColumnScope.Matches(desk: Desk, onDismiss: () -> Unit) {
         if (p.optBoolean("running")) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
         Text(p.optString("status"), color = dim, fontSize = 13.sp)
     }
+    p.optJSONObject("empty")?.let {
+        Text(it.text("title"), style = MaterialTheme.typography.titleMedium)
+        Text(it.text("text"), color = dim)
+        return
+    }
     if (table == null) return
     val rows = table.optJSONArray("rows").objects()
-    if (rows.isEmpty()) { Text(w("screener.emptyBody"), color = dim); return }
     val cols = table.optJSONArray("columns").objects()
     val shown = table.optJSONArray("compact")?.let { a -> List(a.length()) { a.getInt(it) } } ?: emptyList()
     Row {

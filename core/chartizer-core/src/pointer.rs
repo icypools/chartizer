@@ -8,8 +8,6 @@ use super::Session;
 use crate::viewport as vp;
 use serde_json::{json, Value};
 
-/// How far a press moves before it is a drag.
-const SLOP: f64 = 3.0;
 /// A sideways drag's up and down wobble, before it moves a price scale that fits itself.
 const WOBBLE: f64 = 12.0;
 /// A wheel's notch, sideways, in points.
@@ -194,7 +192,7 @@ impl Session {
     pub fn pointer_move(&mut self, x: f64, y: f64) -> Value {
         let Some(mut p) = self.press.take() else { return Self::done("none", Value::Null) };
         let (tx, ty) = (x - p.at.0, y - p.at.1);
-        p.moved |= tx.abs() + ty.abs() > SLOP;
+        p.moved |= tx.abs() + ty.abs() > vp::SLOP;
         // Two fingers on an axis pinch it; one drags it.
         if p.moved && (self.pinch.is_none() || p.on == On::Plot) {
             match p.on {

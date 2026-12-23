@@ -101,7 +101,7 @@ struct StudySettings: View {
         Toggle("", isOn: Binding(get: { m.on("shown") }, set: { edit(m.id, $0, field: "shown") })).labelsHidden()
     }
     private func color(_ m: [String: Any], row: String? = nil) -> some View {
-        ColorPicker("", selection: Binding(get: { Color(hex: m.text("color")) }, set: { edit(m.id, $0.hexString, field: "color") })).labelsHidden()
+        ColorPicker("", selection: Binding(get: { Color(hex: m.text("color")) }, set: { edit(m.id, $0.hexString, field: "color") }), supportsOpacity: false).labelsHidden()
     }
     private func addAverage() { store.edit(["cmd": "averageAdd"]) }
     private func remove(_ p: [String: Any]) -> some View {
@@ -211,21 +211,16 @@ struct StudySettings: View {
     }
 }
 
-/// "Save as My Default" and the Reset menu. `reset`: to "mine" or "shipped".
+/// "Save as My Default" and the Reset menu (study_ui.rs `default_buttons`). `reset`: to one of its "resets".
 struct DefaultButtons: View {
     let words: [String: Any]
     let save: () -> Void
     let reset: (String) -> Void
-    @StateVar private var saved = false
 
     var body: some View {
         HStack {
-            Button(words.text(saved ? "saved" : "save")) { save(); saved = true }
-                .help(words.text("saveHelp"))
-            Menu(words.text("reset")) {
-                if let mine = words["mine"] as? String { Button(mine) { reset("mine") } }
-                Button(words.text("shipped")) { reset("shipped"); saved = false }
-            }
+            Button(words.text("save"), action: save).disabled(!words.on("canSave")).help(words.text("saveHelp"))
+            Menu(words.text("reset")) { CoreMenuItems(items: words.list("resets"), run: reset) }
             .help(words.text("resetHelp"))
             .fixedSize()
         }

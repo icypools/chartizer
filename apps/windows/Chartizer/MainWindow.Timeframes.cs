@@ -36,23 +36,19 @@ public sealed partial class MainWindow
         var text = tf?.ToJsonString() ?? "";
         if (text == shownTimeframes) return;
         shownTimeframes = text;
-        var current = Text(tf, "current");
-        var longNames = new Dictionary<string, string>();
-        foreach (var g in tf?["groups"]?.AsArray() ?? new JsonArray())
-            foreach (var iv in g?["intervals"]?.AsArray() ?? new JsonArray())
-                if ((string?)iv?["name"] is { } n) longNames[n] = (string?)iv?["long"] ?? n;
+        ToolTipService.SetToolTip(IntervalMore, Text(tf, "tip"));
         IntervalChips.Children.Clear();
         // The core's chips (the starred timeframes and the current one, in order), as on every platform.
-        foreach (var name in (tf?["chips"]?.AsArray() ?? new JsonArray()).Select(x => (string?)x?["name"] ?? "").Where(x => x.Length > 0))
+        foreach (var iv in Arr(tf?["chips"]))
         {
+            var name = Text(iv, "name");
             var b = new ToggleButton
             {
-                Content = name, Tag = name, IsChecked = name == current,
+                Content = name, Tag = name, IsChecked = On(iv, "current"),
                 Padding = new Thickness(7, 3, 7, 4), MinWidth = 0, MinHeight = 0, FontSize = 12, VerticalAlignment = VerticalAlignment.Center,
             };
-            ToolTipService.SetToolTip(b, longNames.GetValueOrDefault(name, name));
-            var iv = name;
-            b.Click += (_, _) => PickInterval(iv);
+            ToolTipService.SetToolTip(b, Text(iv, "long"));
+            b.Click += (_, _) => PickInterval(name);
             IntervalChips.Children.Add(b);
         }
         FitHeader(Root.ActualWidth);
@@ -181,7 +177,6 @@ public sealed partial class MainWindow
     private FrameworkElement TimeframePanel(Flyout fly)
     {
         var tf = Cmd(new { cmd = "timeframes" });
-        var current = (string?)tf?["current"] ?? "";
         var columns = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
         var transparent = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
         foreach (var g in tf?["groups"]?.AsArray() ?? new JsonArray())
@@ -210,9 +205,8 @@ public sealed partial class MainWindow
             col.Children.Add(head);
             foreach (var iv in folded ? new JsonArray() : g?["intervals"]?.AsArray() ?? new JsonArray())
             {
-                var name = (string?)iv?["name"] ?? "";
-                if (name.Length == 0) continue;
-                var starred = (bool?)iv?["starred"] == true;
+                var name = Text(iv, "name");
+                var (current, starred) = (On(iv, "current"), On(iv, "starred"));
                 var row = new Grid();
                 row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
                 row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -220,9 +214,9 @@ public sealed partial class MainWindow
                 var pick = new Button
                 {
                     // The current timeframe: a checkmark (MenuChoice on the Mac).
-                    Content = new TextBlock { Text = (name == current ? "\u2713  " : "     ") + ((string?)iv?["long"] ?? name), FontWeight = name == current ? FontWeights.SemiBold : FontWeights.Normal },
+                    Content = new TextBlock { Text = (current ? "\u2713  " : "     ") + Text(iv, "long"), FontWeight = current ? FontWeights.SemiBold : FontWeights.Normal },
                     HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left,
-                    Background = name == current ? (Brush)Application.Current.Resources["SubtleFillColorSecondaryBrush"] : transparent,
+                    Background = current ? (Brush)Application.Current.Resources["SubtleFillColorSecondaryBrush"] : transparent,
                     BorderThickness = new Thickness(0), Padding = new Thickness(10, 5, 10, 5),
                 };
                 pick.Click += (_, _) => { fly.Hide(); PickInterval(name); };
@@ -232,7 +226,8 @@ public sealed partial class MainWindow
                     Background = transparent, BorderThickness = new Thickness(0), Padding = new Thickness(8, 5, 8, 5), VerticalAlignment = VerticalAlignment.Stretch,
                 };
                 if (starred) star.Foreground = (Brush)Application.Current.Resources["AccentTextFillColorPrimaryBrush"];
-                ToolTipService.SetToolTip(star, starred ? W("removeFromFavorites") : W("addToFavorites"));
+                ToolTipService.SetToolTip(star, Text(iv, "starTip"));
+                AutomationNameOf(star, Text(iv, "starTip"));
                 star.Click += (_, _) => { Cmd(new { cmd = "toggleFavorite", interval = name }); fly.Content = TimeframePanel(fly); };
                 Grid.SetColumn(star, 2);
                 row.Children.Add(pick);
@@ -243,8 +238,8 @@ public sealed partial class MainWindow
                         Content = new FontIcon { Glyph = "\uE74D", FontSize = 12 },
                         Background = transparent, BorderThickness = new Thickness(0), Padding = new Thickness(6, 5, 6, 5), VerticalAlignment = VerticalAlignment.Stretch,
                     };
-                    ToolTipService.SetToolTip(remove, W("removeTimeframe"));
-                    Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(remove, W("removeNamed", name));
+                    ToolTipService.SetToolTip(remove, Text(iv, "removeTip"));
+                    AutomationNameOf(remove, Text(iv, "removeTip"));
                     remove.Click += (_, _) =>
                     {
                         Cmd(new { cmd = "removeTimeframe", interval = name });
@@ -259,10 +254,9 @@ public sealed partial class MainWindow
             columns.Children.Add(col);
         }
         // Add timeframe: a count and a unit.
-        var units = (tf?["units"]?.AsArray() ?? new JsonArray()).Select(u => (Suffix: (string?)u?["suffix"] ?? "", Name: (string?)u?["name"] ?? "")).ToList();
-        var count = new TextBox { Text = "1", Width = 72 };
+        var count = new TextBox { Text = Text(tf, "count"), Width = 72 };
         ToolTipService.SetToolTip(count, W("timeframeCountHelp"));
-        var unit = new ComboBox { ItemsSource = units.Select(u => u.Name).ToList(), SelectedIndex = 0, MinWidth = 110 };
+        var unit = new ComboBox { ItemsSource = Arr(tf?["units"]).Select(u => new ComboBoxItem { Content = Text(u, "name"), Tag = Text(u, "suffix") }).ToList(), SelectedIndex = 0, MinWidth = 110 };
         ToolTipService.SetToolTip(unit, W("timeframeUnit"));
         var add = new Button { Content = W("add") };
         ToolTipService.SetToolTip(add, W("addTimeframeHelp"));
@@ -273,7 +267,7 @@ public sealed partial class MainWindow
         };
         void Add()
         {
-            var r = Cmd(new { cmd = "addTimeframe", count = count.Text, unit = units[unit.SelectedIndex].Suffix });
+            var r = Cmd(new { cmd = "addTimeframe", count = count.Text, unit = (string)((ComboBoxItem)unit.SelectedItem).Tag });
             if ((string?)r?["error"] is { } e) { error.Text = e; error.Visibility = Visibility.Visible; return; }
             fly.Content = TimeframePanel(fly);
         }

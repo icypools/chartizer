@@ -78,14 +78,12 @@ public sealed partial class MainWindow
         var stats = new StackPanel { Spacing = 10 };
         var note = new TextBlock { FontSize = 11, Foreground = Secondary, TextWrapping = TextWrapping.Wrap };
         var clear = new HyperlinkButton { Content = W("options.clear") };
-        var saveButtonSlot = new ContentControl();
         var strategyPanel = new StackPanel { Spacing = 8 };
         var legsHead = new Grid();
         var name = Strong(null);
         (name.TextWrapping, name.TextTrimming, name.VerticalAlignment) = (TextWrapping.NoWrap, TextTrimming.CharacterEllipsis, VerticalAlignment.Center);
         legsHead.Children.Add(name);
         var legsActions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right };
-        legsActions.Children.Add(saveButtonSlot);
         legsActions.Children.Add(clear);
         legsHead.Children.Add(legsActions);
         var payoffPanel = new StackPanel { Spacing = 8 };
@@ -271,44 +269,54 @@ public sealed partial class MainWindow
 
         // The payoff chart's gestures go to the core as they come, as the main chart's do.
         payoff.SizeChanged += (_, e) => Act("", new JsonObject { ["w"] = e.NewSize.Width, ["h"] = e.NewSize.Height });
+        void Pointed(string phase, Windows.Foundation.Point? at = null, JsonObject? more = null)
+        {
+            var o = more ?? new JsonObject();
+            o["phase"] = phase;
+            if (at is { } p) (o["x"], o["y"]) = (p.X, p.Y);
+            Act("pointer", o);
+        }
         payoff.PointerWheelChanged += (_, e) =>
         {
             var pt = e.GetCurrentPoint(payoff);
             var delta = pt.Properties.MouseWheelDelta / 120.0;
             var sideways = pt.Properties.IsHorizontalMouseWheel;
-            Act("payoffWheel", new JsonObject { ["x"] = pt.Position.X, ["dx"] = sideways ? -delta : 0, ["dy"] = sideways ? 0 : delta, ["precise"] = false });
+            Pointed("wheel", pt.Position, new() { ["dx"] = sideways ? -delta : 0, ["dy"] = sideways ? 0 : delta });
             e.Handled = true;
         };
+        // The fingers on it, where they are; `held`: the mouse's left button or a finger is down.
         var held = false;
-        JsonObject At(PointerRoutedEventArgs e) { var p = e.GetCurrentPoint(payoff).Position; return new() { ["x"] = p.X, ["y"] = p.Y }; }
-        // Two fingers pinch it, around where they began.
-        var touches = new Dictionary<uint, Windows.Foundation.Point>();
-        (double X, double Spread)? pinched = null;
+        var fingers = new Dictionary<uint, Windows.Foundation.Point>();
+        void Pinch() => Pointed("pinch", more: new() { ["fingers"] = new JsonArray(fingers.Values.Select(f => (JsonNode)new JsonArray(f.X, f.Y)).ToArray()) });
         payoff.PointerPressed += (_, e) =>
         {
-            held = payoff.CapturePointer(e.Pointer);
-            if (e.Pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Touch) touches[e.Pointer.PointerId] = e.GetCurrentPoint(payoff).Position;
-            if (touches.Count == 2) pinched = ((touches.Values.First().X + touches.Values.Last().X) / 2, Spread(touches));
-            else if (touches.Count < 2) Act("payoffDown", At(e));
+            var p = e.GetCurrentPoint(payoff);
+            if (!p.Properties.IsLeftButtonPressed || !payoff.CapturePointer(e.Pointer)) return;
+            held = true;
+            if (Touch(e)) fingers[e.Pointer.PointerId] = p.Position;
+            if (fingers.Count == 2) Pinch();
+            else if (fingers.Count < 2) Pointed("down", p.Position);
         };
         payoff.PointerMoved += (_, e) =>
         {
-            if (touches.ContainsKey(e.Pointer.PointerId)) touches[e.Pointer.PointerId] = e.GetCurrentPoint(payoff).Position;
-            if (pinched is not { } p) Act(held ? "payoffDrag" : "hover", At(e));
-            else if (touches.Count > 1) Act("payoffPinch", new JsonObject { ["m"] = Spread(touches) / p.Spread, ["x"] = p.X });
+            var at = e.GetCurrentPoint(payoff).Position;
+            if (fingers.ContainsKey(e.Pointer.PointerId)) fingers[e.Pointer.PointerId] = at;
+            if (fingers.Count == 2) Pinch();
+            else if (fingers.Count < 2) Pointed("move", at, new() { ["touch"] = Touch(e) });
         };
-        void Lifted(PointerRoutedEventArgs e)
+        void Lifted(PointerRoutedEventArgs e, string how)
         {
-            touches.Remove(e.Pointer.PointerId);
-            if (!held || touches.Count > 0) return;
+            var two = fingers.Count == 2;
+            fingers.Remove(e.Pointer.PointerId);
+            if (two) Pointed("pinchEnd");
+            if (!held || fingers.Count > 0) return;
             held = false;
-            Act(pinched != null ? "payoffPinchEnd" : "payoffUp");
-            pinched = null;
+            Pointed(how);
         }
-        payoff.PointerReleased += (_, e) => { payoff.ReleasePointerCapture(e.Pointer); Lifted(e); };
-        payoff.PointerCaptureLost += (_, e) => Lifted(e);
-        payoff.PointerExited += (_, _) => Act("hover", new JsonObject { ["x"] = null });
-        payoff.DoubleTapped += (_, _) => Act("payoffReset");
+        payoff.PointerReleased += (_, e) => { Lifted(e, "up"); payoff.ReleasePointerCapture(e.Pointer); };
+        payoff.PointerCaptureLost += (_, e) => Lifted(e, "cancel");
+        payoff.PointerExited += (_, _) => Pointed("leave");
+        payoff.DoubleTapped += (_, _) => Pointed("double");
 
         var presets = new MenuFlyout();
         foreach (var g in Arr(Call(new { fn = "optionsPresets" })?["presets"]))
@@ -345,19 +353,12 @@ public sealed partial class MainWindow
             }
         };
         var savedButton = Drop("options.saved", "options.savedHint", savedMenu);
-        var saveName = new TextBox { Header = W("name"), Width = 220 };
-        var saveOk = new Button { Content = W("save"), Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
-        var saveFlyout = new Flyout
+        var saveButton = new Button { Content = W("options.save") };
+        saveButton.Click += (_, _) => AskNameAt(saveButton, last["save"]!, name =>
         {
-            Content = new StackPanel { Spacing = 8, Children = { saveName, Caption(W("options.saveNote")), saveOk } },
-        };
-        saveFlyout.Opening += (_, _) => (saveName.Text, saveName.Description) = (Text(last["strategy"], "name"), null);
-        saveOk.Click += (_, _) =>
-        {
-            Act("save", new JsonObject { ["name"] = saveName.Text });
-            if ((string?)last["failed"] is { } why) saveName.Description = why; else saveFlyout.Hide();
-        };
-        saveButtonSlot.Content = new Button { Content = W("options.save"), Flyout = saveFlyout };
+            Act("save", new JsonObject { ["name"] = name });
+            if ((string?)last["failed"] is { } why) new Flyout { Content = new TextBlock { Text = why } }.ShowAt(saveButton);
+        });
 
         // Columns (each side), greeks included; empty volume / open interest columns are hidden by the core.
         var colPanel = new StackPanel { Spacing = 2, MinWidth = 240 };
@@ -390,6 +391,7 @@ public sealed partial class MainWindow
         }
         var colFlyout = new Flyout { Content = colPanel };
         colFlyout.Opening += (_, _) => BuildColumns();
+        legsActions.Children.Insert(0, saveButton);
         var columnsButton = Drop("options.columns", "options.columnsHint", colFlyout);
         foreach (var e in new FrameworkElement[] { strikesLabel, fewer, more, allToggle, columnsButton }) chainBar.Children.Add(e);
 
@@ -450,9 +452,10 @@ public sealed partial class MainWindow
         foreach (var (key, button) in new[] { ("OPTIONS_COLUMNS", columnsButton), ("OPTIONS_SAVED", savedButton) })
             if (Debug(key) != null) button.Loaded += (_, _) => button.Flyout.ShowAt(button);
         if (double.TryParse(Debug("PAYOFF_ZOOM"), System.Globalization.CultureInfo.InvariantCulture, out var factor))
-            payoff.Loaded += (_, _) => Act("payoffZoom", new JsonObject { ["factor"] = factor });
+            payoff.Loaded += (_, _) => { Pointed("pinch", new(220, 0), new() { ["magnification"] = factor }); Pointed("pinchEnd"); };
+        // (Before another symbol's dialog opens in its place.)
+        dlg.Closed += (_, _) => Act("close");
         await dlg.ShowAsync();
-        Act("close");
     }
 
     /// <summary>The line between two sides of a dialog, dragged to resize them.</summary>

@@ -10,9 +10,6 @@ namespace Chartizer;
 /// symbol search with it. Text fields keep their own keys.</summary>
 public sealed partial class MainWindow
 {
-    private static readonly Lazy<List<JsonNode>> ShortcutItems = new(() =>
-        (Call(new { fn = "shortcuts" })?["groups"]?.AsArray() ?? new JsonArray()).SelectMany(g => g!["items"]!.AsArray()).Select(i => i!).ToList());
-
     /// <summary>The keys pressed as the core's table writes them ("mod+shift+k", "alt+return").</summary>
     private static string Combo(KeyRoutedEventArgs e)
     {
@@ -26,15 +23,11 @@ public sealed partial class MainWindow
         return (Down(VirtualKey.Control) ? "mod+" : "") + (shift && name != "?" ? "shift+" : "") + (Down(VirtualKey.Menu) ? "alt+" : "") + name;
     }
 
-    private static bool Has(string id, string combo) =>
-        ShortcutItems.Value.FirstOrDefault(i => (string?)i["id"] == id)?["keys"]!.AsArray().Any(k => (string?)k == combo) == true;
+    /// <summary>What the keys pressed run at a place ("window", "list", "chart", "search"); null: nothing there.</summary>
+    private static string? Shortcut(string at, KeyRoutedEventArgs e) =>
+        (string?)Call(new { fn = "shortcut", at, keys = Combo(e), held = e.KeyStatus.WasKeyDown, typing = InField(e.OriginalSource) })?["id"];
 
-    /// <summary>The shortcut the keys pressed are for (the search's own ones aside: MainWindow.Search.cs).</summary>
-    private static string? Shortcut(KeyRoutedEventArgs e)
-    {
-        var combo = Combo(e);
-        return ShortcutItems.Value.Select(i => (string)i["id"]!).FirstOrDefault(id => id is not ("searchCompare" or "searchAdd") && Has(id, combo));
-    }
+    private static bool InField(object at) => at is TextBox or AutoSuggestBox or NumberBox or PasswordBox;
 
     /// <summary>Every shortcut with what it does (Ctrl+?), the core's groups.</summary>
     private async Task OpenShortcuts()
@@ -60,23 +53,12 @@ public sealed partial class MainWindow
         }.ShowAsync();
     }
 
-    /// <summary>Runs the shortcut by the core's name for it (windows/menu.rs `run`); those of the watchlist while the keys go to
-    /// it, those of the chart's drawings in their own place (BuildDrawTools).</summary>
+    /// <summary>A shortcut of the window, or of the watchlist while the keys go to it.</summary>
     private bool HandleShortcut(KeyRoutedEventArgs e)
     {
-        if (Shortcut(e) is not { } id) return false;
-        if (e.OriginalSource is TextBox or AutoSuggestBox or NumberBox or PasswordBox && id != "settings") return false;
-        switch (id)
-        {
-            case "stopDrawing" or "delete": return false;
-            case "previousSymbol" or "nextSymbol" or "flag" or "removeRow":
-                if (e.OriginalSource is not Microsoft.UI.Xaml.DependencyObject at || !IsInside(at, Watchlist)) return false;
-                ListKey(id);
-                break;
-            case "search": SearchFor(""); break;
-            case "saveLayout": Run("save"); break;
-            default: Run(id); break;
-        }
+        if (e.OriginalSource is Microsoft.UI.Xaml.DependencyObject at && IsInside(at, Watchlist) && Shortcut("list", e) is { } row) ListKey(row);
+        else if (Shortcut("window", e) is { } id) Run(id);
+        else return false;
         return true;
     }
 
@@ -94,7 +76,7 @@ public sealed partial class MainWindow
     /// <summary>A letter or digit, of any script, typed with nothing open over the window: the symbol search, starting with it.</summary>
     private void TypeToSearch(Microsoft.UI.Xaml.UIElement sender, CharacterReceivedRoutedEventArgs e)
     {
-        if (e.OriginalSource is TextBox or AutoSuggestBox or NumberBox or PasswordBox) return;
+        if (InField(e.OriginalSource)) return;
         if (Root.XamlRoot == null || VisualTreeHelper.GetOpenPopupsForXamlRoot(Root.XamlRoot).Count > 0) return;
         if ((string?)Call(new { fn = "searchStart", key = e.Character.ToString() })?["query"] is not { } start) return;
         e.Handled = true;

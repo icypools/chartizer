@@ -30,10 +30,12 @@ fun SelectionBar(model: ChartModel, modifier: Modifier = Modifier) {
     Surface(modifier, shape = MaterialTheme.shapes.extraLarge, tonalElevation = 4.dp, shadowElevation = 3.dp) {
         Row(Modifier.padding(horizontal = 12.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(model.selection.text("title"), fontWeight = FontWeight.Medium, maxLines = 1, modifier = Modifier.widthIn(max = 160.dp))
-            TextButton(onClick = { model.run("remove:$key") }) {
-                Icon(Icons.Filled.Delete, null)
-                Spacer(Modifier.width(4.dp))
-                Text(w("remove"))
+            model.selection.optJSONObject("remove")?.let { r ->
+                TextButton(onClick = { model.run(r.text("id")) }) {
+                    Icon(Icons.Filled.Delete, null)
+                    Spacer(Modifier.width(4.dp))
+                    Text(r.text("label"))
+                }
             }
             Box {
                 IconButton(onClick = { more = true }) { Icon(Icons.Filled.MoreVert, w("more")) }

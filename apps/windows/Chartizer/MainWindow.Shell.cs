@@ -13,11 +13,28 @@ public sealed partial class MainWindow
     private void ShowWatchlistPanel()
     {
         var shown = On(view, "showWatchlist");
-        if (shown == (SidePanel.Visibility == Visibility.Visible) && WatchlistToggle.IsChecked == shown) return;
-        SideColumn.Width = new GridLength(shown ? 300 : 0);
-        SidePanel.Visibility = shown ? Visibility.Visible : Visibility.Collapsed;
+        SidePanel.Visibility = Shown(shown);
         WatchlistToggle.IsChecked = shown;
-        FitHeader(Root.ActualWidth);
+        FitWatchlist();
+    }
+
+    /// <summary>The watchlist as wide as the core has it (<paramref name="to"/>: as dragged) in this window.</summary>
+    private void FitWatchlist(double? to = null)
+    {
+        if (Root.ActualWidth is not (> 0 and var total)) return;
+        SideColumn.Width = new GridLength(On(view, "showWatchlist") ? (double)Call(new { fn = "watchlistWidth", total, to })!["width"]! : 0);
+    }
+
+    /// <summary>The strip at the watchlist's left edge, to drag it wider or narrower.</summary>
+    private void InitWatchlistEdge()
+    {
+        var strip = new Border { Width = 6, HorizontalAlignment = HorizontalAlignment.Left, Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent) };
+        SetCursor(strip, Microsoft.UI.Input.InputSystemCursorShape.SizeWestEast);
+        strip.PointerPressed += (_, e) => { strip.CapturePointer(e.Pointer); e.Handled = true; };
+        strip.PointerMoved += (_, e) => { if (strip.PointerCaptures?.Count > 0) FitWatchlist(Root.ActualWidth - e.GetCurrentPoint(Root).Position.X); };
+        strip.PointerReleased += (_, e) => strip.ReleasePointerCapture(e.Pointer);
+        Grid.SetRowSpan(strip, 4);
+        SidePanel.Children.Add(strip);
     }
 
     /// <summary>The chart's symbol highlighted in the watchlist (the Mac's selected row), when the list has it.</summary>
@@ -94,25 +111,22 @@ public sealed partial class MainWindow
 
     private async Task<JsonObject> ShowAsked(JsonNode ask)
     {
-        var args = ask["args"];
-        switch (Text(ask, "command"))
+        switch (Text(ask, "do"))
         {
             case "screenshot":
                 // The dialog open over the window (a panel, Settings) isn't in the window's own tree.
                 await Task.Delay(100);
                 try { return new() { ["result"] = new JsonObject { ["image_png_base64"] = Convert.ToBase64String(await Png(OpenDialogs().LastOrDefault() as UIElement ?? Root)) } }; }
                 catch (Exception) { return new() { ["error"] = W("noWindowToCapture") }; }
-            case "open_settings" when On(args, "close"):
+            // (Data sources have a dialog of their own here.)
+            case "close" when ask["page"] != null:
                 prefsDialog?.Hide();
                 dataSourcesDialog?.Hide();
                 break;
-            // (Data sources have a dialog of their own here.)
-            case "open_settings": _ = Open(Text(args, "section") == "data" ? "data" : "settings"); break;
-            case "open_panel" when Text(args, "panel") == "none": await CloseDialogs(); break;
-            case "open_panel": _ = Open(Text(args, "panel"), (string?)args?["query"]); break;
+            case "close": await CloseDialogs(); break;
             // (An open one follows what the command changed.)
             default:
-                if (On(ask, "open") && OpenDialogs().Count == 0) _ = Open(Text(ask, "panel"), builder: true);
+                if ((bool?)ask["over"] != false || OpenDialogs().Count == 0) _ = Open(Text(ask, "page"), (string?)ask["name"], On(ask, "builder"));
                 break;
         }
         return new();

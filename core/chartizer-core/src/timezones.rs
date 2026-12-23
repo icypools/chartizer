@@ -249,11 +249,11 @@ pub fn search(query: &str) -> Vec<String> {
 
 /// The picker for what was typed: {"sections": [{"title" | null, "rows": [{"id","title","on"}]}], "also", "showsLocal"}:
 /// Exchange, UTC and Local, the recent zones, then every zone, or the matches; the one in use "on"; and the switch for
-/// one's own zone beside it.
+/// one's own zone beside it. A row's id is what `windowRun` picks it by; the switch is its "showLocalTime".
 pub fn picker(query: &str, p: &crate::prefs::Prefs, symbol: &str) -> serde_json::Value {
     use crate::words::w;
     use serde_json::json;
-    let row = |id: &str, title: String| json!({"id": id, "title": title, "on": id == p.time_zone});
+    let row = |id: &str, title: String| json!({"id": format!("timeZone:{id}"), "title": title, "on": id == p.time_zone});
     let named = |id: &str| row(id, title(id, symbol));
     let all: Vec<_> = search(query).iter().map(|id| row(id, format!("{} ({})", id.replace('_', " "), offset(zone(id, symbol), crate::unix_now())))).collect();
     let mut sections = vec![];

@@ -58,7 +58,7 @@ fun CompareDialog(model: ChartModel, onDismiss: () -> Unit) {
                             }
                         },
                         trailingContent = {
-                            IconButton(onClick = { model.run("remove:cmp:" + c.getString("symbol")) }) { Icon(Icons.Filled.Close, w("remove")) }
+                            c.optJSONObject("remove")?.let { r -> IconButton(onClick = { model.run(r.text("id")) }) { Icon(Icons.Filled.Close, r.text("label")) } }
                         },
                     )
                 }
@@ -66,7 +66,7 @@ fun CompareDialog(model: ChartModel, onDismiss: () -> Unit) {
         },
         confirmButton = { TextButton(enabled = search.text.isNotBlank(), onClick = { search.choice?.let(::add) }) { Text(w("add")) } },
         dismissButton = {
-            if (list.isNotEmpty()) TextButton(onClick = { model.run("clearCompares") }) { Text(w("removeAll")) }
+            model.compares.optJSONObject("clear")?.let { r -> TextButton(onClick = { model.run(r.text("id")) }) { Text(r.text("label")) } }
         },
     )
 }

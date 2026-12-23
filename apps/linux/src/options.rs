@@ -214,11 +214,10 @@ fn filled_button(label: &str, tip: &str, fill: impl Fn(&gtk::Box, &glib::WeakRef
     gtk::MenuButton::builder().label(w(label)).tooltip_text(w(tip)).popover(&pop).build()
 }
 
-/// "Save…": names the strategy (its own name to start with) and saves it.
+/// "Save…": names the strategy and saves it.
 fn save_dialog(d: &Rc<Desk>, parent: &impl IsA<gtk::Widget>) {
-    let ask = json!({"title": w("options.saveTitle"), "message": w("options.saveNote"), "name": d.last.borrow()["strategy"]["name"]});
-    let d = d.clone();
-    menus::ask_name(parent, &ask, move |n| d.act("save", json!({"name": n})));
+    let (ask, d) = (d.last.borrow()["save"].clone(), d.clone());
+    menus::ask_name(parent, &ask.clone(), move |n| d.act(text(&ask, "op"), json!({"name": n})));
 }
 
 /// The strategy's width beside the chain in a window `total` wide, once set `to` one.
@@ -430,7 +429,7 @@ pub fn open(ui: &Rc<Ui>, builder: bool) {
     }
     if let Some(f) = env("CHARTIZER_PAYOFF_ZOOM").and_then(|f| f.parse::<f64>().ok()) {
         let d = d.clone();
-        later(4000, Box::new(move || d.act("payoffZoom", json!({"factor": f}))));
+        later(4000, Box::new(move || d.act("pointer", json!({"phase": "pinch", "x": 220.0, "magnification": f}))));
     }
     d.act("open", json!({"symbol": symbol, "builder": builder, "preset": env("CHARTIZER_OPTIONS_PRESET"), "w": 440.0, "h": 260.0}));
     let again = || {
@@ -491,70 +490,54 @@ fn install_payoff(d: &Rc<Desk>, payoff: &gtk::DrawingArea) {
             glib::idle_add_local_once(move || d.act("", json!({"w": w, "h": h})));
         });
     }
-    let pointer = Rc::new(Cell::new(0.0f64));
+    // A step of the pointer on it (options_desk.rs "pointer").
+    let at = Rc::new(Cell::new((0.0, 0.0)));
+    let step = {
+        let (d, at) = (d.clone(), at.clone());
+        Rc::new(move |phase: &str, to: Option<(f64, f64)>, mut more: Value| {
+            let (x, y) = to.unwrap_or(at.get());
+            at.set((x, y));
+            (more["phase"], more["x"], more["y"]) = (json!(phase), json!(x), json!(y));
+            d.act("pointer", more);
+        })
+    };
     let motion = gtk::EventControllerMotion::new();
-    {
-        let (d, pointer) = (d.clone(), pointer.clone());
-        motion.connect_motion(move |_, x, _| {
-            if pointer.replace(x) != x {
-                d.act("hover", json!({"x": x}));
-            }
-        });
-    }
-    {
-        let d = d.clone();
-        motion.connect_leave(move |_| d.act("hover", json!({"x": null})));
-    }
+    let (s, last) = (step.clone(), at.clone());
+    motion.connect_motion(move |_, x, y| if last.get() != (x, y) {
+        s("move", Some((x, y)), json!({}));
+    });
+    let s = step.clone();
+    motion.connect_leave(move |_| s("leave", None, json!({})));
     payoff.add_controller(motion);
     let scroll = gtk::EventControllerScroll::new(gtk::EventControllerScrollFlags::BOTH_AXES);
-    {
-        let (d, pointer) = (d.clone(), pointer.clone());
-        scroll.connect_scroll(move |c, dx, dy| {
-            d.act("payoffWheel", json!({"x": pointer.get(), "dx": dx, "dy": dy, "precise": c.unit() == gtk::gdk::ScrollUnit::Surface}));
-            glib::Propagation::Stop
-        });
-    }
+    let s = step.clone();
+    scroll.connect_scroll(move |c, dx, dy| {
+        s("wheel", None, json!({"dx": -dx, "dy": -dy, "precise": c.unit() == gtk::gdk::ScrollUnit::Surface}));
+        glib::Propagation::Stop
+    });
     payoff.add_controller(scroll);
     let drag = gtk::GestureDrag::new();
-    {
-        let d = d.clone();
-        drag.connect_drag_begin(move |_, x, y| d.act("payoffDown", json!({"x": x, "y": y})));
-    }
-    {
-        let d = d.clone();
-        drag.connect_drag_update(move |g, dx, dy| {
-            if let Some((x, y)) = g.start_point() {
-                d.act("payoffDrag", json!({"x": x + dx, "y": y + dy}));
-            }
-        });
-    }
-    {
-        let d = d.clone();
-        drag.connect_drag_end(move |_, _, _| d.act("payoffUp", json!({})));
-    }
+    let s = step.clone();
+    drag.connect_drag_begin(move |_, x, y| s("down", Some((x, y)), json!({})));
+    let s = step.clone();
+    drag.connect_drag_update(move |g, dx, dy| if let Some((x, y)) = g.start_point() {
+        s("move", Some((x + dx, y + dy)), json!({}));
+    });
+    let s = step.clone();
+    drag.connect_drag_end(move |_, _, _| s("up", None, json!({})));
+    let s = step.clone();
+    drag.connect_cancel(move |_, _| s("cancel", None, json!({})));
     payoff.add_controller(drag);
     let pinch = gtk::GestureZoom::new();
-    {
-        let (d, pointer) = (d.clone(), pointer.clone());
-        pinch.connect_scale_changed(move |g, m| {
-            let x = g.bounding_box_center().map(|c| c.0).unwrap_or(pointer.get());
-            d.act("payoffPinch", json!({"m": m, "x": x}));
-        });
-    }
-    {
-        let d = d.clone();
-        pinch.connect_end(move |_, _| d.act("payoffPinchEnd", json!({})));
-    }
+    let s = step.clone();
+    pinch.connect_scale_changed(move |g, m| s("pinch", g.bounding_box_center(), json!({"magnification": m})));
+    let s = step.clone();
+    pinch.connect_end(move |_, _| s("pinchEnd", None, json!({})));
     payoff.add_controller(pinch);
     let click = gtk::GestureClick::new();
-    {
-        let d = d.clone();
-        click.connect_pressed(move |_, n, _, _| {
-            if n == 2 {
-                d.act("payoffReset", json!({}));
-            }
-        });
-    }
+    click.connect_pressed(move |_, n, x, y| if n == 2 {
+        step("double", Some((x, y)), json!({}));
+    });
     payoff.add_controller(click);
 }
 

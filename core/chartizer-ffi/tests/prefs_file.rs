@@ -1,4 +1,4 @@
-//! prefs.json as every app reads and writes it: `prefsEdit`, `prefsValues`, the session's `readPrefs` and
+//! prefs.json as every app reads and writes it: `prefsEdit`, the session's `readPrefs` and
 //! a source menu's pick.
 
 use chartizer_ffi::call;
@@ -13,8 +13,8 @@ fn edits_keep_the_rest_and_leave_defaults_out() {
     let r = call(&json!({"fn": "prefsEdit", "prefs": r#"{"mine": 1, "fin.tab": "x", "watchlist.collapsed": ["a"]}"#,
         "set": {"fin.tab": null, "watchlist.collapsed": [], "chart.eth": true, "dark": true}}));
     assert_eq!(parsed(&r), json!({"mine": 1, "chart.eth": true}));
-    let v = call(&json!({"fn": "prefsValues", "prefs": "{}", "keys": ["curve.overlays", "draw.railCollapsed"]}));
-    assert_eq!(v, json!({"curve.overlays": "1M", "draw.railCollapsed": false}));
+    let shipped = chartizer_core::prefs::values("{}", &["curve.overlays", "draw.railCollapsed"]);
+    assert_eq!(shipped, json!({"curve.overlays": "1M", "draw.railCollapsed": false}));
 }
 
 #[test]

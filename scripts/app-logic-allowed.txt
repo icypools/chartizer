@@ -11,6 +11,7 @@ default apple/Sources/ChartizerCore/Platform.swift let id: String = bundleID ?? 
 default apple/Sources/ChartizerCore/Secrets.swift nil) as String? ?? "\(status)"
 default apple/Sources/ChartizerCore/SharedPlace.swift forKeys: [.isDirectoryKey]).isDirectory) ?? true
 default windows/Chartizer/App.xaml.cs e?.ToString() ?? "unknown error"
+default windows/Chartizer/MainWindow.UserFiles.cs (double?)of["seconds"] ?? 4
 
 # Debug hooks and demo data for screenshots and tests (docs/dev.md): never run for a person.
 math apple/Sources/ChartizerCore/Hooks.swift p["listFlashes"] =
@@ -36,21 +37,17 @@ format apple/Sources/ChartizerCore/Store.swift let hour = DateFormatter
 # Which of the app's own views, styles or saved keys one of the core's ids goes to.
 list apple/Sources/ChartizerCore/ChartTypes.swift let inGrid = ["columns", "part", "colors"
 list linux/src/feeds.rs let look = ["scale-capsule", "source-label", "caption"
-list linux/src/lists.rs let Some(id) = ["previousSymbol", "nextSymbol", "flag", "removeRow"
-list linux/src/main.rs for id in of("general").chain(of("panels")).chain(["compare", "indicators", "reload"
-list apple/Sources/Chartizer/App.swift guard let key = ["previousSymbol", "nextSymbol", "flag", "removeRow"
 list apple/Sources/ChartizerCore/Screener.swift ForEach(["delete", "revert", "save"
 list linux/src/lists.rs FLASH_CLASSES: [&str; 4] = ["flash-up-1", "flash-up-2", "flash-down-1"
 list linux/src/options.rs atm { vec!["heading", "numeric", "accent"
 
 # Places and sizes on the screen, and a list turned into a dictionary.
-default linux/src/main.rs None => (frame[2].as_i64().unwrap_or(1360) as i32, frame[3].as_i64().unwrap_or(860)
+price android/app/src/main/java/io/github/chartizer/Options.kt (last - down).getDistance() >= viewConfiguration.touchSlop
 order apple/Sources/Chartizer/Control.swift ?? shown.max(by:
 math apple/Sources/ChartizerCore/DataSourcesView.swift l.list("sources").reduce(
 math apple/Sources/ChartizerCore/OptionsView.swift = cols.map { $0.width + 4 }.reduce(
 order windows/Chartizer/MainWindow.Windows.cs in open.Zip(order).OrderBy(x => !On(x.First, "tabShown"))
 order windows/Chartizer/MainWindow.Timeframes.cs chips.AsEnumerable().Reverse().OrderBy(
-math windows/Chartizer/MainWindow.Widgets.cs return f.Length < 2 ? 1 : Math.Max(1, Math.Sqrt(
 
 # Views named after the moving averages they show.
 math apple/Sources/ChartizerCore/IndicatorSettingsViews.swift private func average(
@@ -137,20 +134,15 @@ keep linux/src/options.rs last: RefCell<Value>
 keep linux/src/portfolios.rs last: RefCell<Value>
 keep linux/src/screener.rs last: RefCell<Value>
 keep linux/src/options.rs expiries:
-keep linux/src/sources.rs static BROKERS
 keep linux/src/toolbar.rs shown:
 keep windows/Chartizer/MainWindow.Core.cs JsonNode view
 keep windows/Chartizer/MainWindow.Core.cs List<ulong> cells
 keep windows/Chartizer/MainWindow.Core.cs JsonObject> quotes
 keep windows/Chartizer/MainWindow.Core.cs int> told
-keep windows/Chartizer/MainWindow.Grid.cs cellOps
 keep windows/Chartizer/MainWindow.Financials.cs JsonNode? drawn
-keep windows/Chartizer/MainWindow.Grid.cs cellSourceBottom
-keep windows/Chartizer/MainWindow.Grid.cs keptClear
 keep windows/Chartizer/MainWindow.Legend.cs paneLines
 keep windows/Chartizer/MainWindow.Watchlist.cs listView
 keep windows/Chartizer/MainWindow.Watchlist.cs flashStyle
-keep windows/Chartizer/MainWindow.xaml.cs typeIds
 keep android/app/src/main/java/io/github/chartizer/Desk.kt var page
 keep android/app/src/main/java/io/github/chartizer/Desk.kt var table
 keep android/app/src/main/java/io/github/chartizer/Themes.kt var file
@@ -160,6 +152,7 @@ keep android/app/src/main/java/io/github/chartizer/Model.kt var quotes
 keep android/app/src/main/java/io/github/chartizer/Model.kt var flashes
 keep android/app/src/main/java/io/github/chartizer/Model.kt var flashStyle
 keep android/app/src/main/java/io/github/chartizer/Model.kt var fileNotices
+keep android/app/src/main/java/io/github/chartizer/Model.kt var notice
 keep android/app/src/main/java/io/github/chartizer/Model.kt var brokerPrompt
 keep android/app/src/main/java/io/github/chartizer/Model.kt var frames
 
@@ -168,6 +161,7 @@ keep apple/Sources/ChartizerCore/RustCore.swift static let table
 keep apple/Sources/ChartizerCore/CoreMenu.swift static let groups
 keep apple/Sources/ChartizerCore/CoreMenu.swift static let keys
 keep apple/Sources/ChartizerCore/DrawingTools.swift static let all
+keep apple/Sources/ChartizerCore/OptionsView.swift let optionPresets
 keep apple/Sources/ChartizerCore/QuoteText.swift static let moves
 keep linux/src/main.rs static TABLE
 keep windows/Chartizer/MainWindow.Core.cs JsonNode? Words
@@ -184,12 +178,12 @@ keep android/app/src/main/java/io/github/chartizer/Options.kt val optionPresets
 # unfolded in a page, the system's names of keys.
 keep apple/Sources/ChartizerCore/Grid.swift static var opening
 keep apple/Sources/ChartizerCore/Grid.swift static var closing
-keep apple/Sources/ChartizerCore/Grid.swift static var told
 keep apple/Sources/ChartizerCore/CoreMenu.swift static let named
 keep linux/src/lists.rs static FLASH
 keep linux/src/main.rs group: RefCell
 keep linux/src/options.rs centered:
 keep linux/src/search.rs text: RefCell
+keep linux/src/sources.rs static WRITER
 keep linux/src/settings.rs static OPENED
 keep linux/src/windows.rs static LAST
 keep windows/Chartizer/MainWindow.Settings.cs openAverages

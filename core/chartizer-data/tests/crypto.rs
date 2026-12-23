@@ -95,14 +95,16 @@ fn search_and_feeds() {
 #[test]
 fn feed_choice_in_prefs() {
     let _serial = serial();
-    let t = set_feed_in_prefs(r#"{"appearance":"dark"}"#, "coinbase:btcusd", Some("kraken:btcusd"));
+    let t = set_feed_in_prefs(r#"{"appearance":"dark"}"#, "coinbase:btcusd", Some("kraken:btcusd")).unwrap();
     let v: Value = serde_json::from_str(&t).unwrap();
     assert_eq!(v["appearance"], "dark");
     assert_eq!(v["crypto.feeds"]["COINBASE:BTCUSD"], "KRAKEN:BTCUSD");
     load_feeds(&t);
     assert_eq!(feed("COINBASE:BTCUSD").as_deref(), Some("KRAKEN:BTCUSD"));
-    let back: Value = serde_json::from_str(&set_feed_in_prefs(&t, "COINBASE:BTCUSD", None)).unwrap();
+    let back: Value = serde_json::from_str(&set_feed_in_prefs(&t, "COINBASE:BTCUSD", None).unwrap()).unwrap();
     assert!(back.get("crypto.feeds").is_none());
+    // Another coin's market, from a menu left open.
+    assert_eq!(set_feed_in_prefs(&t, "COINBASE:ETHUSD", Some("KRAKEN:BTCUSD")).unwrap_err(), "KRAKEN:BTCUSD isn't a market of ETHUSD");
     load_feeds("{}");
     assert_eq!(feed("COINBASE:BTCUSD"), None);
 }

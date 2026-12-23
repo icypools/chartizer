@@ -40,8 +40,8 @@ tree_tar() { git ls-files -z -co --exclude-standard | COPYFILE_DISABLE=1 tar --n
 
 # README claims are evidence to read, not a gate (as in CI): the count of PASS / FAIL lines, for the summary.
 claims_note() { # folder, its path under validate-out
-  local f=$1/claims.txt; [[ -f $f ]] || return 0
-  echo "; README claims $(grep -c ' PASS' "$f") PASS, $(grep -c ' FAIL' "$f") FAIL (validate-out/$2/claims.txt)"
+  [[ -f $1/claims.txt ]] || return 0
+  echo "; README claims $(cat "$1"/claims*.txt | grep -c ' PASS') PASS, $(cat "$1"/claims*.txt | grep -c ' FAIL') FAIL (validate-out/$2/claims*.txt)"
 }
 
 vm_up() { # name, ssh host: started if stopped, then waits for SSH (3 min)

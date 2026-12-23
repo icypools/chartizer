@@ -48,7 +48,7 @@ struct BrokerPrompt: View {
         } content: {
             Text(prompt.text("text")).font(.callout).fixedSize(horizontal: false, vertical: true)
             if let button = prompt["button"] as? String {
-                Button(button) { brokerDo("reconnect", id, openURL) { Core.shared.openSettings("data") } }
+                Button(button) { brokerDo("reconnect", id, openURL) { Core.shared.front.run("settings:data") } }
                     .buttonStyle(.borderedProminent)
                     .disabled(busy)
                     .accessibilityIdentifier("reconnect-\(id)")
@@ -61,9 +61,10 @@ struct BrokerPrompt: View {
 /// The red mark beside the chart's source label once the prompt was closed: "E*TRADE not connected". A click opens
 /// Settings → Data Sources, which has Reconnect.
 struct BrokerWarning: View {
+    let text: String?
     var body: some View {
-        if let text = Core.shared.notices.warning {
-            Button { Core.shared.openSettings("data") } label: {
+        if let text {
+            Button { Core.shared.front.run("settings:data") } label: {
                 Label(text, systemImage: "exclamationmark.triangle.fill").labelStyle(.titleAndIcon).lineLimit(1)
             }
             .buttonStyle(.plain)

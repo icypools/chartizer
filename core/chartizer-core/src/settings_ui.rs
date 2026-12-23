@@ -4,8 +4,7 @@
 //!
 //! A section: {id, title}, and for those that are nothing but settings {rows, footer}; the others are each app's own
 //! screens. A row: {key, kind, label, help, value, text}, where kind is "toggle", "choice" (with choices [[id, label]], `text` the
-//! picked one's; "refills": true when it decides other rows' enabled), "stepper" (min, max; `texts`: the label with each value from
-//! min on) or "timeZone" (the zone picker; `text` the zone's name), plus enabled: false when another setting rules it out.
+//! picked one's), "stepper" (min, max; `text` the label with the value) or "timeZone" (the zone picker; `text` the zone's name), plus enabled: false when another setting rules it out.
 //! `reset_confirm` is the question Reset to Defaults asks first.
 
 use serde_json::{json, Value};
@@ -37,7 +36,7 @@ fn fill(r: &mut Value, set: &Value, zone: &str) {
     let value = set[&key].clone();
     match r["kind"].as_str().unwrap_or("") {
         "choice" => r["text"] = r["choices"].as_array().into_iter().flatten().find(|c| c[0] == value).map(|c| c[1].clone()).unwrap_or_default(),
-        "stepper" => r["texts"] = (r["min"].as_i64().unwrap_or(0)..=r["max"].as_i64().unwrap_or(0)).map(|n| stepper_label(r, n)).collect(),
+        "stepper" => r["text"] = json!(stepper_label(r, value.as_i64().unwrap_or(0))),
         "timeZone" => r["text"] = json!(zone),
         _ => {}
     }
@@ -80,7 +79,7 @@ fn page(section: &str, platform: &str) -> Value {
         }),
         "appearance" => json!({
             "rows": [
-                {"key": "appearance", "kind": "choice", "label": "Appearance", "choices": appearance_choices(), "refills": true},
+                {"key": "appearance", "kind": "choice", "label": "Appearance", "choices": appearance_choices()},
                 {"key": "lightTheme", "kind": "choice", "choices": theme_choices(false), "label": "Light Theme"},
                 {"key": "darkTheme", "kind": "choice", "choices": theme_choices(true), "label": "Dark Theme"},
             ],
@@ -307,7 +306,7 @@ mod tests {
         assert_eq!((a[1]["enabled"].clone(), a[2]["enabled"].clone()), (json!(false), json!(true)));
         let c = &of("linux", r#"{"chart.rightMargin": 6}"#)[2]["rows"];
         assert_eq!((c[0]["text"].clone(), c[2]["value"].clone()), (json!("New York"), json!(6)));
-        assert_eq!((c[2]["texts"][6].clone(), c[2]["texts"][1].clone()), (json!("Right Margin: 6 bars"), json!("Right Margin: 1 bar")));
+        assert_eq!((c[2]["text"].clone(), stepper_label(&c[2], 1)), (json!("Right Margin: 6 bars"), "Right Margin: 1 bar".to_string()));
         let w = of("windows", "{}");
         assert!(w[0]["footer"].as_str().unwrap().contains("AppData") && w[3]["rows"].is_null());
     }

@@ -222,10 +222,14 @@ pub fn index_at(n: usize, w: f64, x: f64) -> Option<usize> {
     if n == 0 {
         return None;
     }
-    let pw = (w - AXIS_W - PLOT_LEFT).max(10.0);
-    let step = if n > 1 { pw / (n - 1) as f64 } else { pw };
-    let i = ((x - PLOT_LEFT) / step).round();
+    let i = ((x - PLOT_LEFT) / (column_x(n, w, 1) - PLOT_LEFT)).round();
     (i >= 0.0 && (i as usize) < n).then_some(i as usize)
+}
+
+/// Where contract `i` of `n` is drawn.
+fn column_x(n: usize, w: f64, i: usize) -> f64 {
+    let pw = (w - AXIS_W - PLOT_LEFT).max(10.0);
+    PLOT_LEFT + i as f64 * if n > 1 { pw / (n - 1) as f64 } else { pw }
 }
 
 /// The curve chart: grid and value axis, overlays (older first) as dotted lines, today in blue, contract labels
@@ -236,9 +240,8 @@ pub fn chart(cs: &[CurveContract], overlays: &[Overlay], now: f64, w: f64, h: f6
     let plot = Rect { x: PLOT_LEFT, y: top, w: (w - AXIS_W - PLOT_LEFT).max(10.0), h: (h - top - bottom).max(10.0) };
     let Model { lo, hi, ticks, .. } = model(cs, overlays, now);
     let n = cs.len();
-    let step = if n > 1 { plot.w / (n - 1) as f64 } else { plot.w };
     let y = |v: f64| plot.max_y() - (v - lo) / (hi - lo) * plot.h;
-    let x = |i: usize| plot.x + step * i as f64;
+    let x = |i: usize| column_x(n, w, i);
     let mut ops = vec![];
     for t in ticks.iter().filter(|t| **t >= lo && **t <= hi) {
         ops.push(Op::Stroke { path: vec![Seg::Move(plot.x, y(*t)), Seg::Line(plot.max_x(), y(*t))], color: secondary.opacity(0.12), width: 1.0, dash: vec![] });
@@ -317,6 +320,8 @@ pub fn view(spec: Option<&CurveSpec>, cs: &[CurveContract], overlays: &[Overlay]
         "ops": crate::session::ops_json(&chart(cs, overlays, now, w, h, dark, hover)),
         "axisWidth": AXIS_W,
         "tip": hover.and_then(|i| cs.get(i)).map(|c| tip(c, overlays, now)),
+        // Where the tip's left edge goes: beside its contract, clear of the axis.
+        "tipX": hover.map(|i| (column_x(cs.len(), w, i) + 10.0).min(w - AXIS_W - 170.0).max(0.0)),
         "table": table(cs, now),
         "source": SOURCE,
         "empty": is_empty(cs).then(|| crate::words::w("curveEmpty")),

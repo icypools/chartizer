@@ -509,7 +509,9 @@ fn run_on(s: Option<&mut Session>, req: &Value) -> Value {
     if c.kind == Kind::Shell {
         // The shell runs it with the arguments checked here.
         let none = |a: &Value| {
-            let (panel, sym) = (a["panel"].as_str().unwrap_or(""), s.as_ref().map(|s| s.symbol.clone()).or_else(|| state["symbol"].as_str().map(String::from))?);
+            // (The symbol asked for: the chart shows it first.)
+            let shown = || s.as_ref().map(|s| s.symbol.clone()).or_else(|| state["symbol"].as_str().map(String::from));
+            let (panel, sym) = (a["panel"].as_str().unwrap_or(""), a["symbol"].as_str().map(String::from).or_else(shown)?);
             let no = matches!(panel, "financials" | "curve" | "options") && name == "open_panel" && crate::panels_for(&json!({"symbol": sym}))[panel] == false;
             no.then(|| format!("{} has no {panel} panel", chartizer_core::symbols::display(&sym)))
         };

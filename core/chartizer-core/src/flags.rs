@@ -4,6 +4,7 @@
 
 use crate::lock;
 use crate::prefs::parse_file;
+use crate::theme::normalized_hex;
 use serde_json::{json, Map, Value};
 
 /// The built-in colors, in the menu's order: id, name, color. They are the same in every theme: a flag's color is
@@ -22,19 +23,6 @@ pub const FLAGS_KEY: &str = "watchlist.flags";
 pub const COLORS_KEY: &str = "watchlist.flagColors";
 /// How many colors a person can add.
 pub const MAX_CUSTOM: usize = 12;
-
-/// "#rgb" / "rrggbb" / "#RRGGBB" as "#RRGGBB"; None for anything else.
-pub fn hex(raw: &str) -> Option<String> {
-    let h = raw.trim().trim_start_matches('#');
-    if !h.chars().all(|c| c.is_ascii_hexdigit()) {
-        return None;
-    }
-    match h.len() {
-        6 => Some(format!("#{}", h.to_uppercase())),
-        3 => Some(format!("#{}", h.chars().flat_map(|c| [c, c]).collect::<String>().to_uppercase())),
-        _ => None,
-    }
-}
 
 /// The entry in the flags that says which names they were set by: "2" since GOLD and CORN are the listed stock and
 /// ETF (2026-12-20). Flags without it were set when GOLD and CORN meant the futures, and are read as GC1! and ZC1!,
@@ -58,7 +46,7 @@ pub fn flags(prefs: &Map<String, Value>) -> Map<String, Value> {
 /// The colors the person added, as "#RRGGBB".
 pub fn custom(prefs: &Map<String, Value>) -> Vec<String> {
     let mut out: Vec<String> = vec![];
-    for c in prefs.get(COLORS_KEY).and_then(Value::as_array).into_iter().flatten().filter_map(|c| c.as_str().and_then(hex)) {
+    for c in prefs.get(COLORS_KEY).and_then(Value::as_array).into_iter().flatten().filter_map(|c| c.as_str().and_then(normalized_hex)) {
         if !out.contains(&c) {
             out.push(c);
         }
@@ -73,7 +61,7 @@ pub fn color(raw: &str, custom: &[String]) -> Result<String, String> {
     if let Some(b) = BUILTIN.iter().find(|b| b.0 == l || b.1.to_lowercase() == l) {
         return Ok(b.0.to_string());
     }
-    match hex(raw) {
+    match normalized_hex(raw) {
         Some(h) if custom.contains(&h) => Ok(h),
         Some(h) => match BUILTIN.iter().find(|b| b.2 == h) {
             Some(b) => Ok(b.0.to_string()),
@@ -116,7 +104,7 @@ pub fn edit(text: &str, op: &Value) -> Result<String, String> {
         }
         "clearAll" => f.clear(),
         "addColor" => {
-            let h = st("color").and_then(hex).ok_or("color: #RRGGBB")?;
+            let h = st("color").and_then(normalized_hex).ok_or("color: #RRGGBB")?;
             if BUILTIN.iter().any(|b| b.2 == h) || c.contains(&h) {
                 return Err(format!("{h} is a flag color already"));
             }
@@ -126,7 +114,7 @@ pub fn edit(text: &str, op: &Value) -> Result<String, String> {
             c.push(h);
         }
         "removeColor" => {
-            let h = st("color").and_then(hex).ok_or("color: #RRGGBB")?;
+            let h = st("color").and_then(normalized_hex).ok_or("color: #RRGGBB")?;
             if !c.contains(&h) {
                 return Err(format!("{h} isn't an added color"));
             }
@@ -164,7 +152,7 @@ pub fn view(text: &str) -> Value {
     for (s, v) in flags(&m) {
         let id = v.as_str().unwrap_or("");
         // A flag whose added color was removed on another device still shows, in its own color.
-        let found = colors.iter().find(|x| x["id"] == id).cloned().or_else(|| hex(id).map(|h| json!({"id": h, "name": h, "hex": h})));
+        let found = colors.iter().find(|x| x["id"] == id).cloned().or_else(|| normalized_hex(id).map(|h| json!({"id": h, "name": h, "hex": h})));
         if let Some(x) = found {
             out.insert(s, json!({"color": x["id"], "hex": x["hex"], "name": x["name"]}));
         }

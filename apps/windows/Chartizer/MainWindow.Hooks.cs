@@ -77,8 +77,8 @@ public sealed partial class MainWindow
         {
             case "search": SearchFor("N"); break;
             case "indicators": Run("indicators"); break;
-            case "newwindow": OpenNew(tab: false); break;
-            case "newtab": OpenNew(tab: true, "NVDA"); break;
+            case "newwindow": Run("newWindow"); break;
+            case "newtab": Run("newTab"); break;
             case "drawmenu" when moreTools is { } mt && mt.Names.Count > 0:
                 SetTool(mt.Names[0]);
                 mt.Button.Flyout?.ShowAt(mt.Button);

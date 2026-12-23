@@ -12,8 +12,8 @@ import SwiftUI
     private(set) var front = Store("", [:])
     private(set) var canUndo = false
     private(set) var canRedo = false
-    /// What an agent did, with Undo.
-    var toast: AgentToast?
+    /// What was done or why it wasn't, for a moment.
+    var toast: Toast?
     let notices = NoticeBoard()
     /// Moves when something asks for the Settings window.
     private(set) var settingsRequests = 0
@@ -37,6 +37,7 @@ import SwiftUI
         let saved = RustCore.answer("windowSaved")
         for w in saved.list("windows") { store(w.id) }
         front = stores[saved.text("front")] ?? front
+        RustCore.turned = { [unowned self] in turned($0) }
         Task { await listen() }
         NotificationCenter.default.addObserver(forName: Platform.willTerminate, object: nil, queue: .main) { _ in RustCore.answer("flush") }
         Platform.wakeCenter.addObserver(forName: Platform.didWake, object: nil, queue: .main) { _ in RustCore.answer("woke") }
@@ -77,9 +78,8 @@ import SwiftUI
         turns[name] = t
         return t
     }
-    /// `name` reads otherwise. (The core says so by itself; here where the view the person did it in, a list whose row was
-    /// dropped or something that folds, has to show it at once.)
-    func turned(_ name: String) { at(name).count &+= 1 }
+    /// `name` reads otherwise.
+    private func turned(_ name: String) { at(name).count &+= 1 }
 
     /// A symbol's row in the watchlist: a price moves its own cell alone, not the list around it.
     func cell(_ symbol: String) -> QuoteCell {
@@ -89,28 +89,16 @@ import SwiftUI
         return c
     }
 
-    /// A key of prefs.json: the saved value, else the shipped one.
-    func pref(_ key: String) -> Any? {
-        turn("prefs")
-        let v = RustCore.answer("prefsValues", ["keys": [key]])[key]
-        return v is NSNull ? nil : v
-    }
-    func setPrefs(_ set: [String: Any]) {
-        RustCore.answer("prefsEdit", ["set": set])
-        turned("prefs")
-    }
+    func setPrefs(_ set: [String: Any]) { RustCore.answer("prefsEdit", ["set": set]) }
 
-    func openSettings(_ section: String? = nil) {
-        if let section { setPrefs(["settings.section": section]) }
-        settingsRequests += 1
-    }
+    func openSettings() { settingsRequests += 1 }
 
     // MARK: What the core tells
 
     private func listen() async {
         var first = true
         while !Task.isCancelled {
-            let r = await RustCore.later("wait", ["ms": 60_000, "anew": first])
+            let r = await RustCore.later("wait", ["anew": first])
             first = false
             if r["charts"] == nil { try? await Task.sleep(for: .seconds(1)) }
             take(r)
@@ -145,9 +133,9 @@ import SwiftUI
         for p in files + pages + r.texts("logos").map({ "logo/" + $0 }) { turned(p) }
         if pages.contains("theme") { ThemeState.shared.refresh() }
         if let u = r["undo"] as? [String: Any] { (canUndo, canRedo) = (u.on("can_undo"), u.on("can_redo")) }
-        if let n = r["notice"] as? [String: Any] { withAnimation { toast = AgentToast(text: n.text("text"), seconds: n.number("seconds")) } }
+        if let n = r["notice"] as? [String: Any] { withAnimation { toast = Toast(text: n.text("text"), seconds: n.number("seconds"), undo: n.on("undo")) } }
         notices.files += r.texts("notices")
-        if let b = r["brokers"] as? [String: Any] { notices.brokers(b) }
+        if let b = r["brokers"] as? [String: Any] { notices.broker = b["prompt"] as? [String: Any] }
         // What only the app can do: decode images, keep secrets, reach the shared folder.
         let (images, secrets, sync) = (r.list("images"), r.list("secrets"), RustCore.Carried(r.object("sync")))
         if !images.isEmpty { DispatchQueue.global(qos: .utility).async { images.forEach(Logo.keep) } }
@@ -278,23 +266,25 @@ import SwiftUI
         if let w = r["window"] as? String, w != id { WindowTracker.nsWindow(w)?.makeKeyAndOrderFront(nil) }
         #endif
     }
-    /// A page by the core's name for it.
-    private func open(_ page: String) {
+    /// A page by the core's name for it. `asks`: what its first step is told ("name": what to look for in it or the screen to
+    /// run, "builder": the strategy an agent built, "over" false: not over another panel).
+    func open(_ page: String, _ asks: [String: Any] = [:]) {
         switch page {
+        case "search": search(asks.name)
         case "compare": search(compare: true)
         case "settings": Core.shared.openSettings()
         case _ where page == "ma" || page.hasPrefix("st:"): lineSettings = page
-        default: openPanel(page)
+        default: panelRequest = PanelRequest(name: page, asks: asks)
         }
     }
+    /// Closes the panel and the search over the window.
+    func closePanels() { (panelRequest, showSearch) = (PanelRequest(name: "", asks: [:]), false) }
     /// The symbol search, with `text` typed; `compare`: what is picked joins the chart.
     func search(compare: Bool = false, _ text: String = "") { (searchForCompare, searchText, showSearch) = (compare, text, true) }
 
     func undo(redo: Bool = false) { run(redo ? "redo" : "undo") }
     /// "Reset to Defaults" (agent.rs): watchlists, drawings and layouts are kept.
     func reset() { here("reset") }
-    /// `asks`: what the panel's first step is told ("name" of a screen to run, "builder": the strategy an agent built).
-    func openPanel(_ name: String, _ asks: [String: Any] = [:]) { panelRequest = PanelRequest(name: name, asks: asks) }
 }
 
 /// A chart of the core's by its number.
@@ -324,24 +314,25 @@ import SwiftUI
     func redraw() { drawn &+= 1 }
 }
 
+/// A panel to open; no name: the open one closes.
 struct PanelRequest: Equatable {
     let id = UUID()
     let name: String, asks: [String: Any]
     static func == (a: Self, b: Self) -> Bool { a.id == b.id }
 }
-struct AgentToast: Equatable {
+struct Toast: Equatable {
     let id = UUID()
-    let text: String, seconds: Double
+    let text: String, seconds: Double, undo: Bool
 }
 
-/// What an agent did, at the bottom of the window for a while, with Undo.
-struct AgentToastView: View {
+/// What was done (an agent's step with Undo) or why it wasn't, at the bottom of the window for a while.
+struct ToastView: View {
     var body: some View {
         if let t = Core.shared.toast {
             HStack(spacing: 10) {
-                Image(systemName: "sparkles")
-                Text(t.text).lineLimit(1)
-                Button(W("undo")) { Core.shared.front.undo(); Core.shared.toast = nil }.buttonStyle(.borderless)
+                if t.undo { Image(systemName: "sparkles") }
+                Text(t.text).lineLimit(2)
+                if t.undo { Button(W("undo")) { Core.shared.front.undo(); Core.shared.toast = nil }.buttonStyle(.borderless) }
             }
             .font(.callout)
             .padding(.horizontal, 12).padding(.vertical, 7)

@@ -15,8 +15,9 @@
 //! - `curveView` {"symbol","w","h","hover"?} ("curve"), or its titles with "loading". `curveToggle` {"id"}.
 //! - `eventCard` {"window"} → the event card its view says is open (null: none), with "at": where its bubble is on the active
 //!   chart, [x, y], or null while it is out of view ("event").
-//! - `chartSource` {"chart"} → {"label","line","menu"}: a chart's source label, the funding and open interest under it for
-//!   a perpetual, and whether it opens a menu of sources. The chart is told to redraw when they change.
+//! - `chartSource` {"chart"} → {"label","line","menu","warning"}: a chart's source label, the funding and open interest
+//!   under it for a perpetual, whether it opens a menu of sources, and, on a window's active chart, the broker that isn't
+//!   connected any more (a click opens Settings' Data Sources). The chart is told to redraw when they change.
 //! - `chartQuote` {"chart"} → {"symbol","display","delay"} and, once there is a price, format.rs `quote_text`'s: the header. `reloadTip` → {"text"}: the reload button's tooltip, with when quotes last came.
 //! - `logo` {"symbol"} → logo.rs `kind`, a "remote" one with its image file ("png", null while there is none: the letter
 //!   shows) and the discs behind it ("light", "dark"). `wait` tells "images" [{"key","data","px","dots"}] to decode
@@ -70,7 +71,7 @@ pub(crate) fn run(page: &str, work: impl FnOnce() + Send + 'static) {
                 w.remove(&page);
             }
             drop(w);
-            tell(|n| _ = n.pages.insert(page.clone()));
+            windows::tell_page(page.clone());
         }
     });
 }
@@ -145,7 +146,7 @@ fn search(v: &Value) -> Value {
             let hits = chartizer_data::search(&q, &known, true);
             if let Some(s) = lock(&SEARCH).get_mut(&desk).filter(|s| s.q == q) {
                 s.online = Some(hits);
-                tell(|n| _ = n.pages.insert(named("search", &desk)));
+                windows::tell_page(named("search", &desk));
             }
         });
     }
@@ -358,8 +359,10 @@ fn source(v: &Value) -> Value {
     let Some(sym) = chart_symbol(v) else { return json!({}) };
     perp_due(&sym);
     let line = lock(&PERPS).get(&sym).map(|p| p.1.clone()).filter(Value::is_string);
-    json!({"label": chartizer_data::source::label_recent(&sym), "line": line,
-           "menu": chartizer_core::symbols::crypto_product(&sym).is_some() || chartizer_core::symbols::feed_family(&sym).is_some()})
+    let menu = chartizer_core::symbols::crypto_product(&sym).is_some() || chartizer_core::symbols::feed_family(&sym).is_some();
+    let label = chartizer_data::source::label_recent(&sym).or_else(|| menu.then(|| chartizer_core::words::w("dataSource").to_string()));
+    let active = v["chart"].as_u64().is_some_and(|c| windows::is_active(c as usize));
+    json!({"label": label, "line": line, "menu": menu, "warning": active.then(crate::broker_call::warning)})
 }
 
 fn chart_symbol(v: &Value) -> Option<String> {

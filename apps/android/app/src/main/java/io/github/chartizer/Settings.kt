@@ -23,6 +23,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import org.json.JSONObject
+import org.json.JSONArray
 
 /** A color's dot: opens the picker (Themes.kt `ColorSheet`). */
 @Composable
@@ -50,18 +51,19 @@ fun DraftField(label: String, value: String, modifier: Modifier = Modifier, keyb
         keyboardOptions = KeyboardOptions(keyboardType = keyboard, imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }))
 }
 
-/** The settings of a legend line (`only`: "ma" or "st:<id>"), or of everything on the chart one after the other. */
+/** The settings of a legend line (`only`: its key), or of everything on the chart one after the other (the core's `studyPages`). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ChartSettingsSheet(model: ChartModel, only: String?, onDismiss: () -> Unit) {
-    val pages = remember(only, model.version) {
-        (only?.let(::listOf) ?: (listOf("ma") + model.studies.map { it.text("id") })).mapNotNull { id -> model.ask("studyPage", "id" to id)?.takeIf { !it.has("error") }?.let { id to it } }
-    }
+    val all = remember(only, model.version) { model.ask("studyPages", "only" to only) ?: JSONObject() }
+    val pages = all.optJSONArray("pages").objects()
     // Its indicator removed, the sheet has nothing left to show.
-    if (pages.isEmpty()) { LaunchedEffect(Unit) { onDismiss() }; return }
+    if (only != null && pages.isEmpty()) { LaunchedEffect(Unit) { onDismiss() }; return }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().heightIn(min = 420.dp).verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            for ((id, page) in pages) key(id) { StudyPage(model, id, page) }
+            if (only == null) Text(all.text("title"), style = MaterialTheme.typography.titleLarge)
+            if (pages.isEmpty()) Text(all.text("empty"), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            for (page in pages) key(page.text("id")) { StudyPage(model, page.text("id"), page) }
         }
     }
 }
@@ -83,9 +85,7 @@ private fun StudyPage(model: ChartModel, id: String, page: JSONObject) {
                 page.optJSONObject("remove")?.let { Remove(it) }
             }
             for (line in listOf("help", "empty")) page.text(line).ifEmpty { null }?.let { Small(it) }
-            DefaultButtons(id, page.optJSONObject("defaults") ?: JSONObject(),
-                save = { model.edit("saveStudyDefault", "id" to id) },
-                reset = { to -> model.edit("resetStudy", "id" to id, "to" to to) })
+            page.optJSONObject("defaults")?.let { DefaultButtons(model, id, it) }
             for (m in page.optJSONArray("items").objects()) key(m.text("id")) {
                 OutlinedCard(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -105,7 +105,7 @@ private fun StudyPage(model: ChartModel, id: String, page: JSONObject) {
                 FilledTonalButton(onClick = { model.edit("averageAdd") }) { Icon(Icons.Filled.Add, null); Spacer(Modifier.width(4.dp)); Text(add) }
             }
             for (section in page.optJSONArray("sections").objects()) {
-                Text(section.text("title"), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                section.text("title").ifEmpty { null }?.let { Text(it, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary) }
                 for (r in section.optJSONArray("rows").objects()) key(r.text("id")) { PageRow(r, send = ::send) }
             }
             Small(page.text("footer"))
@@ -153,22 +153,17 @@ private fun PageRow(r: JSONObject, narrow: Boolean = false, send: (row: String, 
     }
 }
 
-/** "Save as My Default", and Reset to my default (once there is one) / to the shipped default, the same in every
- *  indicator's card and the moving averages' editor (DefaultButtons on the Mac and iPhone); `d`: the core's words. */
+/** An indicator's or the averages' "Save as My Default" and Reset menu (study_ui.rs `default_buttons`). */
 @Composable
-private fun DefaultButtons(key: String, d: JSONObject, save: () -> Unit, reset: (String) -> Unit) {
-    var saved by remember(key) { mutableStateOf(false) }
-    var menu by remember(key) { mutableStateOf(false) }
-    val mine = !d.isNull("mine")
-    fun resetTo(to: String) { menu = false; reset(to); saved = false }
+private fun DefaultButtons(model: ChartModel, id: String, d: JSONObject) {
+    var menu by remember { mutableStateOf(false) }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        OutlinedButton(onClick = { save(); saved = true }) { Text(d.optString(if (saved) "saved" else "save")) }
+        OutlinedButton(onClick = { model.edit("saveStudyDefault", "id" to id) }, enabled = d.optBoolean("canSave")) { Text(d.text("save")) }
         Spacer(Modifier.width(8.dp))
         Box {
-            TextButton(onClick = { menu = true }) { Text(d.optString("reset")) }
+            TextButton(onClick = { menu = true }) { Text(d.text("reset")) }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                if (mine) DropdownMenuItem(text = { Text(d.optString("mineTitle")) }, onClick = { resetTo("mine") })
-                DropdownMenuItem(text = { Text(d.optString("shipped")) }, onClick = { resetTo("shipped") })
+                CoreMenuItems(d.optJSONArray("resets") ?: JSONArray(), close = { menu = false }, run = { model.edit("resetStudy", "id" to id, "to" to it) })
             }
         }
     }

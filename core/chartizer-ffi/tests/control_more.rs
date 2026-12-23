@@ -36,6 +36,10 @@ fn validation() {
     let r = run(None, &json!({"command": "select_tab", "args": {"window": 3}, "state": {"windows": 2}}));
     assert_eq!(r["error"], "No window 3; there are 2");
     assert_eq!(validate("open_panel", &json!({"panel": "search", "query": "aap", "symbol": " "}), None).unwrap(), json!({"panel": "search", "query": "AAP"}));
+    // A panel is for the symbol asked for, whatever the chart shows.
+    let on = |chart: &str, asked: &str| run(None, &json!({"command": "open_panel", "args": {"panel": "financials", "symbol": asked}, "state": {"symbol": chart}}));
+    assert_eq!(on("COINBASE:BTCUSD", "AAPL")["shell"], true);
+    assert_eq!(on("AAPL", "COINBASE:BTCUSD")["error"], "BTCUSD has no financials panel");
     assert_eq!(control::other_chart("set_zoom", &json!({"chart": 2}), 0, 4), Some(1));
     assert_eq!(control::other_chart("set_zoom", &json!({"chart": 1}), 0, 4), None);
 }

@@ -93,6 +93,15 @@ struct Question {
 }
 
 extension View {
+    /// The core's keys at a place (Shortcut.at): `run` gets what they are for.
+    func keys(_ place: String, _ run: @escaping (String) -> Void) -> some View {
+        onKeyPress(phases: [.down, .repeat]) { k in
+            guard let id = Shortcut.at(place, k.key, k.modifiers) else { return .ignored }
+            if k.phase == .down || Shortcut.at(place, k.key, k.modifiers, again: true) != nil { run(id) }
+            return .handled
+        }
+    }
+
     /// Shows the question a core menu's "confirm" item asks before it runs.
     func coreMenuConfirmations() -> some View {
         let c = CoreMenuConfirm.shared
@@ -116,17 +125,18 @@ extension View {
 enum Shortcut {
     /// The table's groups, as Help → Keyboard Shortcuts lists them.
     static let groups = (RustCore.call("shortcuts", [:]) ?? [:]).list("groups")
-    private static let keys: [String: [KeyboardShortcut]] = Dictionary(groups.flatMap { $0.list("items") }.map {
+    private static let keys: [String: [KeyboardShortcut]] = Dictionary(groups.flatMap { $0.list("items") }.filter { $0.text("at") == "window" }.map {
         ($0.text("id"), ($0["keys"] as? [String] ?? []).compactMap(shortcut))
     }, uniquingKeysWith: { a, _ in a })
 
     static func key(_ id: String) -> KeyboardShortcut? { keys[id]?.first }
     /// The combinations that work beside the one the menu shows.
     static func others(_ id: String) -> [KeyboardShortcut] { Array((keys[id] ?? []).dropFirst()) }
-    /// Whether a key press is shortcut `id`, for the lists and fields that take their own keys.
-    static func pressed(_ id: String, _ k: KeyPress) -> Bool { pressed(id, k.key, k.modifiers) }
-    static func pressed(_ id: String, _ key: KeyEquivalent, _ held: EventModifiers) -> Bool {
-        (keys[id] ?? []).contains { $0.key == key && $0.modifiers == held.intersection([.command, .shift, .option, .control]) }
+    /// What a key press runs at a `place` that takes its own keys ("list", "chart", "search"). `again`: it is held down.
+    static func at(_ place: String, _ key: KeyEquivalent, _ held: EventModifiers, again: Bool = false) -> String? {
+        let mods = [(EventModifiers.control, "ctrl"), (.command, "mod"), (.shift, "shift"), (.option, "alt")].filter { held.contains($0.0) }.map(\.1)
+        let name = named.first { $0.value == key }?.key ?? String(key.character)
+        return RustCore.answer("shortcut", ["at": place, "keys": (mods + [name]).joined(separator: "+"), "held": again])["id"] as? String
     }
 
     private static let named: [String: KeyEquivalent] = ["return": .return, "escape": .escape, "backspace": .delete, "delete": .delete,

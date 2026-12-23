@@ -120,8 +120,8 @@ public sealed partial class MainWindow
         tabs.SelectionChanged += (_, _) => { if (tabs.SelectedItem?.Tag is string t && t != Text(shown, "tab")) Show(t); };
         Show();
         Follow(host, "financials", () => Show());
+        dlg.Closed += (_, _) => Here(new { fn = "finClose" });
         await dlg.ShowAsync();
-        Here(new { fn = "finClose" });
     }
 
     private static void Put(Grid g, FrameworkElement e, int row, int column)

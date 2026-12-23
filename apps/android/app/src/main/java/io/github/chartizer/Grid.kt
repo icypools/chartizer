@@ -10,25 +10,25 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.nativeCanvas
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.sun.jna.NativeLong
 import org.json.JSONArray
+import org.json.JSONObject
 
 // The charts of the window (the core's windows.rs) on the chart tab: where each one is, their drawing, and the pins of the
 // ones with a timeframe of their own.
 
-/** The charts' area (dp), as the core's calls about it take it. */
-fun area(size: IntSize, density: Float) = arrayOf<Pair<String, Any?>>("w" to size.width / density.toDouble(), "h" to size.height / density.toDouble(), "gap" to 4)
-
-/** Tells a chart at `f` what covers it (`boxes`, dp in the charts' area), so its drawings' labels stay clear. */
+/** Tells a chart at `f` what covers it beside the drawing tools (`boxes`, dp in the charts' area), so its drawings' labels
+ *  stay clear. */
 fun keepClear(chart: Long, f: FloatArray, boxes: List<Rect>) {
     chartText(chart, "keepouts", "boxes" to JSONArray(boxes.map { JSONArray(listOf((it.left - f[0]).toDouble(), (it.top - f[1]).toDouble(), it.width.toDouble(), it.height.toDouble())) }))
 }
 
-/** Every chart at its frame; the active one outlined in `accent` when there are several. */
+/** Every chart at its frame; the active one outlined in `accent` when there are several. The core is told the charts' area
+ *  and where the drawing tools are on it, which the legends keep clear of. */
 fun DrawScope.drawCharts(model: ChartModel, accent: androidx.compose.ui.graphics.Color) {
-    val at = model.here("windowFrames", *area(IntSize(size.width.toInt(), size.height.toInt()), density)).optJSONArray("frames")
+    val tools = model.toolsBox?.let { JSONObject().put("x", it.left).put("y", it.top).put("w", it.width).put("h", it.height) }
+    val at = model.here("windowFrames", "w" to size.width / density.toDouble(), "h" to size.height / density.toDouble(), "tools" to tools).optJSONArray("frames")
     val frames = List(at?.length() ?: 0) { i -> at!!.getJSONArray(i).let { r -> FloatArray(4) { r.getDouble(it).toFloat() } } }
     // Only a change: what sits over the active chart is laid out again then.
     if (frames.size != model.frames.size || frames.indices.any { !frames[it].contentEquals(model.frames[it]) }) model.frames = frames
@@ -37,7 +37,7 @@ fun DrawScope.drawCharts(model: ChartModel, accent: androidx.compose.ui.graphics
     model.charts.forEachIndexed { i, c ->
         val f = frames.getOrNull(i) ?: return@forEachIndexed
         val chart = c.optLong("chart")
-        if (i == model.active) keepClear(chart, f, listOfNotNull(model.legendBox, model.toolsBox))
+        if (i == model.active) keepClear(chart, f, listOfNotNull(model.legendBox))
         val ops = Core.take(Core.lib.cz_chart_render(NativeLong(chart), f[2].toDouble(), f[3].toDouble())) ?: return@forEachIndexed
         nc.save()
         nc.translate(f[0] * density, f[1] * density)
@@ -45,7 +45,7 @@ fun DrawScope.drawCharts(model: ChartModel, accent: androidx.compose.ui.graphics
         ChartPainter.paint(nc, ops, density)
         // The active chart has its legend and source label as views (LegendRows, SourceLabel).
         if (i != model.active) {
-            drawCellLegend(nc, model, chart, f, density, text)
+            drawCellLegend(nc, chart, f, density, text)
             val bottom = chartAsk(chart, "parts")?.optDouble("sourceLabelBottom")?.toFloat() ?: 0f
             model.sources.getOrNull(i)?.text("label")?.ifEmpty { null }?.let { drawCellSource(nc, it, f[2], f[3], bottom, density, text, hexColor(model.theme.text("background"))) }
         }

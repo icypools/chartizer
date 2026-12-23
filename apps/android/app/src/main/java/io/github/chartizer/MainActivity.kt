@@ -31,7 +31,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -39,10 +38,10 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import org.json.JSONArray
+import kotlinx.coroutines.withTimeoutOrNull
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -84,11 +83,11 @@ fun App(model: ChartModel, extra: (String) -> String?) {
     var zoneAsked by remember { mutableStateOf(false) }
     // Debug extra ci_ready=<tag>: "ready <tag>" in the log once settled (CI screenshots wait for it).
     extra("ci_ready")?.let { tag -> LaunchedEffect(tag) { Ci.announceWhenSettled(tag) } }
-    // Debug hooks: popup=data-sources, popup=cache (its end); fake_ended=<broker id> (with demo) shows the Reconnect bar.
-    DataSourcesEffect(model, extra("popup"), extra("demo") != null, extra("fake_ended"))
+    // Debug hooks: popup=data-sources, popup=cache (its end).
+    DataSourcesEffect(model, extra("popup"))
     val window = androidx.compose.ui.platform.LocalConfiguration.current
     val screen = remember(window.screenWidthDp, window.screenHeightDp) {
-        core("screenLayout", "width" to window.screenWidthDp, "height" to window.screenHeightDp)
+        model.here("screenLayout", "width" to window.screenWidthDp, "height" to window.screenHeightDp)
     }
     val beside = screen.optBoolean("beside")
     model.beside = beside
@@ -101,7 +100,14 @@ fun App(model: ChartModel, extra: (String) -> String?) {
     // A page asked for elsewhere (the watchlist's "Edit Portfolio…") shows over the chart.
     LaunchedEffect(model.sheet) { if (model.sheet != null) tab = 1 }
     val notices = remember { SnackbarHostState() }
-    LaunchedEffect(model.notice) { model.notice?.let { notices.showSnackbar(it); model.notice = null } }
+    // For as long as the core says, with Undo after an agent's change.
+    LaunchedEffect(model.notice) {
+        val n = model.notice ?: return@LaunchedEffect
+        val tapped = if (!n.has("seconds")) notices.showSnackbar(n.text("text"))
+            else withTimeoutOrNull(n.optLong("seconds") * 1000) { notices.showSnackbar(n.text("text"), w("undo").takeIf { n.optBoolean("undo") }, duration = SnackbarDuration.Indefinite) }
+        model.notice = null
+        if (tapped == SnackbarResult.ActionPerformed) model.run("undo")
+    }
     Scaffold(
         snackbarHost = { SnackbarHost(notices) },
         bottomBar = {
@@ -133,7 +139,7 @@ fun App(model: ChartModel, extra: (String) -> String?) {
         // The question a core menu's "confirm" item asks, whichever screen's menu it came from.
         CoreMenuConfirmDialog()
         // The name one asks for, and the flag colors a row's menu opens.
-        model.nameAsk?.let { (q, named) -> NameDialog(q.text("title"), q.text("name"), q.text("placeholder"), { model.nameAsk = null }, named) }
+        model.nameAsk?.let { (q, named) -> NameDialog(q, { model.nameAsk = null }, named) }
         if (model.flagColorsShown) FlagColorsDialog(model) { model.flagColorsShown = false }
     }
 }
@@ -216,7 +222,6 @@ fun ChartScreen(model: ChartModel, popup: String? = null, drawDemo: Boolean = fa
     var drawing by remember { mutableStateOf(drawDemo || popup == "draw-tools") }
     LaunchedEffect(Unit) { if (popup == "draw-tools") model.edit("magnet", "on" to true) }
     // Debug hooks: the events extra: generated events; events=card the latest earnings bubble tapped.
-    var chartArea by remember { mutableStateOf(IntSize.Zero) }
     val density = LocalDensity.current.density
     val drawn = model.version > 0 && !model.loading
     LaunchedEffect(drawn) {
@@ -226,7 +231,7 @@ fun ChartScreen(model: ChartModel, popup: String? = null, drawDemo: Boolean = fa
         // events=card-dividend: the latest dividend's card.
         if (eventsHook.startsWith("card")) {
             val spot = model.ask("eventSpots", "last" to if (eventsHook == "card-dividend") "dividend" else "earnings") ?: return@LaunchedEffect
-            model.pointer("tap", Offset(spot.optDouble("x").toFloat(), spot.optDouble("y").toFloat()) * density, chartArea, density, "cell" to model.active)
+            model.pointer("tap", Offset(spot.optDouble("x").toFloat(), spot.optDouble("y").toFloat()) * density, density, "cell" to model.active)
         }
     }
     // Debug hook: popup=layouts opens the menu at Layouts.
@@ -277,7 +282,7 @@ fun ChartScreen(model: ChartModel, popup: String? = null, drawDemo: Boolean = fa
                     }
                 }
                 IconButton(onClick = { model.sheet = "indicators" }) { Icon(Icons.Filled.Functions, w("indicators")) }
-                IconToggleButton(checked = drawing, onCheckedChange = { drawing = it; if (!it) model.edit("escape") }) {
+                IconToggleButton(checked = drawing, onCheckedChange = { drawing = it; if (!it) model.run("stopDrawing") }) {
                     Icon(Icons.Filled.Draw, w("drawingTools"))
                 }
                 // The rest in the overflow menu, so the search field keeps its room on a phone.
@@ -285,7 +290,7 @@ fun ChartScreen(model: ChartModel, popup: String? = null, drawDemo: Boolean = fa
                     IconButton(onClick = { moreMenu = true }) { Icon(Icons.Filled.MoreVert, w("more")) }
                     DropdownMenu(expanded = moreMenu || undoHook, onDismissRequest = { moreMenu = false; undoHook = false }) {
                         // The core's menu of this screen (windows/menu.rs "phone"), as on the iPhone.
-                        val items = remember(model.version, model.canUndo, model.canRedo) { model.menu("phone", "wide" to model.beside) }
+                        val items = remember(model.version, model.canUndo, model.canRedo) { model.menu("phone") }
                         CoreMenuItems(items, close = { moreMenu = false; undoHook = false }, run = { model.run(it) }, startIn = popup?.takeIf { it == "layouts" || it == "charts" })
                     }
                 }
@@ -314,7 +319,7 @@ fun ChartScreen(model: ChartModel, popup: String? = null, drawDemo: Boolean = fa
             val placing = !model.drawState.isNull("tool")
             Surface(shape = MaterialTheme.shapes.large, tonalElevation = 1.dp, modifier = Modifier.fillMaxSize()) {
                 Canvas(
-                    Modifier.fillMaxSize().onSizeChanged { chartArea = it }
+                    Modifier.fillMaxSize()
                         .semantics { contentDescription = spoken }
                         .pointerInput(Unit) { chartGestures(model) }
                         .pointerInput(placing) { chartTaps(model, placing) { haptic.performHapticFeedback(HapticFeedbackType.LongPress) } }

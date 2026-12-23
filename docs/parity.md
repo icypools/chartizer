@@ -14,7 +14,7 @@ Notes say only where a platform differs; the details of a feature are in [featur
 | One toolbar across the window, the watchlist as a panel at its right; it folds in steps in a narrow window | ✓ | n/a | ✓ | ✓ | n/a | 2026-12-20 | n/a: the phones have a tab bar and one chart to a screen |
 | Panels (Financials, Options, Portfolio, Screener, futures curve) open inside the window; a click beside one or Esc closes it | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-20 | Sheets on the phones |
 | Watchlist beside the chart on a wide screen (tablet, open foldable) | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-22 | The desktops always have it. Not seen on an iPhone Duo |
-| Several windows and window tabs, opened again at the next launch | ✓ | n/a | ✓ | ✓ | n/a | 2026-12-14 | n/a: a phone app has one window |
+| Several windows and window tabs, opened again at the next launch | ✓ | n/a | ✓ | ✓ | n/a | 2026-12-14 | n/a: a phone app has one window. Windows: tabs keep the order they were opened in |
 | Keyboard shortcuts | ✓ | n/a | ✓ | ✓ | n/a | 2026-12-14 | n/a: touch apps, no keyboard expected |
 | The phones' chart menu | n/a | ✓ | n/a | n/a | ✓ | 2026-12-21 | n/a: the desktops have these as toolbar buttons |
 | 13 chart types, volume, last-price tag, chart style settings | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-13 | |
@@ -23,7 +23,7 @@ Notes say only where a platform differs; the details of a feature are in [featur
 | Log, %, invert, auto scale, extended hours | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-13 | iPhone: Invert is in the chart menu |
 | Price axis: its currency or unit, decimals by size, shortened only where it doesn't fit | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-22 | |
 | 24 timeframes, starred ones as chips, your own ones, foldable groups | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-13 | Nothing shorter than a minute: no source here has second bars |
-| Time zone of the axis with your own beside it, the zone's name in the corner, right margin set by scrolling | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-13 | Windows and Android: the corner opens Settings, where the zone is picked |
+| Time zone of the axis with your own beside it, the zone's name in the corner, right margin set by scrolling | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-13 | Android: the corner opens Settings, where the zone is picked |
 | Extended-hours shading and price line, the US overnight session | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-15 | |
 | Earnings and dividend bubbles with cards, the next earnings and declared dividends ahead; switched like an indicator | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-19 | Linux, Windows, Android: the card closes when the chart is panned |
 | Source label at the chart's bottom left, which is also the source menu | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-15 | |
@@ -39,7 +39,7 @@ Notes say only where a platform differs; the details of a feature are in [featur
 | 11 drawing tools, magnet, range labels, remove all | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-13 | iPhone: its drawing bar shows only while drawing, Done stands in for the cursor |
 | The drawing tools fold to one button | ✓ | n/a | ✓ | ✓ | ✓ | 2026-12-14 | n/a: the iPhone's drawing bar shows only while drawing, so there is nothing to fold |
 | Compare symbols, formulas | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-13 | |
-| Watchlists with sections, reorder, collapse, tab strip, their menus | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-13 | Android: rows move by menu, not by dragging |
+| Watchlists with sections, reorder, collapse, tab strip, their menus | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-13 | Android: rows move by menu, not by dragging. The Mac's columns can be dragged wider, elsewhere the whole list |
 | Rows: live price, tick flash, change, extended-hours line, logo, name, delay badges | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-13 | Windows shows bundled flag images: it draws flag emoji as letters |
 | Symbol flags in colors of your own | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-20 | No shortcut on the phones |
 | Symbol search: typed in capitals, typing over the chart starts it, the exact ticker first | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-20 | The phones have a search tab |

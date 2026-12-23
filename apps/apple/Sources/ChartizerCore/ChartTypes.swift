@@ -155,7 +155,7 @@ struct ChartStyleSettings: View {
 
     private func swatch(_ v: Any?) -> some View {
         let s = v as? [String: Any] ?? [:]
-        return ColorPicker("", selection: Binding(get: { Color(hex: s.text("color")) }, set: { edit(s.id, $0.hexString) })).labelsHidden()
+        return ColorPicker("", selection: Binding(get: { Color(hex: s.text("color")) }, set: { edit(s.id, $0.hexString) }), supportsOpacity: false).labelsHidden()
     }
 }
 
