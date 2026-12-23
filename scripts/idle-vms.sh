@@ -20,12 +20,25 @@ log() { echo "$(date '+%F %T') $*"; }
 
 cpu_seconds() { ps -o time= -p "$1" | awk -F: '{s=0; for (i=1;i<=NF;i++) s=s*60+$i; printf "%d", s}'; }
 
+WINDOWS_QUERY=$(cat <<'PS'
+$ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'
+Get-Process | Where-Object {
+  $_.Name -match '^(cargo|rustc|link|cl|MSBuild|dotnet|TiWorker|robocopy|tar)$' -or
+  ($_.Name -match '^(powershell|pwsh)$' -and $_.SessionId -ne 0) -or
+  ($_.Name -match '^Chartizer' -and $_.StartTime -gt (Get-Date).AddHours(-3))
+} | ForEach-Object Name | Sort-Object -Unique
+'ok'
+PS
+)
+
 # What is running inside: names of the processes that mean "in use", empty if none. Fails if the VM doesn't answer.
 inside() { # linux|windows, ssh host
   if [[ $1 == linux ]]; then
     "${SSH[@]}" "$2" 'ps -eo etimes=,comm= | awk '\''$2 ~ /^(cargo|rustc|cc1|cc1plus|ld|lld|mold|make|ninja|apt|apt-get|dpkg|unattended-upgr|rsync|tar)$/ || ($2 ~ /^chartizer/ && $1 < 10800) {print $2}'\'' | sort -u | tr "\n" " "; echo ok'
   else
-    "${SSH[@]}" "$2" 'powershell -NoProfile -Command "Get-Process | Where-Object { ($_.Name -match ''^(cargo|rustc|link|cl|MSBuild|dotnet|TiWorker|robocopy|tar)$'') -or ($_.Name -match ''^(powershell|pwsh)$'' -and $_.SessionId -ne 0) -or ($_.Name -match ''^Chartizer'' -and $_.StartTime -gt (Get-Date).AddHours(-3)) } | ForEach-Object Name | Sort-Object -Unique; ''ok''"' | tr -d '\r' | tr '\n' ' '
+    # Encoded, so that the VM's login shell (PowerShell) doesn't expand it first. Any error: no "ok", so in use.
+    "${SSH[@]}" "$2" "powershell -NoProfile -OutputFormat Text -EncodedCommand $(iconv -t UTF-16LE <<<"$WINDOWS_QUERY" | base64 | tr -d '\n')" 2>/dev/null \
+      | tr -d '\r' | tr '\n' ' '
   fi
 }
 
