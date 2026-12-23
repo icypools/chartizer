@@ -297,7 +297,6 @@ public sealed partial class MainWindow
         if (ch["layouts"] is JsonValue l && l.TryGetValue<string>(out var lf))
         {
             ShareLayouts(lf);
-            Directory.CreateDirectory(ConfigDir);
             WriteUser(LayoutsPath, lf);
         }
         if (ch["portfolios"] is JsonValue p && p.TryGetValue<string>(out var pf))
@@ -309,7 +308,6 @@ public sealed partial class MainWindow
         if ((bool?)ch["prefs"] == true || ch["prefsFile"] is JsonValue) RereadPrefs();
         if (ch["strategies"] is JsonValue sv && sv.TryGetValue<string>(out var strategies))
         {
-            Directory.CreateDirectory(ConfigDir);
             WriteUser(StrategiesPath, strategies);
         }
         // The options builder's commands show the Options dialog, as on the Mac; an open one shows what they changed.
@@ -335,7 +333,7 @@ public sealed partial class MainWindow
         if ((bool?)ch["extras"] == true && (bool?)ch["reload"] != true) LoadExtras();
         if (ch["themes"] is JsonValue th && th.TryGetValue<string>(out var themes))
         {
-            try { Directory.CreateDirectory(ConfigDir); WriteUser(ThemesPath, themes); } catch (IOException) { }
+            try { WriteUser(ThemesPath, themes); } catch (IOException) { }
             ApplyPrefsAll(new JsonObject());
             Canvas.Invalidate();
         }

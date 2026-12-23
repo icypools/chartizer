@@ -132,7 +132,7 @@ public sealed partial class MainWindow
     /// once and the online ones after a pause, then what the core says of them (searching, none, how a formula charts).
     /// <paramref name="pick"/> gets the match clicked or Enter's symbol; <paramref name="keys"/> the shortcuts for the match picked
     /// (or the first), true when it took one. Answers what fills the list (the text, its view).</summary>
-    private Action<string, JsonNode?> Suggest(AutoSuggestBox box, Func<Hit, FrameworkElement> row, double width, Action<string> pick, bool compare = false, Func<string, string, bool>? keys = null)
+    private Action<string, JsonNode?> Suggest(AutoSuggestBox box, Func<Hit, FrameworkElement> row, double width, Action<string> pick, Func<string, string, bool>? keys = null)
     {
         var (token, shownFor) = (0, "");
         var hits = new List<Hit>();
@@ -174,11 +174,11 @@ public sealed partial class MainWindow
             var q = box.Text.Trim();
             moved = null;
             if (q.Length == 0) { box.ItemsSource = null; return; }
-            var local = await SearchView(new JsonObject { ["q"] = q, ["compare"] = compare });
+            var local = await SearchView(new JsonObject { ["q"] = q });
             Show(q, local);
             await Ci.Delay((int?)local?["pauseMs"] ?? 0);
             if (t != token) return;
-            var online = await SearchView(new JsonObject { ["q"] = q, ["compare"] = compare, ["online"] = true });
+            var online = await SearchView(new JsonObject { ["q"] = q, ["online"] = true });
             if (t == token) Show(q, online);
         };
         if (keys != null)

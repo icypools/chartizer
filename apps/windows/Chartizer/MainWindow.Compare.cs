@@ -27,7 +27,7 @@ public sealed partial class MainWindow
             var why = AddCompare(s);
             if (why == null) box.Text = "";
             hint.Text = why ?? W("compareAbout");
-        }, compare: true);
+        });
         box.TextChanged += (_, e) => { if (e.Reason == AutoSuggestionBoxTextChangeReason.UserInput) hint.Text = W("compareAbout"); };
         compareClear.Click += (_, _) => RunMenu("clearCompares");
         CompareButton.Flyout = new Flyout

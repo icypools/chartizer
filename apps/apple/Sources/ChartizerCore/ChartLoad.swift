@@ -6,8 +6,8 @@ struct ChartPart {
     /// What there is replaces the chart's own (load.rs `answer`). nil: this part has no bars (`error` when they failed).
     var bars: [Bar]?, error: String?
     var compares: [String: [Bar]] = [:]
-    /// nil: unchanged, as is the next earnings date then.
-    var events: [ChartEvent]?
+    /// The dividends and earnings as the core's session takes them (JSON); nil: unchanged, as is the next earnings date then.
+    var events: String?
     var nextEarnings: Date?
     /// The bars came or failed.
     var settled: Bool { bars != nil || error != nil }
@@ -24,7 +24,7 @@ struct ChartPart {
             var p = ChartPart()
             p.bars = RustCore.bars(r["bars"]); p.error = r["error"] as? String
             for (s, b) in r["compares"] as? [String: Any] ?? [:] { p.compares[s] = RustCore.bars(b) ?? [] }
-            if r["events"] is [Any] { p.events = ChartEvent.list(r) }
+            if let e = r["events"] as? [Any] { p.events = RustCore.text(e) }
             p.nextEarnings = (r["nextEarnings"] as? Double).map { Date(timeIntervalSince1970: $0) }
             guard take(p), let more = r["more"] as? Int else { return }
             ask = ["more": more]
@@ -35,7 +35,7 @@ struct ChartPart {
 /// Data for a chart that isn't the live one.
 @MainActor @Observable final class CellFeed {
     var bars: [Bar] = []
-    var events: [ChartEvent] = []
+    var events = "[]"
     var compareBars: [String: [Bar]] = [:]
     var symbol = ""
     /// The timeframe of `bars`, and the next earnings date.

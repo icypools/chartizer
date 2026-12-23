@@ -74,7 +74,7 @@ struct MagnetGlyph: View {
 
 private struct MagnetShape: Shape {
     func path(in r: CGRect) -> Path {
-        let w = r.width, h = r.height, t = w * 0.3, rad = w / 2
+        let w = r.width, t = w * 0.3, rad = w / 2
         let c = CGPoint(x: r.minX + rad, y: r.maxY - rad)
         var p = Path()
         p.move(to: CGPoint(x: r.minX, y: r.minY))
@@ -86,7 +86,6 @@ private struct MagnetShape: Shape {
         p.addRelativeArc(center: c, radius: rad - t, startAngle: .degrees(0), delta: .degrees(180))
         p.addLine(to: CGPoint(x: r.minX + t, y: r.minY))
         p.closeSubpath()
-        _ = h
         return p
     }
 }

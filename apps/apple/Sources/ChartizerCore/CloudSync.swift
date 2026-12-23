@@ -65,7 +65,7 @@ import SwiftUI
         return text(u).flatMap { RustCore.call("syncFromFile", ["text": $0, "name": name])?["text"] as? String }
     }
 
-    private var localDir: URL { LocalWatchlists.url.deletingLastPathComponent() }
+    private var localDir: URL { Platform.supportDir }
     private var baseDir: URL { localDir.appendingPathComponent(".sync-base", isDirectory: true) }
 
     // MARK: Switching on and off
@@ -269,7 +269,7 @@ extension Store {
             portfoliosChanged(from: portfolios)
         }
         if names.contains("layouts.json") { loadLayouts() }
-        if names.contains("portfolios.json") { let p = PortfoliosFile.text; if p != portfolios { portfolios = p } }
+        if names.contains("portfolios.json") { let p = UserFile.text("portfolios.json"); if p != portfolios { portfolios = p } }
         if names.contains("themes.json") { CustomThemes.shared.reload() }
         if names.contains("prefs.json") { LocalPrefs.shared.reload(); showPrefs() }
         // Once the picks are the synced ones: falling back saves prefs.json.

@@ -99,31 +99,6 @@ pub fn chart_source_label(state: &Shared, warning: &gtk::Button) -> gtk::Box {
     row
 }
 
-thread_local! {
-    /// A grid's other charts' source labels by symbol, with when each was read (grid::source_tag).
-    static CELL_SOURCE: RefCell<HashMap<String, (Option<String>, std::time::Instant)>> = RefCell::new(HashMap::new());
-}
-
-/// The source label of a grid's other chart (the core's `source::label`, no network: what served its last poll), read
-/// at most once a second per symbol however often the grid paints.
-pub fn cell_source_label(symbol: &str) -> Option<String> {
-    CELL_SOURCE.with(|m| {
-        let mut m = m.borrow_mut();
-        let now = std::time::Instant::now();
-        if let Some((t, at)) = m.get(symbol) {
-            if now.duration_since(*at) < std::time::Duration::from_secs(1) {
-                return t.clone();
-            }
-        }
-        if m.len() > 64 {
-            m.clear();
-        }
-        let t = chartizer_data::source::label(symbol);
-        m.insert(symbol.to_string(), (t.clone(), now));
-        t
-    })
-}
-
 /// One chart's source line and what it last showed it for.
 struct Source {
     label: glib::WeakRef<gtk::Label>,

@@ -53,8 +53,10 @@ thread_local! {
 /// The list as wide as saved, within what the window leaves the chart; a share of the window as shipped.
 pub fn fit_width(split: &adw::OverlaySplitView) {
     let (min, max, share) = match WIDTH.get() {
-        Some(w) if split.width() > 0 => (MIN_WIDTH, w.clamp(MIN_WIDTH, widest(split)), 1.0),
-        Some(w) => (MIN_WIDTH, w, 1.0),
+        Some(w) => {
+            let (min, max) = limits(split);
+            (min, if split.width() > 0 { w.clamp(min, max) } else { w }, 1.0)
+        }
         None => (280.0, 380.0, 0.26),
     };
     split.set_min_sidebar_width(min);
@@ -62,10 +64,8 @@ pub fn fit_width(split: &adw::OverlaySplitView) {
     split.set_sidebar_width_fraction(share);
 }
 
-const MIN_WIDTH: f64 = 210.0;
-
-fn widest(split: &adw::OverlaySplitView) -> f64 {
-    (split.width() as f64 - 500.0).clamp(MIN_WIDTH, 700.0)
+fn limits(split: &adw::OverlaySplitView) -> (f64, f64) {
+    chartizer_core::ui_state::list_limits(split.width() as f64)
 }
 
 /// Saves the width (None: as shipped again) and gives it to every tab.
@@ -89,7 +89,8 @@ pub fn resizable(side: &impl IsA<gtk::Widget>) -> gtk::Overlay {
         let strip = g.widget()?;
         let split = strip.ancestor(adw::OverlaySplitView::static_type()).and_downcast::<adw::OverlaySplitView>()?;
         let edge = strip.compute_point(&split, &gtk::graphene::Point::new(dx as f32, 0.0))?.x() as f64;
-        Some(((split.width() as f64 - edge).clamp(MIN_WIDTH, widest(&split)), split))
+        let (min, max) = limits(&split);
+        Some(((split.width() as f64 - edge).clamp(min, max), split))
     };
     drag.connect_drag_update(move |g, dx, _| {
         if let Some((w, split)) = width(g, dx) {

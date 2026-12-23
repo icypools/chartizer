@@ -390,7 +390,7 @@ pub fn call(v: &serde_json::Value) -> serde_json::Value {
             json!(p.frames(f("w"), f("h"), f("gap"), &outer, &inner).iter().map(|r| [r.0, r.1, r.2, r.3]).collect::<Vec<_>>())
         }
         // Grid dividers: see `grid_call`.
-        "gridDivider" | "gridDrag" | "gridEven" => grid_call::call(v),
+        "gridCustom" | "gridDividers" | "gridDivider" | "gridDrag" | "gridEven" => grid_call::call(v),
         // At start: {prefs: prefs.json's text, cacheDir} gives the core the feed picks bars and quotes follow, and its
         // cache folder (the exchanges' market lists, financials, events, SEC series) → null.
         "cryptoFeedsLoad" => {
@@ -513,9 +513,15 @@ pub fn call(v: &serde_json::Value) -> serde_json::Value {
             r
         }
         // A chart style row's change (style_ui.rs): {"row", "value"} → {"style"} or {"prefs"} to save.
-        "styleEdit" => chartizer_core::style_ui::edit(v["row"].as_str().unwrap_or(""), &v["value"]),
         // A typed date: {"text", "dayFirst"} → {"y", "m", "d", "minutes"} or null.
         "dateParse" => date_parse(v),
+        // The column of a financials chart under the pointer: {"x", "w", "axis", "n"} → {"i"} (null: none).
+        "finColumn" => {
+            let n = |k: &str| v[k].as_f64().unwrap_or(0.0);
+            json!({"i": chartizer_core::fin_view::column_at(n("x"), n("w"), n("axis"), n("n") as usize)})
+        }
+        // A key typed outside a field: {"key"} → {"query"} the symbol search starts with (null: not one that starts it).
+        "searchStart" => json!({"query": chartizer_core::search::starts(v["key"].as_str().unwrap_or(""))}),
         // The apps' words (words.rs): {platform} → {key: text}.
         "words" => chartizer_core::words::all(v["platform"].as_str().unwrap_or("")),
         // The date fields' quick dates (DateField.presetList) in the device's zone: {"zone"?: IANA id, "offset"?:

@@ -281,7 +281,6 @@ private extension FinPage {
     func dict(_ k: String) -> FinPage { FinPage(v[k] as? [String: Any] ?? [:]) }
     var time: Double { double("t") ?? 0 }
     var key: String { string("key") ?? "" }
-    var id: String { string("id") ?? "" }
 }
 
 // MARK: - Strategy builder
@@ -405,10 +404,8 @@ private struct StrategyBuilderView: View {
                     Text(l.string("kindName") ?? "").lineLimit(1).minimumScaleFactor(0.8).frame(width: c.type, alignment: .leading)
                     choice(l, i, "strikeText", "strikes", op: "strike", hint: "strikeHint").frame(width: c.strike, alignment: .trailing)
                     choice(l, i, "expiryLabel", "expiries", op: "expiryOf", hint: "expiryHint").frame(width: c.expiry, alignment: .trailing)
-                    LegField(value: l.string("priceText") ?? "", title: OptionWords.w("price")) { o.act("price", ["i": i, "v": $0]) }.frame(width: c.price)
-                    if l.bool("option") {
-                        LegField(value: l.string("ivText") ?? "", title: OptionWords.w("iv")) { o.act("iv", ["i": i, "v": $0]) }.frame(width: c.iv)
-                    } else { Text("").frame(width: c.iv) }
+                    typed(l, i, "price").frame(width: c.price)
+                    if l.bool("option") { typed(l, i, "iv").frame(width: c.iv) } else { Text("").frame(width: c.iv) }
                     Spacer(minLength: 0)
                     Button { o.act("remove", ["i": i]) } label: { Image(systemName: "xmark.circle.fill") }
                         .buttonStyle(.borderless).foregroundStyle(.secondary)
@@ -420,6 +417,15 @@ private struct StrategyBuilderView: View {
     }
 
     /// A leg's strike or expiry, picked from what the core lists for it; nothing for shares.
+    /// A leg's price or volatility to type in; the core reads the text.
+    private func typed(_ l: FinPage, _ i: Int, _ op: String) -> some View {
+        CommitField(text: l.string(op + "Text") ?? "") { o.act(op, ["i": i, "v": $0]) }
+            .multilineTextAlignment(.trailing).textFieldStyle(.roundedBorder).accessibilityLabel(OptionWords.w(op))
+            #if os(iOS)
+            .keyboardType(.decimalPad)
+            #endif
+    }
+
     @ViewBuilder private func choice(_ l: FinPage, _ i: Int, _ text: String, _ list: String, op: String, hint: String) -> some View {
         let items = l.rows(list)
         if l.bool("option") {
@@ -432,7 +438,7 @@ private struct StrategyBuilderView: View {
 
     private var controls: some View {
         let p = o.payoff ?? FinPage([:])
-        let days = max(p.double("maxDays") ?? 0, 1)
+        let days = p.double("maxDays") ?? 1
         return VStack(alignment: .leading, spacing: 4) {
             HStack {
                 Text(OptionWords.w("date")).foregroundStyle(.secondary).frame(minWidth: 64, alignment: .leading)
@@ -484,33 +490,6 @@ private struct StrategyBuilderView: View {
 private extension FinPage {
     var name: String { string("name") ?? "" }
     var group: String { string("group") ?? "" }
-}
-
-/// A leg's price or volatility to type in: sent with Return or on leaving the field; the core reads the text.
-private struct LegField: View {
-    let value: String
-    let title: String
-    let set: (String) -> Void
-    @StateVar private var text = ""
-    @FocusState private var focused: Bool
-
-    var body: some View {
-        TextField("", text: $text)
-            .multilineTextAlignment(.trailing).textFieldStyle(.roundedBorder).focused($focused).accessibilityLabel(title)
-            #if os(iOS)
-            .keyboardType(.decimalPad)
-            #endif
-            .onChange(of: value, initial: true) { _, v in text = v }
-            .onSubmit(commit)
-            .onChange(of: focused) { _, on in if !on { commit() } }
-    }
-
-    private func commit() {
-        guard text != value else { return }
-        let typed = text
-        text = value
-        set(typed)
-    }
 }
 
 // MARK: - Payoff chart
@@ -576,7 +555,7 @@ private struct StrategyDivider: View {
         Divider()
             .overlay {
                 Color.clear.frame(width: 9).contentShape(Rectangle())
-                    .onHover { inside in if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() } }
+                    .hoverCursor(true, vertical: true)
                     .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
                         .onChanged { g in
                             let s = start ?? width

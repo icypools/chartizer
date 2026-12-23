@@ -65,6 +65,13 @@ fn divider_drag_and_shares() {
     assert_eq!(p.divider_at(1000.0, 600.0, 4.0, &even, 500.0, 450.0, 4.0), Some(GridDivider::Inner(1, 1)));
     assert_eq!(p.divider_at(1000.0, 600.0, 4.0, &even, 200.0, 100.0, 4.0), None);
     assert!(!p.divider_is_vertical(GridDivider::Outer(1)) && p.divider_is_vertical(GridDivider::Inner(0, 1)));
+    // The same lines as drawn, each filling its gap; in columns the first line runs the whole height.
+    let lines = p.dividers(1000.0, 600.0, 4.0, &even);
+    assert_eq!(lines, [(GridDivider::Inner(0, 1), [498.0, 0.0, 4.0, 298.0]), (GridDivider::Outer(1), [0.0, 298.0, 1000.0, 4.0]), (GridDivider::Inner(1, 1), [498.0, 302.0, 4.0, 298.0])]);
+    let cols = GridPreset { groups: vec![1, 2], columns: true };
+    let even_cols = GridShares::even(&cols);
+    assert_eq!(cols.dividers(1000.0, 600.0, 4.0, &even_cols), [(GridDivider::Outer(1), [498.0, 0.0, 4.0, 600.0]), (GridDivider::Inner(1, 1), [502.0, 298.0, 498.0, 4.0])]);
+    assert!(GridPreset::single().dividers(1000.0, 600.0, 4.0, &GridShares::even(&GridPreset::single())).is_empty());
     // Dragging the row line down 119.2 points (a fifth of 596) gives the rows 70% / 30%.
     let s = p.drag_divider(&even, GridDivider::Outer(1), 119.2, 1000.0, 600.0, 4.0);
     assert!((s.outer[0] - 0.7).abs() < 1e-9 && (s.outer[1] - 0.3).abs() < 1e-9);

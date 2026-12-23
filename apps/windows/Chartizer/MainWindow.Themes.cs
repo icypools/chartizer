@@ -157,7 +157,7 @@ public sealed partial class MainWindow
         }
         if (error != null) error.Visibility = Visibility.Collapsed;
         if ((string?)r?["file"] is { } file)
-            try { Directory.CreateDirectory(ConfigDir); WriteUser(ThemesPath, file); } catch (IOException) { }
+            try { WriteUser(ThemesPath, file); } catch (IOException) { }
         SetPref(r?["prefs"]?.DeepClone() as JsonObject ?? new JsonObject());
         return r;
     }

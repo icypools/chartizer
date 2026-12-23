@@ -45,7 +45,7 @@ fun ChartModel.rereadPrefs() {
     eachChart(JSONObject().put("cmd", "readPrefs").put("text", prefsText()))
     railFolded = rawPref("draw.railCollapsed") == true
     legendFolded = rawPref("chart.legendFolded") == true
-    collapsed = (rawPref("watchlist.collapsed") as? JSONArray)?.let { a -> (0 until a.length()).map { a.getString(it) }.toSet() } ?: emptySet()
+    collapsed = rawPref("watchlist.collapsed") as? JSONArray ?: JSONArray()
     loadFlags()
 }
 
@@ -69,15 +69,9 @@ fun ChartModel.setRailFolded(on: Boolean) {
     setRawPref("draw.railCollapsed", on)
 }
 
-fun ChartModel.setCollapsed(next: Set<String>) {
-    collapsed = next
-    setRawPref("watchlist.collapsed", JSONArray(next.sorted()))
-}
-
 fun ChartModel.toggleCollapsed(section: String) {
-    val r = call(JSONObject().put("fn", "toggleSection").put("list", listId).put("name", section).put("collapsed", JSONArray(collapsed.toList()))) ?: return
-    val a = JSONObject(r).optJSONArray("collapsed") ?: return
-    setCollapsed((0 until a.length()).map { a.getString(it) }.toSet())
+    collapsed = callJson(JSONObject().put("fn", "toggleSection").put("list", listId).put("name", section).put("collapsed", collapsed))?.optJSONArray("collapsed") ?: return
+    setRawPref("watchlist.collapsed", collapsed)
 }
 
 /** Writes the saved defaults a saveStudyDefault / resetStudy answer gives (none removes the key, as the Mac does) and

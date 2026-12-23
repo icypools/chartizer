@@ -272,11 +272,11 @@ pub fn chart(cs: &[CurveContract], overlays: &[Overlay], now: f64, w: f64, h: f6
     ops
 }
 
-/// The hovered contract's numbers: title, then [text, color or null] lines.
+/// The hovered contract's numbers: title, then [text, color or null] lines; "text" is all of it for a plain tooltip.
 pub fn tip(c: &CurveContract, overlays: &[Overlay], now: f64) -> Value {
     let m = model(std::slice::from_ref(c), overlays, now);
     let t = &m.tips[0];
-    json!({"title": t[0].text, "lines": t[1..].iter().map(|l| json!([l.text, color_json(l.color)])).collect::<Vec<_>>()})
+    json!({"text": t.iter().map(|l| l.text.as_str()).collect::<Vec<_>>().join("\n"), "title": t[0].text, "lines": t[1..].iter().map(|l| json!([l.text, color_json(l.color)])).collect::<Vec<_>>()})
 }
 
 /// Table rows: contract, symbol, last, and vs 1W / 1M / 3M / 1Y as [text, color or null].

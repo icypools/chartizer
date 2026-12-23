@@ -76,7 +76,7 @@ public sealed partial class MainWindow
         return panel;
     }
 
-    /// <summary>Debug hooks: CHARTIZER_DEMO / CHARTIZER_EVENTS=demo generated events; CHARTIZER_EVENTS=card the latest
+    /// <summary>Debug hooks: CHARTIZER_EVENTS=demo generated events; CHARTIZER_EVENTS=card the latest
     /// earnings card.</summary>
     private void EventsDebug()
     {
@@ -87,7 +87,7 @@ public sealed partial class MainWindow
             Canvas.Invalidate();
         }
         var hook = Environment.GetEnvironmentVariable("CHARTIZER_EVENTS");
-        if (!demo && string.IsNullOrEmpty(hook)) return;
+        if (string.IsNullOrEmpty(hook)) return;
         lock (chartLock) Native.Render(chart, Canvas.ActualWidth, Canvas.ActualHeight);
         Cmd(new { cmd = "demoEvents" });
         Canvas.Invalidate();

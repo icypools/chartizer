@@ -14,6 +14,7 @@ struct FinPage: @unchecked Sendable {
     func double(_ k: String) -> Double? { (v[k] as? NSNumber)?.doubleValue }
     func list(_ k: String) -> [FinPage] { ((v[k] as? [[String: Any]]) ?? []).map(FinPage.init) }
     func strings(_ k: String) -> [String] { (v[k] as? [String]) ?? [] }
+    var id: String { string("id") ?? "" }
     /// Rows of values: stats ([title, value]), legends ([title, color, dashed]), tooltips ([text, tone]).
     func rows(_ k: String) -> [[Any]] { (v[k] as? [[Any]]) ?? [] }
 }
@@ -32,7 +33,7 @@ private struct FinQuery: Equatable {
     var cached = false
 
     func load(_ symbol: String) async -> FinPage? {
-        var a: [String: Any] = ["symbol": symbol, "phone": Platform.phoneIdiom, "tab": tab, "annual": annual, "basis": basis, "shift": shift,
+        var a: [String: Any] = ["symbol": symbol, "phone": Platform.isPhone, "tab": tab, "annual": annual, "basis": basis, "shift": shift,
                                 "metric": revenue ? "revenue" : "eps", "chart": chart, "w": width, "dark": dark, "cached": cached]
         if let hover { a["hover"] = hover }
         return (try? await RustData.call("finView", a)).map(FinPage.init)
@@ -61,7 +62,7 @@ struct FinancialsView: View {
     @StateVar private var tab = Self.word("tab")
 
     /// The window's words, its tabs and the one to open on, from the core (fin_view.rs `words`).
-    static let words = FinPage(RustCore.call("finWords", ["phone": Platform.phoneIdiom]) ?? [:])
+    static let words = FinPage(RustCore.call("finWords", ["phone": Platform.isPhone]) ?? [:])
     static func w(_ k: String) -> String { words.string(k) ?? k }
     private static func word(_ k: String) -> String {
         let saved = ProcessInfo.processInfo.environment["CHARTIZER_FIN_TAB"] ?? LocalPrefs.shared.string("fin.tab")
@@ -213,13 +214,13 @@ private struct FinChart: View {
             }
             .contentShape(Rectangle())
             .onContinuousHover { phase in
-                if case .active(let p) = phase { hover = column(p.x, plot) } else { hover = nil }
+                if case .active(let p) = phase { hover = column(p.x) } else { hover = nil }
             }
             #if os(iOS)
             // A tap or a sideways drag shows a column's numbers; up and down scrolls the page.
-            .onTapGesture { hover = column($0.x, plot) }
+            .onTapGesture { hover = column($0.x) }
             .simultaneousGesture(DragGesture(minimumDistance: 10).onChanged { g in
-                if abs(g.translation.width) > abs(g.translation.height) { hover = column(g.location.x, plot) }
+                if abs(g.translation.width) > abs(g.translation.height) { hover = column(g.location.x) }
             })
             #endif
             .onAppear { width = geo.size.width }
@@ -228,8 +229,8 @@ private struct FinChart: View {
         .frame(height: height)
     }
 
-    private func column(_ x: Double, _ plot: Double) -> Int? {
-        x >= 0 && x < plot && !items.isEmpty ? min(items.count - 1, Int(x / plot * Double(items.count))) : nil
+    private func column(_ x: Double) -> Int? {
+        RustCore.call("finColumn", ["x": x, "w": width, "axis": axisWidth, "n": items.count])?["i"] as? Int
     }
 }
 
@@ -266,11 +267,11 @@ private struct OverviewTab: View {
 
     var body: some View {
         // Three across on a phone, where four cut "EPS TTM (GAAP)" and the next report's date short.
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), alignment: .leading), count: Platform.phoneIdiom ? 3 : 4), alignment: .leading, spacing: 12) {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), alignment: .leading), count: Platform.isPhone ? 3 : 4), alignment: .leading, spacing: 12) {
             ForEach(Array(page.rows("stats").enumerated()), id: \.offset) { _, s in FinStat(s: s) }
         }
         // Side by side, or one above the other on a phone.
-        let layout = Platform.phoneIdiom ? AnyLayout(VStackLayout(spacing: 16)) : AnyLayout(HStackLayout(alignment: .top, spacing: 16))
+        let layout = Platform.isPhone ? AnyLayout(VStackLayout(spacing: 16)) : AnyLayout(HStackLayout(alignment: .top, spacing: 16))
         layout {
             ForEach(Array(page.list("charts").enumerated()), id: \.offset) { i, c in OverviewChart(symbol: symbol, index: i, first: c, cached: cached) }
         }
@@ -547,7 +548,7 @@ private struct StatementsTab: View {
             if let e = page?.string("empty") {
                 FinEmpty(text: e)
             } else if let page {
-                if Platform.phoneIdiom { PhoneStatement(page: page) } else {
+                if Platform.isPhone { PhoneStatement(page: page) } else {
                 Grid(alignment: .trailing, horizontalSpacing: 0, verticalSpacing: 6) {
                     GridRow {
                         Text("").frame(width: 130, alignment: .leading)

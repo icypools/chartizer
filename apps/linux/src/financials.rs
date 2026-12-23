@@ -158,8 +158,7 @@ fn hover_tips(area: &gtk::DrawingArea, hover: Rc<Cell<Option<usize>>>, key: &'st
             let view = view();
             let items = &view[key];
             let n = items.as_array().map(|a| a.len()).unwrap_or(0);
-            let w = area.width() as f64 - view["axisWidth"].as_f64().unwrap_or_default();
-            let i = if x < w && n > 0 { Some((x / (w / n as f64)) as usize) } else { None };
+            let i = chartizer_core::fin_view::column_at(x, area.width() as f64, view["axisWidth"].as_f64().unwrap_or_default(), n);
             if i != hover.get() {
                 hover.set(i);
                 let tip = i.map(|i| items[i]["tip"].as_array().into_iter().flatten().filter_map(|l| l[0].as_str()).collect::<Vec<_>>().join("\n"));

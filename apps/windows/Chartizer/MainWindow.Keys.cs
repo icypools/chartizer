@@ -111,11 +111,12 @@ public sealed partial class MainWindow
     /// <summary>A letter or digit, of any script, typed with nothing open over the window: the symbol search, starting with it.</summary>
     private void TypeToSearch(Microsoft.UI.Xaml.UIElement sender, CharacterReceivedRoutedEventArgs e)
     {
-        if (e.OriginalSource is TextBox or AutoSuggestBox or NumberBox or PasswordBox || !char.IsLetterOrDigit(e.Character)) return;
+        if (e.OriginalSource is TextBox or AutoSuggestBox or NumberBox or PasswordBox) return;
         if (Root.XamlRoot == null || VisualTreeHelper.GetOpenPopupsForXamlRoot(Root.XamlRoot).Count > 0) return;
+        if ((string?)Call(new { fn = "searchStart", key = e.Character.ToString() })?["query"] is not { } start) return;
         e.Handled = true;
         typedSearch = true;
-        SymbolBox.Text = char.ToUpperInvariant(e.Character).ToString();
+        SymbolBox.Text = start;
         // Programmatic focus: keyboard focus selects the box's text, and the next letter would replace the first.
         SymbolBox.Focus(Microsoft.UI.Xaml.FocusState.Programmatic);
         // The caret after the typed letter (the box's inner TextBox), now and again on the next key: focus events

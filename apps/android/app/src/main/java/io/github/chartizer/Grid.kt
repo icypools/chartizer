@@ -163,7 +163,6 @@ private suspend fun ChartModel.loadCell(i: Int) {
     val h = cells.getOrNull(i) ?: return
     val r = Ci.io { loadChart(h, "", "", demoMode) }
     if (r.stale) return
-    took(h, r)
     restoreZoom(cells.indexOf(h), h)
     refresh()
     loadRest(h, r.more)

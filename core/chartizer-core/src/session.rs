@@ -290,17 +290,7 @@ impl Session {
     }
 
     fn apply_theme(&mut self) {
-        // A custom theme that was deleted (here, elsewhere or by sync) falls back to Paper's variant.
-        if theme::custom_loaded() {
-            if theme::lookup(&self.prefs.light_theme).is_none() {
-                self.prefs.light_theme = defaults::LIGHT_THEME.into();
-            }
-            if theme::lookup(&self.prefs.dark_theme).is_none() {
-                self.prefs.dark_theme = defaults::DARK_THEME.into();
-            }
-        }
-        let fallback = if self.is_dark() { defaults::DARK_THEME } else { defaults::LIGHT_THEME };
-        self.chart.theme = theme::lookup(self.prefs.theme_id(self.system_dark)).unwrap_or_else(|| theme::named(fallback).clone());
+        self.chart.theme = self.prefs.theme(self.system_dark);
     }
 
     /// The second row of times under the axis: this device's zone on an intraday chart
@@ -915,8 +905,8 @@ impl Session {
                 let added = self.set_builtin(k, true, v.get("averages").filter(|a| a.is_array()));
                 json!({"id": k, "added": added})
             }
-            "removeStudy" if BUILTIN_STUDIES.iter().any(|b| b.0 == id) => {
-                self.set_builtin(id, false, None);
+            "removeStudy" if builtin_study(id).is_some() => {
+                self.set_builtin(builtin_study(id).unwrap_or_default(), false, None);
                 self.studies_json()
             }
             "addStudy" => match v.get("kind").and_then(Value::as_str).and_then(|k| {
@@ -1186,26 +1176,12 @@ impl Session {
                 let spots = self.chart.frame(plot).map(|f| self.chart.marker_spots(&f, plot)).unwrap_or_default();
                 Value::Array(spots.iter().map(|s| s.to_json()).collect())
             }
-            // Quarterly earnings (beats and misses) and dividends on the loaded bars, for offline screenshots.
             "demoEvents" => {
-                let b = &self.chart.bars;
-                let mut evs = vec![];
-                if let (Some(first), Some(last)) = (b.first(), b.last()) {
-                    let q = 91.0 * 86_400.0;
-                    let mut t = first.time + 20.0 * 86_400.0;
-                    let mut k = 0;
-                    while t <= last.time {
-                        evs.push(crate::events::ChartEvent { time: t, kind: crate::events::EventKind::Earnings, value: Some(1.0 + k as f64 * 0.05), estimate: Some(if k % 3 == 2 { 1.2 + k as f64 * 0.05 } else { 0.95 + k as f64 * 0.05 }) });
-                        evs.push(crate::events::ChartEvent { time: t + 35.0 * 86_400.0, kind: crate::events::EventKind::Dividend, value: Some(0.24), estimate: None });
-                        t += q;
-                        k += 1;
-                    }
-                    let next = last.time + 20.0 * 86_400.0;
-                    let sym = self.symbol.clone();
-                    self.set_events(&sym, evs, Some(next));
-                }
+                self.demo_events();
                 self.events_json()
             }
+            // Why the last load failed: "text" for a notice over the bars still drawn (null: none, or no bars), "failed" either way.
+            "failedLoad" => json!({"text": self.failed_load(), "failed": self.load_error.is_some()}),
             "compares" => self.compares_json(),
             "addCompare" => {
                 let sym = crate::search::typed(v["symbol"].as_str().unwrap_or(""));
@@ -1282,37 +1258,9 @@ impl Session {
                 self.recompute();
                 json!({"hidden": hidden, "prefs": {"chart.hidden": self.prefs.hidden}})
             }
-            "toggleFavorite" => {
-                let ok = self.prefs.toggle_favorite(v["interval"].as_str().unwrap_or(""));
-                let mut r = self.timeframes_json();
-                r["changed"] = json!(ok);
-                r
-            }
-            // A timeframe of the person's own ({count: as typed or a number, unit: one of `units`' suffixes}): `added` its
-            // name, or `error`. Save prefs after.
-            "addTimeframe" => {
-                let count = v["count"].as_str().map(|s| s.trim().to_string()).unwrap_or_else(|| v["count"].to_string());
-                let res = self.prefs.add_custom_interval(&(count + v["unit"].as_str().unwrap_or("")));
-                let mut r = self.timeframes_json();
-                match res {
-                    Ok(n) => r["added"] = json!(n),
-                    Err(e) => r["error"] = json!(e),
-                }
-                r
-            }
-            "removeTimeframe" => {
-                let ok = self.prefs.remove_custom_interval(v["interval"].as_str().unwrap_or(""));
-                let mut r = self.timeframes_json();
-                r["changed"] = json!(ok);
-                r
-            }
-            "toggleTimeframeGroup" => {
-                let ok = self.prefs.toggle_tf_group(v["title"].as_str().unwrap_or(""));
-                let mut r = self.timeframes_json();
-                r["changed"] = json!(ok);
-                r
-            }
-            "needsExtras" => json!({"needs": self.extras_request().is_some()}),
+            // A picker edit: {interval} or {title}, or a timeframe of the person's own ({count: as typed or a number, unit: one
+            // of `units`' suffixes}).
+            "toggleFavorite" | "removeTimeframe" | "toggleTimeframeGroup" | "addTimeframe" => self.edit_timeframes(v["cmd"].as_str().unwrap_or(""), v),
             // The chart style (type, candle parts, bar thickness, area fill, baseline level …): `style` as saved,
             // `applied` with the theme's colors for fields still at their defaults (what the color pickers show).
             // The zoom as a candle width (points per bar; the Mac saves it per chart, the same on every timeframe):
@@ -1501,6 +1449,19 @@ impl Session {
             "resetColors" => {
                 self.reset_colors();
                 self.chart_style_json()
+            }
+            // A row's change on the style page ({row, value}; style_ui.rs): done to this chart → {"text"} (a slider's new
+            // value) and the "prefs" to save, when it is one.
+            "styleEdit" => {
+                let e = crate::style_ui::edit(v["row"].as_str().unwrap_or(""), &v["value"]);
+                let reset = e["reset"] == true;
+                if reset || e["style"].is_object() {
+                    self.set_chart_style(e["style"].as_object(), reset, false);
+                }
+                if e["prefs"].is_object() {
+                    self.command(&json!({"cmd": "applyPrefs", "prefs": e["prefs"]}));
+                }
+                json!({"text": e["text"], "prefs": e["prefs"]})
             }
             "setChartStyle" => {
                 self.set_chart_style(v["style"].as_object(), v["reset"].as_bool().unwrap_or(false), false);
@@ -2218,6 +2179,32 @@ impl Session {
         self.chart.options.auto_scale = on;
     }
 
+    /// A picker edit: the picker again, with the `prefs` to save when it changed something, a new timeframe's name
+    /// (`added`) or why it isn't one (`error`).
+    fn edit_timeframes(&mut self, cmd: &str, v: &Value) -> Value {
+        let name = v["interval"].as_str().unwrap_or("");
+        let mut added = None;
+        let done = match cmd {
+            "toggleFavorite" => Ok(self.prefs.toggle_favorite(name)),
+            "removeTimeframe" => Ok(self.prefs.remove_custom_interval(name)),
+            "toggleTimeframeGroup" => Ok(self.prefs.toggle_tf_group(v["title"].as_str().unwrap_or(""))),
+            _ => {
+                let count = v["count"].as_str().map(|s| s.trim().to_string()).unwrap_or_else(|| v["count"].to_string());
+                self.prefs.add_custom_interval(&(count + v["unit"].as_str().unwrap_or(""))).map(|n| added = Some(n)).map(|_| true)
+            }
+        };
+        let mut r = self.timeframes_json();
+        match done {
+            Ok(true) => r["prefs"] = json!({"tf.favorites": r["favorites"], "tf.custom": r["custom"], "tf.collapsed": r["collapsed"]}),
+            Ok(false) => {}
+            Err(e) => r["error"] = json!(e),
+        }
+        if let Some(n) = added {
+            r["added"] = json!(n);
+        }
+        r
+    }
+
     /// The timeframe picker: groups with each timeframe's long name and star, the starred ones (chips) and the current.
     pub fn timeframes_json(&self) -> Value {
         self.prefs.timeframes_json(self.interval.name())
@@ -2243,8 +2230,7 @@ impl Session {
         }
         let tz = crate::timezones::exchange_zone(&self.symbol);
         let n = self.chart.bars.len();
-        // Bars just loaded hold the volume until now.
-        let volume = if seen.0 == self.live_traded.0 { (traded - seen.1).max(0.0) } else { 0.0 };
+        let volume = crate::live::volume_since((seen.0 == self.live_traded.0).then_some(seen.1), traded);
         if !crate::live::apply(&mut self.chart.bars, self.interval, tz, &q, now, volume, rules) {
             return false;
         }
@@ -2294,6 +2280,29 @@ impl Session {
             self.draw_message(&mut ops, w, h);
         }
         ops
+    }
+
+    /// Why the bars didn't come, for a notice over the ones still drawn (a chart without any says it itself).
+    pub fn failed_load(&self) -> Option<&str> {
+        self.load_error.as_deref().filter(|_| !self.chart.bars.is_empty())
+    }
+
+    /// Quarterly earnings (beats and misses) and dividends on the loaded bars: demo data's, and for offline screenshots.
+    pub fn demo_events(&mut self) {
+        use crate::events::{ChartEvent, EventKind};
+        const DAY: f64 = 86_400.0;
+        let (Some(first), Some(last)) = (self.chart.bars.first().map(|b| b.time), self.chart.bars.last().map(|b| b.time)) else { return };
+        let mut evs = vec![];
+        let (mut t, mut k) = (first + 20.0 * DAY, 0);
+        while t <= last {
+            let value = 1.0 + k as f64 * 0.05;
+            evs.push(ChartEvent { time: t, kind: EventKind::Earnings, value: Some(value), estimate: Some(if k % 3 == 2 { value + 0.2 } else { value - 0.05 }) });
+            evs.push(ChartEvent { time: t + 35.0 * DAY, kind: EventKind::Dividend, value: Some(0.24), estimate: None });
+            t += 91.0 * DAY;
+            k += 1;
+        }
+        let symbol = self.symbol.clone();
+        self.set_events(&symbol, evs, Some(last + 20.0 * DAY));
     }
 
     /// The first line of what a chart without bars says.

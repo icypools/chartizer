@@ -55,6 +55,11 @@ pub fn newest(q: &LiveQuote, extended: bool) -> (f64, Option<f64>, bool) {
     }
 }
 
+/// The volume traded since the chart's last look (`seen`, None right after its bars loaded: they hold it until now).
+pub fn volume_since(seen: Option<f64>, traded: f64) -> f64 {
+    seen.map_or(0.0, |s| (traded - s).max(0.0))
+}
+
 /// What the quote does to the newest bar `last` of a chart at `interval` (bars on the clock of `tz`), at `now`.
 /// `volume`: the trade's size, added to the bar (0 for a quote).
 pub fn step(last: &Bar, interval: Interval, tz: Tz, q: &LiveQuote, now: f64, volume: f64, r: Rules) -> Step {

@@ -33,14 +33,11 @@ extension Store {
                     percentFromCompare: percentFromCompare ? true : nil)
     }
 
-    private static var layoutsURL: URL { LocalWatchlists.url.deletingLastPathComponent().appendingPathComponent("layouts.json") }
-
-    func loadLayouts() { layoutsFile = UserFile.read(Self.layoutsURL).map { String(decoding: $0, as: UTF8.self) } ?? "" }
+    func loadLayouts() { layoutsFile = UserFile.text("layouts.json") }
 
     func setLayouts(_ text: String) {
         layoutsFile = text
-        try? FileManager.default.createDirectory(at: Self.layoutsURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-        UserFile.write(Data(text.utf8), to: Self.layoutsURL)
+        UserFile.save(text, "layouts.json")
     }
 
     /// The Layouts menu: "items", the current layout's "name", whether the chart was "modified" since.

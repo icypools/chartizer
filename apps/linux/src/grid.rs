@@ -69,7 +69,6 @@ fn load_layouts() -> LayoutFile {
 }
 
 fn save_layouts(f: &LayoutFile) {
-    let _ = std::fs::create_dir_all(crate::config_dir());
     crate::user_write(layouts_path(), f.text());
     crate::undo::changed();
 }
@@ -307,10 +306,10 @@ pub fn paint(st: &mut crate::State, area: &gtk::DrawingArea, cr: &cairo::Context
 
 /// A grid's other charts' source labels, where the active one's sits (feeds::chart_source_label): bottom left of the
 /// price chart, above any indicator pane, the time axis and the lowest row of event bubbles, clear of the drawing strip at the area's left edge;
-/// a capsule like the active one's. The text is the core's rule for the chart's own symbol (feeds::cell_source_label:
+/// a capsule like the active one's. The text is the core's rule for the chart's own symbol (`source::label_recent`:
 /// what the core already knows, no request).
 fn source_tag(cr: &cairo::Context, s: &Session, f: (f64, f64, f64, f64), dark: bool) {
-    let Some(text) = crate::feeds::cell_source_label(&s.symbol) else { return };
+    let Some(text) = chartizer_data::source::label_recent(&s.symbol) else { return };
     cr.set_font_size(11.0);
     let Ok(ext) = cr.text_extents(&text) else { return };
     let (h, left) = (20.0, if f.0 < 1.0 { 60.0 } else { 10.0 });
@@ -506,7 +505,6 @@ pub fn save_windows() {
                 out.push(v);
             }
         }
-        let _ = std::fs::create_dir_all(crate::config_dir());
         crate::user_write(crate::config_dir().join("grid.json"), chartizer_core::saved_windows::text(&out));
     });
 }
@@ -637,9 +635,9 @@ fn fill_panel(state: &Shared, ui: &Rc<Ui>, body: &gtk::Box, pop: &gtk::Popover) 
     let many = gtk::Label::builder().label(text(&cu["tooMany"])).xalign(0.0).css_classes(["caption", "error"]).visible(false).build();
     body.append(&many);
     for sp in [&rows, &cols] {
-        let (rows, cols, go, many, max) = (rows.clone(), cols.clone(), go.clone(), many.clone(), cu["max"].as_i64().unwrap_or(0) as i32);
+        let (rows, cols, go, many) = (rows.clone(), cols.clone(), go.clone(), many.clone());
         sp.connect_value_changed(move |_| {
-            let fits = rows.value_as_int() * cols.value_as_int() <= max;
+            let fits = GridPreset::custom_fitting(rows.value_as_int() as usize, cols.value_as_int() as usize).is_some();
             go.set_sensitive(fits);
             many.set_visible(!fits);
         });
@@ -652,14 +650,10 @@ fn fill_panel(state: &Shared, ui: &Rc<Ui>, body: &gtk::Box, pop: &gtk::Popover) 
     // What the charts follow.
     body.append(&gtk::Label::builder().label(text(&m["sync"]["title"])).xalign(0.0).css_classes(["heading"]).build());
     for it in m["sync"]["items"].as_array().into_iter().flatten() {
-        let key = text(&it["id"]).trim_start_matches("sync:").to_string();
+        let id = it["id"].clone();
         let c = gtk::CheckButton::builder().label(text(&it["label"])).active(it["checked"] == true).tooltip_text(text(&it["help"])).build();
         let edit = edit.clone();
-        c.connect_toggled(move |c| {
-            let mut sync = json!({});
-            sync[key.as_str()] = json!(c.is_active());
-            edit(json!({"op": "sync", "sync": sync}));
-        });
+        c.connect_toggled(move |_| edit(json!({"op": "menu", "id": id})));
         body.append(&c);
     }
     let sh = &m["shared"];

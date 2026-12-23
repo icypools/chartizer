@@ -60,7 +60,7 @@ enum RustData {
         }
         var req = URLRequest(url: url)
         if let t = (obj["timeout"] as? NSNumber)?.doubleValue { req.timeoutInterval = t }
-        req.httpMethod = (obj["method"] as? String) ?? "GET"
+        req.httpMethod = obj["method"] as? String
         var headers = (obj["headers"] as? [String: String]) ?? [:]
         let named = headers.removeValue(forKey: "X-Chartizer-Session")
         let reset = headers.removeValue(forKey: "X-Chartizer-Session-Reset") != nil
@@ -87,48 +87,26 @@ enum RustData {
         }
     }
 
-    /// A data call's reply text, made on the data queue.
-    private static func text(_ fn: String, _ args: [String: Any]) async -> String? {
+    /// A data call's reply, or an AI-control request's (`cz_control` without a chart: its data commands), made on the data queue.
+    private static func ask(_ req: [String: Any], _ call: @escaping @Sendable (UnsafePointer<CChar>?) -> UnsafeMutablePointer<CChar>?) async -> [String: Any]? {
         _ = ready
-        var req = args
-        req["fn"] = "swift." + fn
-        guard let data = try? JSONSerialization.data(withJSONObject: req), let json = String(data: data, encoding: .utf8) else { return nil }
-        return await withCheckedContinuation { (c: CheckedContinuation<String?, Never>) in
-            queue.async {
-                guard let p = json.withCString({ cz_swift_call($0) }) else { c.resume(returning: nil); return }
-                let s = String(cString: p)
-                cz_free(p)
-                c.resume(returning: s)
-            }
+        guard let text = RustCore.text(req) else { return nil }
+        let reply = await withCheckedContinuation { (c: CheckedContinuation<String?, Never>) in
+            queue.async { c.resume(returning: RustCore.taken(text.withCString { call($0) })) }
         }
+        return RustCore.object(reply)
     }
-
-    /// An AI-control request run by the core (`cz_control` without a chart: its data commands), on the data queue.
-    static func control(_ json: String) async -> String? {
-        _ = ready
-        return await withCheckedContinuation { (c: CheckedContinuation<String?, Never>) in
-            queue.async {
-                guard let p = json.withCString({ cz_control(nil, $0) }) else { c.resume(returning: nil); return }
-                let s = String(cString: p)
-                cz_free(p)
-                c.resume(returning: s)
-            }
-        }
-    }
+    static func control(_ req: [String: Any]) async -> [String: Any]? { await ask(req) { cz_control(nil, $0) } }
 
     /// A data call's whole reply, failures included (nil: no answer).
     static func reply(_ fn: String, _ args: [String: Any]) async -> [String: Any]? {
-        guard let s = await text(fn, args) else { return nil }
-        return (try? JSONSerialization.jsonObject(with: Data(s.utf8))) as? [String: Any]
+        await ask(args.merging(["fn": "swift." + fn]) { $1 }) { cz_swift_call($0) }
     }
 
     /// A data call's reply; a source's own failure (`failed`) is thrown as it worded it.
     static func call(_ fn: String, _ args: [String: Any]) async throws -> [String: Any] {
-        guard let s = await text(fn, args), let obj = (try? JSONSerialization.jsonObject(with: Data(s.utf8))) as? [String: Any] else {
-            throw DataError.badResponse(W("badAnswer"))
-        }
-        if let e = obj["error"] as? String { throw DataError.badResponse(e) }
-        if let e = obj["failed"] as? String { throw DataError.badResponse(e) }
+        guard let obj = await reply(fn, args) else { throw DataError.badResponse(W("badAnswer")) }
+        if let e = (obj["error"] ?? obj["failed"]) as? String { throw DataError.badResponse(e) }
         return obj
     }
 }

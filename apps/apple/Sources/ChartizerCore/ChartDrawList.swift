@@ -32,11 +32,18 @@ final class CoreChart {
     /// The live chart's session (the one an agent's chart commands act on): the editable chart that drew last.
     nonisolated(unsafe) static weak var live: CoreChart?
 
-    /// One AI-control request run on this chart's session (cz_control): the reply's text.
-    func control(_ request: String) -> String? {
-        guard let p = request.withCString({ (r: UnsafePointer<CChar>) -> UnsafeMutablePointer<CChar>? in cz_control(handle, r) }) else { return nil }
-        defer { cz_free(p) }
-        return String(cString: p)
+    /// How much further than `base` something at `top..<top + height` of a chart at `x` starts, to clear the drawing tools
+    /// (the core's legend.rs `inset`).
+    func legendInset(tools r: CGRect, x: CGFloat, base: CGFloat, top: CGFloat, height: CGFloat) -> CGFloat {
+        guard r != .zero else { return 0 }
+        let a = command(["cmd": "legendInset", "tools": ["x": Double(r.minX), "y": Double(r.minY), "w": Double(r.width), "h": Double(r.height)],
+                         "x": Double(x), "base": Double(base), "top": Double(top), "height": Double(height)])
+        return (a["left"] as? Double).map { CGFloat($0) - base } ?? 0
+    }
+
+    /// One AI-control request run on this chart's session (cz_control): the reply.
+    func control(_ req: [String: Any]) -> [String: Any]? {
+        RustCore.text(req).flatMap { t in RustCore.object(RustCore.taken(t.withCString { cz_control(handle, $0) })) }
     }
 
     /// A session command (cz_chart_command, `Session::command`) and its answer.
@@ -44,18 +51,14 @@ final class CoreChart {
 
     /// `command` for an answer that may be a list.
     func command(any args: [String: Any]) -> Any? {
-        guard let d = try? JSONSerialization.data(withJSONObject: args), let req = String(data: d, encoding: .utf8),
-              let p = req.withCString({ (r: UnsafePointer<CChar>) -> UnsafeMutablePointer<CChar>? in cz_chart_command(handle, r) }) else { return nil }
-        defer { cz_free(p) }
-        return try? JSONSerialization.jsonObject(with: Data(String(cString: p).utf8))
+        guard let req = RustCore.text(args), let t = RustCore.taken(req.withCString({ cz_chart_command(handle, $0) })) else { return nil }
+        return try? JSONSerialization.jsonObject(with: Data(t.utf8))
     }
 
     /// The session's state after mirroring `state` (a Store's `chartState`), as `take` reads it.
     func sessionSnapshot(_ state: String) -> [String: Any] {
         mirrorState(state)
-        guard let t = control("{\"command\":\"snapshot\"}"), let r = (try? JSONSerialization.jsonObject(with: Data(t.utf8))) as? [String: Any]
-        else { return [:] }
-        return r["result"] as? [String: Any] ?? [:]
+        return control(["command": "snapshot"])?["result"] as? [String: Any] ?? [:]
     }
 
     /// The chart's input, mirrored when it changed: bars, compare bars, and the rest as the Mac's JSON shapes.
@@ -69,12 +72,12 @@ final class CoreChart {
         var drawings: [CoreRecord]
         var options: ChartOptions
         var style: CoreRecord
-        var theme: ChartTheme
         var layers: [String]
         var hidden: Set<String>
         /// The Volume indicator is on.
         var volume: Bool = true
-        var events: [ChartEvent]
+        /// The core's own list of dividends and earnings (ChartPart.events).
+        var events: String
         var nextEarnings: Date?
         /// Placing a drawing: the tool; magnet as it is now (the setting, or ⌘ held).
         var activeTool: DrawingTool?
@@ -97,19 +100,18 @@ final class CoreChart {
     /// What the state text is made of, compared each frame instead of building the text (arrays compare by buffer
     /// first, so an unchanged input is cheap); prefs by LocalPrefs' change count.
     private struct Key: Equatable {
-        struct Event: Equatable { let t: Double, dividend: Bool, value: Double?, estimate: Double? }
         var symbol: String, interval: Interval, compares: [String], averages: [CoreRecord], studies: [CoreRecord]
-        var drawings: [CoreRecord], options: ChartOptions, style: CoreRecord, theme: ChartTheme, layers: [String]
-        var hidden: Set<String>, events: [Event], nextEarnings: Date?
+        var drawings: [CoreRecord], options: ChartOptions, style: CoreRecord, theme: ChartTheme, themeRevision: Int, layers: [String]
+        var hidden: Set<String>, events: String, nextEarnings: Date?
         var activeTool: DrawingTool?, magnetActive: Bool, prefs: Int
         var quote: Quote?, loadError: String?
 
         init(_ i: Input, prefs: Int) {
             symbol = i.symbol; interval = i.interval; compares = i.compares.map(\.symbol); averages = i.averages
-            studies = i.studies; drawings = i.drawings; options = i.options; style = i.style; theme = i.theme
+            studies = i.studies; drawings = i.drawings; options = i.options; style = i.style
+            theme = ThemeState.shared.current; themeRevision = ThemeState.shared.revision
             layers = i.layers; hidden = i.hidden; nextEarnings = i.nextEarnings
-            events = i.events.map { (e: ChartEvent) -> Event in Event(t: e.time.timeIntervalSince1970, dividend: e.kind == .dividend, value: e.value, estimate: e.estimate) }
-            activeTool = i.activeTool
+            events = i.events; activeTool = i.activeTool
             magnetActive = i.magnetActive; self.prefs = prefs
             quote = i.quote; loadError = i.loadError
         }
@@ -174,23 +176,27 @@ final class CoreChart {
     }
 
     private static func stateText(_ i: Input, prefs: String) -> String {
-        let o = i.options
-        let events = i.events.map { (e: ChartEvent) -> String in
-            "[\"\(e.kind == .dividend ? "dividend" : "earnings")\",\(e.time.timeIntervalSince1970),\(e.value.map { "\($0)" } ?? "null"),\(e.estimate.map { "\($0)" } ?? "null")]"
-        }
-        let settings = "{\"studies\":\(json(i.studies)),\"movingAverages\":\(json(i.averages)),\"drawings\":\(json(i.drawings)),"
-            + "\"compareSymbols\":\(json(i.compares.map(\.symbol))),\"logScale\":\(o.log),\"percentScale\":\(o.percent),"
-            + "\"inverted\":\(o.inverted),\"autoScale\":\(o.autoScale),\"volume\":\(i.volume)}"
-        var s = "{\"symbol\":\(json(i.symbol)),\"interval\":\(json(i.interval.rawValue)),\"prefs\":\(prefs),"
-        s += "\"settings\":\(settings),\"theme\":\(json(i.theme)),\"style\":\(json(i.style)),\"layers\":\(json(i.layers)),"
-        s += "\"hidden\":\(json(i.hidden.sorted())),\"events\":[\(events.joined(separator: ","))],"
-        s += "\"nextEarnings\":\(i.nextEarnings.map { "\($0.timeIntervalSince1970)" } ?? "null"),"
-        s += "\"clock12\":\(clock12),"
-        s += "\"activeTool\":\(i.activeTool.map { json($0.name) } ?? "null"),\"locked\":\(o.locked),"
-        s += "\"magnetActive\":\(i.magnetActive),\"accent\":\(accent),"
-        s += "\"loadError\":\(i.loadError.map { json($0) } ?? "null"),"
-        s += "\"quote\":\(quoteJSON(i.quote))}"
-        return s
+        setup(symbol: i.symbol, interval: i.interval, prefs: prefs, studies: i.studies, averages: i.averages, drawings: i.drawings,
+              compares: i.compares.map(\.symbol), options: i.options, volume: i.volume, style: i.style, layers: i.layers, hidden: i.hidden, [
+                "events": i.events, "nextEarnings": i.nextEarnings.map { "\($0.timeIntervalSince1970)" } ?? "null", "clock12": "\(clock12)",
+                "activeTool": i.activeTool.map { json($0.name) } ?? "null", "magnetActive": "\(i.magnetActive)", "accent": accent,
+                "loadError": i.loadError.map { json($0) } ?? "null", "quote": quoteJSON(i.quote)])
+    }
+
+    /// A chart as the core's session takes it (cz_mirror_state's JSON); `more`: keys with their JSON.
+    static func setup(symbol: String, interval: Interval, prefs: String, studies: [CoreRecord], averages: [CoreRecord], drawings: [CoreRecord],
+                      compares: [String], options o: ChartOptions, volume: Bool, style: CoreRecord, layers: [String], hidden: Set<String>,
+                      _ more: KeyValuePairs<String, String>) -> String {
+        let settings: KeyValuePairs<String, String> = [
+            "studies": json(studies), "movingAverages": json(averages), "drawings": json(drawings), "compareSymbols": json(compares),
+            "logScale": "\(o.log)", "percentScale": "\(o.percent)", "inverted": "\(o.inverted)", "autoScale": "\(o.autoScale)", "volume": "\(volume)"]
+        let all: KeyValuePairs<String, String> = [
+            "symbol": json(symbol), "interval": json(interval.rawValue), "prefs": prefs, "systemDark": "\(ThemeState.shared.systemDark)",
+            "settings": object(settings), "style": json(style), "layers": json(layers), "hidden": json(hidden.sorted()), "locked": "\(o.locked)"]
+        return object(Array(all) + Array(more))
+    }
+    private static func object(_ pairs: some Sequence<(key: String, value: String)>) -> String {
+        "{" + pairs.map { "\"\($0.key)\":\($0.value)" }.joined(separator: ",") + "}"
     }
 
     /// What the next render draws at: size, crosshair, another chart's crosshair time, and the boxes drawing labels keep
@@ -213,7 +219,7 @@ final class CoreChart {
 
 /// Paints a core draw list (swift_chart.rs `encode`) with the primitives ChartView used.
 enum DrawListPainter {
-    /// The context being painted, which measures the core's labels while it renders (as ChartView did).
+    /// The context being painted, which measures the core's labels while it renders.
     nonisolated(unsafe) static var measuring: GraphicsContext?
 
     /// The core measures text through `measure` (once).

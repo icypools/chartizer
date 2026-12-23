@@ -48,7 +48,6 @@ fn edit(state: &Shared, ui: &Rc<Ui>, dialog: &adw::PreferencesDialog, req: Value
         return None;
     }
     if let Some(f) = r["file"].as_str() {
-        let _ = std::fs::create_dir_all(config_dir());
         crate::user_write(path(), f);
         crate::undo::changed();
     }

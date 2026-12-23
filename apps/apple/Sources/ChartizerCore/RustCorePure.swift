@@ -14,14 +14,15 @@ extension RustCore {
             }
         }
     }
-    static func liveStep(last: Bar?, symbol: String, interval: Interval, quote q: Quote?, eth: Bool, volume: Double = 0) -> LiveStep {
+    static func liveStep(last: Bar?, symbol: String, interval: Interval, quote q: Quote?, eth: Bool, traded: Double? = nil, seen: Double? = nil) -> LiveStep {
         guard let last, let q else { return .none }
         var quote: [String: Any] = ["price": q.price]
         if let e = q.ext { quote["ext"] = e }
         if let t = q.time { quote["time"] = t }
         if let t = q.extTime { quote["extTime"] = t }
         if let s = q.session { quote["session"] = s }
-        let a: [String: Any] = ["bar": enc([last]), "symbol": symbol, "interval": interval.rawValue, "eth": eth, "quote": quote, "volume": volume]
+        var a: [String: Any] = ["bar": enc([last]), "symbol": symbol, "interval": interval.rawValue, "eth": eth, "quote": quote]
+        a["traded"] = traded; a["seen"] = seen
         guard let r = call("liveStep", a) else { return .none }
         if let b = bars(r["move"])?.first { return .move(b) }
         if let b = bars(r["add"])?.first { return .add(b) }

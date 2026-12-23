@@ -24,7 +24,7 @@ struct ChartizerApp: App {
                 // toolbar and drawing tools match. Set on NSApp as well: a nil preferredColorScheme (back to a light theme)
                 // left the glass sidebar and tool rail dark until the window lost focus.
                 .preferredColorScheme(ThemeState.shared.current.dark ? .dark : .light)
-                .onChange(of: ThemeState.shared.id, initial: true) { _, _ in ThemeAppearance.apply() }
+                .onChange(of: ThemeState.shared.current.id, initial: true) { _, _ in ThemeAppearance.apply() }
                 .onAppear { SystemAppearance.observe { dark in if store.appearance == .system { store.systemAppearanceChanged(dark) } } }
                 .environment(store)
                 .frame(minWidth: 900, minHeight: 560)
@@ -143,11 +143,10 @@ struct ContentView: View {
         // The watchlist floats on the right as an inset glass panel, like the sidebars of the system apps. The chart
         // keeps its full plot to the panel's left (the panel's room is a safe-area inset) and is mirrored, blurred,
         // underneath the glass (backgroundExtensionEffect). Drag the panel's left edge to resize it.
-        let showWatchlist = store.chartWindows.first { $0.id == windowID }?.showWatchlist ?? Defaults.showWatchlist
+        let showWatchlist = store.showsWatchlist(windowID)
         GeometryReader { geo in
-            let total = geo.size.width
-            let maxW = max(210, min(700, total - 500))
-            let w = min(maxW, max(210, CGFloat(store.savedWatchlistWidth ?? total * Defaults.watchlistFraction)))
+            let fit = RustCore.call("listWidth", ["total": Double(geo.size.width), "saved": store.savedWatchlistWidth.map(Double.init) ?? NSNull()]) ?? [:]
+            let w = CGFloat(fit.number("width"))
             DetailView(windowID: windowID)
                 .safeAreaInset(edge: .trailing, spacing: 0) {
                     if showWatchlist { Color.clear.frame(width: w + Self.panelGap) }
@@ -159,7 +158,7 @@ struct ContentView: View {
                             .clipShape(RoundedRectangle(cornerRadius: Self.panelRadius, style: .continuous))
                             .glassPanel(cornerRadius: Self.panelRadius)
                             .overlay(alignment: .leading) {
-                                SplitHandle { dx in store.setWatchlistWidth(min(maxW, max(210, w - dx))) }
+                                SplitHandle { dx in store.setWatchlistWidth(min(max(w - dx, fit.number("min")), fit.number("max"))) }
                                     .frame(width: 8).offset(x: -4)
                             }
                             .padding(.vertical, Self.panelGap / 2).padding(.trailing, Self.panelGap / 2)
@@ -276,10 +275,9 @@ struct ContentView: View {
             guard let key = SearchKeys.window, !(key.firstResponder is NSTextView), key.attachedSheet == nil,
                   key.sheetParent == nil, WindowTracker.id(of: key) != nil else { return e }
             let mods = e.modifierFlags.intersection([.command, .control, .option])
-            guard mods.isEmpty, let ch = e.charactersIgnoringModifiers, ch.count == 1,
-                  let scalar = ch.unicodeScalars.first,
-                  CharacterSet.alphanumerics.contains(scalar) else { return e }
-            store.searchText = ch.uppercased()
+            guard mods.isEmpty, let ch = e.charactersIgnoringModifiers,
+                  let start = RustCore.call("searchStart", ["key": ch])?["query"] as? String else { return e }
+            store.searchText = start
             store.searchForCompare = false
             store.showSearch = true
             return nil
@@ -515,11 +513,7 @@ struct WatchlistView: View {
                     }
                 }
                 // Drag and drop within and between sections; map visible positions back to the full list.
-                .onMove(perform: panel.readOnly ? nil : { from, to in
-                    let src = IndexSet(from.map { visible[$0].index })
-                    let dst = to < visible.count ? visible[to].index : panel.count
-                    store.moveSymbols(from: src, to: dst)
-                })
+                .onMove(perform: panel.readOnly ? nil : { store.moveShownRows(from: $0, to: $1) })
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
@@ -604,26 +598,9 @@ struct WatchRow: View {
             }
             .help(SymbolInfo.of(symbol).legend)
         } last: {
-            VStack(alignment: .trailing, spacing: 0) {
-                let t = cell.text
-                Text(t?.price ?? "—").tickFlash(cell.flash)
-                if t == nil, let why = cell.missing {
-                    Text(why).foregroundStyle(.secondary).font(.system(size: 9)).fixedSize()
-                } else if let x = t?.ext {
-                    // "post 814.25" under the price; its move against the day's close under the day's change.
-                    Text(x).foregroundStyle(.secondary).font(.system(size: 9)).fixedSize()
-                }
-            }
-            .monospacedDigit().lineLimit(1)
+            RowPrice(cell: cell, small: .system(size: 9))
         } chg: {
-            VStack(alignment: .trailing, spacing: 0) {
-                let t = cell.text
-                Text(t?.change ?? "").foregroundStyle(Color.move(t?.dir ?? 0))
-                if let t, let x = t.extChange {
-                    Text(x).font(.system(size: 9)).foregroundStyle(Color.move(t.extDir))
-                }
-            }
-            .monospacedDigit().lineLimit(1)
+            RowChange(cell: cell, small: .system(size: 9))
         }
         .font(.system(size: 12))
         // Every row exactly the same height, whether or not it has a second line (post-market price, name). With
@@ -657,7 +634,7 @@ struct ColumnHeader: View {
             .padding(.horizontal, 3)
             .offset(x: 3.5)        // centred on the column edge
             .contentShape(Rectangle())
-            .onHover { inside in if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() } }
+            .hoverCursor(true, vertical: true)
             .gesture(DragGesture(minimumDistance: 1)
                 .onChanged { g in
                     // Handle i is the left edge of column i: dragging right makes that column narrower.
@@ -693,7 +670,7 @@ struct SectionHeader: View {
                     .onExitCommand { renaming = false }
                     .onChange(of: focused) { _, f in if !f { commit() } }
             } else {
-                Text(name.uppercased()).font(.caption.weight(.bold)).foregroundStyle(.secondary)
+                Text(name).textCase(.uppercase).font(.caption.weight(.bold)).foregroundStyle(.secondary)
                     .lineLimit(1).truncationMode(.tail)
             }
             Spacer(minLength: 4)
@@ -874,11 +851,9 @@ struct DetailView: View {
     let windowID: UUID
     @StateVar private var showIndicators = false
     @StateVar private var showMAEditor = false
-    @StateVar private var showFinancials = false
-    @StateVar private var showCurve = false
-    @StateVar private var showOptions = false
-    @StateVar private var showPortfolio = false
-    @StateVar private var showScreener = false
+    /// The panel open over the chart (menus.rs' names: financials, options, curve, portfolio, screener).
+    @StateVar private var panel: String?
+    private func shows(_ name: String) -> Binding<Bool> { Binding(get: { panel == name }, set: { if !$0, panel == name { panel = nil } }) }
     @StateVar private var showTimeframes = false
     @StateVar private var barWidth: CGFloat = 1400
     @StateVar private var chartWidth: CGFloat = 1000
@@ -891,8 +866,8 @@ struct DetailView: View {
         attachPanels(chart)
     }
 
+    /// Where the drawing-tools strip is in the window: legends of charts under it start past it.
     @StateVar private var railFrame: CGRect = .zero
-    /// Window x where the drawing-tools strip ends: legends of charts under it start past this.
 
     private var chart: some View {
         ChartGridView(windowID: windowID)
@@ -915,7 +890,7 @@ struct DetailView: View {
             .onChange(of: chartWidth) { updateBarWidth() }
             .onChange(of: store.savedWatchlistWidth) { updateBarWidth() }
             .onChange(of: store.watchlistWidth) { updateBarWidth() }
-            .onChange(of: showsWatchlist) { updateBarWidth() }
+            .onChange(of: store.showsWatchlist(windowID)) { updateBarWidth() }
             .onChange(of: barWidth) { refit() }
             .onChange(of: levelWidths) { refit() }
             .onChange(of: quoteWidths) { refit() }
@@ -990,42 +965,36 @@ struct DetailView: View {
 
     private func attachPanels<V: View>(_ v: V) -> some View {
         v
-        .sheet(isPresented: $showFinancials) {
+        .sheet(isPresented: shows("financials")) {
             if let s = store.selectedSymbol { FinancialsView(symbol: s).id(s).environment(store).dismissOnOutsideClick() }
         }
-        .sheet(isPresented: $showOptions) {
+        .sheet(isPresented: shows("options")) {
             if let s = store.selectedSymbol { OptionsView(symbol: s).environment(store).dismissOnOutsideClick() }
         }
-        .background(Color.clear.sheet(isPresented: $showCurve) {
+        .background(Color.clear.sheet(isPresented: shows("curve")) {
             if let s = store.selectedSymbol { FuturesCurveView(symbol: s).environment(store).dismissOnOutsideClick() }
         })
-        .background(Color.clear.sheet(isPresented: $showPortfolio) { PortfolioView().environment(store) })
-        .background(Color.clear.sheet(isPresented: $showScreener) { ScreenerView().environment(store) })
+        .background(Color.clear.sheet(isPresented: shows("portfolio")) { PortfolioView().environment(store) })
+        .background(Color.clear.sheet(isPresented: shows("screener")) { ScreenerView().environment(store) })
         .onChange(of: store.panelRequest) { _, r in
             // Panels opened by an AI agent (open_panel) or a menu.
             guard let r, r.window == windowID || r.name == "none" else { return }
-            showFinancials = r.name == "financials" && SymbolMap.has("financials", store.selectedSymbol)
-            showCurve = r.name == "curve" && SymbolMap.has("curve", store.selectedSymbol)
-            showOptions = r.name == "options" && SymbolMap.has("options", store.selectedSymbol)
-            showPortfolio = r.name == "portfolio"
-            showScreener = r.name == "screener"
+            panel = SymbolMap.panels(store.selectedSymbol).contains { $0["sheet"] as? String == r.name && $0["enabled"] as? Bool == true } ? r.name : nil
             if r.name == "none" { store.showSearch = false }
         }
         .onAppear {
             // Debug hooks (screenshots without clicking): CHARTIZER_FIN / _OPTIONS / _CURVE=SYMBOL open that panel.
             let env = ProcessInfo.processInfo.environment
-            for (k, open) in [("CHARTIZER_FIN", { showFinancials = true }), ("CHARTIZER_OPTIONS", { showOptions = true }),
-                              ("CHARTIZER_CURVE", { showCurve = true }), ("CHARTIZER_PORTFOLIO", { showPortfolio = true })] as [(String, () -> Void)] {
-                if let s = env[k] { store.selectedSymbol = s; DispatchQueue.main.asyncAfter(deadline: .now() + 1) { open() } }
+            for (k, name) in [("CHARTIZER_FIN", "financials"), ("CHARTIZER_OPTIONS", "options"), ("CHARTIZER_CURVE", "curve")] {
+                if let s = env[k] { store.selectedSymbol = s; DispatchQueue.main.asyncAfter(deadline: .now() + 1) { panel = name } }
             }
             // CHARTIZER_SCREENER=<screen name>: the Screener open on that screen, run.
-            if let n = env["CHARTIZER_SCREENER"] { store.screenerRequest = n; DispatchQueue.main.asyncAfter(deadline: .now() + 1) { showScreener = true } }
+            if let n = env["CHARTIZER_SCREENER"] { store.screenerRequest = n; DispatchQueue.main.asyncAfter(deadline: .now() + 1) { panel = "screener" } }
         }
     }
 
-    private var showsWatchlist: Bool { store.chartWindows.first { $0.id == windowID }?.showWatchlist ?? Defaults.showWatchlist }
     private func updateBarWidth() {
-        barWidth = chartWidth + (showsWatchlist ? (store.savedWatchlistWidth ?? store.watchlistWidth) : 0)
+        barWidth = chartWidth + (store.showsWatchlist(windowID) ? (store.savedWatchlistWidth ?? store.watchlistWidth) : 0)
     }
 
     /// Picks the roomiest arrangement that fits: the bar's levels first, then a shorter quote, and the starred
@@ -1070,25 +1039,13 @@ struct DetailView: View {
         .padding(.horizontal, 4)
     }
 
-    private static let panelIcons = ["financials": "chart.bar.doc.horizontal", "portfolios": "briefcase", "screener": "line.3.horizontal.decrease.circle", "curve": "chart.line.uptrend.xyaxis"]
-
-    private func openPanel(_ id: String) {
-        switch id {
-        case "financials": showFinancials = true
-        case "options": showOptions = true
-        case "portfolios": showPortfolio = true
-        case "screener": showScreener = true
-        default: showCurve = true
-        }
-    }
-
     private func panelsGroup(_ level: Int, live: Bool) -> some View {
         HStack(spacing: level >= 1 ? 8 : 11) {
-            ForEach(SymbolMap.panels(store.selectedSymbol).filter { $0["shown"] as? Bool == true }, id: \.panelID) { p in
-                Button { openPanel(p.text("id")) } label: {
+            ForEach(SymbolMap.panels(store.selectedSymbol).filter { $0["shown"] as? Bool == true }, id: \.id) { p in
+                Button { panel = p.text("sheet") } label: {
                     if p.text("id") == "options" {
                         if level >= 2 { OptionsChainIcon() } else { Label { Text(p.text("label")) } icon: { OptionsChainIcon() } }
-                    } else { barLabel(p.text("label"), Self.panelIcons[p.text("id")] ?? "", level) }
+                    } else { barLabel(p.text("label"), CoreMenuItems.icon(p.text("sheet")) ?? "", level) }
                 }
                 .buttonStyle(.borderless).fixedSize()
                 .keyboardShortcut(live ? Shortcut.key(p.text("id")) : nil)
@@ -1163,7 +1120,7 @@ struct DetailView: View {
         }
     }
 
-    private func toggleWatchlist() { store.editWindow(["op": "watchlist", "shown": !showsWatchlist], in: windowID) }
+    private func toggleWatchlist() { store.editWindow(["op": "watchlist", "shown": !store.showsWatchlist(windowID)], in: windowID) }
 
     private var watchlistToggle: some View {
         Button {
@@ -1207,18 +1164,7 @@ struct DetailView: View {
     /// that blend into each other.
     private func floatingControls(bottom: CGFloat?) -> some View {
         HStack(alignment: .bottom, spacing: 8) {
-            let sym = store.selectedSymbol
-            // A grid's charts each show their own (GridCellView.sourceTag).
-            let grid = (store.chartWindows.first { $0.id == windowID }?.cells.count ?? 1) > 1
-            let source = !grid && sym.flatMap(SourceLabel.text) != nil
-            if source || (store.error != nil && !store.bars.isEmpty) {
-                HStack(spacing: 6) {
-                    if source { BrokerWarning() }
-                    if source, let sym { SourceLabel(symbol: sym).foregroundStyle(.secondary) }
-                    if let e = store.error, !store.bars.isEmpty { Text(e).foregroundStyle(.red).lineLimit(1) }
-                }
-                .font(.caption).padding(.horizontal, 10).padding(.vertical, 4).glassCapsule()
-            }
+            ChartSourcePill(windowID: windowID)
             Spacer(minLength: 0)
             ScaleControls()
         }
@@ -1254,16 +1200,12 @@ struct SettingsView: View {
             // Esc closes the window, like ⌘W.
             Button("") { NSApp.keyWindow?.performClose(nil) }.keyboardShortcut(.cancelAction).hidden()
         }
-        .confirmationDialog(CoreSettings.reset["title"] as? String ?? "", isPresented: $confirmReset) {
-            Button(CoreSettings.reset["button"] as? String ?? "", role: .destructive) {
-                store.resetToDefaults()
-                // The person's own Reset: AI control goes back to its default too (off), the switch and the server.
-                LocalPrefs.shared.set(nil, forKey: "aiControl")
-                ControlServer.shared.setEnabled(Defaults.aiControl)
-                resets += 1
-            }
-        } message: {
-            Text(CoreSettings.reset["message"] as? String ?? "")
+        .resetConfirmation($confirmReset) {
+            store.resetToDefaults()
+            // The person's own Reset: AI control goes back to its default too (off), the switch and the server.
+            LocalPrefs.shared.set(nil, forKey: "aiControl")
+            ControlServer.shared.setEnabled(Defaults.aiControl)
+            resets += 1
         }
     }
 
@@ -1379,7 +1321,7 @@ struct TimeframePicker: View {
                     Button { store.toggleTimeframeGroup(g.title) } label: {
                         HStack(spacing: 4) {
                             Image(systemName: g.collapsed ? "chevron.right" : "chevron.down").font(.system(size: 8, weight: .bold))
-                            Text(g.heading.uppercased())
+                            Text(g.heading).textCase(.uppercase)
                                 .font(.caption2.weight(.semibold))
                             Spacer()
                         }
@@ -1457,9 +1399,6 @@ struct WatchColumns<A: View, B: View, C: View>: View {
     }
 }
 
-/// Quit always works (Dock, ⌘Q, the app menu, an AppleEvent): AppKit refuses to terminate while a sheet is attached
-/// ("User canceled"), so open sheets, popovers and modal sessions are closed first. State is saved on the
-/// willTerminate notification (Store).
 /// The toolbar's Reload button. Its tooltip says when quotes last came, so it alone redraws with each quote refresh
 /// (the window around it doesn't).
 struct ReloadButton: View {
@@ -1602,7 +1541,7 @@ struct SplitHandle: View {
     var body: some View {
         Color.clear.frame(width: 1)
             .padding(.horizontal, 3).contentShape(Rectangle())
-            .onHover { if $0 { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() } }
+            .hoverCursor(true, vertical: true)
             .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
                 .onChanged { g in onDrag(g.translation.width - last); last = g.translation.width }
                 .onEnded { _ in last = 0 })

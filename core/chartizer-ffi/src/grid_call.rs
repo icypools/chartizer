@@ -1,7 +1,9 @@
 //! `cz_call` functions for the grid's draggable dividers (Grid.swift: ChartGridView, GridDivider). Shares travel as
 //! a GridSnapshot's `outer` and `inner`; a divider as `{"group": g, "index": k}` (group -1: between rows or columns).
 //!
+//! `{"fn":"gridCustom","rows","cols"}` → `{"preset"}`: the person's own rows and columns (null: too many charts);
 //! `{"fn":"gridDivider","preset","w","h","gap","outer","inner","x","y","slop"?}` → `{"divider","vertical"}` or null;
+//! `{"fn":"gridDividers",…}` → every line between the charts, `[{"divider","vertical","frame": [x, y, w, h]}]`;
 //! `{"fn":"gridDrag",…,"divider","delta"}` and `{"fn":"gridEven","preset","outer","inner","divider"}` → `{"outer","inner"}`.
 
 use chartizer_core::layouts::{GridDivider, GridPreset, GridShares};
@@ -33,6 +35,9 @@ pub fn call(v: &Value) -> Value {
     let f = |k: &str| v[k].as_f64().unwrap_or(0.0);
     let s = shares(&p, v);
     match v["fn"].as_str().unwrap_or("") {
+        "gridCustom" => json!({"preset": GridPreset::custom_fitting(f("rows") as usize, f("cols") as usize).map(|p| p.to_json())}),
+        "gridDividers" => json!(p.dividers(f("w"), f("h"), f("gap"), &s).into_iter()
+            .map(|(d, r)| json!({"divider": divider_json(d), "vertical": p.divider_is_vertical(d), "frame": r})).collect::<Vec<_>>()),
         "gridDivider" => {
             let slop = v["slop"].as_f64().unwrap_or(5.0);
             match p.divider_at(f("w"), f("h"), f("gap"), &s, f("x"), f("y"), slop) {

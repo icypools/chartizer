@@ -70,7 +70,7 @@ struct ChartView: View {
     let averages: [CoreRecord]
     /// The Volume indicator is on (removed, the price takes its band).
     var volume: Bool = true
-    var events: [ChartEvent] = []
+    var events = "[]"
     var compares: [CompareSeries] = []
     var options = ChartOptions()
     var drawings: [CoreRecord] = []
@@ -145,18 +145,14 @@ struct ChartView: View {
     /// How far a legend spanning `top..<top+height` (chart coordinates) moves right: only when it sits beside the
     /// floating drawing tools.
     private func legendInset(top: CGFloat, height: CGFloat) -> CGFloat {
-        let r = legendClearance
-        guard r != .zero else { return 0 }
-        let a = core.command(["cmd": "legendInset", "tools": ["x": Double(r.minX), "y": Double(r.minY), "w": Double(r.width), "h": Double(r.height)],
-                              "x": Double(globalOrigin.x), "base": 8, "top": Double(globalOrigin.y + top), "height": Double(height)])
-        return (a["left"] as? Double).map { CGFloat($0) - 8 } ?? 0
+        core.legendInset(tools: legendClearance, x: globalOrigin.x, base: 8, top: globalOrigin.y + top, height: height)
     }
 
     var body: some View {
         // The placing preview redraws when magnet mode turns on or off (⌘ pressed without moving the mouse).
         let _ = activeTool != nil ? MagnetState.shared.active : false
-        let _ = ThemeState.shared.id
-        let _ = ThemeState.shared.revision
+        // (The preferences the core draws by aren't observed.)
+        let _ = (ThemeState.shared.revision, store.showEvents)
         observersD(observersC(observersB(observersA(chartContent))))
     }
 
@@ -332,7 +328,7 @@ struct ChartView: View {
     private func observersD<V: View>(_ v: V) -> some View {
         v
         // Outputs carry theme colors (volume profile value-area lines).
-        .onChange(of: ThemeState.shared.id) { _, _ in recompute() }
+        .onChange(of: ThemeState.shared.current.id) { _, _ in recompute() }
         .onChange(of: events.count) { _, _ in recompute() }
         .onChange(of: compares) { _, _ in recompute() }
     }
@@ -535,9 +531,8 @@ struct ChartView: View {
     /// What the session is told the chart shows (it recomputes only when this or the bars change).
     private var coreInput: CoreChart.Input {
         CoreChart.Input(symbol: symbol, interval: interval, bars: bars, compares: compares, averages: averages, studies: studies,
-                        drawings: drawings, options: options, style: style, theme: T, layers: layers, hidden: hidden, volume: volume,
-                        events: events, nextEarnings: store.showEvents ? nextEarnings : nil,
-                        activeTool: activeTool,
+                        drawings: drawings, options: options, style: style, layers: layers, hidden: hidden, volume: volume,
+                        events: events, nextEarnings: nextEarnings, activeTool: activeTool,
                         magnetActive: MagnetState.shared.active, quote: liveQuote, loadError: loadError)
     }
 
@@ -573,15 +568,7 @@ struct ChartView: View {
         let id = String((row["key"] as? String ?? "").dropFirst(3))
         return legendRow(row)
             .popover(isPresented: Binding(get: { studySettings == id }, set: { if !$0 { studySettings = nil } }), arrowEdge: .bottom) {
-                #if os(iOS)
-                NavigationStack {
-                    StudySettings(id: id).environment(store)
-                        .navigationTitle(studies.first { $0.id == id }?.kind ?? "").navigationBarTitleDisplayMode(.inline)
-                        .toolbar { Button(W("done")) { studySettings = nil } }
-                }
-                #else
-                StudySettings(id: id).environment(store)
-                #endif
+                StudySettings(id: id).environment(store).titledSheet(studies.first { $0.id == id }?.kind ?? "") { studySettings = nil }
             }
     }
 
@@ -789,10 +776,7 @@ struct ChartView: View {
             .popover(isPresented: $showMASettings, arrowEdge: .bottom) {
                 let editor = MovingAverageEditor().environment(store)
                 #if os(iOS)
-                NavigationStack {
-                    editor.navigationTitle(W("movingAverages")).navigationBarTitleDisplayMode(.inline)
-                        .toolbar { Button(W("done")) { showMASettings = false } }
-                }
+                editor.titledSheet(W("movingAverages")) { showMASettings = false }
                 #else
                 ScrollView { editor }.frame(maxHeight: 620)
                 #endif

@@ -12,7 +12,6 @@ import Darwin
 
 struct CommandArgs {
     let raw: [String: Any]
-    func has(_ k: String) -> Bool { raw[k] != nil && !(raw[k] is NSNull) }
     func string(_ k: String) throws -> String {
         guard let v = optString(k) else { throw ControlError(W("badRequest")) }
         return v
@@ -117,20 +116,15 @@ enum AppCommands {
             if let i = s.windowIndex(id) { s.activate(window: id, cell: s.chartWindows[i].active) }
             return ["window": a.int("window") ?? 0]
         })
-        c.append(AppCommand(name: "close_tab") { (s: Store, a: CommandArgs) async throws -> Any in
-            guard s.chartWindows.count > 1 else { throw ControlError(W("lastWindow")) }
-            let id = window(s, a)
-            WindowTracker.nsWindow(id)?.close()
-            s.windowClosed(id)
-            return ["windows": s.chartWindows.count]
-        })
-        c.append(AppCommand(name: "close_window") { (s: Store, a: CommandArgs) async throws -> Any in
-            guard s.chartWindows.count > 1 else { throw ControlError(W("lastWindow")) }
-            let id = window(s, a)
-            (WindowTracker.nsWindow(id) ?? NSApp.windows.first { $0.isVisible && $0.identifier?.rawValue.contains(id.uuidString) == true })?.close()
-            s.windowClosed(id)
-            return ["windows": s.chartWindows.count]
-        })
+        for name in ["close_tab", "close_window"] {
+            c.append(AppCommand(name: name) { (s: Store, a: CommandArgs) async throws -> Any in
+                guard s.chartWindows.count > 1 else { throw ControlError(W("lastWindow")) }
+                let id = window(s, a)
+                (WindowTracker.nsWindow(id) ?? NSApp.windows.first { $0.isVisible && $0.identifier?.rawValue.contains(id.uuidString) == true })?.close()
+                s.windowClosed(id)
+                return ["windows": s.chartWindows.count]
+            })
+        }
         // State and data
         c.append(AppCommand(name: "screenshot") { (_: Store, _: CommandArgs) async throws -> Any in
             guard let png = windowPNG() else { throw ControlError(W("noWindowToCapture")) }

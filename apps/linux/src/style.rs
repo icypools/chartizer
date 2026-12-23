@@ -1,5 +1,5 @@
 //! The chart style popover beside the chart type: the theme picker, then the core's rows (style_ui.rs) with GTK's
-//! controls. The style is the chart's (`setChartStyle`, saved in chart.json); the extended-hours shading is prefs.
+//! controls. The style is the chart's (`styleEdit`, saved in chart.json); the extended-hours shading is prefs.
 //! Debug hook: CHARTIZER_POPUP=style opens it.
 
 use crate::settings::color_button;
@@ -81,13 +81,12 @@ fn fill(body: &gtk::Box, state: &Shared, ui: &Rc<Ui>) {
     body.append(&reset);
 }
 
-/// A row's change: the core (style_ui.rs `edit`) says what goes into the chart's style and what into the prefs.
-/// Answers the new value's text (a slider's).
+/// A row's change, done and saved. Answers the new value's text (a slider's).
 fn edit(state: &Shared, ui: &Rc<Ui>, row: &str, value: Value) -> String {
-    let e = chartizer_core::style_ui::edit(row, &value);
-    if e["reset"] == true || e["style"].is_object() {
-        set_style(state, ui, json!({"style": e["style"], "reset": e["reset"] == true}));
-    }
+    let e = state.borrow_mut().s.command(&json!({"cmd": "styleEdit", "row": row, "value": value}));
+    crate::settings::save(state);
+    sync_type(state, ui);
+    ui.area.queue_draw();
     if e["prefs"].is_object() {
         crate::prefs::set(state, ui, e["prefs"].clone());
     }
@@ -213,16 +212,6 @@ fn style_row(body: &gtk::Box, grid: &gtk::Grid, line: &mut i32, state: &Shared, 
         "divider" => body.append(&gtk::Separator::new(gtk::Orientation::Horizontal)),
         _ => {}
     }
-}
-
-/// Changes the active chart's style (`{"style": {field: value}}` or `{"reset": true}`), saves it and redraws; the
-/// header's type follows.
-fn set_style(state: &Shared, ui: &Rc<Ui>, mut cmd: Value) {
-    cmd["cmd"] = json!("setChartStyle");
-    state.borrow_mut().s.command(&cmd);
-    crate::settings::save(state);
-    sync_type(state, ui);
-    ui.area.queue_draw();
 }
 
 /// The header's type control shows the active chart's type; dimmed, with why beside it, while the chart is a line anyway.

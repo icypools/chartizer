@@ -10,7 +10,6 @@ default apple/Sources/ChartizerCore/DateField.swift options: 0, locale: locale) 
 default apple/Sources/ChartizerCore/Platform.swift let bid: String = bundleID ?? "local.chartizer"
 default apple/Sources/ChartizerCore/Platform.swift let id: String = bundleID ?? "test"
 default apple/Sources/ChartizerCore/Platform.swift NSApp?.isActive ?? true
-default apple/Sources/ChartizerCore/RustData.swift = (obj["method"] as? String) ?? "GET"
 default apple/Sources/ChartizerCore/Store.swift nil) as String? ?? "\(status)"
 default windows/Chartizer/App.xaml.cs e?.ToString() ?? "unknown error"
 default windows/Chartizer/MainWindow.Windows.cs ?? "main"
@@ -19,15 +18,13 @@ default android/app/src/main/java/io/github/chartizer/Settings.kt { it !in range
 default windows/Chartizer/Native.cs => Take(cz_control(h, json)) ?? "{\"
 
 # Debug hooks and demo data for screenshots and tests (docs/dev.md): never run for a person.
+rule apple/Sources/ChartizerCore/ChartView.swift k = keys.first(where: { ($0 == "volume"
 default apple/Sources/Chartizer/App.swift > 1 ? Double(parts[1]) ?? 10
 default apple/Sources/Chartizer/App.swift field=\(field ?? "none"
 math apple/Sources/ChartizerCore/ChartView.swift ext: (last.close * (1 + pct / 100
 price apple/Sources/ChartizerCore/ChartView.swift last.open, ext: (last.close * (1
 math apple/Sources/ChartizerCore/ChartView.swift time: t, extTime: t + 3600
 text apple/Sources/ChartizerCore/ChartView.swift w.title = "Settings preview"
-list apple/Sources/ChartizerCore/Store.swift for (n, syms) in [("Futures", ["###ENERGY", "CL1!", "NG1!"
-list apple/Sources/ChartizerCore/Store.swift ("Crypto", ["COINBASE:BTCUSD", "COINBASE:ETHUSD", "COINBASE:SOLUSD"
-list apple/Sources/ChartizerCore/Store.swift ("Macro", ["US10Y", "US02Y", "DXY"
 price apple/Sources/ChartizerCore/Store.swift "price": b[i].close * u
 rule linux/src/events.rs s["kind"] == "earnings"
 text linux/src/grid.rs let long = "SPY · State Street SPDR S&P 500 ETF Trust · NYSEArca · D O 736.05 H 742.45 L 734.59 C 741.69 +12.23 (+1.68%)"
@@ -52,13 +49,10 @@ format android/app/src/main/java/io/github/chartizer/Sync.kt ance(java.text.Date
 # Which of the app's own views, styles or saved keys one of the core's ids goes to.
 list apple/Sources/Chartizer/Control.swift for name in ["set_grid", "select_chart", "set_chart_sync"
 list apple/Sources/ChartizerCore/ChartTypes.swift let inGrid = ["columns", "part", "colors"
-rule apple/Sources/ChartizerCore/ChartView.swift k = keys.first(where: { ($0 == "volume"
 rule apple/Sources/ChartizerCore/ChartView.swift case "volume"
 list apple/Sources/ChartizerCore/Defaults.swift for k in ["chart.eth", "tf.favorites", "chart.hidden"
 list apple/Sources/ChartizerCore/Options.swift for k in ["was", "prefs", "strategies"
-rule apple/Sources/ChartizerCore/RustRoute.swift t), kind: kind == "dividend"
 list apple/Sources/ChartizerCore/SettingsSections.swift [String: [String: String]] = ["data", "sync", "ai"
-rule apple/Sources/ChartizerMobile/MobileApp.swift "addStudy", "kind": kind == "volume"
 list linux/src/lists.rs let marks = ["win.row-pick", "win.list-pick", "win.chart-contract"
 list linux/src/lists.rs FLASH_CLASSES: [&str; 4] = ["flash-up-1", "flash-up-2", "flash-down-1"
 list linux/src/options.rs atm { vec!["heading", "numeric", "accent"
@@ -70,8 +64,6 @@ list android/app/src/main/java/io/github/chartizer/Options.kt if (op in listOf("
 # Places and sizes on the screen, and a list turned into a dictionary.
 order apple/Sources/Chartizer/Control.swift }) ?? shown.max(by:
 math apple/Sources/ChartizerCore/DataSourcesView.swift l.list("sources").reduce(
-math apple/Sources/ChartizerCore/Grid.swift var count: Int { groups.reduce(
-math apple/Sources/ChartizerCore/Grid.swift Int { preset.groups.prefix(g).reduce(
 math apple/Sources/ChartizerCore/OptionsView.swift = cols.map { $0.width + 4 }.reduce(
 math apple/Sources/ChartizerCore/SettingsSections.swift = ["data", "sync", "ai"].reduce(
 math windows/Chartizer/MainWindow.Options.cs return Math.Max(1, Math.Sqrt(
@@ -88,15 +80,12 @@ text apple/Sources/ChartizerCore/FirstRun.swift *
 math apple/Sources/ChartizerCore/UITestProbe.swift *
 
 # A set written in a fixed order, or two compared: the order means nothing.
-order apple/Sources/ChartizerCore/AgentState.swift = CoreChart.json(hiddenSeries.sorted
-order apple/Sources/ChartizerCore/ChartDrawList.swift s += "\"hidden\":\(json(i.hidden.sorted
+order apple/Sources/ChartizerCore/ChartDrawList.swift "hidden": json(hidden.sorted
 order apple/Sources/ChartizerCore/Layouts.swift hidden: Array(hiddenSeries).sorted
 order apple/Sources/ChartizerCore/Store.swift red.set(collapsedTimeframeGroups.sorted
 order apple/Sources/ChartizerCore/Store.swift charts: charts.sorted
 order apple/Sources/ChartizerCore/Store.swift calPrefs.shared.set(hiddenSeries.sorted
 order apple/Sources/ChartizerCore/Store.swift ? nil : collapsedSections.sorted
-order windows/Chartizer/MainWindow.Watchlist.cs if (!missing.OrderBy(
-order android/app/src/main/java/io/github/chartizer/Prefs.kt JSONArray(next.sorted
 
 # The system's own transport under the core: the core says what to fetch and reads the answer (RustData), the broker
 # gateway on this computer and tastytrade's socket need Apple's TLS and WebSocket.
@@ -138,7 +127,6 @@ format apple/Sources/ChartizerCore/Platform.swift return String(format:
 date apple/Sources/ChartizerCore/PortfolioView.swift let c = Calendar(
 format apple/Sources/ChartizerCore/PortfolioView.swift return String(format:
 date apple/Sources/ChartizerCore/PortfolioView.swift return Calendar(
-date apple/Sources/ChartizerCore/RustCore.swift static var deviceZone: String { TimeZone.
 date apple/Sources/ChartizerCore/RustRoute.swift "tz": TimeZone.
 format windows/Chartizer/MainWindow.Portfolios.cs false, d => Set("start", d.ToString("y
 format android/app/src/main/java/io/github/chartizer/Themes.kt return "#%02X%02X%02X".format(

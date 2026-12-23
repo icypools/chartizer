@@ -12,7 +12,12 @@ pub const MAIN: &str = "main";
 pub fn parse(text: &str) -> Vec<Value> {
     let mut v: Value = serde_json::from_str(text).unwrap_or(Value::Null);
     if let Value::Array(a) = v["windows"].take() {
-        let mut all: Vec<Value> = a.into_iter().filter(Value::is_object).collect();
+        // One whose charts don't fit its ids or its active chart is left out.
+        let fits = |w: &Value| match (w["cells"].as_array(), w["cellIDs"].as_array()) {
+            (Some(c), Some(ids)) => c.len() == ids.len() && (w["active"].as_u64().unwrap_or(0) as usize) < c.len(),
+            _ => true,
+        };
+        let mut all: Vec<Value> = a.into_iter().filter(|w| w.is_object() && fits(w)).collect();
         // The Mac's first windows.json named the charts with a timeframe of their own by id.
         for w in &mut all {
             let ids = w["cellIDs"].clone();
@@ -103,6 +108,7 @@ mod tests {
         assert_eq!(forget(&f, "x"), None);
         let old = parse(r#"{"windows":[{"id":"A","cellIDs":["X","Y"],"ownInterval":["Y"]}]}"#);
         assert_eq!(old[0]["ownInterval"], json!([1]));
+        assert!(parse(r#"{"windows":[{"id":"A","cells":[{}],"cellIDs":["X"],"active":1},{"id":"B","cells":[{}],"cellIDs":[]}]}"#).is_empty());
         assert!(parse("junk").is_empty() && parse("{}").is_empty());
     }
 

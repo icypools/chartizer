@@ -358,6 +358,14 @@ pub fn typed(raw: &str) -> String {
     raw.split_whitespace().collect::<String>().to_uppercase()
 }
 
+/// What the symbol search starts with when this key's text is typed outside a field: a letter or digit of any script, as a
+/// capital; None for anything else.
+pub fn starts(key: &str) -> Option<String> {
+    let mut c = key.chars();
+    let first = c.next().filter(|c| c.is_alphanumeric())?;
+    c.next().is_none().then(|| first.to_uppercase().collect())
+}
+
 /// Which result row Return opens after the list changes (the online answers coming in after the instant ones): the top
 /// one, unless the person moved the pick with the arrow keys for this query, then the row with the symbol they moved
 /// to (the top one when it is gone). A match the instant list had first must not keep the pick when better ones come.
@@ -367,6 +375,15 @@ pub fn pick_after_update(moved_to: Option<&str>, symbols: &[&str]) -> usize {
 
 #[cfg(test)]
 mod pick_tests {
+    #[test]
+    fn a_letter_starts_the_search() {
+        assert_eq!(super::starts("n").as_deref(), Some("N"));
+        assert_eq!(super::starts("7").as_deref(), Some("7"));
+        for k in ["", " ", "/", "ab", "\u{f700}"] {
+            assert_eq!(super::starts(k), None, "{k:?}");
+        }
+    }
+
     #[test]
     fn top_unless_moved() {
         // Typed "ANT": the instant list had a watchlist match (name "…Constant Maturity") first; Yahoo's answer puts ANT on top.

@@ -43,7 +43,6 @@ pub fn save_now(state: &Shared) {
     if v.is_null() {
         return;
     }
-    let _ = std::fs::create_dir_all(config_dir());
     crate::user_write(path(), v.to_string());
 }
 

@@ -936,7 +936,7 @@ pub fn payoff(s: &OptionStrategy, spot: f64, now: f64, date: f64, iv_shift: f64,
     let days = ((date - now) / 86400.0).round().max(0.0);
     let stats = json!({
         "rows": stat_rows(&a), "note": stats_note(s),
-        "dateLabel": if days == 0.0 { "Today".to_string() } else { oc::label(date) }, "days": days, "maxDays": max_days,
+        "dateLabel": if days == 0.0 { "Today".to_string() } else { oc::label(date) }, "days": days, "maxDays": max_days.max(1),
         "ivPercent": (iv_shift * 100.0).round(), "ivRange": crate::options_desk::IV_LIMIT * 100.0, "ivShiftText": iv_shift_text(iv_shift),
     });
     (stats, ops)

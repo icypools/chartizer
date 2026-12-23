@@ -76,14 +76,13 @@ public sealed partial class MainWindow
         var r = WindowCall(op);
         if (r["grid"] is not JsonObject g) return r;
         grid = Detached(g);
-        foreach (var h in was.Except(cells)) { cellOps.Remove(h); cellSourceBottom.Remove(h); cellLegends.Remove(h); keptClear.Remove(h); failed.Remove(h); }
+        foreach (var h in was.Except(cells)) { cellOps.Remove(h); cellSourceBottom.Remove(h); cellLegends.Remove(h); keptClear.Remove(h); }
         // The message is about the chart it is under.
         if (chart != cells[active]) { chart = cells[active]; ShowFailed(); }
         if (watchlistShown != shown) ShowWatchlistPanel();
         if ((string?)r["file"] is { } file)
         {
             ShareLayouts(file);
-            Directory.CreateDirectory(ConfigDir);
             WriteUser(LayoutsPath, file);
             NoteEdit();
         }
@@ -456,32 +455,18 @@ public sealed partial class MainWindow
                 : new Thickness(56, 0, 0, sourceBottom);
     }
 
-    /// <summary>A grid's other charts' source labels by symbol, with when each was read (Environment.TickCount64).</summary>
-    private readonly Dictionary<string, (string? Label, long At)> cellSources = new();
     private static readonly CanvasTextFormat CellSourceFormat = new()
     {
         FontFamily = "Segoe UI Variable Text", FontSize = 12, WordWrapping = CanvasWordWrapping.NoWrap,
         TrimmingGranularity = CanvasTextTrimmingGranularity.Character, TrimmingSign = CanvasTrimmingSign.Ellipsis,
     };
 
-    /// <summary>The source label of a grid's other chart (the core's source::label, no network: what served its last
-    /// poll), read at most once a second per symbol however often the grid paints.</summary>
-    private string? CellSourceLabel(string symbol)
-    {
-        var now = Environment.TickCount64;
-        if (cellSources.TryGetValue(symbol, out var c) && now - c.At < 1000) return c.Label;
-        if (cellSources.Count > 64) cellSources.Clear();
-        var label = (string?)Call(new { fn = "sourceLabel", symbol })?["label"];
-        cellSources[symbol] = (label, now);
-        return label;
-    }
-
     /// <summary>A grid's other chart's source label where the active one's badge sits: bottom left of the price chart,
     /// <paramref name="bottom"/> above the chart's bottom edge (core sourceLabelBottom: above indicator panes, the time
     /// axis and the lowest row of event bubbles), clear of the drawing strip at the area's left edge.</summary>
     private void DrawCellSource(CanvasDrawingSession ds, string symbol, Windows.Foundation.Rect f, double bottom)
     {
-        if (CellSourceLabel(symbol) is not { Length: > 0 } text) return;
+        if ((string?)Call(new { fn = "sourceLabel", symbol, recent = true })?["label"] is not { Length: > 0 } text) return;
         var left = f.X < 1 ? 56.0 : 12.0;
         var maxW = f.Width - left - 12 - 20;
         const double h = 21;
@@ -500,12 +485,11 @@ public sealed partial class MainWindow
         if (i == active) { Load(null, null); return; }
         var h = cells[i];
         var part = await Ci.Run(() => Native.Load(chartLock, h, "", "", demo));
-        ShowLoadError(h, part);
+        ShowFailed();
         RestoreZoom(cells.IndexOf(h));
         Canvas.Invalidate();
         RefreshQuotes();
-        if (demo) { lock (chartLock) CommandOn(h, new { cmd = "demoEvents" }); Canvas.Invalidate(); }
-        else await LoadRest(h, part.More);
+        await LoadRest(h, part.More);
     }
 
     /// <summary>The parts of a load that come later (load.rs "more"): the bars an older copy stood in for, a new symbol's
@@ -517,7 +501,7 @@ public sealed partial class MainWindow
             var ask = more;
             var part = await Ci.Run(() => Native.More(chartLock, h, ask));
             if (part.Stale) return;
-            ShowLoadError(h, part);
+            ShowFailed();
             if (h == chart) { RefreshCompares(); extrasLoaded?.Invoke(); }
             Canvas.Invalidate();
             more = part.More;
@@ -597,7 +581,6 @@ public sealed partial class MainWindow
         }
         // Rows and columns of one's own.
         var cu = m?["custom"];
-        var max = (int?)cu?["max"] ?? 0;
         NumberBox Side(string key) => new()
         {
             Header = (string?)cu?[key + "Label"], Value = (int?)cu?[key] ?? 1, Minimum = 1, Maximum = (int?)cu?["side"] ?? 1, Width = 96,
@@ -607,14 +590,11 @@ public sealed partial class MainWindow
         var apply = new Button { Content = (string?)cu?["apply"], VerticalAlignment = VerticalAlignment.Bottom };
         var many = new TextBlock { Text = (string?)cu?["tooMany"] ?? "", Visibility = Visibility.Collapsed, Foreground = (Brush)Application.Current.Resources["SystemFillColorCriticalBrush"] };
         int Count(NumberBox b) => double.IsNaN(b.Value) ? 1 : (int)b.Value;
-        void Fits() { apply.IsEnabled = Count(nr) * Count(nc) <= max; many.Visibility = apply.IsEnabled ? Visibility.Collapsed : Visibility.Visible; }
+        JsonNode? Own() => Call(new { fn = "gridCustom", rows = Count(nr), cols = Count(nc) })?["preset"];
+        void Fits() { apply.IsEnabled = Own() != null; many.Visibility = apply.IsEnabled ? Visibility.Collapsed : Visibility.Visible; }
         nr.ValueChanged += (_, _) => Fits();
         nc.ValueChanged += (_, _) => Fits();
-        apply.Click += (_, _) => Edit(new JsonObject
-        {
-            ["op"] = "preset",
-            ["preset"] = new JsonObject { ["groups"] = new JsonArray(Enumerable.Repeat(Count(nc), Count(nr)).Select(k => (JsonNode)k).ToArray()), ["columns"] = false },
-        });
+        apply.Click += (_, _) => Edit(new JsonObject { ["op"] = "preset", ["preset"] = Own()?.DeepClone() });
         var line = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         foreach (var c in new FrameworkElement[] { Dim(cu?["label"]), nr, nc, apply }) line.Children.Add(c);
         panel.Children.Add(line);
@@ -624,10 +604,10 @@ public sealed partial class MainWindow
         panel.Children.Add(new TextBlock { Text = (string?)m?["sync"]?["title"] ?? "", Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"] });
         foreach (var it in m?["sync"]?["items"] as JsonArray ?? new JsonArray())
         {
-            var key = ((string?)it!["id"] ?? "").Replace("sync:", "");
+            var id = (string?)it!["id"];
             var c = new CheckBox { Content = (string?)it["label"], IsChecked = (bool?)it["checked"] == true };
             ToolTipService.SetToolTip(c, (string?)it["help"]);
-            c.Click += (_, _) => Edit(new JsonObject { ["op"] = "sync", ["sync"] = new JsonObject { [key] = c.IsChecked == true } });
+            c.Click += (_, _) => Edit(new JsonObject { ["op"] = "menu", ["id"] = id });
             panel.Children.Add(c);
         }
         if (m?["shared"] is JsonObject sh)

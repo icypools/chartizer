@@ -32,6 +32,11 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
             let (l, d, m) = ui_state::resolved_appearance(o("lightTheme"), o("darkTheme"), old.as_ref().map(|(l, d)| (l.as_str(), d.as_str())), o("appearance"), v["families"].as_bool().unwrap_or(false));
             Ok(json!({"light": l, "dark": d, "mode": m}))
         }
+        "listWidth" => {
+            let total = v["total"].as_f64().unwrap_or(0.0);
+            let (min, max) = ui_state::list_limits(total);
+            Ok(json!({"min": min, "max": max, "width": ui_state::list_width(total, v["saved"].as_f64())}))
+        }
         "uiSavedWidth" => Ok(json!({"width": ui_state::saved_width(v["width"].as_u64().map(f64::from_bits)).map(f64::to_bits)})),
         "firstRunReport" => {
             let lists: Vec<Vec<String>> = watchlist::defaults(String::new())

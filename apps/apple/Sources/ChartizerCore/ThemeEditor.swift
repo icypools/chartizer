@@ -67,12 +67,10 @@ struct ThemeEditor: View {
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 colorRows()
                 Toggle(CustomTheme.word("monospaced"), isOn: Binding(get: { shown["monospaced"] as? Bool == true }, set: { edit("themeSetMonospaced", ["dark": variant == 1, "on": $0]) }))
-                if let exported {
-                    Text(CustomTheme.word(exported ? "exported" : "saveFailed")).font(.caption).foregroundStyle(exported ? AnyShapeStyle(.secondary) : AnyShapeStyle(.red))
-                }
+                CustomTheme.note(exported)
             }
             .fileExporter(isPresented: $exporting, document: exportDoc, contentType: .json, defaultFilename: t.name) { r in
-                if case .success = r { exported = true } else { exported = false }
+                exported = (try? r.get()) != nil
             }
             .confirmationDialog(CustomTheme.word("deleteTitle", name: t.name), isPresented: $confirmDelete) {
                 Button(CustomTheme.word("deleteButton"), role: .destructive) { edit("themeDelete"); done() }
@@ -80,7 +78,7 @@ struct ThemeEditor: View {
             .confirmationDialog(CustomTheme.word("resetTitle"), isPresented: $confirmReset) {
                 Button(CustomTheme.word("resetButton"), role: .destructive) { edit("themeReset") }
             } message: { Text(CustomTheme.word("resetBody")) }
-            .onAppear { variant = store.showsDark ? 1 : 0; savedAppearance = store.appearance }
+            .onAppear { variant = ThemeState.shared.showsDark ? 1 : 0; savedAppearance = store.appearance }
             .onDisappear { rename(); if let a = savedAppearance, store.appearance != a { store.appearance = a } }
         } else {
             Text(CustomTheme.word("deleted")).foregroundStyle(.secondary).onAppear(perform: done)
@@ -93,15 +91,15 @@ struct ThemeEditor: View {
     private func edit(_ fn: String, _ args: [String: Any] = [:]) { _ = try? store.editTheme(fn, args.merging(["id": id]) { $1 }) }
     private func rename() { if let t = theme, name != t.name { edit("themeRename", ["name": name]); name = theme?.name ?? name } }
 
-    private func preview(_ th: ChartTheme, on: Bool) -> some View {
-        ThemePreview(theme: th)
+    private func preview(_ v: CustomTheme.Variant, on: Bool) -> some View {
+        ThemePreview(id: v.id)
             .overlay(Rectangle().strokeBorder(on ? Color.accentColor : .clear, lineWidth: 2))
     }
 
     /// Editing a variant shows it on the chart: under Match system the app switches to that mode while editing.
     private func pick(_ v: Int) {
         variant = v
-        if store.showsDark != (v == 1) { store.appearance = v == 1 ? .dark : .light }
+        if ThemeState.shared.showsDark != (v == 1) { store.appearance = v == 1 ? .dark : .light }
     }
 
     /// The core's color groups; the last two (moving averages, indicator and compare colors) as rows of swatches.

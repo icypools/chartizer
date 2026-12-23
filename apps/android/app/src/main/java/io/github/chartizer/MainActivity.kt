@@ -79,9 +79,6 @@ class ChartModel(dark: Boolean, val filesDir: File) {
     /** Something to tell on whichever screen is open (a refused compare). */
     var notice by mutableStateOf<String?>(null)
     var version by mutableIntStateOf(0)
-    /** Why a chart's last load failed, until one brings its bars. */
-    private var failed by mutableStateOf(mapOf<com.sun.jna.Pointer, String>())
-    val error: String? get() = failed[handle]
     var loading by mutableStateOf(false)
     /** Follows the system; applied on every draw so a change during a load isn't lost. */
     var dark by mutableStateOf(false)
@@ -106,9 +103,9 @@ class ChartModel(dark: Boolean, val filesDir: File) {
     /** watchlists.json's text, and the folded sections as the Mac keeps them in prefs.json "watchlist.collapsed":
      *  "<list id>|<SECTION>". */
     var watchlistJson by mutableStateOf("")
-    var collapsed by mutableStateOf(setOf<String>())
+    var collapsed by mutableStateOf(org.json.JSONArray())
     /** The shown list as the core gives it (list_ui.rs `view`): its rows, every list's name, where a new symbol can go. */
-    val listView: JSONObject by derivedStateOf { listCall("listView", JSONObject().put("collapsed", JSONArray(collapsed.toList())).put("platform", "android")) }
+    val listView: JSONObject by derivedStateOf { listCall("listView", JSONObject().put("collapsed", collapsed).put("platform", "android")) }
     val rows: List<Row> by derivedStateOf {
         listView.optJSONArray("rows").objects().map { Row(it.optString("symbol"), it.optString("section").ifEmpty { it.optString("display") }, it.has("section"), it.optInt("index"), it.optBoolean("collapsed")) }
     }
@@ -190,7 +187,6 @@ class ChartModel(dark: Boolean, val filesDir: File) {
                 for (h in cells.toList()) {
                     val r = Ci.io { loadChart(h, "", "", false, "due") }
                     if (r.stale) continue
-                    took(h, r)
                     refresh()
                     loadRest(h, r.more)
                 }
@@ -220,7 +216,6 @@ class ChartModel(dark: Boolean, val filesDir: File) {
         val r = Ci.io { loadChart(h, symbol ?: "", iv ?: "", demo) }
         // Another symbol or timeframe was picked for this chart meanwhile: that load finishes it.
         if (r.stale) { if (h !in cells) loading = false; return }
-        took(h, r)
         val at = cells.indexOf(h)
         restoreZoom(at, h)
         // Linked charts follow the one that changed, which may no longer be the active one; a later pick wins.
@@ -239,13 +234,8 @@ class ChartModel(dark: Boolean, val filesDir: File) {
     }
 
     /** What one step of a load did. Stale: the chart moved on meanwhile (or there was nothing to do) and nothing
-     *  changed. `bars`: it was for the bars, and `error` is why they didn't come. `more`: a later part to run `loadRest` for. */
-    class LoadResult(val stale: Boolean, val bars: Boolean = false, val error: String? = null, val more: Long? = null)
-
-    /** Keeps or clears a chart's reason after a load for its bars. */
-    fun took(h: com.sun.jna.Pointer, r: LoadResult) {
-        if (r.bars) failed = if (r.error == null) failed - h else failed + (h to r.error)
-    }
+     *  changed. `more`: a later part to run `loadRest` for. */
+    class LoadResult(val stale: Boolean, val more: Long? = null)
 
     /** Loads a chart in the core's three steps (load.rs): the lock is held only to ask what to fetch and to take it, never
      *  while the network answers. `only`: "compares" or "extras", the ones not loaded yet; "due", the bars when their
@@ -262,7 +252,7 @@ class ChartModel(dark: Boolean, val filesDir: File) {
     private suspend fun loadStep(h: com.sun.jna.Pointer, key: String, what: Any): LoadResult {
         val got = Core.take(Core.lib.cz_call(JSONObject().put("fn", "loadFetch").put(key, what).toString()))?.let { runCatching { JSONObject(it) }.getOrNull() }
         val r = ask(h, JSONObject().put("cmd", "loadTake").put("ticket", got?.opt("ticket"))) ?: return LoadResult(true)
-        return LoadResult(r.optBoolean("stale"), r.has("error"), if (r.isNull("error")) null else r.optString("error"), if (r.isNull("more")) null else r.getLong("more"))
+        return LoadResult(r.optBoolean("stale"), if (r.isNull("more")) null else r.getLong("more"))
     }
 
     /** The parts of a load that come later: the bars an older copy stood in for, a new symbol's earnings and dividends. */
@@ -272,7 +262,6 @@ class ChartModel(dark: Boolean, val filesDir: File) {
             val ask = next
             val r = Ci.io { loadStep(h, "more", ask) }
             if (r.stale) return
-            took(h, r)
             if (h == handle) cmd("compares")?.let { compares = JSONObject(it) }
             refresh()
             next = r.more
@@ -289,13 +278,11 @@ class ChartModel(dark: Boolean, val filesDir: File) {
     /** What volume profiles and net dollar volume need beside the bars (finer bars, venue sums), fetched off the UI
      *  thread when something is missing (after adding one or changing its options), then redrawn. */
     fun loadExtrasLater() {
-        val needs = cmd("needsExtras")?.let { s -> runCatching { JSONObject(s).optBoolean("needs") }.getOrElse { s.trim() == "true" } } ?: return
-        if (!needs || loading) return
+        if (loading) return
         val demo = demoMode
         val h = handle
         kotlinx.coroutines.MainScope().launch {
-            Ci.io { loadChart(h, "", "", demo, "extras") }
-            afterSettingsChange()
+            if (!Ci.io { loadChart(h, "", "", demo, "extras") }.stale) afterSettingsChange()
         }
     }
 
@@ -422,7 +409,7 @@ fun App(model: ChartModel, extra: (String) -> String?) {
         model.load(extra("symbol"), extra("interval"), demo)
         // Debug hook: draw_demo places one of each favorite drawing tool (CI screenshots).
         if (extra("draw_demo") != null) { Ci.delay(600); model.cmd("demoDrawings"); model.afterSettingsChange() }
-        if (model.error != null && extra("demo_fallback") != null) model.load(null, null, true)
+        if (extra("demo_fallback") != null && model.ask("failedLoad")?.optBoolean("failed") == true) model.load(null, null, true)
         // Debug hook: ext_line=1 gives the chart an after-hours quote (the extended-hours price line, CI screenshots).
         if (extra("ext_line") != null) { model.cmd("demoExtended"); model.afterSettingsChange() }
         extra("grid")?.let { model.demoGrid(it, extra("grid_sizes")) }
@@ -565,14 +552,14 @@ fun ChartScreen(model: ChartModel, demo: Boolean, popup: String? = null, drawDem
     var tfPicker by remember { mutableStateOf(popup == "timeframes") }
     var compareDialog by remember { mutableStateOf(popup == "compare") }
     var eventCard by remember { mutableStateOf<JSONObject?>(null) }
-    // Debug hooks: demo (or the events extra) generated events; events=card the latest earnings card.
+    // Debug hooks: the events extra: generated events; events=card the latest earnings card.
     LaunchedEffect(model.version > 0) {
-        if (model.version <= 0 || (!demo && eventsHook == null)) return@LaunchedEffect
+        if (model.version <= 0 || eventsHook == null) return@LaunchedEffect
         Ci.delay(500)
         model.cmd("demoEvents")
         model.refresh()
         // events=card-dividend: the latest dividend's card.
-        if (eventsHook?.startsWith("card") == true) {
+        if (eventsHook.startsWith("card")) {
             val kind = if (eventsHook == "card-dividend") "dividend" else "earnings"
             val spots = model.cmd("eventSpots")?.let { org.json.JSONArray(it) } ?: return@LaunchedEffect
             eventCard = (spots.length() - 1 downTo 0).map { spots.getJSONObject(it) }.firstOrNull { it.optString("kind") == kind }
@@ -796,11 +783,8 @@ fun ChartScreen(model: ChartModel, demo: Boolean, popup: String? = null, drawDem
                 if (sym != null) scope.launch { model.load(sym, null, demo) }
             }
             if (model.loading) LinearProgressIndicator(Modifier.fillMaxWidth().align(Alignment.TopCenter))
-            // Over drawn bars only: a chart without any says it itself.
-            val drawn = remember(model.version, model.active) { model.ask("candleWidth")?.isNull("width") == false }
-            model.error?.takeIf { drawn }?.let { e ->
-                Snackbar(Modifier.align(Alignment.BottomCenter).padding(12.dp)) { Text(e) }
-            }
+            val failed = remember(model.version, model.active) { model.ask("failedLoad")?.text("text") ?: "" }
+            if (failed.isNotEmpty()) Snackbar(Modifier.align(Alignment.BottomCenter).padding(12.dp)) { Text(failed) }
             FileNotices()
             // "Reconnect <broker>" when a broker has ended a sign-in (Sources.kt; the core decides when and which).
             ReconnectBar(model, Modifier.align(Alignment.TopCenter))

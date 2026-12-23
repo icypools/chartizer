@@ -45,7 +45,7 @@ struct AddTimeframeRow: View {
     var body: some View {
         let units = store.timeframes.list("units")
         VStack(alignment: .leading, spacing: 6) {
-            Text(W("addTimeframe").uppercased()).font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+            Text(W("addTimeframe")).textCase(.uppercase).font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
             HStack(spacing: 6) {
                 TextField(W("timeframeCount"), text: Binding(get: { count }, set: { count = $0; error = nil }))
                     .textFieldStyle(.roundedBorder).frame(width: 58)

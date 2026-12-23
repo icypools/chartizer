@@ -32,6 +32,8 @@ struct Loaded {
     symbol: String,
     interval: Interval,
     extended: bool,
+    /// Generated bars, which get generated events.
+    demo: bool,
     /// None: the compares, extras or events only.
     bars: Option<Bars>,
     compares: Vec<(String, Bars)>,
@@ -45,7 +47,7 @@ struct Loaded {
 
 impl Loaded {
     fn new(symbol: &str, interval: Interval, extended: bool) -> Loaded {
-        Loaded { symbol: symbol.into(), interval, extended, bars: None, compares: vec![], extras: None, events: None, next_earnings: None, again: false }
+        Loaded { symbol: symbol.into(), interval, extended, demo: false, bars: None, compares: vec![], extras: None, events: None, next_earnings: None, again: false }
     }
 }
 
@@ -246,6 +248,7 @@ fn run(p: &Value, route: Route, tz: chrono_tz::Tz) -> (Loaded, Option<Receiver<L
         rx
     });
     let mut l = blank();
+    l.demo = demo;
     let live = new && !demo && chartizer_data::stream::ahead(&symbol);
     std::thread::scope(|s| {
         let c = s.spawn(|| fetch_compares(compares, interval, demo, &|s| get(s, interval).map_err(|e| e.to_string())));
@@ -308,6 +311,9 @@ pub fn take(c: &mut Session, v: &Value) -> Value {
             c.forget_extras();
             if new_symbol && l.events.is_none() {
                 c.chart.next_earnings = l.next_earnings;
+            }
+            if l.demo {
+                c.demo_events();
             }
         } else if moved {
             // The last symbol's bars don't stay up under the new one's name.
@@ -390,6 +396,7 @@ mod tests {
         let p = plan(&mut c, &json!({"symbol": "aapl", "interval": "D", "demo": true}));
         assert_eq!(go(&mut c, &p), json!({"error": null}));
         assert_eq!((c.symbol.as_str(), c.chart.bars.len()), ("AAPL", 600));
+        assert!(!c.events.is_empty(), "demo bars bring their events");
 
         // MSFT picked, then a timeframe before it arrived: the timeframe is for MSFT, and AAPL shows until then.
         let first = plan(&mut c, &json!({"symbol": "MSFT", "demo": true}));

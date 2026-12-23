@@ -15,7 +15,7 @@ struct ChartizerMobileApp: App {
                 // Match system leaves the scheme to the system (SystemAppearanceReader reads it); otherwise the theme's.
                 .modifier(SystemAppearanceReader(store: store))
                 .overlay(alignment: .top) { Notices().environment(store) }
-                .preferredColorScheme(ThemeState.shared.followsSystem ? nil : ThemeState.shared.current.dark ? .dark : .light)
+                .preferredColorScheme(ThemeState.shared.appearance == .system ? nil : ThemeState.shared.current.dark ? .dark : .light)
                 .onAppear { store.notices.start(); store.ensureWindow(Store.mainWindowID); CloudSync.shared.start(store: store); store.writeSelfTestIfAsked(); UITestProbe.start(store) }
                 .onChange(of: phase) { _, p in if p == .active, CloudSync.shared.enabled { Task { await CloudSync.shared.syncNow() } } }
         }
@@ -49,7 +49,7 @@ struct MobileRoot: View {
             HStack(spacing: 0) {
                 ChartTab(openSearch: { tab = .search }, beside: beside)
                 // The Mac's watchlist panel, on its side of the chart.
-                if beside, store.chartWindows.first(where: { $0.id == Store.mainWindowID })?.showWatchlist ?? Defaults.showWatchlist {
+                if beside, store.showsWatchlist(Store.mainWindowID) {
                     Divider()
                     WatchlistsTab(openChart: {}).frame(width: listWidth)
                 }
@@ -98,11 +98,7 @@ struct WatchlistsTab: View {
             ScrollViewReader { rows in
             List {
                 ForEach(visible) { row($0) }
-                .onMove(perform: panel.readOnly ? nil : { from, to in
-                    let src = IndexSet(from.map { visible[$0].index })
-                    let dst = to < visible.count ? visible[to].index : panel.count
-                    store.moveSymbols(from: src, to: dst)
-                })
+                .onMove(perform: panel.readOnly ? nil : { store.moveShownRows(from: $0, to: $1) })
             }
             .listStyle(.plain)
             // Debug: CHARTIZER_DO=…,edit opens the list in edit mode (reorder handles, delete buttons).
@@ -239,27 +235,12 @@ struct MobileWatchRow: View {
                 Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer(minLength: 0)
-            VStack(alignment: .trailing, spacing: 1) {
-                let t = cell.text
-                Text(t?.price ?? "—").font(.body.monospacedDigit()).tickFlash(cell.flash)
-                if t == nil, let why = cell.missing {
-                    Text(why).foregroundStyle(.secondary).font(.caption)
-                } else if let x = t?.ext {
-                    // "post 814.25" under the price; its move against the day's close under the day's change.
-                    Text(x).foregroundStyle(.secondary).font(.caption.monospacedDigit())
-                }
-            }
+            RowPrice(cell: cell, small: .caption, gap: 1).font(.body)
             // A price is never cut or wrapped: beside the chart, the name gives way.
-            .lineLimit(1).fixedSize()
+            .fixedSize()
             // As on the Mac: the change as plain green / red text (only the price flashes, in its pill).
-            VStack(alignment: .trailing, spacing: 1) {
-                let t = cell.text
-                Text(t?.change ?? "").font(.body.monospacedDigit()).foregroundStyle(Color.move(t?.dir ?? 0))
-                if let t, let x = t.extChange {
-                    Text(x).font(.caption.monospacedDigit()).foregroundStyle(Color.move(t.extDir))
-                }
-            }
-            .lineLimit(1).minimumScaleFactor(0.7)
+            RowChange(cell: cell, small: .caption, gap: 1).font(.body)
+            .minimumScaleFactor(0.7)
             .frame(width: 76, alignment: .trailing)
         }
         .padding(.vertical, 2)
@@ -292,12 +273,7 @@ struct ChartTab: View {
                     timeframes
                     // Undo / redo, shown only while there is something to undo or redo.
                     if store.canUndo || store.canRedo {
-                        HStack(spacing: 0) {
-                            Button { store.undoUserChange() } label: { Image(systemName: "arrow.uturn.backward").frame(width: 34, height: 34) }
-                                .disabled(!store.canUndo).accessibilityLabel(W("undo"))
-                            Button { store.redoUserChange() } label: { Image(systemName: "arrow.uturn.forward").frame(width: 34, height: 34) }
-                                .disabled(!store.canRedo).accessibilityLabel(W("redo"))
-                        }
+                        HStack(spacing: 0) { UndoButton(size: 34); UndoButton(redo: true, size: 34) }
                         .font(.subheadline.weight(.semibold))
                         .buttonStyle(.plain)
                         .glassCapsule(interactive: true)
@@ -322,19 +298,7 @@ struct ChartTab: View {
                     // the scale switches on the right, on glass.
                     .overlayPreferenceValue(SourceLabelBottomKey.self, alignment: .bottom) { bottom in
                         HStack(alignment: .bottom, spacing: 8) {
-                            let sym = store.selectedSymbol
-                            // A grid's charts each show their own (GridCellView.sourceTag).
-                            let grid = (store.chartWindows.first { $0.id == Store.mainWindowID }?.cells.count ?? 1) > 1
-                            let source = !grid && sym.flatMap(SourceLabel.text) != nil
-                            if source || (store.error != nil && !store.bars.isEmpty) {
-                                HStack(spacing: 6) {
-                                    if source { BrokerWarning() }
-                                    if source, let sym { SourceLabel(symbol: sym).foregroundStyle(.secondary) }
-                                    if let e = store.error, !store.bars.isEmpty { Text(e).foregroundStyle(.red).lineLimit(1) }
-                                }
-                                    .font(.caption2).padding(.horizontal, 8).padding(.vertical, 3).glassCapsule()
-                                    .accessibilityIdentifier("sourceLabel")
-                            }
+                            ChartSourcePill(windowID: Store.mainWindowID)
                             Spacer(minLength: 0)
                             ScaleControls(compact: true).fixedSize()
                         }
@@ -389,9 +353,8 @@ struct ChartTab: View {
                 // the moving averages back, -Vol / -MA remove them.
                 if let list = ProcessInfo.processInfo.environment["CHARTIZER_STUDIES"] {
                     for n in list.split(separator: ",") {
-                        let off = n.hasPrefix("-"), name = String(off ? n.dropFirst() : n), l = name.lowercased()
-                        let kind = l == "vol" ? "volume" : l
-                        store.edit(off ? ["cmd": "removeStudy", "id": kind] : ["cmd": "addStudy", "kind": kind == "volume" || kind == "ma" ? kind : name])
+                        let off = n.hasPrefix("-"), name = String(off ? n.dropFirst() : n)
+                        store.edit(["cmd": off ? "removeStudy" : "addStudy", "id": name, "kind": name])
                     }
                 }
                 // Debug: CHARTIZER_COMPARE=MSFT,QQQ compares those with the chart.
@@ -423,14 +386,9 @@ struct ChartTab: View {
             Spacer()
             // The panels and the chart menu share one glass capsule, like a toolbar group.
             HStack(spacing: 16) {
-            ForEach(SymbolMap.panels(sym).filter { $0["onChart"] as? Bool == true }, id: \.panelID) { p in
+            ForEach(SymbolMap.panels(sym).filter { $0["onChart"] as? Bool == true }, id: \.id) { p in
                 Button { sheet = MobileSheet(rawValue: p.text("sheet")) } label: {
-                    switch p.text("id") {
-                    case "options": OptionsChainIcon(size: 20)
-                    case "curve": Image(systemName: "chart.line.uptrend.xyaxis")
-                    case "financials": Image(systemName: "doc.text.magnifyingglass")
-                    default: Image(systemName: "briefcase")
-                    }
+                    if p.text("id") == "options" { OptionsChainIcon(size: 20) } else { Image(systemName: CoreMenuItems.icon(p.text("sheet")) ?? "") }
                 }
                 .accessibilityLabel(p.text("label"))
             }
@@ -447,7 +405,8 @@ struct ChartTab: View {
             .accessibilityLabel(W("chartMenu"))
             if beside {
                 Button {
-                    if let w = store.chartWindows.first(where: { $0.id == Store.mainWindowID }) { withAnimation { _ = store.editWindow(["op": "watchlist", "shown": !w.showWatchlist], in: w.id) } }
+                    let id = Store.mainWindowID
+                    withAnimation { _ = store.editWindow(["op": "watchlist", "shown": !store.showsWatchlist(id)], in: id) }
                 } label: { Image(systemName: "sidebar.right") }.accessibilityLabel(W("showHideWatchlist"))
             }
             }
@@ -656,14 +615,7 @@ struct MobileSettings: View {
                     .navigationBarTitleDisplayMode(.inline)
                     .onAppear { store.settingsSection = s }
             }
-            .confirmationDialog(CoreSettings.reset["title"] as? String ?? "", isPresented: $confirmReset, titleVisibility: .visible) {
-                Button(CoreSettings.reset["button"] as? String ?? "", role: .destructive) {
-                    store.resetToDefaults()
-                    resets += 1
-                }
-            } message: {
-                Text(CoreSettings.reset["message"] as? String ?? "")
-            }
+            .resetConfirmation($confirmReset) { store.resetToDefaults(); resets += 1 }
         }
     }
 }
@@ -674,10 +626,24 @@ struct UndoRedoItems: View {
     var body: some View {
         if store.canUndo || store.canRedo {
             ControlGroup {
-                Button { store.undoUserChange() } label: { Label(W("undo"), systemImage: "arrow.uturn.backward") }.disabled(!store.canUndo)
-                Button { store.redoUserChange() } label: { Label(W("redo"), systemImage: "arrow.uturn.forward") }.disabled(!store.canRedo)
+                UndoButton()
+                UndoButton(redo: true)
             }
         }
+    }
+}
+
+/// Undo or redo: a menu's item, or with a `size` its icon alone.
+private struct UndoButton: View {
+    @Environment(Store.self) private var store
+    var redo = false
+    var size: CGFloat?
+    var body: some View {
+        Button { if redo { store.redoUserChange() } else { store.undoUserChange() } } label: {
+            let l = Label(W(redo ? "redo" : "undo"), systemImage: redo ? "arrow.uturn.forward" : "arrow.uturn.backward")
+            if let size { l.labelStyle(.iconOnly).frame(width: size, height: size).contentShape(Rectangle()) } else { l }
+        }
+        .disabled(redo ? !store.canRedo : !store.canUndo)
     }
 }
 

@@ -8,11 +8,7 @@ import ChartizerFFI
 enum CoreControl {
     /// One request, answered on this thread (the list and the checks: no network).
     static func call(_ req: [String: Any]) -> [String: Any] {
-        guard let d = try? JSONSerialization.data(withJSONObject: req), let text = String(data: d, encoding: .utf8),
-              let p = text.withCString({ cz_control(nil, $0) }) else { return ["ok": false, "error": W("badRequest")] }
-        defer { cz_free(p) }
-        let reply = Data(bytesNoCopy: p, count: strlen(p), deallocator: .none)
-        return ((try? JSONSerialization.jsonObject(with: reply)) as? [String: Any]) ?? ["ok": false, "error": W("badAnswer")]
+        RustCore.control(req) ?? ["ok": false, "error": W("badAnswer")]
     }
 
     /// The MCP tools: `{name, description, inputSchema, mutates}`.
@@ -46,9 +42,7 @@ enum CoreControl {
             st["shell"] = ["grid": store.readWindow("info") ?? NSNull(), "event_card": store.eventCardShown ?? NSNull(), "windows": store.chartWindows.count] as [String: Any]
         }
         if changing { st["shellUndo"] = true; st["withSnapshot"] = true }
-        guard let d = try? JSONSerialization.data(withJSONObject: ["command": name, "args": args, "state": st] as [String: Any]),
-              let text = String(data: d, encoding: .utf8), let reply = chart.control(text),
-              let r = (try? JSONSerialization.jsonObject(with: Data(reply.utf8))) as? [String: Any] else { throw ControlError(W("badAnswer")) }
+        guard let r = chart.control(["command": name, "args": args, "state": st]) else { throw ControlError(W("badAnswer")) }
         if changing {
             let changes = r["changes"] as? [String: Any] ?? [:]
             // The themes before the picks among them.
@@ -67,7 +61,7 @@ enum CoreControl {
         if let t = changes["layouts"] as? String { s.setLayouts(t) }
         if let l = changes["applyLayout"] as? [String: Any] { s.editWindow(["op": "layout", "layout": l]) }
         if let t = changes["portfolios"] as? String, t != s.portfolios { s.portfolios = t }
-        if let t = changes["strategies"] as? String { StrategiesFile.save(t) }
+        if let t = changes["strategies"] as? String { UserFile.save(t, "strategies.json") }
         if let sym = changes["selectSymbol"] as? String, s.selectedSymbol != sym { s.selectedSymbol = sym }
         if let t = changes["prefsFile"] as? String { s.takePrefsFile(t) }
         BrokerHub.shared.apply(changes)
@@ -106,7 +100,7 @@ enum CoreControl {
     /// prefs.json (the crypto and index feed picks).
     @MainActor static func state(_ s: Store) -> [String: Any] {
         var st: [String: Any] = ["symbol": s.selectedSymbol ?? "", "interval": s.interval.rawValue, "localDir": Platform.supportDir.path,
-                                 "desk": s.options.id, "strategies": StrategiesFile.text, "prefsFile": LocalPrefs.shared.fileText()]
+                                 "desk": s.options.id, "strategies": UserFile.text("strategies.json"), "prefsFile": LocalPrefs.shared.fileText()]
         if let w = LocalWatchlists.text(s.watchlists, selected: s.selectedListID) { st["watchlists"] = w }
         return st
     }
@@ -117,9 +111,7 @@ enum CoreControl {
         var st: [String: Any] = state(store)
         st["route"] = RustRoute.args(brokers: true)
         st["portfolios"] = store.portfolios
-        guard let d = try? JSONSerialization.data(withJSONObject: ["command": name, "args": args, "state": st] as [String: Any]),
-              let text = String(data: d, encoding: .utf8), let reply = await RustData.control(text),
-              let r = (try? JSONSerialization.jsonObject(with: Data(reply.utf8))) as? [String: Any] else { throw ControlError(W("badAnswer")) }
+        guard let r = await RustData.control(["command": name, "args": args, "state": st]) else { throw ControlError(W("badAnswer")) }
         let changes = r["changes"] as? [String: Any] ?? [:]
         // What the router learnt (names, currencies, crypto sources, the brokers' state), noted as after a chart's fetch.
         if let n = changes["route"] as? [String: Any] { RustRoute.apply(n, brokers: true) }

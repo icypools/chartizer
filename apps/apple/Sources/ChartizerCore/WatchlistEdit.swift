@@ -92,6 +92,8 @@ struct NameAsk: Identifiable {
     init(_ d: [String: Any], save: @escaping (String) -> Void) {
         title = d.text("title"); name = d.text("name"); placeholder = d.text("placeholder"); self.save = save
     }
+    /// A typed name; nil for an empty one.
+    static func typed(_ s: String) -> String? { let n = s.trimmingCharacters(in: .whitespaces); return n.isEmpty ? nil : n }
 }
 
 extension View {
@@ -111,8 +113,7 @@ private struct NamePrompt: ViewModifier {
             .alert(ask?.title ?? "", isPresented: Binding(get: { ask != nil }, set: { if !$0 { ask = nil } }), presenting: ask) { a in
                 TextField(a.placeholder, text: $text)
                 Button(W("save")) {
-                    let n = text.trimmingCharacters(in: .whitespaces)
-                    if !n.isEmpty { a.save(n) }
+                    if let n = NameAsk.typed(text) { a.save(n) }
                 }
                 Button(W("cancel"), role: .cancel) {}
             }
@@ -135,7 +136,7 @@ private struct NameSheet: View {
                 Spacer()
                 Button(W("cancel")) { dismiss() }.keyboardShortcut(.cancelAction).glassButton()
                 Button(W("save")) { save() }.keyboardShortcut(.defaultAction).glassProminentButton()
-                    .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
+                    .disabled(NameAsk.typed(name) == nil)
             }
         }
         .padding(16)
@@ -143,8 +144,7 @@ private struct NameSheet: View {
     }
 
     private func save() {
-        let n = name.trimmingCharacters(in: .whitespaces)
-        guard !n.isEmpty else { return }
+        guard let n = NameAsk.typed(name) else { return }
         ask.save(n); dismiss()
     }
 }

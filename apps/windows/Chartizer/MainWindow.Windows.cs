@@ -76,7 +76,6 @@ public sealed partial class MainWindow
     {
         snap["id"] = windowId;
         if ((string?)SavedWindowsCall(new JsonObject { ["op"] = "put", ["window"] = snap })?["text"] is not { } text) return;
-        Directory.CreateDirectory(ConfigDir);
         WriteUser(GridPath, text);
     }
 

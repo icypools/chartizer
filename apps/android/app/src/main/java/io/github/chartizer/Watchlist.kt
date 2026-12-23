@@ -180,7 +180,7 @@ fun WatchlistScreen(model: ChartModel, popup: String?, open: (String) -> Unit) {
                         }
                         DropdownMenu(expanded = rowMenu == i, onDismissRequest = { rowMenu = -1 }, offset = androidx.compose.ui.unit.DpOffset(120.dp, 0.dp)) {
                             if (r.section) CoreMenuItems(
-                                remember(r) { model.listMenu("section", JSONObject().put("section", r.name).put("collapsed", JSONArray(model.collapsed.toList()))) },
+                                remember(r) { model.listMenu("section", JSONObject().put("section", r.name).put("collapsed", model.collapsed)) },
                                 close = { rowMenu = -1 }, run = { id -> run(id, "section" to r.name) },
                             )
                             // Rows move with Move Up / Move Down here, and the menu opens the chart.

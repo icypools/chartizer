@@ -19,13 +19,13 @@ final class LiveTests: XCTestCase {
         }
         do { _ = try await RustRoute.bars("NOPE_NOT_A_TICKER", day, brokers: false); XCTFail("no error") } catch {}
         // Their prices, and the events that follow a new symbol's bars.
-        var priced: Set<String> = [], ev: [ChartEvent] = []
+        var priced: Set<String> = [], ev = ""
         LiveStream.show(syms, charts: [], active: true, visible: true) { priced.formUnion($0.quotes.keys) }
         for _ in 0..<40 where priced.count < syms.count { try await Task.sleep(for: .milliseconds(500)) }
         LiveStream.show([], charts: [], active: true, visible: false) { _ in }
         XCTAssertEqual(Set(syms).subtracting(priced), [])
         await ChartPart.load("AAPL", day, new: true, newSymbol: true, compares: []) { p in ev = p.events ?? ev; return true }
-        XCTAssertTrue(ev.contains { $0.kind == .dividend } && ev.contains { $0.kind == .earnings })
+        XCTAssertTrue(ev.contains("\"dividend\"") && ev.contains("\"earnings\""))
     }
 
     /// Yahoo's crumb session through URLSession's jar, SEC filings, Deribit, a futures curve and the search.

@@ -134,6 +134,17 @@ pub fn saved_width(w: Option<f64>) -> Option<f64> {
     w.filter(|w| w.is_finite() && *w >= 150.0)
 }
 
+/// The narrowest and widest a watchlist beside the chart may be in a window `total` wide: the chart keeps its room.
+pub fn list_limits(total: f64) -> (f64, f64) {
+    (210.0, (total - 500.0).clamp(210.0, 700.0))
+}
+
+/// Its width there: as dragged (`w`), or the shipped share of the window.
+pub fn list_width(total: f64, w: Option<f64>) -> f64 {
+    let (min, max) = list_limits(total);
+    w.unwrap_or(total * crate::prefs::defaults::WATCHLIST_FRACTION).clamp(min, max)
+}
+
 /// Swift's `String.debugDescription`.
 fn debug_string(s: &str) -> String {
     let mut o = String::from("\"");

@@ -115,7 +115,6 @@ public sealed partial class MainWindow
 
     private static void WritePrefs(string text)
     {
-        Directory.CreateDirectory(ConfigDir);
         WriteUser(PrefsPath, text);
     }
 

@@ -97,7 +97,7 @@ struct PortfolioView: View {
                 HStack {
                     if page.bool("saved") { Button(W("deleteMore"), role: .destructive) { confirmDelete = true } }
                     Spacer()
-                    if page.bool("saved") && page.bool("dirty") { Button(W("revert")) { desk.act("revert") } }
+                    if page.bool("canRevert") { Button(W("revert")) { desk.act("revert") } }
                     Button(text("saveLabel")) { desk.act("save") }.disabled(!page.bool("canSave"))
                     Button(W("openChart")) { desk.act("chart") }.keyboardShortcut(.defaultAction).disabled(!page.bool("canChart"))
                 }
@@ -297,7 +297,7 @@ struct PortfolioView: View {
                 }
                 #if os(iOS)
                 if page.bool("dirty") { Button(text("saveLabel")) { desk.act("save") }.disabled(!page.bool("canSave")) }
-                if page.bool("saved") && page.bool("dirty") { Button(W("revertChanges")) { desk.act("revert") } }
+                if page.bool("canRevert") { Button(W("revertChanges")) { desk.act("revert") } }
                 #endif
             } header: { Text(W("chart")) } footer: { Text(W("openChartNote")) }
         }
@@ -331,10 +331,6 @@ struct PortfolioView: View {
             }
         } footer: { Text(n.string("note") ?? "") }
     }
-}
-
-private extension FinPage {
-    var id: String { string("id") ?? "" }
 }
 
 private struct HoldingRow: View {

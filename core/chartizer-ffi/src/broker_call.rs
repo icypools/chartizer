@@ -30,7 +30,8 @@
 //! - `brokerPrompt` → `{"prompt": null | {"broker","text","button"},"warning": string | null,"nextPoll": seconds}`:
 //!   the one "Reconnect <broker>" bar to show now; `warning` ("E*TRADE not connected") once it was closed, for the
 //!   chart's source label. `brokerDismissPrompt` {"broker"}: closed until the broker ends a later sign-in.
-//! - `sourceLabel` {"symbol"} → `{"label"}`: the chart's source label (chartizer_data::source), or null.
+//! - `sourceLabel` {"symbol","recent"?} → `{"label"}`: the chart's source label (chartizer_data::source), or null;
+//!   `recent`: at most a second old (for a label painted with the charts).
 //! - `brokerSocket` {"message"?,"since","quiet","got"} → `{"keep","done","refused"?}`: tastytrade's candle socket on the
 //!   Mac and iPhone (tastytrade.rs `dxlink::step`).
 
@@ -70,12 +71,15 @@ fn save(v: &Value) -> Option<String> {
     dir(v).and_then(|d| broker::save_order(d).err()).map(|e| e.to_string())
 }
 
+/// The list after a change to it. Refused or not saved: why, in `problem` and in the row of the broker it was about, which
+/// opens to show it (`refused`).
 fn saved_list(v: &Value, problem: Option<String>) -> Value {
-    let problem = problem.or(save(v));
+    let Some(e) = problem.or(save(v)) else { return list(v) };
     let mut out = list(v);
-    if let Some(e) = problem {
-        out["problem"] = json!(e);
+    for r in out["sources"].as_array_mut().into_iter().flatten().filter(|r| r["id"] == v["broker"]) {
+        (r["message"], r["refused"]) = (json!(e), json!(true));
     }
+    out["problem"] = json!(e);
     out
 }
 
@@ -255,7 +259,10 @@ fn answer(v: &Value) -> Value {
             broker::reset_order();
             saved_list(v, None)
         }
-        "sourceLabel" => json!({"label": chartizer_data::source::label(v["symbol"].as_str().unwrap_or("").trim())}),
+        "sourceLabel" => {
+            let read = if v["recent"] == true { chartizer_data::source::label_recent } else { chartizer_data::source::label };
+            json!({"label": read(v["symbol"].as_str().unwrap_or("").trim())})
+        }
         "brokerTick" => {
             let next = broker::tick();
             // A gateway reconnect switched the broker on again: saved with the order.

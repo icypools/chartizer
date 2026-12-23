@@ -3,18 +3,6 @@ import Foundation
 // Portfolios as symbols ("PF:NAME", "PFGEO:NAME"): the Rust core's (portfolio.rs, portfolios.rs, the router). Here:
 // portfolios.json and what a change of it does to the Store.
 
-/// portfolios.json's text, next to the watchlists; synced like them.
-enum PortfoliosFile {
-    private static var url: URL { LocalWatchlists.url.deletingLastPathComponent().appendingPathComponent("portfolios.json") }
-    static var text: String {
-        get { UserFile.read(url).map { String(decoding: $0, as: UTF8.self) } ?? "" }
-        set {
-            try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            UserFile.write(Data(newValue.utf8), to: url)
-        }
-    }
-}
-
 extension Store {
     /// After the portfolios change (nil: as the app starts): "PF:" symbols chart from the new ones, and the watchlists,
     /// the layouts and the charts follow (portfolios.rs `follow`).

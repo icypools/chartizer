@@ -6,6 +6,12 @@ import SwiftUI
 /// temporary file renamed over the old one). A synced file that didn't read comes back from the sync folder's copy
 /// when that one reads ("restored from your sync folder"). The same rule runs on Linux, Windows and Android.
 enum UserFile {
+    /// One of the app's files, beside the watchlists (Platform.supportDir).
+    static func url(_ name: String) -> URL { Platform.supportDir.appendingPathComponent(name) }
+    /// Its text; empty when it is missing or didn't read.
+    static func text(_ name: String) -> String { read(url(name)).map { String(decoding: $0, as: UTF8.self) } ?? "" }
+    static func save(_ text: String, _ name: String) { write(Data(text.utf8), to: url(name)) }
+
     /// The file's bytes; nil when it is missing, or didn't read and was moved aside. A synced file that didn't read is
     /// restored from the sync folder's copy when sync is on and that copy reads (the core checks it and gives the
     /// notice). prefs.json isn't: it holds the sync switch.

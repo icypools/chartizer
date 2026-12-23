@@ -213,10 +213,7 @@ public sealed partial class MainWindow
                 text.Inlines.Add(run);
             }
             if ((string?)r?["note"] is { Length: > 0 } note) text.Inlines.Add(new Run { Text = "  " + note, Foreground = window.Secondary });
-            // The values' names, then why the row says "unavailable".
-            var tips = (r?["values"] as JsonArray ?? new JsonArray()).Where(x => (string?)x?["name"] is { Length: > 0 }).Select(x => (string?)x!["name"] + "  " + (string?)x["text"]).ToList();
-            if ((string?)r?["noteDetail"] is { Length: > 0 } why) tips.Add(why);
-            ToolTipService.SetToolTip(text, tips.Count > 0 ? string.Join("\n", tips) : null);
+            ToolTipService.SetToolTip(text, (string?)r?["tip"]);
             var list = r?["buttons"] as JsonArray ?? new JsonArray();
             var mark = list.ToJsonString();
             if (mark != shownButtons)

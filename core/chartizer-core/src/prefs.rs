@@ -50,7 +50,6 @@ pub mod defaults {
     pub const ICLOUD_SYNC: bool = false;
     pub const AI_CONTROL: bool = false;
     pub const MAGNET_MODE: bool = false;
-    pub const CHART_THEME: &str = "paper";
     pub const TOOL_RAIL_COLLAPSED: bool = false;
     /// The chart legend's indicator rows shown (not folded to a count).
     pub const LEGEND_FOLDED: bool = false;
@@ -99,7 +98,6 @@ pub fn shipped() -> Value {
         "optionColumns": OPTION_COLUMNS,
         "aiControl": AI_CONTROL,
         "magnetMode": MAGNET_MODE,
-        "chartTheme": CHART_THEME,
         "appearance": APPEARANCE,
         "lightTheme": LIGHT_THEME,
         "darkTheme": DARK_THEME,
@@ -115,7 +113,6 @@ pub fn shipped() -> Value {
         "showLocalTime": SHOW_LOCAL_TIME,
         "rightMargin": RIGHT_MARGIN,
         "excludedVenues": [],
-        "watchlistFraction": WATCHLIST_FRACTION,
         "favoriteIntervals": FAVORITE_INTERVALS,
         "financialsTab": FINANCIALS_TAB,
         "curveOverlays": CURVE_OVERLAYS,
@@ -729,6 +726,20 @@ impl Prefs {
     /// The theme to draw with when the system is (or isn't) dark.
     pub fn theme_id(&self, system_dark: bool) -> &str {
         if self.is_dark(system_dark) { &self.dark_theme } else { &self.light_theme }
+    }
+
+    /// That theme. A picked custom theme that was deleted (here, elsewhere or by sync) falls back to Paper's variant.
+    pub fn theme(&mut self, system_dark: bool) -> crate::theme::ChartTheme {
+        use crate::theme::{custom_loaded, lookup, named};
+        if custom_loaded() {
+            for (pick, paper) in [(&mut self.light_theme, defaults::LIGHT_THEME), (&mut self.dark_theme, defaults::DARK_THEME)] {
+                if lookup(pick).is_none() {
+                    *pick = paper.into();
+                }
+            }
+        }
+        let paper = if self.is_dark(system_dark) { defaults::DARK_THEME } else { defaults::LIGHT_THEME };
+        lookup(self.theme_id(system_dark)).unwrap_or_else(|| named(paper).clone())
     }
 
     pub fn is_dark(&self, system_dark: bool) -> bool {

@@ -16,11 +16,10 @@ pub fn load(state: &Shared) {
 /// The chart's settings, saved: with its window, and the first window's in chart.json too.
 pub fn save(state: &Shared) {
     if crate::windows::number(state) == 1 {
-        let d = config_dir();
-        let _ = std::fs::create_dir_all(&d);
+        let file = config_dir().join("chart.json");
         // Written over the old file: keys another device synced (the Mac's settings.json) are kept.
-        let old = crate::user_read(d.join("chart.json")).unwrap_or_default();
-        crate::user_write(d.join("chart.json"), chartizer_core::sync::overlay(&old, &state.borrow().s.settings_json()));
+        let old = crate::user_read(file.clone()).unwrap_or_default();
+        crate::user_write(file, chartizer_core::sync::overlay(&old, &state.borrow().s.settings_json()));
     }
     crate::grid::save_windows();
     crate::undo::changed();

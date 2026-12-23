@@ -101,7 +101,6 @@ impl Desk {
             }
         }
         if let Some(text) = r["strategies"].as_str() {
-            let _ = std::fs::create_dir_all(crate::config_dir());
             crate::user_write(strategies_path(), text);
             crate::undo::changed();
         }
@@ -180,7 +179,7 @@ impl Desk {
         }
         let iv = pay["ivRange"].as_f64().unwrap_or(1.0);
         p.iv.set_range(-iv, iv);
-        p.days.set_range(0.0, pay["maxDays"].as_f64().unwrap_or(1.0).max(1.0));
+        p.days.set_range(0.0, pay["maxDays"].as_f64().unwrap_or(1.0));
         p.days.set_value(pay["days"].as_f64().unwrap_or(0.0));
         p.days_label.set_text(&format!("{}  {}", w("date"), pay["dateLabel"].as_str().unwrap_or("")));
         p.iv.set_value(pay["ivPercent"].as_f64().unwrap_or(0.0));

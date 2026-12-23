@@ -52,8 +52,9 @@ fn favorite_timeframes_are_saved_in_picker_order() {
     assert_eq!(t["groups"][0]["intervals"][3]["starred"], true);
     assert_eq!(t["current"], "D");
     let t = s.command(&json!({"cmd": "toggleFavorite", "interval": "45m"}));
-    assert_eq!(t["changed"], true);
-    assert!(t["favorites"].as_array().unwrap().contains(&json!("45m")));
+    assert!(t["prefs"]["tf.favorites"].as_array().unwrap().contains(&json!("45m")), "what to save");
+    assert_eq!(s.command(&json!({"cmd": "toggleTimeframeGroup", "title": "Nothing"}))["prefs"], json!(null));
+    assert!(s.command(&json!({"cmd": "addTimeframe", "count": "0", "unit": "m"}))["error"].is_string());
     // Reset to defaults brings the shipped stars back.
     s.command(&json!({"cmd": "resetPrefs"}));
     assert_eq!(s.prefs.favorite_intervals.len(), 10);

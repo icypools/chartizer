@@ -80,7 +80,7 @@ struct ScreenerView: View {
             .alert(naming == .rename ? SW("renameTitle") : SW("saveTitle"), isPresented: Binding(get: { naming != nil }, set: { if !$0 { naming = nil } })) {
                 TextField(SW("screenName"), text: $nameText)
                 Button(SW("save")) { act(naming == .rename ? "rename" : "saveAs", ["name": nameText]) }
-                    .disabled(nameText.trimmingCharacters(in: .whitespaces).isEmpty)
+                    .disabled(NameAsk.typed(nameText) == nil)
                 Button(SW("cancel"), role: .cancel) {}
             }
             .confirmationDialog(text("deleteTitle"), isPresented: $confirmDelete, titleVisibility: .visible) {
@@ -501,7 +501,6 @@ struct ScreenerView: View {
 }
 
 private extension FinPage {
-    var id: String { string("id") ?? "" }
     var label: String { string("label") ?? "" }
     var title: String { string("title") ?? "" }
     var symbol: String { string("symbol") ?? "" }

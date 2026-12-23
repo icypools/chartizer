@@ -127,7 +127,6 @@ public sealed partial class MainWindow
             }
             if ((string?)r["strategies"] is { } text)
             {
-                Directory.CreateDirectory(ConfigDir);
                 WriteUser(StrategiesPath, text);
             }
             if (r["was"] != null) NoteEdit();
@@ -184,7 +183,7 @@ public sealed partial class MainWindow
             if (pay == null) return;
             zoomedNote.Visibility = (bool?)pay["zoomed"] == true ? Visibility.Visible : Visibility.Collapsed;
             payoff.Show((string?)pay["ops"] ?? "[]");
-            daysSlider.Maximum = Math.Max(1, (double?)pay["maxDays"] ?? 1);
+            daysSlider.Maximum = (double?)pay["maxDays"] ?? 1;
             daysSlider.Value = (double?)pay["days"] ?? 0;
             daysLabel.Text = $"{W("date")}  {(string?)pay["dateLabel"]}";
             ivSlider.Maximum = (double?)pay["ivRange"] ?? 1;

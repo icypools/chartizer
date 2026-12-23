@@ -124,7 +124,7 @@ final class BrokerHub: @unchecked Sendable {
             defer { known = new; version = v; on = now }
             return (!pushing && known != nil && known != new, v != version, on != now)
         }
-        if write { for (k, x) in prefs { LocalPrefs.shared.set(x is NSNull ? nil : x, forKey: k) } }
+        if write { LocalPrefs.shared.take(prefs) }
         if moved {
             Task { @MainActor in
                 NotificationCenter.default.post(name: Self.changed, object: nil)

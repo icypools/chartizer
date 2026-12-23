@@ -279,12 +279,12 @@ public sealed partial class MainWindow
     }
 
     /// <summary>Symbol → why its row has no quote (streamPoll's "missing"); shown under a dash in the price column.</summary>
-    private static Dictionary<string, string> missingQuotes = new();
+    private static JsonObject missingQuotes = new();
 
     private void ShowMissing()
     {
         foreach (var r in rows)
-            if (!r.IsSection && r.ShownQuote == null && missingQuotes.TryGetValue(r.Symbol, out var why))
+            if (!r.IsSection && r.ShownQuote == null && (string?)missingQuotes[r.Symbol] is { } why)
             {
                 r.Price = "—";
                 r.Change = "";
@@ -322,7 +322,7 @@ public sealed partial class MainWindow
         {
             var part = await Task.Run(() => Native.Load(chartLock, h, "", "", false, "due"));
             if (part.Stale) continue;
-            ShowLoadError(h, part);
+            ShowFailed();
             Canvas.Invalidate();
             await LoadRest(h, part.More);
         }
@@ -346,8 +346,8 @@ public sealed partial class MainWindow
             if (named != namedQuotes) { namedQuotes = named; foreach (var w in OpenWindows) w.RefreshNames(); }
         }
         // Rows that have no quote and the core's reason ("FRED key needed"): shown in their place.
-        var missing = (r["missing"] as JsonObject)?.Where(kv => kv.Value != null).ToDictionary(kv => kv.Key, kv => (string?)kv.Value ?? "") ?? new();
-        if (!missing.OrderBy(kv => kv.Key).SequenceEqual(missingQuotes.OrderBy(kv => kv.Key)))
+        var missing = r["missing"] as JsonObject ?? new();
+        if (missing.ToJsonString() != missingQuotes.ToJsonString())
         {
             missingQuotes = missing;
             foreach (var w in OpenWindows) w.ShowMissing();

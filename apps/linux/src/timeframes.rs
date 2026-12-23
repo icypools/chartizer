@@ -214,14 +214,15 @@ fn fill_list(state: &Shared, ui: &Rc<Ui>) {
 /// Runs a picker edit on the chart's session and keeps its answer.
 fn edit(state: &Shared, ui: &Rc<Ui>, cmd: Value) {
     let r = state.borrow_mut().s.command(&cmd);
-    if r["changed"] == true {
-        took(state, ui, &r);
-    }
+    took(state, ui, &r);
 }
 
 /// After a picker edit: every chart of the grid gets the same lists, prefs.json is saved and the picker redrawn.
 fn took(state: &Shared, ui: &Rc<Ui>, r: &Value) {
-    crate::prefs::apply_all(state, &json!({"tf.favorites": r["favorites"], "tf.custom": r["custom"], "tf.collapsed": r["collapsed"]}));
+    if !r["prefs"].is_object() {
+        return;
+    }
+    crate::prefs::apply_all(state, &r["prefs"]);
     crate::prefs::save(state);
     let (state, ui) = (state.clone(), ui.clone());
     glib::idle_add_local_once(move || {

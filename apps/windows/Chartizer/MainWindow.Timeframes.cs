@@ -182,22 +182,14 @@ public sealed partial class MainWindow
     /// <summary>Stars or unstars a timeframe: every chart takes the new favorites, saved to prefs.json.</summary>
     private void ToggleFavorite(string name)
     {
-        var r = Cmd(new { cmd = "toggleFavorite", interval = name });
-        if ((bool?)r?["changed"] != true) return;
-        ApplyPrefsAll(new JsonObject { ["tf.favorites"] = r?["favorites"]?.DeepClone() ?? new JsonArray() });
-        SavePrefs();
-        foreach (var w in OpenWindows) w.BuildIntervalChips();
+        TookTimeframes(Cmd(new { cmd = "toggleFavorite", interval = name }));
     }
 
     /// <summary>A picker edit's answer: every chart takes the new lists, saved to prefs.json.</summary>
     private void TookTimeframes(JsonNode? r)
     {
-        ApplyPrefsAll(new JsonObject
-        {
-            ["tf.favorites"] = r?["favorites"]?.DeepClone() ?? new JsonArray(),
-            ["tf.custom"] = r?["custom"]?.DeepClone() ?? new JsonArray(),
-            ["tf.collapsed"] = r?["collapsed"]?.DeepClone() ?? new JsonArray(),
-        });
+        if (r?["prefs"] is not { } prefs) return;
+        ApplyPrefsAll(prefs);
         SavePrefs();
         foreach (var w in OpenWindows) w.BuildIntervalChips();
     }
@@ -229,8 +221,7 @@ public sealed partial class MainWindow
             ToolTipService.SetToolTip(head, (string?)g?["tip"]);
             head.Click += (_, _) =>
             {
-                var r = Cmd(new { cmd = "toggleTimeframeGroup", title });
-                if ((bool?)r?["changed"] == true) TookTimeframes(r);
+                TookTimeframes(Cmd(new { cmd = "toggleTimeframeGroup", title }));
                 fly.Content = TimeframePanel(fly);
             };
             col.Children.Add(head);
@@ -273,8 +264,7 @@ public sealed partial class MainWindow
                     Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(remove, W("removeNamed", name));
                     remove.Click += (_, _) =>
                     {
-                        var r = Cmd(new { cmd = "removeTimeframe", interval = name });
-                        if ((bool?)r?["changed"] == true) TookTimeframes(r);
+                        TookTimeframes(Cmd(new { cmd = "removeTimeframe", interval = name }));
                         fly.Content = TimeframePanel(fly);
                     };
                     Grid.SetColumn(remove, 1);

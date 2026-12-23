@@ -26,7 +26,6 @@ pub fn init() {
 pub fn save(state: &Shared, ui: &Rc<Ui>, text: &str) {
     let layouts = state.borrow().grid.layouts.text();
     let r = chartizer_ffi::call(&json!({"fn": "portfoliosChanged", "old": read(), "new": text, "layouts": layouts}));
-    let _ = std::fs::create_dir_all(config_dir());
     crate::user_write(path(), text);
     if let Some(l) = r["layouts"].as_str() {
         crate::user_write(config_dir().join("layouts.json"), l);
@@ -163,7 +162,7 @@ impl Desk {
         let (saved, dirty) = (r["saved"] == true, r["dirty"] == true);
         b.duplicate.set_sensitive(saved);
         b.delete.set_sensitive(saved);
-        b.revert.set_visible(saved && dirty);
+        b.revert.set_visible(r["canRevert"] == true);
         b.save.set_label(text(r, "saveLabel"));
         b.save.set_visible(dirty);
         b.save.set_sensitive(r["canSave"] == true);

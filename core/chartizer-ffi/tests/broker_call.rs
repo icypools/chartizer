@@ -35,6 +35,8 @@ fn data_sources_page() {
     assert!(rows.iter().all(|r| r["enabled"] == false && r["switchable"] == false));
     let e = call(&json!({"fn": "brokerSetEnabled", "localDir": d, "broker": "tradier", "enabled": true}));
     assert!(e["problem"].as_str().unwrap().contains("isn't connected"), "{e}");
+    let row = e["sources"].as_array().unwrap().iter().find(|r| r["id"] == "tradier").unwrap();
+    assert_eq!((&row["message"], row["refused"] == true), (&e["problem"], true), "in its row, which opens");
     assert!(e["sources"].as_array().unwrap().iter().all(|r| r["enabled"] == false));
     // Connecting switches it on and saves that (Reset left every broker switched off in prefs.json).
     let c = call(&json!({"fn": "brokerDo", "act": "connect", "localDir": d, "broker": "tradier", "values": {"token": "dummy-token"}}));

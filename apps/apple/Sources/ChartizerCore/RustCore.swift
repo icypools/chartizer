@@ -6,9 +6,6 @@ import ChartizerFFI
 /// scalars cross as their bit pattern (16 hex digits), arrays as base64 of their bytes. A chart's bars and draw list
 /// cross as plain memory (ChartDrawList.swift).
 enum RustCore {
-    /// The device's zone, for the functions that read one.
-    static var deviceZone: String { TimeZone.current.identifier }
-
     /// Seconds a timer waits when the core didn't say (a call that failed): it must not spin. No setting.
     static let pause = 60.0
 
@@ -29,12 +26,32 @@ enum RustCore {
     static func answer(_ fn: String, _ args: [String: Any]) -> [String: Any] {
         var req = args
         req["fn"] = "swift." + fn
-        guard let data = try? JSONSerialization.data(withJSONObject: req),
-              let text = String(data: data, encoding: .utf8) else { return [:] }
-        guard let p = text.withCString({ cz_swift_call($0) }) else { return [:] }
+        return text(req).flatMap { t in object(t.withCString { cz_swift_call($0) }) } ?? [:]
+    }
+
+    /// A request to the core's AI-control commands (`cz_control`) without a chart: the whole reply.
+    static func control(_ req: [String: Any]) -> [String: Any]? {
+        text(req).flatMap { t in object(t.withCString { cz_control(nil, $0) }) }
+    }
+
+    /// JSON text of an object or a list.
+    static func text(_ v: Any) -> String? {
+        (try? JSONSerialization.data(withJSONObject: v)).map { String(decoding: $0, as: UTF8.self) }
+    }
+    static func object(_ text: String?) -> [String: Any]? {
+        text.flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) } as? [String: Any]
+    }
+    /// The core's reply text as an object; the text is freed.
+    private static func object(_ p: UnsafeMutablePointer<CChar>?) -> [String: Any]? {
+        guard let p else { return nil }
         defer { cz_free(p) }
-        let reply = Data(bytesNoCopy: p, count: strlen(p), deallocator: .none)
-        return (try? JSONSerialization.jsonObject(with: reply)) as? [String: Any] ?? [:]
+        return (try? JSONSerialization.jsonObject(with: Data(bytesNoCopy: p, count: strlen(p), deallocator: .none))) as? [String: Any]
+    }
+    /// The core's reply text; freed.
+    static func taken(_ p: UnsafeMutablePointer<CChar>?) -> String? {
+        guard let p else { return nil }
+        defer { cz_free(p) }
+        return String(cString: p)
     }
 
     static func num(_ v: Any?) -> Double? {

@@ -75,8 +75,8 @@ pub struct ChartTheme {
     pub profile_outline: String,
     pub poc: String,
     pub value_area: String,
-    /// The extended-hours price line and its tag on daily and longer charts (chart.rs): the built-in themes' (and the
-    /// Swift chart's mirrored theme). Read, never written: custom themes and every answer that holds a theme keep
+    /// The extended-hours price line and its tag on daily and longer charts (chart.rs): the built-in themes'.
+    /// Read, never written: custom themes and every answer that holds a theme keep
     /// the shape they had, and a custom theme gets `extended_color`'s fallback.
     #[serde(default, skip_serializing)]
     pub extended: String,

@@ -12,7 +12,6 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
         // The settings sync's pass over files the app reads and writes, and what its page offers (sync_call.rs).
         "syncPass" | "syncPassDone" | "syncWait" | "syncPlaces" | "syncFromFile" => Ok(crate::sync_call::call(v)),
         "stylePage" => Ok(chartizer_core::style_ui::page(&v["style"], &v["applied"], &v["prefs"], st(&v["tint"]))),
-        "styleEdit" => Ok(chartizer_core::style_ui::edit(st(&v["row"]), &v["value"])),
         "dateParse" => Ok(json!({"r": crate::date_parse(v)})),
         "words" => Ok(chartizer_core::words::all(st(&v["platform"]))),
         // A quote's text (format.rs `quote_text`): {q: [price, previousClose, ext?, extLabel?]}.
@@ -33,7 +32,7 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
         "screenLayout" => Ok(chartizer_core::screen::layout(v["width"].as_f64().unwrap_or(0.0), v["height"].as_f64().unwrap_or(0.0))),
         // What a live quote does to a chart's newest bar (live.rs, with the symbol's trading periods from pace.rs):
         // {"bar": one bar, "symbol", "interval", "eth", "quote": {"price","time"?,"ext"?,"extTime"?,"session"?},
-        // "volume"?, "now"?} → {"r": null} (nothing), {"move": bar} or {"add": bar}.
+        // "traded"? (the size traded so far) and "seen"? (that at the last call), "now"?} → {"r": null} (nothing), {"move": bar} or {"add": bar}.
         "liveStep" => (|| {
             let bars = crate::swift_call::dec_bars(&v["bar"])?;
             let last = bars.last().ok_or("liveStep: no bar")?;
@@ -42,7 +41,8 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
             let now = v["now"].as_f64().unwrap_or_else(chartizer_data::net::now);
             let rules = chartizer_data::pace::live_rules(sym, q.time, flag(&v["eth"]), now);
             let tz = tzs::exchange_zone(sym);
-            Ok(match chartizer_core::live::step(last, interval(&v["interval"])?, tz, &q, now, v["volume"].as_f64().unwrap_or(0.0), rules) {
+            let volume = v["traded"].as_f64().map_or(0.0, |t| chartizer_core::live::volume_since(v["seen"].as_f64(), t));
+            Ok(match chartizer_core::live::step(last, interval(&v["interval"])?, tz, &q, now, volume, rules) {
                 chartizer_core::live::Step::None => json!({ "r": null }),
                 chartizer_core::live::Step::Move(b) => json!({ "move": crate::swift_call::enc_bars(&[b]) }),
                 chartizer_core::live::Step::Add(b) => json!({ "add": crate::swift_call::enc_bars(&[b]) }),

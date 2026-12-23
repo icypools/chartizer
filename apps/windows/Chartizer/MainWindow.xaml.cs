@@ -205,7 +205,6 @@ public sealed partial class MainWindow : Window
 
     private void SaveWatchlist()
     {
-        Directory.CreateDirectory(ConfigDir);
         WriteUser(WatchlistPath, watchlistJson);
         NoteEdit();
         // The other windows show the same lists.
@@ -321,7 +320,7 @@ public sealed partial class MainWindow : Window
         var part = await Ci.Run(() => Native.Load(chartLock, h, symbol ?? "", interval ?? "", demo));
         // Another symbol or timeframe was picked for this chart meanwhile: that load finishes it.
         if (part.Stale) return;
-        ShowLoadError(h, part);
+        ShowFailed();
         var at = cells.IndexOf(h);
         RestoreZoom(at);
         // Linked charts follow the one that changed, which may no longer be the active one; a later pick in the window wins.
@@ -330,7 +329,7 @@ public sealed partial class MainWindow : Window
         if (h != chart)
         {
             Canvas.Invalidate();
-            if (!demo) _ = LoadRest(h, part.More);
+            _ = LoadRest(h, part.More);
             return;
         }
         if (token != loadToken) return;
@@ -348,9 +347,7 @@ public sealed partial class MainWindow : Window
         Canvas.Invalidate();
         // The chart's symbol is kept live whether or not the watchlist has it.
         RefreshQuotes();
-        // Demo data has no fetched events: generated ones for the new bars, as at start (the same as Linux).
-        if (demo) { lock (chartLock) CommandOn(chart, new { cmd = "demoEvents" }); Canvas.Invalidate(); }
-        else _ = LoadRest(chart, part.More);
+        _ = LoadRest(chart, part.More);
         RefreshDrawTools();
         RefreshCompares();
         SyncFeedButton();
@@ -368,23 +365,11 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    /// <summary>Why the active chart's bars didn't come, over the ones it still shows (a chart without any draws the message
-    /// itself); gone once they do.</summary>
-    private void ShowLoadError(IntPtr h, Native.Loaded part)
-    {
-        if (!part.Bars) return;
-        if (part.Error != null && cells.Contains(h)) failed[h] = part.Error;
-        else failed.Remove(h);
-        if (h == chart) ShowFailed();
-    }
-
-    /// <summary>Each chart's reason, until its bars come.</summary>
-    private readonly Dictionary<IntPtr, string> failed = new();
-
+    /// <summary>Why the active chart's bars didn't come, over the ones it still shows; gone once they do.</summary>
     private void ShowFailed()
     {
-        Error.Message = failed.GetValueOrDefault(chart) ?? "";
-        Error.IsOpen = Error.Message.Length > 0 && Cmd(new { cmd = "viewTimes" })?["start"] != null;
+        Error.Message = (string?)Cmd(new { cmd = "failedLoad" })?["text"] ?? "";
+        Error.IsOpen = Error.Message.Length > 0;
     }
 
     private void Canvas_Draw(CanvasControl sender, CanvasDrawEventArgs args)

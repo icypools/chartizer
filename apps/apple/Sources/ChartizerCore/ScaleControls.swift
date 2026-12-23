@@ -31,6 +31,3 @@ struct ScaleControls: View {
     }
 }
 
-private extension [String: Any] {
-    var key: String { text("key") }
-}

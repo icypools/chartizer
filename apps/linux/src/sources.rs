@@ -399,19 +399,12 @@ fn status_class(tone: &Value) -> &'static str {
     }
 }
 
-/// The broker list `l` with why the change to `id` didn't go through (`problem`) in its row, which opens to show it.
-fn said(mut l: Value, id: &str, open: &RefCell<Option<String>>) -> Value {
-    let problem = l["problem"].take();
-    if let Some(r) = l["sources"].as_array_mut().into_iter().flatten().find(|r| problem.is_string() && r["id"] == id) {
-        r["message"] = problem;
-        *open.borrow_mut() = Some(id.to_string());
-    }
-    l
-}
-
 /// One broker: on / off, "2. Schwab", its status, help, order arrows, and (expanded) its setup.
 fn broker_row(r: &Value, l: &Value, ui: &Rc<Ui>, open: &Rc<RefCell<Option<String>>>, refill: Option<Rc<dyn Fn(&Value)>>) -> adw::ExpanderRow {
     let id = r["id"].as_str().unwrap_or("").to_string();
+    if r["refused"] == true {
+        *open.borrow_mut() = Some(id.clone());
+    }
     let st = &r["status"];
     let row = adw::ExpanderRow::builder().use_markup(false)
         .title(r["name"].as_str().unwrap_or(""))
@@ -445,9 +438,9 @@ fn broker_row(r: &Value, l: &Value, ui: &Rc<Ui>, open: &Rc<RefCell<Option<String
     let tip = text(if switchable { "use" } else { "connectFirst" });
     let on = gtk::Switch::builder().active(r["enabled"] == true).sensitive(switchable).valign(gtk::Align::Center).tooltip_text(tip).build();
     {
-        let (id, reload, open) = (id.clone(), reload.clone(), open.clone());
+        let (id, reload) = (id.clone(), reload.clone());
         on.connect_state_set(move |_, v| {
-            reload(&said(run_quick(json!({"fn": "brokerSetEnabled", "broker": id, "enabled": v})), &id, &open));
+            reload(&run_quick(json!({"fn": "brokerSetEnabled", "broker": id, "enabled": v})));
             glib::Propagation::Proceed
         });
     }
@@ -463,8 +456,8 @@ fn broker_row(r: &Value, l: &Value, ui: &Rc<Ui>, open: &Rc<RefCell<Option<String
             break;
         }
         let b = gtk::Button::builder().icon_name(icon).valign(gtk::Align::Center).css_classes(["flat"]).tooltip_text(tip).sensitive(enabled).build();
-        let (id, reload, open) = (id.clone(), reload.clone(), open.clone());
-        b.connect_clicked(move |_| reload(&said(run_quick(json!({"fn": "brokerMove", "broker": id, "delta": delta})), &id, &open)));
+        let (id, reload) = (id.clone(), reload.clone());
+        b.connect_clicked(move |_| reload(&run_quick(json!({"fn": "brokerMove", "broker": id, "delta": delta}))));
         tools.append(&b);
     }
     tools.append(&help);

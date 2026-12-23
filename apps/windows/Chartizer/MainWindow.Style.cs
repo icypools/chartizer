@@ -7,7 +7,7 @@ using Microsoft.UI.Xaml.Controls.Primitives;
 namespace Chartizer;
 
 /// <summary>Chart style settings: the theme picker, then the core's rows (style_ui.rs) with WinUI's controls. The style
-/// is the core session's (setChartStyle), saved with the chart's settings; the extended-hours shading is prefs.json's.</summary>
+/// is the core session's (styleEdit), saved with the chart's settings; the extended-hours shading is prefs.json's.</summary>
 public sealed partial class MainWindow
 {
     private ContentDialog? styleDialog;
@@ -56,18 +56,13 @@ public sealed partial class MainWindow
         await RunPendingThemeEdit(OpenChartStyle);
     }
 
-    /// <summary>A row's change: the core (style_ui.rs `edit`) says what goes into the chart's style and what into
-    /// the prefs. Answers the new value as its row shows it ("55%").</summary>
+    /// <summary>A row's change, done and saved. Answers the new value as its row shows it ("55%").</summary>
     private string? EditStyle(string row, JsonNode? value)
     {
-        var e = JsonNode.Parse(Native.Call(new JsonObject { ["fn"] = "styleEdit", ["row"] = row, ["value"] = value }.ToJsonString()));
-        if ((bool?)e?["reset"] == true || e?["style"] is JsonObject)
-        {
-            Cmd(new { cmd = "setChartStyle", style = e["style"]?.DeepClone(), reset = (bool?)e["reset"] == true });
-            SaveChartSettings();
-            SyncTypeBox();
-            Canvas.Invalidate();
-        }
+        var e = Cmd(new { cmd = "styleEdit", row, value });
+        SaveChartSettings();
+        SyncTypeBox();
+        Canvas.Invalidate();
         if (e?["prefs"] is JsonObject p) SetPref((JsonObject)p.DeepClone());
         return (string?)e?["text"];
     }

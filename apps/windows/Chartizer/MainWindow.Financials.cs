@@ -178,10 +178,7 @@ public sealed partial class MainWindow
         canvas.PointerMoved += async (_, e) =>
         {
             var list = items();
-            var n = list?.Count ?? 0;
-            var x = e.GetCurrentPoint(canvas).Position.X;
-            var w = canvas.ActualWidth - axisWidth();
-            int? i = x >= 0 && x < w && n > 0 ? Math.Min(n - 1, (int)(x / (w / n))) : null;
+            var i = (int?)Call(new { fn = "finColumn", x = e.GetCurrentPoint(canvas).Position.X, w = canvas.ActualWidth, axis = axisWidth(), n = list?.Count ?? 0 })?["i"];
             if (i == hover) return;
             hover = i;
             ToolTipService.SetToolTip(canvas, i is int k ? string.Join("\n", list![k]!["tip"]!.AsArray().Select(l => (string)l![0]!)) : null);

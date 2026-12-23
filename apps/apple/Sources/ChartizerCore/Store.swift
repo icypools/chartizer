@@ -70,12 +70,12 @@ final class Store {
     var overnightOpacity = LocalPrefs.shared.double("chart.overnightOpacity") {
         didSet { LocalPrefs.shared.set(overnightOpacity, forKey: "chart.overnightOpacity") }
     }
-    /// The extended-hours price line on daily and longer charts (the core draws it from prefs.json).
     /// The earnings and dividend bubbles on every chart ("chart.events"): switched like an indicator (the indicator
     /// picker's "Earnings & Dividends", Settings → Chart).
     var showEvents = LocalPrefs.shared.bool("chart.events") {
         didSet { if oldValue != showEvents { LocalPrefs.shared.set(showEvents, forKey: "chart.events") } }
     }
+    /// The extended-hours price line on daily and longer charts (the core draws it from prefs.json).
     var extPriceLine = LocalPrefs.shared.bool("chart.extPriceLine") {
         didSet { if oldValue != extPriceLine { LocalPrefs.shared.set(extPriceLine, forKey: "chart.extPriceLine") } }
     }
@@ -128,7 +128,8 @@ final class Store {
     @ObservationIgnored private var barStore: [Bar] = []
     private var barsShape = 0
     let live = LiveBars()
-    var events: [ChartEvent] = []
+    /// The live chart's dividends and earnings (ChartPart.events).
+    var events = "[]"
     var barsSymbol: String?
     /// The timeframe of `bars` (the chart keeps showing the previous one while a new timeframe loads).
     var barsInterval: Interval?
@@ -145,7 +146,7 @@ final class Store {
     @ObservationIgnored var undoState = (canUndo: false, canRedo: false)
     @ObservationIgnored var restoringUndo = false
     var undoVersion = 0
-    var loadedForUndo: Bool { loaded && uiLoadedForUndo }
+    var loadedForUndo: Bool { loaded && uiLoaded }
     @ObservationIgnored private var timer: Task<Void, Never>?
     /// The refresh loop's current sleep (cancelled to wake it: `wakeRefresh`).
     @ObservationIgnored private var refreshSleep: Task<Void, Never>?
@@ -184,29 +185,18 @@ final class Store {
             Task { @MainActor [weak self] in try? await Task.sleep(for: .seconds(2)); self?.searchText = q; self?.showSearch = true }
         }
         // CHARTIZER_DO=a,b,c sets up states a tap would reach (Simulator checks without touch input):
-        // lists (sample Futures / Crypto / Macro lists), collapse:SECTION, type:<chart type>, log, pct, invert, noauto,
-        // zoom:<points a bar>, layout:<name>, strategy:<preset>, undo (a change so undo shows; runs after load), redo (a change
-        // undone, so redo shows), reset (Reset to defaults), magnet (magnet mode on), tool:<drawing tool prefix>,
+        // type:<chart type>, log, pct, invert, noauto, zoom:<points a bar>, strategy:<preset>, redo (a change undone, so
+        // redo shows), reset (Reset to defaults), magnet (magnet mode on), tool:<drawing tool prefix>,
         // cell:<k> (grid cell k live), tf:<interval> (the live chart's timeframe: its own in a grid), sync (sync on and
         // one pass, CHARTIZER_SYNC_DIR). Applied 3 s after launch, in order.
         if let actions = env["CHARTIZER_DO"]?.split(separator: ",").map(String.init) {
             Task { @MainActor [weak self] in
                 try? await Task.sleep(for: .seconds(3))
                 guard let self else { return }
-                // Select the list first so collapse acts on its sections.
-                @MainActor func pickList() { if let v = env["CHARTIZER_LIST"], let l = self.watchlists.first(where: { $0.name == v }) { self.selectedListID = l.id } }
                 for act in actions {
                     let parts = act.split(separator: ":", maxSplits: 1).map(String.init)
                     let arg = parts.count > 1 ? parts[1] : ""
                     switch parts[0] {
-                    case "lists":
-                        for (n, syms) in [("Futures", ["###ENERGY", "CL1!", "NG1!", "###METALS", "GC1!", "SI1!", "###EQUITY", "ES1!", "NQ1!"]),
-                                          ("Crypto", ["COINBASE:BTCUSD", "COINBASE:ETHUSD", "COINBASE:SOLUSD", "HYPERLIQUID:HYPEUSD.P"]),
-                                          ("Macro", ["US10Y", "US02Y", "DXY", "SPY/QQQ", "NAS100"])] where !self.watchlists.contains(where: { $0.name == n }) {
-                            self.watchlists.append(Watchlist(name: n, symbols: syms))
-                        }
-                        pickList()
-                    case "collapse": pickList(); if self.listPanel.rows.contains(where: { $0.section == arg && !$0.collapsed }) { self.toggleCollapsed(arg) }
                     case "type":
                         let types = self.chartAnswer(["cmd": "stylePage"]).list("rows").first { $0.text("id") == "type" }?.list("options") ?? []
                         if let t = types.first(where: { $0.text("value").lowercased().hasPrefix(arg.lowercased()) }) { self.runMenu("type:\(t.text("value"))") }
@@ -215,8 +205,6 @@ final class Store {
                     case "invert": self.inverted = true
                     case "noauto": self.autoScale = false
                     case "zoom": if let z = Double(arg), let c = self.activeCellID { self.zoomBars["\(c)|w"] = z }
-                    case "undo": self.autoScale.toggle(); try? await Task.sleep(for: .seconds(1.2)); self.autoScale.toggle()
-                    case "layout": self.runWindowMenu("saveAs", name: arg)
                     case "magnet": self.setMagnet(true)
                     case "tool": self.activeTool = DrawingTool.all.first { $0.name.lowercased().hasPrefix(arg.lowercased()) }
                     case "cell": if let k = Int(arg) { self.activate(window: self.liveWindow, cell: k) }
@@ -231,7 +219,6 @@ final class Store {
                     default: break
                     }
                 }
-                pickList()
             }
         }
         // CHARTIZER_SYMBOL_SEQ=A,B,C switches symbol every 5s (captures of symbol switching).
@@ -266,7 +253,7 @@ final class Store {
         scheduleUISave()
     }
 
-    // MARK: Chart UI state used by App/ChartView (missing from the v2 Store.swift)
+    // MARK: Chart UI state used by App/ChartView
     var searchText = ""
     var showSearch = false
     /// AI control (Control.swift): the "Changed by AI agent" toast and panel open requests (undo: AgentState.swift).
@@ -314,48 +301,30 @@ final class Store {
     var chartType: ChartType { ChartType(rawValue: chartStyle.text("type")) ?? .candles }
     /// A session for the chart's commands while no chart is on screen.
     @ObservationIgnored lazy var scratchChart = CoreChart(dark: false)
-    /// The chart theme showing now (Theme.swift): the light or the dark one, by `appearance`. Set through
-    /// `pickTheme`, `appearance`, `lightTheme` and `darkTheme`.
-    private(set) var chartTheme: String = Defaults.chartTheme {
-        didSet { ThemeState.shared.id = chartTheme }
-    }
     /// Bumped when prefs.json was read again (`showPrefs`): the Settings rows read their values from the core.
     var prefsVersion = 0
     /// Match system, always light or always dark; in prefs.json, as the two themes.
     var appearance: AppearanceMode = Defaults.appearance {
         willSet { if newValue != appearance { noteUserChange() } }
         didSet {
-            ThemeState.shared.followsSystem = appearance == .system
+            ThemeState.shared.appearance = appearance
             if appearance == .system { ThemeState.shared.systemDark = SystemAppearance.isDark }
-            updateTheme()
             if oldValue != appearance { LocalPrefs.shared.set(appearance.rawValue, forKey: "appearance") }
         }
     }
     /// The theme for light mode and the one for dark mode.
     var lightTheme: String = Defaults.lightTheme {
         willSet { if newValue != lightTheme { noteUserChange() } }
-        didSet { updateTheme(); if oldValue != lightTheme { LocalPrefs.shared.set(lightTheme, forKey: "lightTheme") } }
+        didSet { ThemeState.shared.light = lightTheme; if oldValue != lightTheme { LocalPrefs.shared.set(lightTheme, forKey: "lightTheme") } }
     }
     var darkTheme: String = Defaults.darkTheme {
         willSet { if newValue != darkTheme { noteUserChange() } }
-        didSet { updateTheme(); if oldValue != darkTheme { LocalPrefs.shared.set(darkTheme, forKey: "darkTheme") } }
-    }
-    /// Light or dark now: the system's under Match system.
-    var showsDark: Bool {
-        switch appearance {
-        case .system: ThemeState.shared.systemDark
-        case .light: false
-        case .dark: true
-        }
-    }
-    private func updateTheme() {
-        let id = showsDark ? darkTheme : lightTheme
-        if chartTheme != id { chartTheme = id }
+        didSet { ThemeState.shared.dark = darkTheme; if oldValue != darkTheme { LocalPrefs.shared.set(darkTheme, forKey: "darkTheme") } }
     }
     /// A custom theme was deleted (here, by sync or undo): its variants fall back to Paper's.
     func dropMissingCustomThemes() {
-        if ChartTheme.named(lightTheme) == nil { lightTheme = ChartTheme.paper.id }
-        if ChartTheme.named(darkTheme) == nil { darkTheme = ChartTheme.paperDark.id }
+        let p = ThemeState.shared.picks
+        if p.text("lightTheme") != lightTheme || p.text("darkTheme") != darkTheme { takeThemes(p) }
     }
     /// One of the core's edits of the custom themes; a theme it makes is picked at once: its id.
     @discardableResult func editTheme(_ fn: String, _ args: [String: Any]) throws -> String? {
@@ -373,7 +342,6 @@ final class Store {
     func systemAppearanceChanged(_ dark: Bool) {
         guard ThemeState.shared.systemDark != dark else { return }
         ThemeState.shared.systemDark = dark
-        updateTheme()
     }
     /// The theme picks an old settings.json has, once on this device (ui_state.rs `resolved_appearance`): what prefs.json
     /// has by then is another device's.
@@ -507,7 +475,7 @@ final class Store {
 
     /// Puts a symbol's bars on the chart, the live price merged into the newest, in one
     /// change so the chart draws them once.
-    private func show(_ b: [Bar], _ sym: String, _ iv: Interval, nextEarnings ne: Date?, events ev: [ChartEvent]?) {
+    private func show(_ b: [Bar], _ sym: String, _ iv: Interval, nextEarnings ne: Date?, events ev: String?) {
         let p = livePatched(b, sym, iv)
         // A refresh that brought nothing new changes nothing (no redraw).
         if p != barStore || sym != barsSymbol || iv != barsInterval { bars = p }
@@ -552,10 +520,9 @@ final class Store {
         for (s, up) in a.flash { cell(s).tick(up: up) }
         lastUpdate = Date()
         guard let s = barsSymbol, let traded = a.charts[s] else { return }
-        // Bars just loaded hold the volume until now.
-        let volume = tradedSeen.map { $0.symbol == s ? max(0, traded - $0.size) : 0 } ?? 0
+        let seen = tradedSeen?.symbol == s ? tradedSeen?.size : nil
         tradedSeen = (s, traded)
-        patchLastBar(volume: volume)
+        patchLastBar(traded: traded, seen: seen)
     }
 
     /// The shown list's rows outside collapsed sections: only these are quoted and streamed (a collapsed section
@@ -566,9 +533,9 @@ final class Store {
 
     /// Moves the newest bar with the latest quote, or starts the next one, so the chart ticks between full reloads
     /// (the core's rule, live.rs, through RustCore.liveStep).
-    private func patchLastBar(volume: Double) {
+    private func patchLastBar(traded: Double, seen: Double?) {
         guard let sym = barsSymbol, sym == selectedSymbol, let iv = barsInterval, !barStore.isEmpty else { return }
-        switch RustCore.liveStep(last: barStore.last, symbol: sym, interval: iv, quote: quotes[sym], eth: extendedHours, volume: volume) {
+        switch RustCore.liveStep(last: barStore.last, symbol: sym, interval: iv, quote: quotes[sym], eth: extendedHours, traded: traded, seen: seen) {
         case .none: break
         case .move(let n): setNewest(n)
         case .add(let n): bars.append(n)
@@ -646,10 +613,9 @@ final class Store {
         var volume: Bool?
     }
     @ObservationIgnored private var uiLoaded = false
-    var uiLoadedForUndo: Bool { uiLoaded }
     @ObservationIgnored private var uiSaveTask: Task<Void, Never>?
 
-    static var settingsURL: URL { LocalWatchlists.url.deletingLastPathComponent().appendingPathComponent("settings.json") }
+    static var settingsURL: URL { UserFile.url("settings.json") }
 
     private func loadUIState() {
         // Missing or unreadable file: keep the defaults.
@@ -670,7 +636,6 @@ final class Store {
             if !compareSymbols.isEmpty { Task { await loadCompares() } }
         }
         showThemePicks()
-        updateTheme()
         uiLoaded = true
     }
 
@@ -739,9 +704,8 @@ final class Store {
         // holds the Store's chart (control.rs reset_to_defaults), and what it changed comes back through `take`.
         let c = CoreChart(dark: false)
         c.mirrorState(chartState())
-        let req: [String: Any] = ["command": "reset_to_defaults", "args": [String: Any](),
-                                  "state": ["withSnapshot": true, "shellUndo": true, "prefsFile": LocalPrefs.shared.fileText()] as [String: Any]]
-        if let q = try? JSONSerialization.data(withJSONObject: req), let t = c.control(String(decoding: q, as: UTF8.self)), let r = (try? JSONSerialization.jsonObject(with: Data(t.utf8))) as? [String: Any],
+        let state: [String: Any] = ["withSnapshot": true, "shellUndo": true, "prefsFile": LocalPrefs.shared.fileText()]
+        if let r = c.control(["command": "reset_to_defaults", "args": [String: Any](), "state": state]),
            let b = r["before"] as? [String: Any], let a = r["snapshot"] as? [String: Any] {
             take(b, a, changes: r["changes"] as? [String: Any] ?? [:])
         }
@@ -762,24 +726,22 @@ final class Store {
                         chartStyle: chartStyle, zoom: zoomBars.isEmpty ? nil : zoomBars,
                         volume: volumeOn ? nil : false)
         guard let t = Self.settingsText(u) else { return }
-        try? FileManager.default.createDirectory(at: Self.settingsURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-        UserFile.write(Data(t.utf8), to: Self.settingsURL)
+        UserFile.save(t, "settings.json")
         LocalWatchlists.save(watchlists, selected: selectedListID)
     }
 
-    // MARK: Watchlist UI state (saved in UserDefaults)
+    // MARK: Watchlist UI state (saved in prefs.json)
 
     /// The portfolios charted as "PF:NAME": portfolios.json's text (Portfolio.swift).
-    var portfolios: String = PortfoliosFile.text {
+    var portfolios: String = UserFile.text("portfolios.json") {
         willSet { if newValue != portfolios { noteUserChange() } }
-        didSet { if oldValue != portfolios { PortfoliosFile.text = portfolios; portfoliosChanged(from: oldValue) } }
+        didSet { if oldValue != portfolios { UserFile.save(portfolios, "portfolios.json"); portfoliosChanged(from: oldValue) } }
     }
 
     /// Empty bars past the last candle (0–50).
     var rightMargin: Int = LocalPrefs.shared.int("chart.rightMargin") {
         willSet { if newValue != rightMargin { noteUserChange() } }
         didSet {
-            if rightMargin != min(max(rightMargin, 0), 50) { rightMargin = min(max(rightMargin, 0), 50) }
             if oldValue != rightMargin { LocalPrefs.shared.set(rightMargin, forKey: "chart.rightMargin") }
         }
     }
@@ -865,7 +827,11 @@ final class Store {
         colWidths[i] = max(36, w ?? Store.defaultColWidths[i])
     }
 
-    func moveSymbols(from: IndexSet, to: Int) { applyListEdit(["op": "moveRows", "from": Array(from), "to": to]) }
+    /// Rows dragged in the shown list, where a collapsed section's are left out: their places in the whole list.
+    func moveShownRows(from: IndexSet, to: Int) {
+        let p = listPanel
+        applyListEdit(["op": "moveRows", "from": from.map { p.rows[$0].index }, "to": to < p.rows.count ? p.rows[to].index : p.count])
+    }
 
     /// Reorders the list strip; the order is saved with the lists.
     func moveList(_ id: UUID, by delta: Int) { applyListEdit(["op": "moveList", "id": id.uuidString, "by": delta]) }
@@ -943,8 +909,6 @@ enum Keychain {
     }
 }
 
-/// Ticker search for the type-anywhere box: built-in instruments and the user's watchlists first, then
-/// continuous futures (CL1!), then Yahoo search (stocks, ETFs, futures, indices, FX, crypto).
 /// One symbol's live quote, observed individually by the views that show it.
 @MainActor @Observable
 final class QuoteCell {
@@ -962,19 +926,17 @@ struct TickFlash: Equatable {
     var seq = 0
     var up = true
     static var enabled: Bool { LocalPrefs.shared.bool("flashTicks") }
-    @MainActor var color: Color { up ? Self.style.up : Self.style.down }
 
-    /// The flash's look, the core's (stream.rs `flash`), told with the prices.
+    /// The flash's look, the core's (stream.rs `flash`), told with the prices (nil until the first of them).
     struct Style {
-        var up = Color.up, down = Color.down, strength = 0.35, half = 0.45, step = Duration.milliseconds(180)
-        init() {}
+        let up: Color, down: Color, strength: Double, half: Double, step: Duration
         init?(_ d: [String: Any]) {
             guard let u = d["up"] as? String, let n = d["down"] as? String, let s = RustCore.num(d["strength"]), let h = RustCore.num(d["half"]),
                   let ms = d["stepMs"] as? Int else { return nil }
             up = Color(hex: u); down = Color(hex: n); strength = s; half = h; step = .milliseconds(ms)
         }
     }
-    @MainActor static var style = Style()
+    @MainActor static var style: Style?
 }
 
 /// Background flash on a price tick: full, half, gone over ~0.36s. Three discrete steps instead of a per-frame
@@ -984,25 +946,53 @@ struct FlashBackground: ViewModifier {
     /// A capsule (inside the toolbar's glass capsule), else a rounded rectangle like the selection highlight.
     var pill = false
     @StateVar private var level = 0.0
-    private var strength: Double { TickFlash.style.strength }
     func body(content: Content) -> some View {
+        let color = TickFlash.style.map { (flash.up ? $0.up : $0.down).opacity($0.strength * level) } ?? .clear
         content
             .background {
                 if pill {
-                    Capsule().fill(flash.color.opacity(strength * level)).padding(.horizontal, -7).padding(.vertical, -3)
+                    Capsule().fill(color).padding(.horizontal, -7).padding(.vertical, -3)
                 } else {
-                    RoundedRectangle(cornerRadius: 6, style: .continuous).fill(flash.color.opacity(strength * level))
+                    RoundedRectangle(cornerRadius: 6, style: .continuous).fill(color)
                         .padding(.horizontal, -4).padding(.vertical, -2)
                 }
             }
             .task(id: flash.seq) {
-                guard flash.seq > 0 else { return }
+                guard flash.seq > 0, let style = TickFlash.style else { return }
                 level = 1
-                try? await Task.sleep(for: TickFlash.style.step); if Task.isCancelled { return }
-                level = TickFlash.style.half
-                try? await Task.sleep(for: TickFlash.style.step); if Task.isCancelled { return }
+                try? await Task.sleep(for: style.step); if Task.isCancelled { return }
+                level = style.half
+                try? await Task.sleep(for: style.step); if Task.isCancelled { return }
                 level = 0
             }
+    }
+}
+
+/// A list row's price, with the extended hours' under it ("post 814.25") or why there is no price.
+struct RowPrice: View {
+    let cell: QuoteCell, small: Font
+    var gap: CGFloat = 0
+    var body: some View {
+        VStack(alignment: .trailing, spacing: gap) {
+            let t = cell.text
+            Text(t?.price ?? "—").tickFlash(cell.flash)
+            if let under = t == nil ? cell.missing : t?.ext { Text(under).foregroundStyle(.secondary).font(small).fixedSize() }
+        }
+        .monospacedDigit().lineLimit(1)
+    }
+}
+
+/// Its day's change, with the extended hours' move against the day's close under it.
+struct RowChange: View {
+    let cell: QuoteCell, small: Font
+    var gap: CGFloat = 0
+    var body: some View {
+        VStack(alignment: .trailing, spacing: gap) {
+            let t = cell.text
+            Text(t?.change ?? "").foregroundStyle(Color.move(t?.dir ?? 0))
+            if let t, let x = t.extChange { Text(x).font(small).foregroundStyle(Color.move(t.extDir)) }
+        }
+        .monospacedDigit().lineLimit(1)
     }
 }
 

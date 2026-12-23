@@ -67,10 +67,10 @@ fn content(cs: Rc<Vec<CurveContract>>) -> gtk::ScrolledWindow {
         let b = gtk::Box::new(gtk::Orientation::Vertical, 2);
         b.append(&gtk::Label::builder().label(item[0].as_str().unwrap_or("")).xalign(0.0).css_classes(["caption", "dim-label"]).build());
         let v = gtk::Label::builder().xalign(0.0).css_classes(["title-4", "numeric"]).build();
-        let text = glib::markup_escape_text(item[1].as_str().unwrap_or(""));
+        let text = item[1].as_str().unwrap_or("");
         match item[2].as_str() {
-            Some(c) => v.set_markup(&format!("<span foreground='{c}'>{text}</span>")),
-            None => v.set_text(&text),
+            Some(c) => v.set_markup(&format!("<span foreground='{c}'>{}</span>", glib::markup_escape_text(text))),
+            None => v.set_text(text),
         }
         if let Some(h) = item[3].as_str().filter(|h| !h.is_empty()) {
             b.set_tooltip_text(Some(h));
@@ -110,16 +110,8 @@ fn content(cs: Rc<Vec<CurveContract>>) -> gtk::ScrolledWindow {
             let i = curve_view::index_at(cs.len(), area2.width() as f64, x);
             if i != hover.get() {
                 hover.set(i);
-                let tip = i.map(|i| {
-                    let v = curve_view::tip(&cs[i], &curve_view::parse_overlays(&overlays.borrow()), t);
-                    let mut s = v["title"].as_str().unwrap_or("").to_string();
-                    for l in v["lines"].as_array().into_iter().flatten() {
-                        s += "\n";
-                        s += l[0].as_str().unwrap_or("");
-                    }
-                    s
-                });
-                area2.set_tooltip_text(tip.as_deref());
+                let tip = i.map(|i| curve_view::tip(&cs[i], &curve_view::parse_overlays(&overlays.borrow()), t));
+                area2.set_tooltip_text(tip.as_ref().and_then(|t| t["text"].as_str()));
                 area2.queue_draw();
             }
         });

@@ -9,14 +9,6 @@ struct Bar: Sendable, Equatable {
     let volume: Double
 }
 
-struct ChartEvent: Sendable, Equatable {
-    enum Kind: Sendable, Equatable { case dividend, earnings }
-    let time: Date
-    let kind: Kind
-    let value: Double?      // dividend amount or reported EPS
-    let estimate: Double?   // EPS estimate (earnings only)
-}
-
 struct Quote: Sendable, Equatable {
     let price: Double
     let previousClose: Double
@@ -31,9 +23,6 @@ struct Quote: Sendable, Equatable {
 }
 
 extension SymbolMap {
-    /// Whether a symbol panel ("financials", "options", "curve", "portfolio") applies to `raw`.
-    static func has(_ panel: String, _ raw: String?) -> Bool { raw.flatMap { RustCore.call("panelsFor", ["symbol": $0])?[panel] as? Bool } ?? false }
-
     /// The panels of a chart on `raw` in order (menus.rs `panels`).
     static func panels(_ raw: String?) -> [[String: Any]] { (RustCore.call("panelsFor", ["symbol": raw ?? ""]) ?? [:]).list("items") }
 }
@@ -119,6 +108,7 @@ enum SymbolMap {
 }
 
 extension [String: Any] {
-    /// A panel item's id, for ForEach.
-    var panelID: String { text("id") }
+    /// The keys the core's rows go by, for ForEach.
+    var id: String { text("id") }
+    var key: String { text("key") }
 }

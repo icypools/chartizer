@@ -21,7 +21,6 @@ public sealed partial class MainWindow
     private void SavePortfolios(string text)
     {
         var r = Call(new JsonObject { ["fn"] = "portfoliosChanged", ["old"] = ReadPortfolios(), ["new"] = text, ["layouts"] = layoutsFile });
-        Directory.CreateDirectory(ConfigDir);
         WriteUser(PortfoliosPath, text);
         if ((string?)r?["layouts"] is string layouts)
         {
@@ -138,7 +137,7 @@ public sealed partial class MainWindow
             if (!JsonNode.DeepEquals(old["from"], r["from"])) RenderFrom();
             busy.IsActive = On(r, "running");
             dupBtn.IsEnabled = delBtn.IsEnabled = On(r, "saved");
-            revertBtn.Visibility = On(r, "saved") && On(r, "dirty") ? Visibility.Visible : Visibility.Collapsed;
+            revertBtn.Visibility = On(r, "canRevert") ? Visibility.Visible : Visibility.Collapsed;
             dlg.SecondaryButtonText = On(r, "dirty") ? Text(r, "saveLabel") : "";
             dlg.IsSecondaryButtonEnabled = On(r, "canSave");
             dlg.IsPrimaryButtonEnabled = On(r, "canChart");

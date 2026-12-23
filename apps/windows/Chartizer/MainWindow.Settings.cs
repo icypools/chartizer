@@ -36,7 +36,6 @@ public sealed partial class MainWindow
     private void SaveChartSettings()
     {
         // Another window's charts are kept with its grid (chart.json is the first window's chart).
-        Directory.CreateDirectory(ConfigDir);
         if (!IsMainWindow)
         {
             // The zooms are every window's.
@@ -129,7 +128,6 @@ public sealed partial class MainWindow
     /// the UI thread, when the active chart misses some (after adding such a study or changing its options), then redraws.</summary>
     private void LoadExtras()
     {
-        if ((bool?)Cmd(new { cmd = "needsExtras" })?["needs"] != true) return;
         var h = chart;
         _ = Ci.Run(() => Native.Load(chartLock, h, "", "", demo, "extras"))
             .ContinueWith(_ => DispatcherQueue.TryEnqueue(() => { Canvas.Invalidate(); extrasLoaded?.Invoke(); }));

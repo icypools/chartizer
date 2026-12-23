@@ -36,8 +36,8 @@ pub fn chart_then(state: &Shared, ui: &Rc<Ui>, i: usize, only: &'static str, don
             let Ok(got) = crate::ci::blocking(move || core::fetch(&ask)).await else { return };
             let Some(took) = on(&state, i, |s| {
                 let r = core::take(s, &got);
-                // Debug hook: CHARTIZER_EVENTS, and demo data, show generated events.
-                if (demo || env("CHARTIZER_EVENTS").is_some()) && r["stale"] != true {
+                // Debug hook: CHARTIZER_EVENTS shows generated events.
+                if env("CHARTIZER_EVENTS").is_some() && r["stale"] != true {
                     s.command(&json!({"cmd": "demoEvents"}));
                 }
                 r
@@ -55,9 +55,7 @@ pub fn chart_then(state: &Shared, ui: &Rc<Ui>, i: usize, only: &'static str, don
                 if first {
                     shown(&state, &ui, took["error"].is_string());
                 }
-                if let Some(e) = took.get("error") {
-                    failed(&state, &ui, e.as_str());
-                }
+                show_failed(&state, &ui);
                 crate::legend::speak(&state, &ui);
                 crate::compare::refresh(&state, &ui);
             }
@@ -100,15 +98,10 @@ fn shown(state: &Shared, ui: &Rc<Ui>, failed: bool) {
     crate::debug_loaded(state, ui);
 }
 
-/// The active chart's failed load, if any, told; another chart's no longer.
+/// Why the active chart's load failed, over the bars still drawn, until a later one works.
 pub fn show_failed(state: &Shared, ui: &Ui) {
-    let e = state.borrow().s.load_error.clone();
-    failed(state, ui, e.as_deref());
-}
-
-/// Why a load failed, over the bars still drawn, until a later one works (a chart without bars says it itself).
-fn failed(state: &Shared, ui: &Ui, error: Option<&str>) {
-    let error = error.filter(|_| !state.borrow().s.chart.bars.is_empty());
+    let st = state.borrow();
+    let error = st.s.failed_load();
     let mut up = ui.failed.borrow_mut();
     if up.as_ref().and_then(|t| t.title()).as_deref() == error {
         return;

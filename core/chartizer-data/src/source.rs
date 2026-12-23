@@ -20,6 +20,21 @@ use chartizer_core::crypto::Directory;
 use chartizer_core::symbols;
 use serde_json::Value;
 
+/// `label`, worked out at most once a second per symbol, for what asks with every paint (a grid's other charts).
+pub fn label_recent(symbol: &str) -> Option<String> {
+    use std::{collections::HashMap, sync::Mutex, time::{Duration, Instant}};
+    static READ: Mutex<Option<HashMap<String, (Option<String>, Instant)>>> = Mutex::new(None);
+    let mut read = READ.lock().unwrap_or_else(|e| e.into_inner());
+    let read = read.get_or_insert_with(HashMap::new);
+    if let Some((l, _)) = read.get(symbol).filter(|(_, at)| at.elapsed() < Duration::from_secs(1)) {
+        return l.clone();
+    }
+    read.retain(|_, (_, at)| at.elapsed() < Duration::from_secs(60));
+    let l = label(symbol);
+    read.insert(symbol.to_string(), (l.clone(), Instant::now()));
+    l
+}
+
 /// The chart's source label for `symbol` (see the module's rule).
 pub fn label(symbol: &str) -> Option<String> {
     let s = symbol.trim();

@@ -159,7 +159,7 @@ impl Session {
     /// series ("ma", "st:<id>", "volume": what `prefs.hidden` and the visual order call it), `hidden` whether it is
     /// hidden from the chart (the row stays, greyed), `color` a value's "#RRGGBB" in the chart's theme (absent: the
     /// text color), `dim` an average hidden on its own. `buttons` are menus::legend_buttons' (their ids are the legend
-    /// menu's, so the same code runs both), `selected` whether it is the selected
+    /// menu's, so the same code runs both), `tip` what its numbers are and why there are none (null: nothing to say), `selected` whether it is the selected
     /// line, `y` a pane's top in the chart, `fold` the folded rows' words.
     ///
     /// With them the axis corner's texts (TimeZoneCornerButton): `zone` the chart zone's short name ("ET", "UTC+9"),
@@ -259,12 +259,20 @@ impl Session {
             let key = row["key"].as_str().unwrap_or("").to_string();
             let picked = self.chart.selected_series.as_deref();
             row["selected"] = json!(picked == Some(key.as_str()) || (key == "ma" && picked.is_some_and(|p| p.starts_with("ma:"))));
+            row["tip"] = json!(row_tip(row));
             row["buttons"] = crate::menus::legend_buttons(&json!({"key": key, "hidden": row["hidden"], "editable": editable, "pane": self.pane_moves(&key)}));
         }
         let mut out = json!({"head": self.legend_head(Some(i), false), "fold": fold_words(rows.len()), "rows": rows, "compares": compares, "panes": panes, "events": events});
         self.put_zone(&mut out);
         out
     }
+}
+
+/// What each of a row's numbers is, in their order (a period's high and low), and why there are none.
+fn row_tip(row: &Value) -> Option<String> {
+    let names: Vec<&str> = row["values"].as_array().into_iter().flatten().filter_map(|x| x["name"].as_str()).filter(|n| !n.is_empty()).collect();
+    let lines: Vec<String> = [Some(names.join(" · ")), row["noteDetail"].as_str().map(String::from)].into_iter().flatten().filter(|t| !t.is_empty()).collect();
+    (!lines.is_empty()).then(|| lines.join("\n"))
 }
 
 impl Session {

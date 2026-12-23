@@ -16,7 +16,6 @@ public sealed partial class OpsChart : Grid
     private string ops = "[]";
 
     /// <summary>After each paint.</summary>
-    public event Action? Painted;
 
     public OpsChart(double height)
     {
@@ -55,6 +54,5 @@ public sealed partial class OpsChart : Grid
             // The graphics device was lost: the next paint starts on a new one.
             source = null;
         }
-        Painted?.Invoke();
     }
 }

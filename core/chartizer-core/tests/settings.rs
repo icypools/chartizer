@@ -96,6 +96,11 @@ fn chart_style_commands_and_saved_with_settings() {
     assert_eq!(t.chart_style_json()["style"], r["style"]);
     let b = s.command(&json!({"cmd":"chartType"}));
     assert_eq!((b["type"].as_str(), b["tip"].as_str()), (Some("Area"), Some("Chart Type: Area")));
+    // A row of the style page: the style's own, or a preference to save.
+    let r = s.command(&json!({"cmd":"styleEdit","row":"thickness","value":55.0}));
+    assert_eq!((&r["text"], &r["prefs"], s.chart.style.thickness), (&json!("55%"), &json!(null), 0.55));
+    let r = s.command(&json!({"cmd":"styleEdit","row":"chart.extHoursOpacity","value":12.4}));
+    assert_eq!((&r["prefs"], s.prefs.ext_hours_opacity), (&json!({"chart.extHoursOpacity": 12.0}), 12.0));
     let back = s.command(&json!({"cmd":"setChartStyle","reset":true}));
     assert_eq!(back["style"]["thickness"], 0.7);
     assert_eq!(back["style"]["type"], "Candles");

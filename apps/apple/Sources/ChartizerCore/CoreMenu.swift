@@ -42,10 +42,14 @@ struct CoreMenuItems: View {
     /// The core's icon names as SF Symbols. The Mac's menus show only the flag and chart type ones (its menus are
     /// text, as in Finder's); the iPhone's show them all.
     static func symbol(_ name: String) -> String? {
-        if name.hasPrefix("chartType:") { return ChartType(rawValue: String(name.dropFirst(10)))?.icon }
         #if os(macOS)
-        guard name.hasPrefix("flag") else { return nil }
+        guard name.hasPrefix("flag") || name.hasPrefix("chartType:") else { return nil }
         #endif
+        return icon(name)
+    }
+
+    static func icon(_ name: String) -> String? {
+        if name.hasPrefix("chartType:") { return ChartType(rawValue: String(name.dropFirst(10)))?.icon }
         return ["chart": "chart.xyaxis.line", "compare": "plus.forwardslash.minus", "flag": "flag", "flag.slash": "flag.slash",
                 "portfolio": "briefcase", "calendar": "calendar", "section": "arrow.right.square",
                 "addSection": "rectangle.split.1x2", "removeSection": "rectangle.badge.minus", "rename": "pencil",
@@ -53,7 +57,7 @@ struct CoreMenuItems: View {
                 "trash": "trash", "reload": "arrow.clockwise", "layers": "square.3.layers.3d", "save": "square.and.arrow.down", "saveAs": "plus.square.on.square",
                 "revert": "arrow.uturn.backward", "indicators": "function", "charts": "square.grid.2x2", "layouts": "rectangle.3.group",
                 "screener": "line.3.horizontal.decrease.circle",
-                "options": "list.bullet.rectangle", "curve": "chart.line.uptrend.xyaxis", "financials": "doc.text.magnifyingglass"][name]
+                "options": "list.bullet.rectangle", "curve": "chart.line.uptrend.xyaxis", "financials": "chart.bar.doc.horizontal"][name]
     }
 
     /// The same items as the chart's AppKit-backed menu entries (StableMenu.swift), which stay put while the chart redraws.

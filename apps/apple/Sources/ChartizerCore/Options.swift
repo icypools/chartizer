@@ -5,19 +5,9 @@ import Observation
 // sends what the person did and draws the answer; saving prefs.json and strategies.json and fetching off the main
 // thread are what is left here.
 
-/// strategies.json, the saved strategies: the core reads and writes its text.
-enum StrategiesFile {
-    static var url: URL { LocalWatchlists.url.deletingLastPathComponent().appendingPathComponent("strategies.json") }
-    static var text: String { UserFile.read(url).map { String(decoding: $0, as: UTF8.self) } ?? "" }
-    static func save(_ text: String) {
-        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        UserFile.write(Data(text.utf8), to: url)
-    }
-}
-
 /// The window's words and its Strategies menu, which never change.
 enum OptionWords {
-    private static let table = RustCore.call("optionsWords", ["phone": Platform.phoneIdiom]) ?? [:]
+    private static let table = RustCore.call("optionsWords", ["phone": Platform.isPhone]) ?? [:]
     static func w(_ k: String) -> String { (table["words"] as? [String: Any])?[k] as? String ?? k }
     static let presets = FinPage(table).list("presets")
 }
@@ -64,10 +54,10 @@ final class OptionsDesk {
         // (Opening and closing save the window's own state: no edits.)
         if r["was"] != nil || !["", "open", "close"].contains(op) && (r["prefs"] is [String: Any] || r["strategies"] is String) { store?.noteUserChange(strategy: r["was"]) }
         if let p = r["prefs"] as? [String: Any] {
-            for (k, v) in p { LocalPrefs.shared.set(v is NSNull ? nil : v, forKey: k) }
+            LocalPrefs.shared.take(p)
             strategyWidth = LocalPrefs.shared.double("options.strategyWidth")
         }
-        if let t = r["strategies"] as? String { StrategiesFile.save(t) }
+        if let t = r["strategies"] as? String { UserFile.save(t, "strategies.json") }
         if let c = r["chain"] as? [String: Any] { chain = FinPage(c) } else if !(r["table"] is String) { chain = nil }
         let p = r["payoff"] as? [String: Any]
         if !same(p, payoff?.v) { payoff = p.map(FinPage.init) }
@@ -80,7 +70,7 @@ final class OptionsDesk {
 
     private func same(_ a: [String: Any]?, _ b: [String: Any]?) -> Bool { (a as NSDictionary?) == (b as NSDictionary?) }
 
-    private var files: [String: Any] { ["prefs": LocalPrefs.shared.fileText(), "strategies": StrategiesFile.text] }
+    private var files: [String: Any] { ["prefs": LocalPrefs.shared.fileText(), "strategies": UserFile.text("strategies.json")] }
 
     private func load() {
         guard loader == nil else { return }

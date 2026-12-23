@@ -3,11 +3,10 @@ import SwiftUI
 // Chart types (candles, bars, Heikin-Ashi, line, area, baseline…) and their colors: the core's (theme.rs, style_ui.rs).
 // One style is saved in settings.json and in each layout; Defaults.chartStyle is the shipped look.
 
-enum ChartType: String, Codable, CaseIterable, Identifiable {
+enum ChartType: String, CaseIterable {
     case bars = "Bars", candles = "Candles", hollow = "Hollow candles", heikinAshi = "Heikin-Ashi"
     case volumeCandles = "Volume candles", line = "Line", lineMarkers = "Line with markers", step = "Step line"
     case area = "Area", hlcArea = "HLC area", baseline = "Baseline", columns = "Columns", highLow = "High-low"
-    var id: String { rawValue }
 
     var icon: String {
         switch self {
@@ -54,17 +53,8 @@ struct ChartTypeMenu: View {
 struct ChartStyleSettings: View {
     @Environment(Store.self) private var store
 
-    /// A row's change: the core says what to save, in the chart's style or in the preferences.
-    private func edit(_ row: String, _ value: Any) {
-        guard let e = RustCore.call("styleEdit", ["row": row, "value": value]) else { return }
-        if e["reset"] as? Bool == true || e["style"] is [String: Any] {
-            store.edit(["cmd": "setChartStyle", "style": e["style"] ?? NSNull(), "reset": e["reset"] as? Bool == true])
-        }
-        let p = e["prefs"] as? [String: Any] ?? [:]
-        if let c = p["chart.extHoursColor"] as? String { store.extHoursColor = c }
-        if let o = p["chart.extHoursOpacity"] as? Double { store.extHoursOpacity = o }
-        if let o = p["chart.overnightOpacity"] as? Double { store.overnightOpacity = o }
-    }
+    /// A row's change, done and saved.
+    private func edit(_ row: String, _ value: Any) { store.edit(["cmd": "styleEdit", "row": row, "value": value]) }
 
     var body: some View {
         #if os(macOS)
@@ -84,7 +74,7 @@ struct ChartStyleSettings: View {
         let inGrid = ["columns", "part", "colors", "toggle", "line"]
         return VStack(alignment: .leading, spacing: 10) {
             Text(W("theme")).font(.headline)
-            ThemePicker(columns: 3)
+            ThemePicker()
             Divider()
             ForEach(Array(rows.prefix { !inGrid.contains($0["kind"] as? String ?? "") }.enumerated()), id: \.offset) { _, r in plainRow(r) }
             Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 8) {

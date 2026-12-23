@@ -145,7 +145,10 @@ private fun FinChart(name: String, ops: String, c: JSONObject, items: JSONArray?
         val plot = (maxWidth.value - c.optInt("axisWidth")).coerceAtLeast(10f)
         val slot = plot / maxOf(n, 1)
         Canvas(Modifier.fillMaxSize().pointerInput(name, n, plot) {
-            detectReading { x -> reading = if (x / density < plot && n > 0) name to (x / density / slot).toInt().coerceIn(0, n - 1) else null }
+            detectReading { x ->
+                val at = callJson(JSONObject().put("fn", "finColumn").put("x", (x / density).toDouble()).put("w", (plot + c.optInt("axisWidth")).toDouble()).put("axis", c.optInt("axisWidth")).put("n", n))
+                reading = at?.takeUnless { it.isNull("i") }?.let { name to it.getInt("i") }
+            }
         }) { drawIntoCanvas { ChartPainter.paint(it.nativeCanvas, ops, density) } }
         val i = reading(name) ?: return@BoxWithConstraints
         val tip = items?.optJSONObject(i)?.optJSONArray("tip") ?: return@BoxWithConstraints

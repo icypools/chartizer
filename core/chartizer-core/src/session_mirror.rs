@@ -34,9 +34,9 @@ impl Session {
     }
 
     /// What the Swift chart shows, in the Mac's shapes (the keys present): `symbol`, `interval`, `prefs` (prefs.json),
-    /// `look` (settings.json's `appearance`, `lightTheme` and `darkTheme`) with `systemDark`,
-    /// `settings` (settings.json's studies, movingAverages, drawings, compareSymbols, scale switches), `theme` (the
-    /// ChartTheme drawn with), `style` (ChartStyle), `hidden` and `layers` (the Store's), `events` ([[kind, unix time, value, estimate]]), `nextEarnings`,
+    /// `systemDark` (with the prefs' picks: the theme to draw with),
+    /// `settings` (settings.json's studies, movingAverages, drawings, compareSymbols, scale switches),
+    /// `style` (ChartStyle), `hidden` and `layers` (the Store's), `events` ([[kind, unix time, value, estimate]]), `nextEarnings`,
     /// `clock12`, `activeTool` (placing a drawing), `locked`, `magnetActive` (the setting or ⌘ held), `accent` ([r, g, b, a]) and
     /// `loadError` (why its bars could not be loaded, or null) and
     /// `quote` (the chart symbol's live quote, `{price, time, ext, extTime, session}` or null).
@@ -66,27 +66,24 @@ impl Session {
             self.system_dark = b;
         }
         if v["prefs"].is_object() {
+            // The whole of prefs.json: a key it doesn't have is at its default again.
+            let old = std::mem::take(&mut self.prefs);
+            (self.prefs.hidden, self.prefs.layers) = (old.hidden, old.layers);
             self.prefs.apply(&v["prefs"]);
             // A chart at the latest bar follows a new right margin.
             if self.prefs.right_margin != was.1 && self.chart.right_offset == -(was.1 as f64) {
                 self.chart.right_offset = -(self.prefs.right_margin as f64);
             }
         }
-        // The Mac keeps these beside prefs.json (UserDefaults "chart.hidden", Store.layerOrder).
+        // The Mac keeps these beside prefs.json ("chart.hidden", Store.layerOrder).
         if let Some(a) = v["hidden"].as_array() {
             self.prefs.hidden = a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect();
         }
         if let Some(a) = v["layers"].as_array() {
             self.prefs.layers = a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect();
         }
-        if let Ok(mut t) = serde_json::from_value::<crate::theme::ChartTheme>(v["theme"].clone()) {
-            // The Swift theme doesn't carry the extended-hours line's color: a built-in's comes from here.
-            if t.extended.is_empty() {
-                if let Some(b) = crate::theme::builtin().iter().find(|b| b.id == t.id) {
-                    t.extended = b.extended.clone();
-                }
-            }
-            self.chart.theme = t;
+        if v["prefs"].is_object() || v["systemDark"].is_boolean() {
+            self.apply_theme();
         }
         if v["style"].is_object() {
             self.chart.style = crate::theme::ChartStyle::from_value(&v["style"]);

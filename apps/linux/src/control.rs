@@ -375,7 +375,6 @@ fn apply(state: &Shared, ui: &Rc<Ui>, ch: &Value) {
     }
     if let Some(text) = ch["layouts"].as_str() {
         let f = LayoutFile::parse(text);
-        let _ = std::fs::create_dir_all(config_dir());
         crate::user_write(config_dir().join("layouts.json"), f.text());
         state.borrow_mut().grid.layouts = f;
         crate::windows::layouts_changed(state);
@@ -384,12 +383,10 @@ fn apply(state: &Shared, ui: &Rc<Ui>, ch: &Value) {
         crate::portfolios::save(state, ui, text);
     }
     if let Some(text) = ch["strategies"].as_str() {
-        let _ = std::fs::create_dir_all(config_dir());
         crate::user_write(config_dir().join("strategies.json"), text);
     }
     if let Some(text) = ch["themes"].as_str() {
         // The core holds the custom themes already; themes.json keeps them.
-        let _ = std::fs::create_dir_all(config_dir());
         crate::user_write(config_dir().join("themes.json"), text);
     }
     if ch["prefsFile"].is_string() {

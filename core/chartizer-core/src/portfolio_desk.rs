@@ -357,7 +357,7 @@ impl PortfolioDesk {
         }
     }
 
-    /// The window: `{"title","badge","saved","dirty","canSave","saveLabel","canChart","problem","running","deleteTitle",
+    /// The window: `{"title","badge","saved","dirty","canSave","canRevert","saveLabel","canChart","problem","running","deleteTitle",
     /// "deleteText","note","draftName"(a new one, not in the list yet)|null,"from":{"lists":[{"id","label"}],"baskets":
     /// [{"id","label"}]},"portfolios":[{"id","name","symbol","summary","gainText"|null,"up","selected","chartHelp",
     /// "editHelp"}],"form","editor":{…}}`; the editor is `portfolios::view`'s holdings, "now", problems and rules with
@@ -406,6 +406,7 @@ impl PortfolioDesk {
             "saved": saved,
             "dirty": dirty,
             "canSave": dirty && chartable,
+            "canRevert": saved && dirty,
             "saveLabel": if saved { w("saveChanges") } else { w("save") },
             "canChart": chartable,
             // Why the last step did nothing (a basket that has no symbols, a name that is taken).
@@ -477,6 +478,7 @@ mod tests {
         assert_eq!(d.view(&Nothing)["badge"], "Edited");
         d.act(&json!({"op": "revert"}));
         assert_eq!(d.view(&Nothing)["dirty"], false);
+        assert_eq!(d.view(&Nothing)["canRevert"], false);
         assert_eq!(d.act(&json!({"op": "delete"}))["file"].as_str().map(|t| PortfoliosFile::parse(t).portfolios.len()), Some(0));
         assert_eq!(d.view(&Nothing)["saved"], false);
     }

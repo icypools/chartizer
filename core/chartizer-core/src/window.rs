@@ -273,7 +273,7 @@ impl Window {
                    "clear": (!own.is_empty()).then(|| format!("Use It on All Charts ({} {} Their Own)", own.len(), if own.len() == 1 { "Has" } else { "Have" }))})
         });
         json!({"title": w("chartsInWindow"), "presets": presets,
-               "custom": {"label": "Custom", "rows": rows.min(CUSTOM_SIDE), "cols": cols.min(CUSTOM_SIDE), "side": CUSTOM_SIDE, "max": MAX_CELLS,
+               "custom": {"label": "Custom", "rows": rows.min(CUSTOM_SIDE), "cols": cols.min(CUSTOM_SIDE), "side": CUSTOM_SIDE,
                           "rowsLabel": "Rows", "colsLabel": "Columns", "apply": "Apply", "tooMany": format!("Up to {MAX_CELLS} charts")},
                "sync": {"title": crate::menus::GRID_SYNC_TITLE, "items": crate::menus::grid_sync(&self.sync.to_json())},
                "shared": follow, "reset": w("resetToDefaults"),

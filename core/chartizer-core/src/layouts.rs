@@ -21,6 +21,11 @@ impl GridPreset {
         GridPreset { groups: groups.to_vec(), columns }
     }
 
+    /// Rows and columns of the person's own (None: more charts than a window can have).
+    pub fn custom_fitting(rows: usize, cols: usize) -> Option<GridPreset> {
+        Some(GridPreset::custom(rows, cols)).filter(|p| p.count() <= MAX_CELLS)
+    }
+
     pub fn custom(rows: usize, cols: usize) -> GridPreset {
         GridPreset { groups: vec![cols.max(1); rows.max(1)], columns: false }
     }
@@ -216,32 +221,32 @@ impl GridPreset {
         }
     }
 
-    /// The divider under a point of a `w` × `h` grid, within `slop` of the line through the middle of the gap.
-    pub fn divider_at(&self, w: f64, h: f64, gap: f64, s: &GridShares, x: f64, y: f64, slop: f64) -> Option<GridDivider> {
-        if self.count() <= 1 {
-            return None;
-        }
+    /// The lines between the charts of a `w` × `h` grid, each filling its gap: (divider, x, y, width, height).
+    pub fn dividers(&self, w: f64, h: f64, gap: f64, s: &GridShares) -> Vec<(GridDivider, [f64; 4])> {
         let s = s.fit(self);
         let frames = self.frames(w, h, gap, &s.outer, &s.inner);
-        let (major, minor) = if self.columns { (x, y) } else { (y, x) };
-        let pick = |f: &(f64, f64, f64, f64)| if self.columns { (f.0, f.2, f.1, f.3) } else { (f.1, f.3, f.0, f.2) };
-        let mut at = 0;
+        let (mut out, mut at) = (vec![], 0);
         for (g, &k) in self.groups.iter().enumerate() {
-            let (m0, mlen, _, _) = pick(&frames[at]);
-            if g > 0 && (major - (m0 - gap / 2.0)).abs() <= slop {
-                return Some(GridDivider::Outer(g));
+            let (x, y, fw, fh) = frames[at];
+            if g > 0 {
+                out.push((GridDivider::Outer(g), if self.columns { [x - gap, 0.0, gap, h] } else { [0.0, y - gap, w, gap] }));
             }
-            if major >= m0 && major < m0 + mlen {
-                for j in 1..k {
-                    let (_, _, n0, _) = pick(&frames[at + j]);
-                    if (minor - (n0 - gap / 2.0)).abs() <= slop {
-                        return Some(GridDivider::Inner(g, j));
-                    }
-                }
+            for j in 1..k {
+                let (x, y, ..) = frames[at + j];
+                out.push((GridDivider::Inner(g, j), if self.columns { [x, y - gap, fw, gap] } else { [x - gap, y, gap, fh] }));
             }
             at += k;
         }
-        None
+        out
+    }
+
+    /// The divider under a point of a `w` × `h` grid, within `slop` of the line through the middle of the gap.
+    pub fn divider_at(&self, w: f64, h: f64, gap: f64, s: &GridShares, x: f64, y: f64, slop: f64) -> Option<GridDivider> {
+        self.dividers(w, h, gap, s).into_iter().find_map(|(d, [lx, ly, lw, lh])| {
+            let (off, along) = if self.divider_is_vertical(d) { (x - lx - lw / 2.0, y - ly) } else { (y - ly - lh / 2.0, x - lx) };
+            let long = if self.divider_is_vertical(d) { lh } else { lw };
+            (off.abs() <= slop && (matches!(d, GridDivider::Outer(_)) || (0.0..long).contains(&along))).then_some(d)
+        })
     }
 
     /// Moves a divider by `delta` points along its axis (Store.setShares with ChartGridView.moved).

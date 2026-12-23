@@ -32,7 +32,7 @@ struct TimeZonePicker: View {
             List {
                 ForEach(Array(p.list("sections").enumerated()), id: \.offset) { _, part in
                     Section {
-                        ForEach(part.list("rows"), id: \.panelID) { row($0.panelID, $0.text("title")) }
+                        ForEach(part.list("rows"), id: \.id) { row($0.id, $0.text("title")) }
                     } header: { if part["title"] is String { Text(part.text("title")) } }
                 }
             }
@@ -72,12 +72,7 @@ struct TimeZoneCornerButton: View {
         .accessibilityLabel(texts.text("zoneTip"))
         .popover(isPresented: $show) {
             #if os(iOS)
-            NavigationStack {
-                TimeZonePicker(onDone: { show = false }).padding(.horizontal)
-                    .navigationTitle(W("timeZone")).navigationBarTitleDisplayMode(.inline)
-                    .toolbar { Button(W("done")) { show = false } }
-            }
-            .environment(store)
+            TimeZonePicker(onDone: { show = false }).padding(.horizontal).titledSheet(W("timeZone")) { show = false }.environment(store)
             #else
             TimeZonePicker(onDone: { show = false }).frame(width: 340, height: 440).environment(store)
             #endif

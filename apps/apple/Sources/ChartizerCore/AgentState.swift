@@ -55,34 +55,20 @@ struct ShellSnapshot: Codable {
 enum EditHistory {
     @discardableResult
     static func call(_ args: [String: Any]) -> [String: Any] {
-        let req: [String: Any] = ["command": "history", "args": args]
-        guard let d = try? JSONSerialization.data(withJSONObject: req), let text = String(data: d, encoding: .utf8),
-              let p = text.withCString({ cz_control(nil, $0) }) else { return [:] }
-        defer { cz_free(p) }
-        let reply = (try? JSONSerialization.jsonObject(with: Data(bytesNoCopy: p, count: strlen(p), deallocator: .none))) as? [String: Any]
-        return reply?["result"] as? [String: Any] ?? [:]
+        RustCore.control(["command": "history", "args": args])?["result"] as? [String: Any] ?? [:]
     }
 }
 
 extension Store {
     /// The chart as the core's session takes it (cz_mirror_state): what an AI command runs on and an undo puts back.
     func chartState() -> String {
-        let sym: String = selectedSymbol ?? ""
-        var t: String = "{\"symbol\":\(CoreChart.json(sym)),\"interval\":\(CoreChart.json(interval.rawValue)),"
-        t += "\"prefs\":\(LocalPrefs.shared.fileText()),\"systemDark\":\(ThemeState.shared.systemDark),"
-        t += "\"settings\":{\"studies\":\(CoreChart.json(studies)),\"movingAverages\":\(CoreChart.json(movingAverages)),"
-        t += "\"drawings\":\(CoreChart.json(drawings[sym] ?? [])),\"compareSymbols\":\(CoreChart.json(compareSymbols)),"
-        let log: Bool = logScale, pct: Bool = percentScale
-        t += "\"logScale\":\(log),\"percentScale\":\(pct),"
-        let inv: Bool = inverted, auto: Bool = autoScale
-        let vol: Bool = volumeOn
-        t += "\"inverted\":\(inv),\"autoScale\":\(auto),\"volume\":\(vol)},"
-        t += "\"style\":\(CoreChart.json(chartStyle)),\"layers\":\(CoreChart.json(layerOrder)),\"theme\":\(CoreChart.json(ThemeState.shared.current)),"
-        let hidden: String = CoreChart.json(hiddenSeries.sorted())
-        let lock: Bool = locked, fromCompare: Bool = percentFromCompare
-        t += "\"hidden\":\(hidden),\"locked\":\(lock),\"percentFromCompare\":\(fromCompare)}"
-        return t
+        CoreChart.setup(symbol: selectedSymbol ?? "", interval: interval, prefs: LocalPrefs.shared.fileText(), studies: studies, averages: movingAverages,
+                        drawings: drawings[selectedSymbol ?? ""] ?? [], compares: compareSymbols, options: chartOptions, volume: volumeOn, style: chartStyle,
+                        layers: layerOrder, hidden: hiddenSeries, ["percentFromCompare": "\(percentFromCompare)"])
     }
+
+    /// The live chart's scale switches.
+    var chartOptions: ChartOptions { ChartOptions(log: logScale, inverted: inverted, percent: percentScale, locked: locked, autoScale: autoScale) }
 
     /// What the live chart's session answers about the chart as it is now (its settings' pages, the indicator picker).
     func chartAnswer(_ cmd: [String: Any]) -> [String: Any] {
@@ -107,7 +93,7 @@ extension Store {
             take(before, after, changes: [:])
         }
         // Preferences it writes (null: back to the shipped one), such as the person's own indicator defaults.
-        for (k, v) in r["prefs"] as? [String: Any] ?? [:] { LocalPrefs.shared.set(v is NSNull ? nil : v, forKey: k) }
+        LocalPrefs.shared.take(r["prefs"])
         if let d = r["defaults"] as? [String: String] { LocalPrefs.shared.set(d.isEmpty ? nil : d, forKey: "indicator.defaults") }
         return r
     }
@@ -165,7 +151,7 @@ extension Store {
     func undoSnapshot() -> [String: Any] {
         captureLiveCell()
         let shell = ShellSnapshot(drawings: drawings, watchlists: watchlists, selectedList: selectedListID, windows: chartWindows,
-                                  strategy: options.state, strategies: StrategiesFile.text,
+                                  strategy: options.state, strategies: UserFile.text("strategies.json"),
                                   optionPrefs: OptionsDesk.prefs, zoomBars: zoomBars,
                                   cryptoFeeds: LocalPrefs.shared.stringMap("crypto.feeds"), indexFeeds: LocalPrefs.shared.stringMap("index.feeds"),
                                   customThemes: CustomThemes.shared.text,
@@ -288,7 +274,7 @@ extension Store {
         if portfolios != s.portfolios { portfolios = s.portfolios }
         if layoutsFile != s.layouts { setLayouts(s.layouts) }
         OptionsDesk.prefs = s.optionPrefs
-        if StrategiesFile.text != s.strategies { StrategiesFile.save(s.strategies) }
+        if UserFile.text("strategies.json") != s.strategies { UserFile.save(s.strategies, "strategies.json") }
         options.refresh()
     }
 }

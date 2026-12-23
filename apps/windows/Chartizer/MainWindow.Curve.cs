@@ -76,9 +76,7 @@ public sealed partial class MainWindow
             if (n == null) return;
             v = n;
             canvas.Show((string?)n["ops"] ?? "[]");
-            if (n["tip"] is JsonObject tip)
-                ToolTipService.SetToolTip(canvas, (string)tip["title"]! + string.Concat(tip["lines"]!.AsArray().Select(l => "\n" + (string)l![0]!)));
-            else ToolTipService.SetToolTip(canvas, null);
+            ToolTipService.SetToolTip(canvas, (string?)n["tip"]?["text"]);
         }
         canvas.SizeChanged += (_, _) => { width = canvas.ActualWidth; Redraw(); };
         canvas.PointerMoved += (_, e) => { hoverX = e.GetCurrentPoint(canvas).Position.X; Redraw(); };

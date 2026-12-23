@@ -61,3 +61,5 @@ const val PAUSE = 60.0
 
 /** One of the core's switches that its answers leave out while it is on ("enabled" of a menu's item). */
 fun JSONObject.on(key: String): Boolean = opt(key) != false
+/** A text, or "" when the core has none (null). */
+fun JSONObject.text(key: String): String = if (isNull(key)) "" else optString(key)

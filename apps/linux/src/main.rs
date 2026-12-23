@@ -159,9 +159,7 @@ fn load_lists() -> WatchlistFile {
 }
 
 pub(crate) fn save_lists(f: &WatchlistFile) {
-    let d = config_dir();
-    let _ = std::fs::create_dir_all(&d);
-    crate::user_write(d.join("watchlists.json"), f.to_json());
+    crate::user_write(config_dir().join("watchlists.json"), f.to_json());
     undo::changed();
 }
 
@@ -1037,8 +1035,9 @@ pub(crate) fn build_tab(app: &adw::Application, from: Option<&Shared>, host: Opt
         typing.connect_key_pressed(move |_, key, _, mods| {
             let held = mods.intersects(gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK | gdk::ModifierType::SUPER_MASK);
             let in_field = gtk::prelude::GtkWindowExt::focus(&ui.window).is_some_and(|w| w.is::<gtk::Editable>() || w.is::<gtk::TextView>());
-            let Some(c) = key.to_unicode().filter(|c| c.is_alphanumeric() && !held && !in_field) else { return glib::Propagation::Proceed };
-            toolbar::search(&ui, Some(&c.to_uppercase().to_string()));
+            let start = key.to_unicode().filter(|_| !held && !in_field).and_then(|c| chartizer_core::search::starts(&c.to_string()));
+            let Some(q) = start else { return glib::Propagation::Proceed };
+            toolbar::search(&ui, Some(&q));
             glib::Propagation::Stop
         });
     }

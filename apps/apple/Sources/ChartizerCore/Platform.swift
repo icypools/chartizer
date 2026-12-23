@@ -114,8 +114,8 @@ enum Platform {
     static let isMac = false
     #endif
 
-    /// isPhone for code off the main actor (labels, formatters); read once at launch.
-    static let phoneIdiom: Bool = {
+    /// An iPhone (compact screens get shorter layouts); read once at launch, on any thread.
+    static let isPhone: Bool = {
         #if os(iOS)
         // The model identifier is enough: no UIKit main-actor call needed.
         return !(ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] ?? deviceModel()).hasPrefix("iPad")
@@ -129,15 +129,6 @@ enum Platform {
         return withUnsafeBytes(of: &s.machine) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
     }
     #endif
-
-    /// An iPhone (compact screens get shorter layouts).
-    @MainActor static var isPhone: Bool {
-        #if os(iOS)
-        UIDevice.current.userInterfaceIdiom == .phone
-        #else
-        false
-        #endif
-    }
 
     /// Whether the app is in front (live feeds slow down otherwise).
     @MainActor static var appActive: Bool {
@@ -221,6 +212,32 @@ enum Platform {
 }
 
 extension View {
+    /// What the Mac shows in a popover is a sheet on the iPhone: with a title and Done.
+    @ViewBuilder func titledSheet(_ title: String, done: @escaping () -> Void) -> some View {
+        #if os(iOS)
+        NavigationStack { navigationTitle(title).navigationBarTitleDisplayMode(.inline).toolbar { Button(W("done"), action: done) } }
+        #else
+        self
+        #endif
+    }
+
+    /// The glass capsule of a chart's source label.
+    func sourceCapsule() -> some View {
+        #if os(macOS)
+        font(.caption).padding(.horizontal, 10).padding(.vertical, 4).glassCapsule()
+        #else
+        font(.caption2).padding(.horizontal, 8).padding(.vertical, 3).glassCapsule()
+        #endif
+    }
+
+    /// "Reset to Defaults", asked first in the core's words.
+    func resetConfirmation(_ shown: Binding<Bool>, run: @escaping () -> Void) -> some View {
+        let r = CoreSettings.reset
+        return confirmationDialog(r.text("title"), isPresented: shown, titleVisibility: .visible) {
+            Button(r.text("button"), role: .destructive, action: run)
+        } message: { Text(r.text("message")) }
+    }
+
     /// Pointer cursor change on hover (macOS only).
     func hoverCursor(_ resize: Bool = false, vertical: Bool = false) -> some View {
         #if os(macOS)
@@ -284,9 +301,9 @@ extension View {
     }
 
     /// A glass rounded panel (floating controls, sidebars, search).
-    @ViewBuilder func glassPanel(cornerRadius: CGFloat = 12, interactive: Bool = false) -> some View {
+    @ViewBuilder func glassPanel(cornerRadius: CGFloat) -> some View {
         if #available(macOS 26, iOS 26, *) {
-            self.glassEffect(Glass.regular.interactive(interactive), in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+            self.glassEffect(Glass.regular, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
         } else {
             self.background(.regularMaterial, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
         }

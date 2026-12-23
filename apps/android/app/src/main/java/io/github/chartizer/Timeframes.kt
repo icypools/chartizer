@@ -38,27 +38,16 @@ import org.json.JSONObject
 private fun rememberTimeframes(model: ChartModel): JSONObject {
     var tf by remember { mutableStateOf(JSONObject()) }
     LaunchedEffect(model.interval, model.prefs, model.active, model.loading) {
-        model.cmd("timeframes")?.let { s -> runCatching { JSONObject(s) }.getOrNull()?.let { tf = it } }
+        model.ask("timeframes")?.let { tf = it }
     }
     return tf
 }
 
-/** Stars or unstars a timeframe and saves the favorites (every chart takes them). */
-private fun ChartModel.toggleFavoriteTimeframe(name: String) {
-    val r = cmd("toggleFavorite", "interval" to name)?.let { s -> runCatching { JSONObject(s) }.getOrNull() } ?: return
-    if (r.optBoolean("changed")) setPref(JSONObject().put("tf.favorites", r.optJSONArray("favorites") ?: JSONArray()))
-}
-
-/** A picker edit (addTimeframe, removeTimeframe, toggleTimeframeGroup): saves the lists it answers; its error or null. */
+/** A picker edit (toggleFavorite, addTimeframe, removeTimeframe, toggleTimeframeGroup): saves the lists it answers; its error or null. */
 private fun ChartModel.editTimeframes(name: String, vararg args: Pair<String, Any?>): String? {
-    val r = cmd(name, *args)?.let { s -> runCatching { JSONObject(s) }.getOrNull() } ?: return w("timeframesFailed")
-    if (r.has("error")) return r.optString("error")
-    if (r.has("added") || r.optBoolean("changed")) {
-        setPref(JSONObject().put("tf.favorites", r.optJSONArray("favorites") ?: JSONArray())
-            .put("tf.custom", r.optJSONArray("custom") ?: JSONArray())
-            .put("tf.collapsed", r.optJSONArray("collapsed") ?: JSONArray()))
-    }
-    return null
+    val r = ask(name, *args) ?: return w("timeframesFailed")
+    r.optJSONObject("prefs")?.let { setPref(it) }
+    return r.text("error").ifEmpty { null }
 }
 
 /** The core's chips (the starred timeframes and the current one), then the button opening the picker. */
@@ -122,7 +111,7 @@ fun TimeframeSheet(model: ChartModel, onPick: (String) -> Unit, onDismiss: () ->
                                     if (iv.optBoolean("custom")) {
                                         IconButton(onClick = { model.editTimeframes("removeTimeframe", "interval" to name) }) { Icon(Icons.Filled.Delete, w("removeNamed", name)) }
                                     }
-                                    IconButton(onClick = { model.toggleFavoriteTimeframe(name) }) {
+                                    IconButton(onClick = { model.editTimeframes("toggleFavorite", "interval" to name) }) {
                                         if (starred) Icon(Icons.Filled.Star, w("removeFromFavorites"), tint = MaterialTheme.colorScheme.primary)
                                         else Icon(Icons.Filled.StarBorder, w("addToFavorites"))
                                     }

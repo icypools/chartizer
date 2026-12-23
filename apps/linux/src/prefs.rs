@@ -92,7 +92,6 @@ pub fn write_keys(prefs: &Value) {
 /// Saves the file's new text, as an edit the person can undo.
 pub fn take_text(t: Option<&str>) {
     let Some(t) = t else { return };
-    let _ = std::fs::create_dir_all(config_dir());
     crate::user_write(path(), t);
     crate::undo::changed();
 }
@@ -123,14 +122,7 @@ pub fn apply_appearance(state: &Shared) {
 }
 
 pub(crate) fn set(state: &Shared, ui: &Rc<Ui>, v: Value) {
-    let z = v.get("chart.timeZone").cloned();
     apply_all(state, &v);
-    if let Some(z) = z {
-        // The zone picked goes first in the recent ones.
-        let r = state.borrow_mut().s.command(&json!({"cmd":"applyPrefs","prefs":{"chart.timeZone": z}}));
-        let recents = r["chart.timeZoneRecents"].clone();
-        apply_all(state, &json!({"chart.timeZoneRecents": recents}));
-    }
     save(state);
     show(state, ui);
 }

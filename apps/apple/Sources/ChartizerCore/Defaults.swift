@@ -34,14 +34,11 @@ enum Defaults {
     static let iCloudSync = b("iCloudSync")
     /// Local AI control server for the chartizer-mcp bridge (Control.swift). Off until the user turns it on.
     static let aiControl = b("aiControl")
-    /// Chart theme (Theme.swift): Paper is black and white candles on white.
-    static let chartTheme = s("chartTheme")
     /// Appearance: follow the system's light / dark mode, with a chart theme for each.
     static let appearance = AppearanceMode(rawValue: s("appearance")) ?? .system
     static let lightTheme = s("lightTheme")
     static let darkTheme = s("darkTheme")
     /// Watchlist share of the window width until the user drags the divider.
-    static let watchlistFraction = n("watchlistFraction")
     /// Watchlist Symbol / Last / Chg% column widths.
     static let colWidths: [Double] = core["colWidths"] as? [Double] ?? []
 }
@@ -51,7 +48,7 @@ enum Defaults {
 /// key's type, else the shipped default) and writes the file's text. This keeps the file I/O and the saved dictionary.
 final class LocalPrefs: @unchecked Sendable {
     static let shared = LocalPrefs()
-    static var url: URL { LocalWatchlists.url.deletingLastPathComponent().appendingPathComponent("prefs.json") }
+    static var url: URL { UserFile.url("prefs.json") }
     private let lock = NSLock()
     /// What is saved (unknown keys included, so another device's keys survive a sync).
     private var dict: [String: Any] = [:]
@@ -106,6 +103,9 @@ final class LocalPrefs: @unchecked Sendable {
     /// The saved keys that start with `prefix` (the ones never set are missing).
     func saved(_ prefix: String) -> [String: Any] { lock.lock(); defer { lock.unlock() }; return dict.filter { $0.key.hasPrefix(prefix) } }
 
+    /// Saves the keys the core answers (null: back to the shipped value).
+    func take(_ prefs: Any?) { for (k, v) in prefs as? [String: Any] ?? [:] { set(v is NSNull ? nil : v, forKey: k) } }
+
     /// Saves a key (nil removes it). What the app reads already is not written again.
     func set(_ v: Any?, forKey k: String) {
         lock.lock()
@@ -146,7 +146,6 @@ final class LocalPrefs: @unchecked Sendable {
 
     private func write() {
         guard let f = file else { return }
-        try? FileManager.default.createDirectory(at: f.deletingLastPathComponent(), withIntermediateDirectories: true)
         UserFile.write(Data(fileText().utf8), to: f)
     }
 }

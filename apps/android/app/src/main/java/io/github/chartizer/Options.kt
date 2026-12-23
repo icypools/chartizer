@@ -219,7 +219,7 @@ private fun Payoff(pay: JSONObject, act: Act) {
     ) { drawIntoCanvas { ChartPainter.paint(it.nativeCanvas, pay.optString("ops"), density) } }
     if (pay.optBoolean("zoomed")) Text(ow("zoomedHint"), fontSize = 11.sp, color = dim)
     Text("${ow("date")}  ${pay.optString("dateLabel")}", fontSize = 12.sp)
-    Slider(pay.optDouble("days").toFloat(), { act("days", JSONObject().put("v", it.toDouble())) }, valueRange = 0f..maxOf(1f, pay.optDouble("maxDays", 1.0).toFloat()))
+    Slider(pay.optDouble("days").toFloat(), { act("days", JSONObject().put("v", it.toDouble())) }, valueRange = 0f..pay.optDouble("maxDays", 1.0).toFloat())
     Text("${ow("ivChange")}  ${pay.optString("ivShiftText")}", fontSize = 12.sp)
     Slider(pay.optDouble("ivPercent").toFloat(), { act("ivShift", JSONObject().put("v", it.toDouble())) }, valueRange = pay.optDouble("ivRange").toFloat().let { -it..it })
     val rows = pay.optJSONArray("rows") ?: JSONArray()

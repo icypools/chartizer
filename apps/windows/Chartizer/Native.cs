@@ -45,7 +45,7 @@ internal static partial class Native
 
     /// <summary>What one step of a load did. Stale: the chart moved on meanwhile (or there was nothing to do) and nothing
     /// changed. More: a later part to run <see cref="More"/> for. Bars: it brought bars, or in Error why not.</summary>
-    internal record struct Loaded(bool Stale, string? Error, JsonNode? More, bool Bars = false);
+    internal record struct Loaded(bool Stale, string? Error, JsonNode? More);
 
     /// <summary>Loads a chart in the core's three steps (load.rs): its lock <paramref name="gate"/> is held only to ask what
     /// to fetch and to take it, never while the network answers. <paramref name="only"/>: "compares" or "extras", the ones
@@ -66,7 +66,7 @@ internal static partial class Native
         var got = JsonNode.Parse(Call(new JsonObject { ["fn"] = "loadFetch", [key] = what.DeepClone() }.ToJsonString()));
         JsonNode? taken;
         lock (gate) taken = JsonNode.Parse(Command(h, new JsonObject { ["cmd"] = "loadTake", ["ticket"] = got?["ticket"]?.DeepClone() }.ToJsonString()));
-        return new((bool?)taken?["stale"] == true, (string?)taken?["error"], taken?["more"], taken is JsonObject o && o.ContainsKey("error"));
+        return new((bool?)taken?["stale"] == true, (string?)taken?["error"], taken?["more"]);
     }
 
     /// <summary>A JSON command for the chart (Session::command in the core); returns its JSON answer.</summary>

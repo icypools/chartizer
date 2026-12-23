@@ -193,12 +193,8 @@ fn fill(row: &gtk::Box, v: &Value) {
         if key.is_empty() { row.remove_css_class("live") } else { row.add_css_class("live") }
     }
     if v["selected"] == true { row.add_css_class("picked") } else { row.remove_css_class("picked") }
-    // What each number is, in their order (a period's high and low), and why there are none.
-    let names: Vec<&str> = v["values"].as_array().into_iter().flatten().filter_map(|x| x["name"].as_str()).collect();
-    let tip: Vec<String> = [names.join(" · "), v["noteDetail"].as_str().unwrap_or("").into()].into_iter().filter(|t| !t.is_empty()).collect();
-    let tip = (!tip.is_empty()).then(|| tip.join("\n"));
-    if label.tooltip_text().as_deref() != tip.as_deref() {
-        label.set_tooltip_text(tip.as_deref());
+    if label.tooltip_text().as_deref() != v["tip"].as_str() {
+        label.set_tooltip_text(v["tip"].as_str());
     }
     let list = v["buttons"].as_array().cloned().unwrap_or_default();
     let mark = list.iter().map(|b| format!("{}/{}", b["id"].as_str().unwrap_or(""), b["icon"].as_str().unwrap_or(""))).collect::<Vec<_>>().join(" ");

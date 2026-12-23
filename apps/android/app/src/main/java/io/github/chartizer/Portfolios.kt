@@ -98,7 +98,6 @@ private class PortfolioDesk(val model: ChartModel, val scope: CoroutineScope, va
     fun set(key: String, v: Any) = act("set", key to v)
 }
 
-private fun JSONObject.text(k: String) = if (isNull(k)) "" else optString(k)
 
 /** A field whose text goes to the core as it is typed; it starts over with each new form. */
 @Composable
@@ -299,7 +298,7 @@ fun PortfoliosSheet(model: ChartModel, chartScope: CoroutineScope, demo: Boolean
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Button(onClick = { desk.act("chart") }, enabled = p.optBoolean("canChart")) { Text(w("openChart")) }
                 if (p.optBoolean("saved")) {
-                    if (p.optBoolean("dirty")) OutlinedButton(onClick = { desk.act("revert") }) { Text(w("revert")) }
+                    if (p.optBoolean("canRevert")) OutlinedButton(onClick = { desk.act("revert") }) { Text(w("revert")) }
                     IconButton(onClick = { desk.act("duplicate") }) { Icon(Icons.Filled.ContentCopy, w("duplicate")) }
                     IconButton(onClick = { deleting = true }) { Icon(Icons.Filled.Delete, w("delete")) }
                 }

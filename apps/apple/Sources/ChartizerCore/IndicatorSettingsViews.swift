@@ -242,7 +242,7 @@ struct StudySettings: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text(p.text("title")).font(.headline)
                 ForEach(Array(p.list("sections").enumerated()), id: \.offset) { _, sec in
-                    Text(sec.text("title").uppercased()).font(.caption.weight(.semibold)).foregroundStyle(.secondary).padding(.top, 4)
+                    Text(sec.text("title")).textCase(.uppercase).font(.caption.weight(.semibold)).foregroundStyle(.secondary).padding(.top, 4)
                     ForEach(Array(sec.list("rows").enumerated()), id: \.offset) { _, r in row(r) }
                 }
                 Divider().padding(.vertical, 4)
@@ -378,7 +378,7 @@ struct StudySettings: View {
 
 /// A text field that hands its text over on Return or when it loses focus, not on every key (the levels: "20," must
 /// stay typed while the next number comes).
-private struct CommitField: View {
+struct CommitField: View {
     let text: String
     let commit: (String) -> Void
     @StateVar private var draft: String?

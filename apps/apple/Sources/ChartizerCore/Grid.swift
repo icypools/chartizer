@@ -12,15 +12,23 @@ struct GridPreset: Codable, Hashable {
     /// Cells per row, top to bottom; or per column, left to right, when `columns` is on.
     var groups: [Int]
     var columns = false
-    var count: Int { groups.reduce(0, +) }
     static let single = GridPreset(groups: [1])
     var json: [String: Any] { ["groups": groups, "columns": columns] }
 
     /// Where each chart goes in `size` (layouts.rs `frames`); no shares: all even.
     func frames(_ size: CGSize, gap: CGFloat, outer: [Double] = [], inner: [[Double]] = []) -> [CGRect] {
-        let r = RustCore.call("gridFrames", ["preset": json, "w": size.width, "h": size.height, "gap": gap, "outer": outer, "inner": inner])
-        return (r?["r"] as? [[Double]] ?? []).map { CGRect(x: $0[0], y: $0[1], width: max($0[2], 0), height: max($0[3], 0)) }
+        (ask("gridFrames", size, gap, outer, inner) as? [[Double]] ?? []).map(Self.rect)
     }
+    /// The lines between the charts (layouts.rs `dividers`): which divider, whether it runs top to bottom, where.
+    func dividers(_ size: CGSize, gap: CGFloat, outer: [Double], inner: [[Double]]) -> [(divider: [String: Int], vertical: Bool, frame: CGRect)] {
+        (ask("gridDividers", size, gap, outer, inner) as? [[String: Any]] ?? []).map {
+            ($0["divider"] as? [String: Int] ?? [:], $0["vertical"] as? Bool == true, Self.rect($0["frame"] as? [Double] ?? [0, 0, 0, 0]))
+        }
+    }
+    private func ask(_ fn: String, _ size: CGSize, _ gap: CGFloat, _ outer: [Double], _ inner: [[Double]]) -> Any? {
+        RustCore.call(fn, ["preset": json, "w": size.width, "h": size.height, "gap": gap, "outer": outer, "inner": inner])?["r"]
+    }
+    private static func rect(_ r: [Double]) -> CGRect { CGRect(x: r[0], y: r[1], width: max(r[2], 0), height: max(r[3], 0)) }
 }
 
 /// What the charts of one window follow from each other. Drawings belong to the symbol, so they show on every
@@ -77,17 +85,12 @@ struct ChartWindowState: Codable, Identifiable, Equatable {
         preset = s.preset; active = min(s.active, c.count - 1); outer = s.outer; inner = s.inner; sync = s.sync
         sharedInterval = s.sharedInterval; showWatchlist = s.showWatchlist; ownInterval = s.ownInterval
     }
-
-    /// Cell index of group g, position k.
-    func index(_ g: Int, _ k: Int) -> Int { preset.groups.prefix(g).reduce(0, +) + k }
 }
 
 /// windows.json, as the core keeps it (saved_windows.rs): the open windows in the order they opened.
 enum WindowsFile {
-    static var url: URL { LocalWatchlists.url.deletingLastPathComponent().appendingPathComponent("windows.json") }
     static func load() -> [ChartWindowState] {
-        let text = UserFile.read(url).map { String(decoding: $0, as: UTF8.self) } ?? ""
-        return (RustCore.call("savedWindows", ["file": text]) ?? [:]).list("windows").compactMap { w in
+        return (RustCore.call("savedWindows", ["file": UserFile.text("windows.json")]) ?? [:]).list("windows").compactMap { w in
             (try? JSONSerialization.data(withJSONObject: w)).flatMap { try? JSONDecoder().decode(ChartWindowState.self, from: $0) }
         }
     }
@@ -97,8 +100,7 @@ enum WindowsFile {
             guard let d = try? JSONEncoder().encode(w), let window = try? JSONSerialization.jsonObject(with: d) else { return }
             text = RustCore.call("savedWindows", ["op": "put", "file": text, "window": window])?["text"] as? String ?? text
         }
-        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        UserFile.write(Data(text.utf8), to: url)
+        UserFile.save(text, "windows.json")
     }
 }
 
@@ -108,6 +110,7 @@ extension Store {
     /// The first window's id when none are saved (the iPhone's only one).
     static let mainWindowID = UUID(uuidString: "00000000-0000-0000-0000-0000000000A1")!
 
+    func showsWatchlist(_ id: UUID) -> Bool { windowIndex(id).map { chartWindows[$0].showWatchlist } ?? Defaults.showWatchlist }
     func windowIndex(_ id: UUID) -> Int? { chartWindows.firstIndex { $0.id == id } }
 
     /// The window state, created (with a copy of the live chart) if it doesn't exist yet.
@@ -193,9 +196,8 @@ extension Store {
         chartWindows[w].take(shape, cells)
         let st = chartWindows[w]
         if id == liveWindow, st.cells[st.active] != was[before.active] { applyCell(st.cells[st.active]) }
-        for (k, v) in prefs ?? [:] {
-            if k == "chart.eth" { if let on = v as? Bool { extendedHours = on } } else { LocalPrefs.shared.set(v is NSNull ? nil : v, forKey: k) }
-        }
+        if let on = prefs?["chart.eth"] as? Bool { extendedHours = on }
+        LocalPrefs.shared.take(prefs)
         if let file { setLayouts(file) }
         for k in r["load"] as? [Int] ?? [] where st.cells.indices.contains(k) && !isLive(id, k) { Task { await feed(st.cellIDs[k]).load(st.cells[k]) } }
         scheduleGridSave()
@@ -277,7 +279,7 @@ extension Store {
     }
 
     func loadGrid() {
-        chartWindows = WindowsFile.load().filter { $0.cells.indices.contains($0.active) && $0.cells.count == $0.cellIDs.count }
+        chartWindows = WindowsFile.load()
         if let first = chartWindows.first {
             // Its active chart was saved in its cell; settings.json holds whichever chart was live.
             liveWindow = first.id
@@ -331,14 +333,14 @@ struct ChartGridView: View {
                                      syncFlags: st.sync, mark: marks[safe: i] as? [String: Any], live: sync)
                             .frame(width: f.width, height: f.height).offset(x: f.minX, y: f.minY)
                     }
-                    ForEach(dividers(st, frames, geo.size)) { d in
-                        GridDivider(vertical: d.line.width < d.line.height) { delta in
+                    ForEach(st.preset.dividers(geo.size, gap: Self.gap, outer: st.outer, inner: st.inner), id: \.divider) { d in
+                        GridDivider(vertical: d.vertical) { delta in
                             store.setShares("gridDrag", window: windowID, divider: d.divider,
                                             ["delta": delta, "w": geo.size.width, "h": geo.size.height, "gap": Self.gap])
                         } onEven: {
                             store.setShares("gridEven", window: windowID, divider: d.divider)
                         }
-                        .frame(width: d.line.width, height: d.line.height).offset(x: d.line.minX, y: d.line.minY)
+                        .frame(width: d.frame.width, height: d.frame.height).offset(x: d.frame.minX, y: d.frame.minY)
                     }
                 }
             }
@@ -347,30 +349,6 @@ struct ChartGridView: View {
 
     private static let gap: CGFloat = 1
 
-    /// The lines between the charts, each before the chart it is named by (layouts.rs `GridDivider`; group -1: between
-    /// the rows or columns).
-    private struct Line: Identifiable {
-        let group: Int, index: Int, line: CGRect
-        var id: [Int] { [group, index] }
-        var divider: [String: Int] { ["group": group, "index": index] }
-    }
-    private func dividers(_ st: ChartWindowState, _ frames: [CGRect], _ size: CGSize) -> [Line] {
-        guard frames.count == st.preset.count else { return [] }
-        let gap = Self.gap
-        return st.preset.groups.indices.flatMap { g in
-            (0..<st.preset.groups[g]).flatMap { k -> [Line] in
-                let f = frames[st.index(g, k)], columns = st.preset.columns
-                let left = CGRect(x: f.minX - gap, y: f.minY, width: gap, height: f.height), above = CGRect(x: f.minX, y: f.minY - gap, width: f.width, height: gap)
-                var out: [Line] = []
-                if k > 0 { out.append(Line(group: g, index: k, line: columns ? above : left)) }
-                if k == 0, g > 0 {
-                    out.append(Line(group: -1, index: g, line: columns ? CGRect(x: left.minX, y: 0, width: gap, height: size.height)
-                                                                        : CGRect(x: 0, y: above.minY, width: size.width, height: gap)))
-                }
-                return out
-            }
-        }
-    }
 }
 
 /// Reads the live chart's bars with their newest bar's moves (Store.live), so only what it builds redraws on a tick.
@@ -423,27 +401,25 @@ struct GridCellView: View {
     @Environment(\.legendClearance) private var legendClearance
     @StateVar private var cellFrame: CGRect = .zero
     /// The corner tag (bottom left, about 30 pt tall) moves right only when it sits beside the drawing tools.
-    private var cornerInset: CGFloat { inset(bottom: 0, height: 30) }
+    private var cornerInset: CGFloat { inset(0, bottom: 0, height: 30) }
 
-    /// How far right something at the cell's bottom left (`bottom` above the cell's bottom edge, `height` tall) moves to
-    /// clear the drawing tools.
-    private func inset(bottom: CGFloat, height: CGFloat) -> CGFloat {
-        let r = legendClearance, lo = cellFrame.maxY - bottom
-        guard r != .zero, lo - height < r.maxY + 2, lo > r.minY - 2 else { return 0 }
-        return max(0, r.maxX - cellFrame.minX)
+    /// How far right something at the cell's bottom left (`base` from its side, `bottom` above its bottom edge, `height`
+    /// tall) starts, clear of the drawing tools.
+    private func inset(_ base: CGFloat, bottom: CGFloat, height: CGFloat) -> CGFloat {
+        base + store.scratchChart.legendInset(tools: legendClearance, x: cellFrame.minX, base: base, top: cellFrame.maxY - bottom - height, height: height)
     }
 
     /// Each chart of a grid has its own source label (the core's rule for its symbol), where the single chart has it:
     /// bottom left, above the time axis and the lowest row of event bubbles (the 24 pt axis + events.rs
     /// LABEL_CLEARANCE), on the price chart above any indicator pane. The last chart (bottom right in every layout) has the window's scale switches on that row:
     /// its label stops short of them, as the single chart's does.
-    @ViewBuilder private func sourceTag(_ sym: String, live: Bool, last: Bool, bottom: CGFloat?) -> some View {
+    @ViewBuilder private func sourceTag(_ sym: String, live: Bool, loaded: Bool, last: Bool, bottom: CGFloat?) -> some View {
         if multi, !sym.isEmpty {
             // On the cell's price chart: above its indicator panes and time axis (SourceLabelBottomKey).
             let b = bottom ?? Defaults.sourceLabelBottom
-            CellSourceTag(symbol: sym, live: live)
+            CellSourceTag(symbol: sym, live: live, loaded: loaded)
             #if os(macOS)
-            .padding(.leading, 10 + inset(bottom: b, height: 22)).padding(.trailing, last ? 240 : 10).padding(.bottom, b)
+            .padding(.leading, inset(10, bottom: b, height: 22)).padding(.trailing, last ? 240 : 10).padding(.bottom, b)
             #else
             .padding(.leading, 10).padding(.trailing, last ? 170 : 10).padding(.bottom, b)
             #endif
@@ -500,7 +476,7 @@ struct GridCellView: View {
             }
         }
         .overlayPreferenceValue(SourceLabelBottomKey.self, alignment: .bottomLeading) { b in
-            sourceTag(sym, live: isLive, last: index == (st?.cells.count ?? 1) - 1, bottom: b)
+            sourceTag(sym, live: isLive, loaded: !empty, last: index == (st?.cells.count ?? 1) - 1, bottom: b)
         }
         .clipped()
         .overlay {
@@ -523,10 +499,10 @@ struct GridCellView: View {
             symbol: sym, bars: bars, loadError: isLive ? store.error : feed.error, interval: iv,
             averages: isLive ? store.movingAverages : (cell?.movingAverages ?? []),
             volume: isLive ? store.volumeOn : (cell?.volume ?? Defaults.volume),
-            events: store.showEvents ? (isLive ? store.events : feed.events) : [],
+            events: isLive ? store.events : feed.events,
             compares: compares.map { CompareSeries(symbol: $0, bars: cmpBars[$0] ?? []) },
             options: isLive
-                ? ChartOptions(log: store.logScale, inverted: store.inverted, percent: store.percentScale, locked: store.locked, autoScale: store.autoScale)
+                ? store.chartOptions
                 : ChartOptions(log: cell?.logScale ?? false, inverted: cell?.inverted ?? false, percent: cell?.percentScale ?? false,
                                locked: store.locked, autoScale: cell?.autoScale ?? Defaults.autoScale),
             drawings: store.drawings[sym] ?? [],
@@ -589,8 +565,9 @@ struct GridPanel: View {
     var body: some View {
         let m = store.readWindow("panel", ["timeframes": store.customIntervals.map(\.rawValue)], in: windowID) as? [String: Any] ?? [:]
         let custom = m["custom"] as? [String: Any] ?? [:], sync = m["sync"] as? [String: Any] ?? [:]
-        let side = Swift.max(1, Int(custom.number("side"))), most = Int(custom.number("max"))
+        let side = Swift.max(1, Int(custom.number("side")))
         let r = rows ?? Int(custom.number("rows")), c = cols ?? Int(custom.number("cols"))
+        let own = RustCore.call("gridCustom", ["rows": r, "cols": c])?["preset"] as? [String: Any]
         VStack(alignment: .leading, spacing: 10) {
             Text(m.text("title")).font(.headline)
             ForEach(Array(m.list("presets").enumerated()), id: \.offset) { _, group in
@@ -608,18 +585,16 @@ struct GridPanel: View {
                 Text(custom.text("label")).foregroundStyle(.secondary)
                 Stepper("\(custom.text("rowsLabel")): \(r)", value: Binding(get: { r }, set: { rows = $0 }), in: 1...side).fixedSize()
                 Stepper("\(custom.text("colsLabel")): \(c)", value: Binding(get: { c }, set: { cols = $0 }), in: 1...side).fixedSize()
-                Button(custom.text("apply")) { edit(["op": "preset", "preset": ["groups": Array(repeating: c, count: r), "columns": false]]) }
-                    .disabled(r * c > most)
+                Button(custom.text("apply")) { edit(["op": "preset", "preset": own ?? NSNull()]) }
+                    .disabled(own == nil)
             }
             .font(.callout)
-            if r * c > most { Text(custom.text("tooMany")).font(.caption).foregroundStyle(.red) }
+            if own == nil { Text(custom.text("tooMany")).font(.caption).foregroundStyle(.red) }
             Divider()
             Text(sync.text("title")).font(.subheadline.weight(.semibold))
             HStack(spacing: 14) {
                 ForEach(Array(sync.list("items").enumerated()), id: \.offset) { _, it in
-                    Toggle(it.text("label"), isOn: Binding(get: { it["checked"] as? Bool == true }, set: { on in
-                        edit(["op": "sync", "sync": [String(it.text("id").dropFirst(5)): on]])
-                    }))
+                    Toggle(it.text("label"), isOn: Binding(get: { it["checked"] as? Bool == true }, set: { _ in edit(["op": "menu", "id": it.text("id")]) }))
                     .help(it.text("help"))
                 }
             }
@@ -827,8 +802,11 @@ struct NewWindowButton: View {
 /// first routed request that served it). The live chart's crypto symbol or index name keeps SourceLabel's Feed menu;
 /// every other chart shows the core's text: a lookup, no request of its own.
 private struct CellSourceTag: View {
+    @Environment(Store.self) private var store
     let symbol: String
     let live: Bool
+    /// Whether its bars came: what served them is known then.
+    let loaded: Bool
     @StateVar private var text: String?
     var body: some View {
         ZStack(alignment: .bottomLeading) {
@@ -838,22 +816,10 @@ private struct CellSourceTag: View {
                     if live, SymbolInfo.of(symbol).sourceMenu { SourceLabel(symbol: symbol) }
                     else { Text(text).lineLimit(1).truncationMode(.middle) }
                 }
-                .foregroundStyle(.secondary)
-                #if os(macOS)
-                .font(.caption).padding(.horizontal, 10).padding(.vertical, 4).glassCapsule()
-                #else
-                .font(.caption2).padding(.horizontal, 8).padding(.vertical, 3).glassCapsule()
-                #endif
+                .foregroundStyle(.secondary).sourceCapsule()
             }
         }
-        // Until the core has one (the symbol's first load is under way), look again every 2 s; then every 5 s, as the
-        // session the quote's source reports changes (pre-market, after hours). A lookup in the core, no request.
-        .task(id: symbol) {
-            while !Task.isCancelled {
-                text = SourceLabel.text(symbol)
-                try? await Task.sleep(for: .seconds(text == nil ? 2 : 5))
-            }
-        }
+        .task(id: "\(symbol)|\(loaded)|\(store.feedVersion)") { text = SourceLabel.text(symbol) }
         .onReceive(NotificationCenter.default.publisher(for: BrokerHub.changed)) { _ in text = SourceLabel.text(symbol) }
     }
 }

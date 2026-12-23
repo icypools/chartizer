@@ -20,8 +20,6 @@ public sealed partial class MainWindow
 {
     private bool pendingDataSources;
     private string? openBroker;
-    /// <summary>Why the switch just flipped went back, for the row drawn next.</summary>
-    private (string? Broker, string? Why) brokerProblem;
 
     /// <summary>A core call whose changed secrets go to the Credential Manager. A failed save becomes the answer.</summary>
     private static JsonNode? BrokerCall(JsonObject req)
@@ -357,6 +355,7 @@ public sealed partial class MainWindow
     private FrameworkElement BrokerRow(JsonNode r, JsonNode list, Action<JsonNode?> fill)
     {
         var id = (string?)r["id"] ?? "";
+        if ((bool?)r["refused"] == true) openBroker = id;
         string Text(string k) => (string?)r["texts"]?[k] ?? "";
         var st = r["status"];
 
@@ -369,11 +368,7 @@ public sealed partial class MainWindow
         ToolTipService.SetToolTip(on, Text(switchable ? "use" : "connectFirst"));
         on.Toggled += (_, _) =>
         {
-            var next = BrokerCall(new JsonObject { ["fn"] = "brokerSetEnabled", ["broker"] = id, ["enabled"] = on.IsOn });
-            // Refused or not saved: the row again, open on why.
-            brokerProblem = (string?)next?["problem"] is { } why ? (id, why) : default;
-            if (brokerProblem.Why != null) openBroker = id;
-            fill(next);
+            fill(BrokerCall(new JsonObject { ["fn"] = "brokerSetEnabled", ["broker"] = id, ["enabled"] = on.IsOn }));
         };
         var names = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         names.Children.Add(new TextBlock { Text = (string?)r["name"] ?? "", Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"] });
@@ -436,8 +431,7 @@ public sealed partial class MainWindow
 
         var message = new TextBlock { TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed, Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"] };
         void Say(string s) { message.Text = s; message.Visibility = s.Length > 0 ? Visibility.Visible : Visibility.Collapsed; }
-        Say(brokerProblem.Broker == id ? brokerProblem.Why ?? "" : (string?)r["message"] ?? "");
-        if (brokerProblem.Broker == id) brokerProblem = default;
+        Say((string?)r["message"] ?? "");
         static Visibility Shown(bool on) => on ? Visibility.Visible : Visibility.Collapsed;
         var accent = (Style)Application.Current.Resources["AccentButtonStyle"];
         var code = new TextBox { Header = (string?)r["codeLabel"] ?? "", Visibility = Shown((bool?)r["signingIn"] == true) };

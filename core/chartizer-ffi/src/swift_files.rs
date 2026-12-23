@@ -17,7 +17,7 @@ const FNS: &[&str] = &[
     "wlLoad", "wlSave", "wlDefaults", "wlApply", "syncMerge", "syncFiles",
     "window", 
     "themesLoad", "themeCreate", "themeDuplicate", "themeRename", "themeSetColor", "themeSetMonospaced", "themeReset", "themeDelete", "themeExport",
-    "themeImport", "themePreview", "themePicker", "themeBuiltins", "themeUi",
+    "themeImport", "themePreview", "themePicker", "themeNow", "themeUi",
     "flags", "flagEdit",
     "userFileRead", "userFileRestore", "userFileSave", "userFilesAside", "userFilesAsideRemove",
 ];
@@ -86,14 +86,16 @@ fn run(f: &str, v: &Value) -> R {
             }
             Ok(r)
         }
-        // Each theme with its `extended` color, which ChartTheme reads but doesn't write (BuiltInThemes.extended).
-        "themeBuiltins" => Ok(json!({"text": json!({
-            "themes": theme::builtin().iter().map(|t| {
-                let mut o = serde_json::to_value(t).unwrap_or_default();
-                o["extended"] = json!(t.extended);
-                o
-            }).collect::<Vec<_>>(),
-        }).to_string()})),
+        // The theme to draw with, by the picks and the system's mode: {"appearance", "lightTheme", "darkTheme",
+        // "systemDark"} → the colors the app's own views take, whether it shows dark, and the picks (a deleted theme's: Paper's).
+        "themeNow" => {
+            let mut p = chartizer_core::prefs::Prefs::default();
+            p.apply(v);
+            let sys = v["systemDark"] == true;
+            let t = p.theme(sys);
+            Ok(json!({"theme": {"id": t.id, "dark": t.dark, "background": t.background, "text": t.text, "hover": t.hover},
+                      "showsDark": p.is_dark(sys), "lightTheme": p.light_theme, "darkTheme": p.dark_theme}))
+        }
         "themePicker" => Ok(theme::picker(st(&v["light"]), st(&v["dark"]), st(&v["showing"]), st(&v["appearance"]))),
         // The theme list's and editor's words, and the editor's color groups.
         "themeUi" => Ok(json!({"words": chartizer_core::theme::ui_words(), "groups": chartizer_core::theme::color_keys_json()})),

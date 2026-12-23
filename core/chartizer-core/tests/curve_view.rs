@@ -14,6 +14,7 @@ fn demo_curve_view() {
     assert_eq!(v["overlays"][1]["on"], true);
     assert_eq!(v["overlays"][0]["on"], false);
     assert_eq!(v["tip"]["lines"].as_array().unwrap().len(), 3);
+    assert_eq!(v["tip"]["text"].as_str().unwrap().lines().count(), 4);
     assert_eq!(v["table"]["rows"].as_array().unwrap().len(), 24);
     assert!(v["empty"].is_null());
 }

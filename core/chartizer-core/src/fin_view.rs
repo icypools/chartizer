@@ -210,6 +210,12 @@ pub fn axis_scale(lo: f64, hi: f64, count: usize) -> (f64, f64, Vec<f64>) {
 /// Width kept for the value axis on the right.
 pub const AXIS_W: f64 = 58.0;
 
+/// Which of a chart's `n` columns is at `x`, in a chart `w` wide with its axis on the right (None: beside them).
+pub fn column_at(x: f64, w: f64, axis: f64, n: usize) -> Option<usize> {
+    let plot = (w - axis).max(10.0);
+    (n > 0 && x >= 0.0 && x < plot).then(|| ((x / plot * n as f64) as usize).min(n - 1))
+}
+
 /// The grouped bar chart (GroupedBarChart): reported blue, estimates grey, forecasts orange and dashed over a hatched
 /// zone, value axis on the right, period labels under the bars (every other one, or fewer, when they would overlap), the hovered group shaded.
 pub fn bar_chart(groups: &[BarGroup], f: Format, w: f64, h: f64, dark: bool, hover: Option<usize>, compact_labels: bool) -> Vec<Op> {

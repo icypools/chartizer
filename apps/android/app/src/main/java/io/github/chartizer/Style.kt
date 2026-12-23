@@ -27,13 +27,10 @@ private fun PercentSlider(title: String, value: Float, range: ClosedFloatingPoin
 fun ChartStyleSheet(model: ChartModel, onDismiss: () -> Unit) {
     var tick by remember { mutableIntStateOf(0) }
     val page = remember(tick, model.version, model.prefs) { model.ask("stylePage") ?: JSONObject() }
-    // A row's change: the core says what goes into the chart's style and what into the prefs.
+    // A row's change, done and saved.
     fun edit(row: String, value: Any?) {
-        val e = callJson(JSONObject().put("fn", "styleEdit").put("row", row).put("value", value ?: JSONObject.NULL)) ?: return
-        if (e.optBoolean("reset") || e.has("style")) {
-            model.cmd("setChartStyle", "style" to e.opt("style"), "reset" to e.optBoolean("reset"))
-            model.afterSettingsChange()
-        }
+        val e = model.ask("styleEdit", "row" to row, "value" to value) ?: return
+        model.afterSettingsChange()
         e.optJSONObject("prefs")?.let { model.setPref(it) }
         tick++
     }

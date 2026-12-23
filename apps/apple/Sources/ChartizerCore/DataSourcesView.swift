@@ -43,8 +43,6 @@ struct DataSourcesSettings: View {
 }
 
 private extension Dictionary where Key == String, Value == Any {
-    var id: String { text("id") }
-    var key: String { text("key") }
     func on(_ k: String) -> Bool { self[k] as? Bool == true }
 }
 
@@ -171,9 +169,9 @@ private struct BrokerRow: View {
         #if os(iOS)
         // iPhone: a 340 pt popover with its arrow on the trailing edge ran off the left of the screen; a sheet is
         // the native form there. iPad keeps the popover.
-        .frame(maxWidth: Platform.phoneIdiom ? .infinity : 340, alignment: .leading)
+        .frame(maxWidth: Platform.isPhone ? .infinity : 340, alignment: .leading)
         .presentationDetents([.medium, .large])
-        .presentationCompactAdaptation(Platform.phoneIdiom ? .sheet : .popover)
+        .presentationCompactAdaptation(Platform.isPhone ? .sheet : .popover)
         #else
         .frame(width: 340)
         #endif

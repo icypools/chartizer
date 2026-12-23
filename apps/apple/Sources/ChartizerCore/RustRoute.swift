@@ -7,17 +7,6 @@ enum DataError: LocalizedError {
     }
 }
 
-extension ChartEvent {
-    /// The events of a data call's answer (`{"events": [[kind, time, value, estimate]]}`).
-    static func list(_ r: [String: Any]) -> [ChartEvent] {
-        ((r["events"] as? [[Any]]) ?? []).compactMap { a -> ChartEvent? in
-            guard a.count == 4, let kind = a[0] as? String, let t = RustCore.num(a[1]) else { return nil }
-            return ChartEvent(time: Date(timeIntervalSince1970: t), kind: kind == "dividend" ? .dividend : .earnings,
-                              value: RustCore.num(a[2]), estimate: RustCore.num(a[3]))
-        }
-    }
-}
-
 // MARK: - The core's routing of plain symbols
 
 /// The routed calls (chartizer_data::router): brokers first or not, the ETH setting, this device's zone.

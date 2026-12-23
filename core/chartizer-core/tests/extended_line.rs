@@ -178,11 +178,13 @@ fn theme_colors_and_the_debug_hook() {
     assert_eq!(m.extended_json()["session"], json!("pre"));
     m.mirror(&json!({"quote": null}));
     assert_eq!(m.extended_json(), serde_json::Value::Null);
-    // The Swift theme carries no color for it: a built-in's comes from the core's themes.
+    // The mirrored chart draws the theme its prefs pick; a file without a pick is back at the shipped one.
     let classic = serde_json::to_value(chartizer_core::theme::named("classic")).unwrap();
     assert!(classic.get("extended").is_none(), "not written: theme answers and custom themes keep their shape");
-    m.mirror(&json!({"theme": classic}));
+    m.mirror(&json!({"systemDark": false, "prefs": {"lightTheme": "classic"}}));
     assert_eq!(m.chart.theme.extended_color(), "#FF9800");
+    m.mirror(&json!({"prefs": {}}));
+    assert_eq!(m.chart.theme.id, "paper");
 }
 
 /// The last-price and extended tags stay inside the price axis, whatever the chart's width: they never cover a candle,

@@ -10,24 +10,19 @@ struct FeedDelay {
     }
 }
 
-/// What the core knows of a symbol (names.rs, feeds.rs, chartizer_data::index): its names, its delay badge, whether it
-/// is a formula and whether its source can be picked. Kept until a quote may have brought a name or a pick changed.
+/// What the core knows of a symbol (names.rs, feeds.rs, chartizer_data::index): its names, its delay badge and
+/// whether its source can be picked. Kept until a quote may have brought a name or a pick changed.
 struct SymbolInfo {
-    let formula: Bool, sourceMenu: Bool
-    /// The line under the ticker in a list ("" for none), its name alone and with exchange and contract month.
-    let subtitle: String, name: String, legend: String
-    /// What it is priced in, once a quote said.
-    let currency: String?
+    let sourceMenu: Bool
+    /// The line under the ticker in a list ("" for none), its name with exchange and contract month.
+    let subtitle: String, legend: String
     /// The badge beside the ticker ("D", "EOD"), nil in real time.
     let delay: FeedDelay?
 
     private init(_ d: [String: Any]) {
-        formula = d["formula"] as? Bool ?? false
         sourceMenu = d["sourceMenu"] as? Bool ?? false
         subtitle = d["subtitle"] as? String ?? ""
-        name = d["name"] as? String ?? ""
         legend = d["legend"] as? String ?? ""
-        currency = d["currency"] as? String
         delay = FeedDelay(d["delay"])
     }
 
@@ -97,7 +92,7 @@ extension Store {
         if let e = r["listEdit"] as? [String: Any] { applyListEdit(e) }
         guard let p = r["prefs"] as? [String: Any] else { return }
         noteUserChange()
-        for (k, v) in p { LocalPrefs.shared.set(v is NSNull ? nil : v, forKey: k) }
+        LocalPrefs.shared.take(p)
         feedsChanged()
     }
 }
@@ -229,5 +224,23 @@ final class SymbolSearch {
     func choice(_ q: String, _ store: Store) -> String? {
         let picked = query == q && hits.indices.contains(pick) ? hits[pick].symbol : nil
         return store.listCall("searchChoice", ["q": q, "picked": picked ?? NSNull()])["symbol"] as? String
+    }
+}
+
+/// The single chart's source and why it couldn't load, bottom left (a grid's charts each show their own, GridCellView).
+struct ChartSourcePill: View {
+    @Environment(Store.self) private var store
+    let windowID: UUID
+    var body: some View {
+        let grid = (store.chartWindows.first { $0.id == windowID }?.cells.count ?? 1) > 1
+        let symbol = grid ? nil : store.selectedSymbol.flatMap { SourceLabel.text($0) == nil ? nil : $0 }
+        let error = store.bars.isEmpty ? nil : store.error
+        if symbol != nil || error != nil {
+            HStack(spacing: 6) {
+                if let symbol { BrokerWarning(); SourceLabel(symbol: symbol).foregroundStyle(.secondary) }
+                if let error { Text(error).foregroundStyle(.red).lineLimit(1) }
+            }
+            .sourceCapsule().accessibilityIdentifier("sourceLabel")
+        }
     }
 }
