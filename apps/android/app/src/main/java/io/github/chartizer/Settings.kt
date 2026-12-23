@@ -113,10 +113,10 @@ private fun StudiesPage(model: ChartModel, only: String? = null, onDismiss: () -
                 }
             }
         }
-        items((0 until list.length()).map { list.getJSONObject(it) }, key = { it.getString("id") }) { st ->
+        items(list.objects(), key = { it.getString("id") }) { st ->
             val id = st.getString("id")
             // The core's page (study_ui.rs): sections and rows in the Mac's order and words.
-            val pg = remember(st.toString(), model.version) { model.command(JSONObject().put("cmd", "studyPage").put("id", id))?.let { runCatching { JSONObject(it) }.getOrNull() } ?: JSONObject() }
+            val pg = remember(st.toString(), model.version) { model.command(JSONObject().put("cmd", "studyPage").put("id", id)).let(::json) ?: JSONObject() }
             ElevatedCard {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -220,8 +220,8 @@ private fun OptionSwitch(title: String, on: Boolean, detail: String = "", onChan
 @Composable
 private fun OptionChoice(label: String, options: JSONArray?, current: Any?, modifier: Modifier = Modifier.width(150.dp), onPick: (Any) -> Unit) {
     val opts = options ?: JSONArray()
-    val titles = List(opts.length()) { opts.getJSONObject(it).optString("title") }
-    val values = List(opts.length()) { opts.getJSONObject(it).get("value") }
+    val titles = opts.objects().map { it.optString("title") }
+    val values = opts.objects().map { it.get("value") }
     val cur = values.indexOfFirst { it.toString() == current?.toString() }.coerceAtLeast(0)
     Choice(label, titles.getOrElse(cur) { "" }, titles, modifier) { t -> onPick(values[titles.indexOf(t)]) }
 }
@@ -271,7 +271,7 @@ private fun AveragesPage(model: ChartModel) {
         }
         val rows = pg.optJSONArray("rows") ?: JSONArray()
         LazyColumn(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            items(List(rows.length()) { rows.getJSONObject(it) }, key = { it.optString("id") }) { ma ->
+            items(rows.objects(), key = { it.optString("id") }) { ma ->
                 val id = ma.optString("id")
                 fun set(field: String, v: Any) { run("averagesEdit", "id" to id, "field" to field, "value" to v) }
                 OutlinedCard(Modifier.fillMaxWidth()) {

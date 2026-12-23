@@ -84,6 +84,8 @@ final class CoreChart {
         var magnetActive: Bool
         /// The symbol's live quote (the extended-hours price line on daily and longer charts).
         var quote: Quote? = nil
+        /// The chart's own bars are still to come.
+        var loading = false
         /// Why the bars didn't load: a chart without bars says it.
         var loadError: String? = nil
     }
@@ -104,7 +106,7 @@ final class CoreChart {
         var drawings: [CoreRecord], options: ChartOptions, style: CoreRecord, theme: ChartTheme, themeRevision: Int, layers: [String]
         var hidden: Set<String>, events: String, nextEarnings: Date?
         var activeTool: DrawingTool?, magnetActive: Bool, prefs: Int
-        var quote: Quote?, loadError: String?
+        var quote: Quote?, loading: Bool, loadError: String?
 
         init(_ i: Input, prefs: Int) {
             symbol = i.symbol; interval = i.interval; compares = i.compares.map(\.symbol); averages = i.averages
@@ -113,7 +115,7 @@ final class CoreChart {
             layers = i.layers; hidden = i.hidden; nextEarnings = i.nextEarnings
             events = i.events; activeTool = i.activeTool
             magnetActive = i.magnetActive; self.prefs = prefs
-            quote = i.quote; loadError = i.loadError
+            quote = i.quote; loading = i.loading; loadError = i.loadError
         }
     }
     private var key: Key?
@@ -180,7 +182,7 @@ final class CoreChart {
               compares: i.compares.map(\.symbol), options: i.options, volume: i.volume, style: i.style, layers: i.layers, hidden: i.hidden, [
                 "events": i.events, "nextEarnings": i.nextEarnings.map { "\($0.timeIntervalSince1970)" } ?? "null", "clock12": "\(clock12)",
                 "activeTool": i.activeTool.map { json($0.name) } ?? "null", "magnetActive": "\(i.magnetActive)", "accent": accent,
-                "loadError": i.loadError.map { json($0) } ?? "null", "quote": quoteJSON(i.quote)])
+                "loading": "\(i.loading)", "loadError": i.loadError.map { json($0) } ?? "null", "quote": quoteJSON(i.quote)])
     }
 
     /// A chart as the core's session takes it (cz_mirror_state's JSON); `more`: keys with their JSON.

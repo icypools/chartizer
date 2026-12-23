@@ -6,6 +6,8 @@ Where each platform stands: [parity.md](parity.md).
 ## Charts
 
 - Candles, bars, line, area, baseline and more, black and white by default (`set_chart_style` `monoBars`), 1m to 12M timeframes (starred favorites), log / % / inverted / auto scale
+- Picking a symbol or timeframe shows its name at once over an empty chart that says "loading…", its price blank until
+  its own is in; a chart opened before shows its last candles meanwhile, without a last price
 - Zoom is remembered per chart as candle width, so switching D / W / M keeps the candles the same size; double-click
   a chart to go back to the default zoom. Zoom stays per device (not synced)
 - Time zone of the time axis and crosshair: the exchange's (default), UTC, your local zone or any other, from the corner

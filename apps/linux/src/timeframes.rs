@@ -92,9 +92,7 @@ pub fn refresh(state: &Shared, ui: &Rc<Ui>) {
     let tf = timeframes(state);
     let cur = tf["current"].as_str().unwrap_or("");
     let chips = &ui.tf.chips;
-    while let Some(c) = chips.first_child() {
-        chips.remove(&c);
-    }
+    crate::widgets::clear(chips);
     // The core's chips (the starred timeframes and the current one, in order), as on every platform.
     for c in tf["chips"].as_array().into_iter().flatten() {
         let (f, long) = (c["name"].as_str().unwrap_or(""), c["long"].as_str().unwrap_or(""));
@@ -114,9 +112,7 @@ fn fill_list(state: &Shared, ui: &Rc<Ui>) {
     let tf = timeframes(state);
     let cur = tf["current"].as_str().unwrap_or("").to_string();
     let list = &ui.tf.list;
-    while let Some(c) = list.first_child() {
-        list.remove(&c);
-    }
+    crate::widgets::clear(list);
     for g in tf["groups"].as_array().into_iter().flatten() {
         let title = g["title"].as_str().unwrap_or("").to_string();
         let folded = g["collapsed"].as_bool().unwrap_or(false);

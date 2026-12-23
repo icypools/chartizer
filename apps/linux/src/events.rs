@@ -77,9 +77,9 @@ pub fn debug_card(state: &Shared, ui: &Rc<Ui>) {
     if env("CHARTIZER_EVENTS").as_deref() != Some("card") {
         return;
     }
-    let spots = state.borrow_mut().s.command(&json!({"cmd":"eventSpots"}));
-    if let Some(s) = spots.as_array().and_then(|a| a.iter().rev().find(|s| s["kind"] == "earnings")) {
+    let spot = state.borrow_mut().s.command(&json!({"cmd": "eventSpots", "last": "earnings"}));
+    if spot.is_object() {
         let symbol = state.borrow().s.symbol.clone();
-        card(ui, &symbol, s, 0.0, 0.0);
+        card(ui, &symbol, &spot, 0.0, 0.0);
     }
 }

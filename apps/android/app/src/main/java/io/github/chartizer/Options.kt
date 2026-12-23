@@ -169,11 +169,7 @@ private fun OptionsBody(model: ChartModel, desk: OptionsDesk, symbol: String, st
                     modifier = if (e.optBoolean("selected")) Modifier.bringIntoViewRequester(picked) else Modifier)
             }
         }
-        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-            listOf(ow("chain"), m.optString("strategyTab")).forEachIndexed { i, t ->
-                SegmentedButton(selected = tab == i, onClick = { tab = i }, shape = SegmentedButtonDefaults.itemShape(i, 2)) { Text(t) }
-            }
-        }
+        Segments(listOf(ow("chain"), m.optString("strategyTab")), tab, Modifier.fillMaxWidth().padding(vertical = 6.dp)) { tab = it }
         if (tab == 0) when {
             c != null -> { ChainBar(m.optJSONObject("settings") ?: none, columnsHook, desk::act); Chain(c, desk::act) }
             m.optBoolean("load") -> Box(Modifier.fillMaxWidth().height(200.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }

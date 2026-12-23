@@ -524,42 +524,42 @@ pub mod coinbase {
         out
     }
 
-    pub fn bars(product: &str, interval: Interval) -> Result<Vec<Bar>, DataError> {
+    /// A product's bars, 300 candles a page cut at fixed times, so an older page is asked for once (`crypto::page`).
+    /// `first`: the newest page and the one before it alone.
+    pub fn bars(product: &str, interval: Interval, first: bool) -> Result<Vec<Bar>, DataError> {
         let (gran, pages) = plan(interval);
-        let mut end = now().t.floor();
-        let mut urls = vec![];
-        for _ in 0..pages {
-            let start = end - (gran * 300) as f64;
-            urls.push(format!("{BASE}/products/{product}/candles?granularity={gran}&start={}&end={}", chartizer_core::strategies::iso(start as i64), chartizer_core::strategies::iso(end as i64)));
-            end = start;
-        }
+        let (t, span) = (now().t as i64, gran * 300);
+        let page = |start: i64| {
+            let iso = chartizer_core::strategies::iso;
+            let url = format!("{BASE}/products/{product}/candles?granularity={gran}&start={}&end={}", iso(start), iso(start + span - gran));
+            // (The newest candle of a page just over may still be corrected.)
+            let secs = if t < start + span + gran { crate::crypto::NEW_PAGE } else { crate::crypto::OLD_PAGE };
+            crate::crypto::page(&url, secs, || match get(&url)? {
+                Value::Array(a) => Ok(parse(&a)),
+                v => Err(DataError::BadResponse(v["message"].as_str().unwrap_or("Coinbase returned no candles").to_string())),
+            })
+        };
+        let newest = t.div_euclid(span) * span;
+        let starts: Vec<i64> = (0..if first { 2 } else { pages as i64 + 1 }).map(|k| newest - k * span).collect();
         // Three pages at a time (Coinbase limits bursts), newest first; history stops at the first page that fails
         // or comes back empty, so there's never a hole in the middle.
-        let mut rows: Vec<Value> = vec![];
-        'fetch: for (k, batch) in urls.chunks(3).enumerate() {
-            let got: Vec<Result<Value, DataError>> = batch
-                .iter()
-                .cloned()
-                .map(|u| std::thread::spawn(move || get(&u)))
-                .collect::<Vec<_>>()
-                .into_iter()
-                .map(|h| h.join().unwrap_or_else(|_| Err(DataError::Network("thread".into()))))
-                .collect();
-            for (j, page) in got.into_iter().enumerate() {
-                let first = k == 0 && j == 0;
-                match page {
-                    Ok(Value::Array(a)) if !a.is_empty() => rows.extend(a),
-                    Ok(Value::Array(_)) if !first => break 'fetch,
-                    Ok(v) if first => {
-                        let msg = v["message"].as_str().unwrap_or("Coinbase returned no candles").to_string();
-                        return Err(DataError::BadResponse(msg));
-                    }
-                    Err(e) if first => return Err(e),
+        let mut parts: Vec<Vec<Bar>> = vec![];
+        'fetch: for (k, batch) in starts.chunks(3).enumerate() {
+            let got: Vec<_> = std::thread::scope(|s| {
+                let jobs: Vec<_> = batch.iter().map(|b| s.spawn(|| page(*b))).collect();
+                jobs.into_iter().map(|h| h.join().unwrap_or_else(|_| Err(DataError::Network("thread".into())))).collect()
+            });
+            for (j, p) in got.into_iter().enumerate() {
+                match p {
+                    // (The newest page has no candle yet just after its start.)
+                    Ok(b) if !b.is_empty() || (k, j) == (0, 0) => parts.push(b),
+                    Err(e) if (k, j) == (0, 0) => return Err(e),
                     _ => break 'fetch,
                 }
             }
         }
-        Ok(clean(&resample(&parse(&rows), interval, chrono_tz::UTC), false, false))
+        let bars: Vec<Bar> = parts.into_iter().rev().flatten().collect();
+        Ok(clean(&resample(&bars, interval, chrono_tz::UTC), false, false))
     }
 
     pub fn quote(product: &str) -> Result<Quote, DataError> {

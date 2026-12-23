@@ -85,10 +85,7 @@ pub fn leaf_bars(symbol: &str, interval: Interval, r: Route) -> Result<Vec<Bar>,
 
 fn raw_leaf_bars(symbol: &str, interval: Interval, r: Route) -> Result<Vec<Bar>, DataError> {
     match source(symbol) {
-        Source::Crypto => {
-            let _ = crypto::directory();
-            crypto::bars(symbol, interval)
-        }
+        Source::Crypto => crypto::bars(symbol, interval),
         // CNBC, else FRED or Yahoo (^TNX …) when CNBC is down.
         Source::Cnbc => match cnbc::bars(symbol, interval) {
             Ok(b) if !b.is_empty() => Ok(b),
@@ -142,6 +139,11 @@ fn spawn_map<T: Send + 'static>(syms: Vec<String>, f: fn(&str) -> Option<T>) -> 
     handles.into_iter().filter_map(|h| h.join().ok().flatten()).collect()
 }
 
+/// A coin's newest bars to draw while the rest of its history loads (`crypto::newest_bars`); None for every other source.
+pub fn newest_bars(symbol: &str, interval: Interval) -> Option<Vec<Bar>> {
+    (source(symbol) == Source::Crypto).then(|| crypto::newest_bars(symbol, interval)).flatten()
+}
+
 /// Plain symbols' quotes, grouped by source and fetched side by side; a symbol nothing answers is left out.
 pub fn leaf_quotes(symbols0: &[String], r: Route) -> HashMap<String, Quote> {
     let index: Vec<(String, &'static str)> = symbols0.iter().filter_map(|s| index::redirect(s).map(|e| (s.clone(), e))).collect();
@@ -181,12 +183,7 @@ pub fn leaf_quotes(symbols0: &[String], r: Route) -> HashMap<String, Quote> {
             if cr.is_empty() {
                 return vec![];
             }
-            let _ = crypto::directory();
-            let jobs: Vec<String> = cr;
-            spawn_map(jobs, |s| {
-                let raw = crypto::feed(s).unwrap_or_else(|| s.to_string());
-                crypto::pair_now(&raw).and_then(|p| crypto::market_quote(&p).ok())
-            })
+            spawn_map(cr, |s| crypto::pair(s).and_then(|p| crypto::market_quote(&p).ok()))
         });
         let fq = sc.spawn(move || spawn_map(fr, fred::quote));
         let bq = sc.spawn(move || if cn.is_empty() { vec![] } else { cnbc::quotes(&cn).into_iter().collect::<Vec<_>>() });

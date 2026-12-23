@@ -3,25 +3,25 @@
 //! `loadTake` (a chart command, quick: symbol, timeframe, bars, compares and extras at once, so a chart never shows one
 //! symbol's name over another's bars).
 //!
-//! A chart paints a new symbol or timeframe once, from the final data: the previous chart stays up while the bars load,
-//! and the live price, back within `QUOTE_WAIT` of them, goes into the same paint. A load that has more to come answers
-//! `loadTake` with `"more"`: the shell runs `loadFetch` and `loadTake` for the rest, until nothing is left. That is
-//! an older copy of the bars when the source takes longer than `HOLD`, and a new symbol's earnings and dividends, which
-//! never hold the chart back: as soon as they are known, then once more with what the company's financials add.
+//! Another symbol or timeframe is on the chart from its plan on: its name at once, over the bars kept of it or over none
+//! ("loading…"), so what is up is never another chart's. The rest comes in parts, each as soon as it is known: a load
+//! that has more to come answers `loadTake` with `"more"`, and the shell runs `loadFetch` and `loadTake` for the next,
+//! until nothing is left. The first part of a new symbol or timeframe is there at once, for the shell to show the switch
+//! (`"loading"`: its bars are still to come); then a coin's newest bars from its own exchange, the bars, the compares,
+//! what the studies need beside the bars, and a new symbol's earnings and dividends, once as they are known and once
+//! more with what the company's financials add.
 
 use chartizer_core::events::{fill_reported, ChartEvent};
 use chartizer_core::financials::Financials;
 use chartizer_core::session::{self, Extras, ExtrasRequest, Session};
 use chartizer_core::{symbols, Bar, Interval};
-use chartizer_data::{router::Route, shelf};
+use chartizer_data::router::{self, Route};
+use chartizer_data::shelf;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
-use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
+use std::sync::mpsc::{channel, Receiver, Sender, TryRecvError};
 use std::sync::Mutex;
-use std::time::Duration;
 
-const HOLD: Duration = Duration::from_secs(1);
-const QUOTE_WAIT: Duration = Duration::from_millis(300);
 /// Bars this young (seconds) are shown again without asking.
 const FRESH: f64 = 15.0;
 
@@ -34,27 +34,40 @@ struct Loaded {
     extended: bool,
     /// Generated bars, which get generated events.
     demo: bool,
-    /// None: the compares, extras or events only.
+    /// The bars are still to come.
+    loading: bool,
+    /// None: this part has none.
     bars: Option<Bars>,
     compares: Vec<(String, Bars)>,
     extras: Option<Extras>,
-    /// A new symbol's events (None: still loading, or not a new symbol) and its next earnings date, as known.
+    /// A new symbol's events, and its next earnings date as known.
     events: Option<Vec<ChartEvent>>,
     next_earnings: Option<f64>,
-    /// The events come once more, with the company's financials (their beat or miss, the next date).
-    again: bool,
 }
 
 impl Loaded {
     fn new(symbol: &str, interval: Interval, extended: bool) -> Loaded {
-        Loaded { symbol: symbol.into(), interval, extended, demo: false, bars: None, compares: vec![], extras: None, events: None, next_earnings: None, again: false }
+        Loaded { symbol: symbol.into(), interval, extended, demo: false, loading: false, bars: None, compares: vec![], extras: None, events: None, next_earnings: None }
+    }
+
+    /// With the part that came right after it.
+    fn and(mut self, l: Loaded) -> Loaded {
+        if l.bars.is_some() {
+            (self.bars, self.loading, self.demo) = (l.bars, l.loading, l.demo);
+        }
+        if l.events.is_some() {
+            (self.events, self.next_earnings) = (l.events, l.next_earnings);
+        }
+        self.compares.extend(l.compares);
+        self.extras = l.extras.or(self.extras);
+        self
     }
 }
 
 /// With the ticket of the part after it.
 static HELD: Mutex<BTreeMap<u64, (Loaded, Option<u64>)>> = Mutex::new(BTreeMap::new());
 /// What fetches still under way will bring (`"more"`).
-static COMING: Mutex<BTreeMap<u64, Receiver<(Loaded, Option<Receiver<Loaded>>)>>> = Mutex::new(BTreeMap::new());
+static COMING: Mutex<BTreeMap<u64, Receiver<Loaded>>> = Mutex::new(BTreeMap::new());
 
 /// Keeps `x` under a new ticket (the last 64: a chart that closed never takes its own).
 fn hold<T>(m: &Mutex<BTreeMap<u64, T>>, x: T) -> u64 {
@@ -69,10 +82,9 @@ fn hold<T>(m: &Mutex<BTreeMap<u64, T>>, x: T) -> u64 {
     t
 }
 
-/// `{"cmd":"loadPlan","symbol"?,"interval"?,"demo"?,"only"?}`: what to fetch for the chart, on `symbol` and
-/// `interval` when given. Without them it is what the chart shows, or what a load still under way is about to show (a
-/// timeframe picked while a new symbol loads is for the new symbol). `only`: "compares" or "extras", for the ones not
-/// loaded yet; "due": the bars again when their time has come (`pace::bars_due`); `"empty"` when there is nothing to do.
+/// `{"cmd":"loadPlan","symbol"?,"interval"?,"demo"?,"only"?}`: what to fetch for the chart, which shows `symbol` and
+/// `interval` from now on when given (`Session::switch_to`). `only`: "compares" or "extras", for the ones not loaded
+/// yet; "due": the bars again when their time has come (`pace::bars_due`); `"empty"` when there is nothing to do.
 pub fn plan(c: &mut Session, v: &Value) -> Value {
     let _ = chartizer_core::session::HOURS_CHANGED.set(chartizer_data::stream::tick_charts);
     let demo = v["demo"].as_bool() == Some(true);
@@ -81,11 +93,10 @@ pub fn plan(c: &mut Session, v: &Value) -> Value {
     let head = |symbol: &str, iv: Interval| json!({"symbol": symbol, "interval": iv.name(), "extended": extended, "demo": demo});
     let now = chartizer_data::net::now();
     if only == "due" {
-        let loading = c.wanted() != (c.symbol.clone(), c.interval);
         // (Never asked for: its first load is still to come.)
         let other_hours = c.asked_at > 0.0 && c.interval.is_intraday() && c.asked_extended != extended;
         let due = other_hours || chartizer_data::pace::bars_due(&c.symbol, c.interval, now - c.asked_at, now) == Some(0.0);
-        if demo || loading || c.symbol.is_empty() || !due {
+        if demo || c.loading || c.symbol.is_empty() || !due {
             return json!({"empty": true});
         }
     } else if !only.is_empty() {
@@ -97,11 +108,18 @@ pub fn plan(c: &mut Session, v: &Value) -> Value {
         p["empty"] = json!(p["compares"].as_array().is_none_or(|a| a.is_empty()) && p["extras"].is_null());
         return p;
     }
-    let (base, base_iv) = c.wanted();
-    let symbol = Some(v["symbol"].as_str().unwrap_or("").trim().to_uppercase()).filter(|s| !s.is_empty()).unwrap_or(base);
-    let interval = v["interval"].as_str().and_then(Interval::from_name).unwrap_or(base_iv);
+    let symbol = Some(v["symbol"].as_str().unwrap_or("").trim().to_uppercase()).filter(|s| !s.is_empty()).unwrap_or_else(|| c.symbol.clone());
+    let interval = v["interval"].as_str().and_then(Interval::from_name).unwrap_or(c.interval);
     let new = !c.shows(&symbol, interval);
-    c.want(&symbol, interval);
+    if new {
+        let kept = |s: &str| shelf::peek(s, interval, Route { extended, brokers: true }).filter(|_| !demo);
+        c.switch_to(&symbol, interval, kept(&symbol).unwrap_or_default());
+        for s in c.missing_compares() {
+            if let Some(b) = kept(&s) {
+                c.set_compare_bars(&s, b);
+            }
+        }
+    }
     (c.asked_at, c.asked_extended) = (now, extended);
     c.load_error = None;
     let mut p = head(&symbol, interval);
@@ -110,45 +128,44 @@ pub fn plan(c: &mut Session, v: &Value) -> Value {
     p["events"] = json!(!demo && c.events_symbol != symbol);
     p["compares"] = json!(c.compare_symbols);
     // Finer bars for volume profiles and venue sums for net dollar volume, fresh with each load.
-    p["extras"] = c.extras_request_for(&symbol, interval).map(|r| r.to_json()).unwrap_or(Value::Null);
+    p["extras"] = c.extras_request().map(|r| r.to_json()).unwrap_or(Value::Null);
     p
 }
 
-/// `{"fn":"loadFetch","plan" | "more"}` → `{"ticket"}`. Blocks.
+/// `{"fn":"loadFetch","plan" | "more"}` → `{"ticket"}` (0: nothing more came). Blocks.
 pub fn fetch(v: &Value) -> Value {
-    let route = |p: &Value| Route { extended: p["extended"].as_bool() == Some(true), brokers: true };
-    let r = match v["more"].as_u64() {
+    let p = &v["plan"];
+    let route = Route { extended: p["extended"].as_bool() == Some(true), brokers: true };
+    let got = part(v, p, route, chartizer_core::timezones::local_zone());
+    json!({"ticket": got.map_or(0, |l| hold(&HELD, l))})
+}
+
+/// The part `v["more"]` stands for, else the first one of the load `p`.
+fn part(v: &Value, p: &Value, route: Route, tz: chrono_tz::Tz) -> Option<(Loaded, Option<u64>)> {
+    match v["more"].as_u64() {
         Some(t) => COMING.lock().ok().and_then(|mut m| m.remove(&t)).and_then(next),
-        None => start(&v["plan"], route(&v["plan"]), chartizer_core::timezones::local_zone()),
-    };
-    r.map(|l| json!({"ticket": hold(&HELD, l)})).unwrap_or(Value::Null)
+        None => start(p, route, tz),
+    }
 }
 
 /// `fetch` for a shell that keeps its charts' data itself (the Mac and iPhone): `{"symbol","interval","new","events",
-/// "compares","bars"}` or `{"more"}`, as a plan → what came, `{"bars"?,"error"?,"compares":{symbol: bars | null},
-/// "events"?,"nextEarnings"?,"more"?}`. Each part there is replaces the chart's own: a new symbol's first answer always
-/// has its bars and events (none when they failed or are still to come), so the last symbol's don't stay up under the
-/// new name; without "events" the chart keeps them and the next earnings date.
+/// "compares","bars"}` or `{"more"}`, as a plan → what came, `{"bars"?,"loading","error"?,"compares":{symbol: bars |
+/// null},"events"?,"nextEarnings"?,"more"?}`. Each part there is replaces the chart's own. The first answer for a new
+/// symbol or timeframe is there at once, with the bars kept of it or none, and no events of the last symbol's
+/// ("loading": its own are still to come); without "events" the chart keeps them and the next earnings date.
 pub fn answer(v: &Value, route: Route, tz: chrono_tz::Tz) -> Value {
-    let got = match v["more"].as_u64() {
-        Some(t) => COMING.lock().ok().and_then(|mut m| m.remove(&t)).and_then(next),
-        None => start(v, route, tz),
-    };
-    let Some((l, more)) = got else { return json!({}) };
-    let moved = v["more"].is_null() && v["events"] == true;
-    let mut o = json!({"more": more});
-    if let Some(b) = &l.bars {
-        match failure(&l.symbol, b) {
-            Some(e) => {
-                o["error"] = json!(e);
-                if moved {
-                    o["bars"] = json!([]);
-                }
-            }
-            None => o["bars"] = crate::swift_call::enc_bars(b.as_deref().unwrap_or_default()),
+    let Some((mut l, more)) = part(v, v, route, tz) else { return json!({}) };
+    if l.loading {
+        l.bars = l.bars.or_else(|| Some(Ok(shelf::peek(&l.symbol, l.interval, route).unwrap_or_default())));
+        if v["events"] == true {
+            l.events.get_or_insert_with(Vec::new);
         }
-        if moved {
-            (o["events"], o["nextEarnings"]) = (json!([]), json!(l.next_earnings));
+    }
+    let mut o = json!({"more": more, "loading": l.loading});
+    if let Some(b) = &l.bars {
+        match failure(&l.symbol, b).filter(|_| !l.loading) {
+            Some(e) => o["error"] = json!(e),
+            None => o["bars"] = crate::swift_call::enc_bars(b.as_deref().unwrap_or_default()),
         }
     }
     if !l.compares.is_empty() {
@@ -171,85 +188,52 @@ fn failure(symbol: &str, b: &Bars) -> Option<String> {
     }
 }
 
-/// The next part of a load under way, and the ticket of the one after it.
-fn next(rx: Receiver<(Loaded, Option<Receiver<Loaded>>)>) -> Option<(Loaded, Option<u64>)> {
-    let (l, events) = rx.recv().ok()?;
-    Some((l, events.map(events_later)))
-}
-
-fn events_later(rx: Receiver<Loaded>) -> u64 {
-    let (tx, out) = channel();
-    std::thread::spawn(move || {
-        if let Ok(l) = rx.recv() {
-            let rest = l.again.then_some(rx);
-            let _ = tx.send((l, rest));
+/// The next part of a load under way with those that are there already, and the ticket of what comes after them.
+fn next(rx: Receiver<Loaded>) -> Option<(Loaded, Option<u64>)> {
+    let mut l = rx.recv().ok()?;
+    loop {
+        match rx.try_recv() {
+            Ok(later) => l = l.and(later),
+            Err(TryRecvError::Empty) => return Some((l, Some(hold(&COMING, rx)))),
+            Err(TryRecvError::Disconnected) => return Some((l, None)),
         }
-    });
-    hold(&COMING, out)
+    }
 }
 
 fn start(p: &Value, route: Route, tz: chrono_tz::Tz) -> Option<(Loaded, Option<u64>)> {
-    let symbol = p["symbol"].as_str()?.to_string();
+    let symbol = p["symbol"].as_str()?;
     let interval = p["interval"].as_str().and_then(Interval::from_name)?;
-    let demo = p["demo"].as_bool() == Some(true);
     let (tx, rx) = channel();
     let job = p.clone();
-    std::thread::spawn(move || tx.send(run(&job, route, tz)));
-    // An older copy shows while a slow source answers.
-    if p["new"] == true && !demo {
-        match rx.recv_timeout(HOLD) {
-            Ok((l, events)) => return Some((l, events.map(events_later))),
-            Err(RecvTimeoutError::Disconnected) => return None,
-            Err(RecvTimeoutError::Timeout) => {
-                if let Some(old) = shelf::peek(&symbol, interval, route) {
-                    let mut l = Loaded::new(&symbol, interval, route.extended);
-                    (l.bars, l.next_earnings) = (Some(Ok(old)), known_earnings(&symbol));
-                    return Some((l, Some(hold(&COMING, rx))));
-                }
-            }
-        }
+    if p["new"] != true {
+        let whole = p["bars"] != true;
+        std::thread::spawn(move || run(&job, route, tz, tx));
+        // (The compares or the extras alone: one part.)
+        return if whole { Some((rx.iter().reduce(Loaded::and)?, None)) } else { next(rx) };
     }
-    next(rx)
+    // The switch itself, at once.
+    let mut l = Loaded::new(symbol, interval, route.extended);
+    (l.loading, l.next_earnings) = (true, chartizer_data::financials_cached(symbol).and_then(|(f, _)| f.next_earnings));
+    std::thread::spawn(move || run(&job, route, tz, tx));
+    Some((l, Some(hold(&COMING, rx))))
 }
 
-fn known_earnings(symbol: &str) -> Option<f64> {
-    chartizer_data::financials_cached(symbol).and_then(|(f, _)| f.next_earnings)
-}
-
-/// The whole fetch: bars, compares and extras side by side; the events when they are back by then, else where they come.
-fn run(p: &Value, route: Route, tz: chrono_tz::Tz) -> (Loaded, Option<Receiver<Loaded>>) {
+/// The whole fetch, each part sent as it comes: the bars, then the compares and the extras, asked for beside them; the
+/// events whenever they are known.
+fn run(p: &Value, route: Route, tz: chrono_tz::Tz, tx: Sender<Loaded>) {
     let symbol = p["symbol"].as_str().unwrap_or("").to_string();
     let interval = p["interval"].as_str().and_then(Interval::from_name).unwrap_or(Interval::D1);
     let (demo, new) = (p["demo"].as_bool() == Some(true), p["new"] == true);
     let compares: Vec<String> = chartizer_core::texts(&p["compares"]);
     let get = |s: &str, iv: Interval| shelf::bars(s, iv, route, tz, FRESH);
-    let blank = || Loaded::new(&symbol, interval, route.extended);
-    let events = (p["events"].as_bool() == Some(true)).then(|| {
-        let ((tx, rx), mut l) = (channel(), blank());
-        std::thread::spawn(move || {
-            let mut events = chartizer_data::events(&l.symbol);
-            let known = chartizer_data::financials_cached(&l.symbol);
-            l.again = !events.is_empty() && known.as_ref().is_none_or(|(_, age)| *age > 30.0 * 60.0);
-            let (symbol, more) = (l.symbol.clone(), l.again);
-            let mut give = |f: Option<&Financials>, mut l: Loaded| {
-                if let Some(f) = f {
-                    fill_reported(&mut events, f);
-                }
-                l.next_earnings = f.and_then(|f| f.next_earnings);
-                l.events = Some(events.clone());
-                tx.send(l)
-            };
-            let _ = give(known.as_ref().map(|k| &k.0), l);
-            if more {
-                let fresh = chartizer_data::financials(&symbol).ok().or(known.map(|k| k.0));
-                let _ = give(fresh.as_ref(), Loaded::new(&symbol, interval, route.extended));
-            }
-        });
-        rx
-    });
-    let mut l = blank();
-    l.demo = demo;
-    let live = new && !demo && chartizer_data::stream::ahead(&symbol);
+    let part = || Loaded::new(&symbol, interval, route.extended);
+    if new && !demo {
+        chartizer_data::stream::ahead(&symbol);
+    }
+    if p["events"].as_bool() == Some(true) {
+        let (l, tx) = (part(), tx.clone());
+        std::thread::spawn(move || send_events(l, &tx));
+    }
     std::thread::scope(|s| {
         let c = s.spawn(|| fetch_compares(compares, interval, demo, &|s| get(s, interval).map_err(|e| e.to_string())));
         let x = s.spawn(|| {
@@ -258,81 +242,87 @@ fn run(p: &Value, route: Route, tz: chrono_tz::Tz) -> (Loaded, Option<Receiver<L
                 chartizer_data::extras::fetch_with(&r, &get, &|o| chartizer_data::extras::net_volume(&r.symbol, r.interval, o))
             })
         });
-        l.bars = (p["bars"].as_bool() == Some(true)).then(|| {
-            if demo { Ok(session::demo_bars(600, 42, interval)) } else { get(&symbol, interval).map_err(|e| e.to_string()) }
-        });
-        if let Some(b) = l.bars.as_ref().filter(|_| !demo) {
-            chartizer_data::pace::note_load(&symbol, interval, b.as_ref().is_ok_and(|b| !b.is_empty()));
-        }
-        // The live price goes into the first paint when it comes soon after the bars.
-        if live && matches!(l.bars, Some(Ok(_))) {
-            let by = std::time::Instant::now() + QUOTE_WAIT;
-            while chartizer_data::stream::quote(&symbol).is_none() && std::time::Instant::now() < by {
-                std::thread::sleep(Duration::from_millis(10));
+        // (A part nobody waits for any more goes nowhere.)
+        if p["bars"].as_bool() == Some(true) {
+            let send = |b: Bars| tx.send(Loaded { bars: Some(b), demo, ..part() });
+            if demo {
+                let _ = send(Ok(session::demo_bars(600, 42, interval)));
+            } else {
+                let newest = (new && shelf::peek(&symbol, interval, route).is_none()).then(|| router::newest_bars(&symbol, interval)).flatten();
+                if let Some(b) = newest {
+                    let _ = send(Ok(b));
+                }
+                let b = get(&symbol, interval).map_err(|e| e.to_string());
+                chartizer_data::pace::note_load(&symbol, interval, b.as_ref().is_ok_and(|b| !b.is_empty()));
+                let _ = send(b);
             }
         }
-        l.compares = c.join().unwrap_or_default();
-        l.extras = x.join().ok().flatten();
+        let compares = c.join().unwrap_or_default();
+        if !compares.is_empty() {
+            let _ = tx.send(Loaded { compares, ..part() });
+        }
+        if let Some(e) = x.join().ok().flatten() {
+            let _ = tx.send(Loaded { extras: Some(e), ..part() });
+        }
     });
-    let Some(rx) = events else { return (l, None) };
-    match rx.try_recv() {
-        Ok(e) => {
-            (l.events, l.next_earnings) = (e.events, e.next_earnings);
-            (l, e.again.then_some(rx))
+}
+
+/// A symbol's earnings and dividends as they are known, then with its financials (the beat or miss, the next date).
+fn send_events(l: Loaded, tx: &Sender<Loaded>) {
+    let mut events = chartizer_data::events(&l.symbol);
+    let known = chartizer_data::financials_cached(&l.symbol);
+    let more = !events.is_empty() && known.as_ref().is_none_or(|(_, age)| *age > 30.0 * 60.0);
+    let mut give = |f: Option<&Financials>| {
+        if let Some(f) = f {
+            fill_reported(&mut events, f);
         }
-        Err(_) => {
-            l.next_earnings = known_earnings(&symbol);
-            (l, Some(rx))
-        }
+        let _ = tx.send(Loaded { events: Some(events.clone()), next_earnings: f.and_then(|f| f.next_earnings), ..Loaded::new(&l.symbol, l.interval, l.extended) });
+    };
+    give(known.as_ref().map(|k| &k.0));
+    if more {
+        give(chartizer_data::financials(&l.symbol).ok().or(known.map(|k| k.0)).as_ref());
     }
 }
 
-/// `{"cmd":"loadTake","ticket"}` → `{"stale"}` when the chart moved on meanwhile (nothing changed), else `{}` with
-/// `"error": text | null` when it brought bars, and `"more"` when there is another part.
+/// `{"cmd":"loadTake","ticket"}` → `{"stale"}` when the chart moved on meanwhile (nothing changed), else `{"loading"}`
+/// (its bars are still to come) with `"error": text | null` when it brought bars, and `"more"` when there is another part.
 pub fn take(c: &mut Session, v: &Value) -> Value {
-    let Some((l, more)) = v["ticket"].as_u64().and_then(|t| HELD.lock().ok()?.remove(&t)) else { return json!({"stale": true}) };
-    let (symbol, interval) = if l.bars.is_some() { c.wanted() } else { (c.symbol.clone(), c.interval) };
+    let ticket = v["ticket"].as_u64();
+    if ticket == Some(0) {
+        return json!({"loading": c.loading, "more": added_meanwhile(c)});
+    }
+    let Some((l, more)) = ticket.and_then(|t| HELD.lock().ok()?.remove(&t)) else { return json!({"stale": true}) };
     // (A symbol's events are the same on every timeframe.)
-    let events_only = l.bars.is_none() && l.events.is_some();
-    if symbol != l.symbol || (!events_only && (interval != l.interval || l.extended != c.prefs.extended_hours)) {
+    let here = l.symbol == c.symbol && l.interval == c.interval && l.extended == c.prefs.extended_hours;
+    if !here && (l.symbol != c.symbol || l.events.is_none()) {
         return json!({"stale": true});
     }
     let mut out = json!({});
-    if let Some(bars) = l.bars {
-        let moved = !c.shows(&symbol, interval);
-        let new_symbol = c.events_symbol != symbol;
-        c.symbol = symbol;
-        c.interval = interval;
-        c.done_wanting();
-        let error = failure(&c.symbol, &bars);
-        c.load_error = error.clone();
-        if error.is_none() {
+    if let Some(bars) = l.bars.filter(|_| here) {
+        (c.loading, c.load_error) = (l.loading, failure(&c.symbol, &bars));
+        if c.load_error.is_none() {
             c.set_bars(bars.unwrap_or_default());
             c.forget_extras();
-            if new_symbol && l.events.is_none() {
-                c.chart.next_earnings = l.next_earnings;
-            }
             if l.demo {
                 c.demo_events();
             }
-        } else if moved {
-            // The last symbol's bars don't stay up under the new one's name.
-            c.set_bars(vec![]);
         }
-        out["error"] = json!(error);
+        out["error"] = json!(c.load_error);
     }
     if let Some(ev) = l.events {
         let s = c.symbol.clone();
         c.set_events(&s, ev, l.next_earnings);
+    } else if l.next_earnings.is_some() {
+        c.chart.next_earnings = l.next_earnings;
     }
-    take_compares(c, l.compares);
-    if let Some(e) = l.extras {
-        c.set_extras(e);
+    if here {
+        take_compares(c, l.compares);
+        if let Some(e) = l.extras {
+            c.set_extras(e);
+        }
     }
-    let took_bars = out.get("error").is_some_and(|e| e.is_null());
-    if let Some(t) = more.or_else(|| added_meanwhile(c, !took_bars)) {
-        out["more"] = json!(t);
-    }
+    out["more"] = json!(more.or_else(|| added_meanwhile(c)));
+    out["loading"] = json!(c.loading);
     out
 }
 
@@ -342,13 +332,13 @@ fn waiting(c: &Session) -> Vec<String> {
 }
 
 /// Compares added while the bars loaded: fetched as one more part.
-fn added_meanwhile(c: &mut Session, skip: bool) -> Option<u64> {
-    if skip || waiting(c).is_empty() {
+fn added_meanwhile(c: &mut Session) -> Option<u64> {
+    if c.loading || waiting(c).is_empty() {
         return None;
     }
     let (p, (tx, rx)) = (plan(c, &json!({"only": "compares"})), channel());
     let route = Route { extended: c.prefs.extended_hours, brokers: true };
-    std::thread::spawn(move || tx.send(run(&p, route, chartizer_core::timezones::local_zone())));
+    std::thread::spawn(move || run(&p, route, chartizer_core::timezones::local_zone(), tx));
     Some(hold(&COMING, rx))
 }
 
@@ -385,45 +375,56 @@ fn take_compares(c: &mut Session, got: Vec<(String, Bars)>) {
 mod tests {
     use super::*;
 
+    /// Runs a planned load to its end; the last answer that brought something.
     fn go(c: &mut Session, plan: &Value) -> Value {
-        let t = fetch(&json!({"plan": plan}));
-        take(c, &t)
+        let mut got = take(c, &fetch(&json!({"plan": plan})));
+        let mut last = got.clone();
+        while let Some(m) = got["more"].as_u64() {
+            got = take(c, &fetch(&json!({"more": m})));
+            if got.get("error").is_some() || got["stale"] == true {
+                last = got.clone();
+            }
+        }
+        last["more"].take();
+        last
     }
 
     #[test]
-    fn a_chart_changes_in_one_step_and_only_for_the_last_pick() {
+    fn a_pick_shows_at_once_and_only_the_last_one_loads() {
         let mut c = Session::new(false);
         let p = plan(&mut c, &json!({"symbol": "aapl", "interval": "D", "demo": true}));
-        assert_eq!(go(&mut c, &p), json!({"error": null}));
-        assert_eq!((c.symbol.as_str(), c.chart.bars.len()), ("AAPL", 600));
+        assert_eq!(go(&mut c, &p), json!({"error": null, "loading": false, "more": null}));
+        assert_eq!((c.symbol.as_str(), c.chart.bars.len(), c.loading), ("AAPL", 600, false));
         assert!(!c.events.is_empty(), "demo bars bring their events");
 
-        // MSFT picked, then a timeframe before it arrived: the timeframe is for MSFT, and AAPL shows until then.
+        // MSFT picked: its name at once, and nothing of AAPL's under it.
         let first = plan(&mut c, &json!({"symbol": "MSFT", "demo": true}));
-        assert_eq!(c.symbol, "AAPL");
+        assert_eq!((c.symbol.as_str(), c.chart.bars.len(), c.loading), ("MSFT", 0, true));
+        assert!(c.events.is_empty());
+        let part = fetch(&json!({"plan": first}));
+        assert_eq!(take(&mut c, &part)["loading"], true, "the first part is the switch alone");
+        // A timeframe before the bars arrived is MSFT's.
         let second = plan(&mut c, &json!({"interval": "1h", "demo": true}));
         assert_eq!((second["symbol"].as_str(), second["interval"].as_str()), (Some("MSFT"), Some("1h")));
-        assert_eq!(go(&mut c, &first), json!({"stale": true}), "the older answer changes nothing");
-        assert_eq!((c.symbol.as_str(), c.interval), ("AAPL", Interval::D1));
-        assert_eq!(go(&mut c, &second), json!({"error": null}));
-        assert_eq!((c.symbol.as_str(), c.interval.name()), ("MSFT", "1h"));
+        assert_eq!(go(&mut c, &first)["stale"], true, "the older answer changes nothing");
+        assert_eq!((c.chart.bars.len(), c.loading), (0, true));
+        assert_eq!(go(&mut c, &second)["error"], Value::Null);
+        assert_eq!((c.symbol.as_str(), c.interval.name(), c.chart.bars.len(), c.loading), ("MSFT", "1h", 600, false));
 
-        // A layout moved the chart while it loaded: the chart's own symbol counts, not the pick before it.
-        let _ = plan(&mut c, &json!({"symbol": "NVDA", "demo": true}));
-        c.symbol = "SPY".into();
-        assert_eq!(plan(&mut c, &json!({"demo": true}))["symbol"], "SPY");
+        // The same chart again (Reload) keeps its bars while it loads.
+        let again = plan(&mut c, &json!({"demo": true}));
+        assert_eq!((again["new"].as_bool(), c.chart.bars.len(), c.loading), (Some(false), 600, false));
     }
 
     #[test]
-    fn a_failed_load_leaves_no_other_symbols_bars() {
+    fn a_failed_load_says_so_over_no_other_symbols_bars() {
         let mut c = Session::new(false);
         let p = plan(&mut c, &json!({"symbol": "AAPL", "demo": true}));
         go(&mut c, &p);
-        c.want("ZZZZ", c.interval);
-        let mut held = Loaded::new("ZZZZ", c.interval, c.prefs.extended_hours);
-        held.bars = Some(Err("offline".into()));
+        c.switch_to("ZZZZ", c.interval, vec![]);
+        let held = Loaded { bars: Some(Err("offline".into())), ..Loaded::new("ZZZZ", c.interval, c.prefs.extended_hours) };
         HELD.lock().unwrap().insert(u64::MAX, (held, None));
         assert_eq!(take(&mut c, &json!({"ticket": u64::MAX}))["error"], "ZZZZ: offline");
-        assert_eq!((c.symbol.as_str(), c.chart.bars.len()), ("ZZZZ", 0));
+        assert_eq!((c.symbol.as_str(), c.chart.bars.len(), c.loading), ("ZZZZ", 0, false));
     }
 }

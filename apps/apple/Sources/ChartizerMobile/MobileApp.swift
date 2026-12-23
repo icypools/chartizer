@@ -112,11 +112,7 @@ struct WatchlistsTab: View {
             // far as needed (nothing if it's on screen).
             .onAppear { if let s = store.selectedSymbol, visible.contains(where: { $0.symbol == s }) { rows.scrollTo(s) } }
             }
-            .overlay {
-                if panel.count == 0 {
-                    ContentUnavailableView(panel.emptyTitle, systemImage: "list.bullet", description: Text(panel.emptyText))
-                }
-            }
+            .overlay { panel.emptyView }
             .refreshable { store.refreshQuotes() }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { menuItems }
@@ -368,7 +364,7 @@ struct ChartTab: View {
     }
 
     private var header: some View {
-        let sym = store.topSymbol ?? ""
+        let sym = store.selectedSymbol ?? ""
         return HStack(spacing: 10) {
             TickerLogo(symbol: sym, size: 30)
             VStack(alignment: .leading, spacing: 1) {
@@ -578,7 +574,7 @@ struct SearchTab: View {
 
 struct MobileSettings: View {
     @Environment(Store.self) private var store
-    @StateVar private var confirmReset = false
+    @StateVar private var question: Question?
     /// Bumped by Reset: the pages read their values again.
     @StateVar private var resets = 0
     /// Debug: CHARTIZER_SETTINGS_PAGE=general|appearance|chart|data|sync opens that page.
@@ -601,7 +597,7 @@ struct MobileSettings: View {
                     }
                 }
                 Section {
-                    Button(W("resetToDefaultsMore"), role: .destructive) { confirmReset = true }
+                    Button(W("resetToDefaultsMore"), role: .destructive) { question = Question(CoreSettings.reset) { store.resetToDefaults(); resets += 1 } }
                 } footer: {
                     Text(W("phoneSettingsNote"))
                 }
@@ -615,7 +611,7 @@ struct MobileSettings: View {
                     .navigationBarTitleDisplayMode(.inline)
                     .onAppear { store.settingsSection = s }
             }
-            .resetConfirmation($confirmReset) { store.resetToDefaults(); resets += 1 }
+            .question($question)
         }
     }
 }

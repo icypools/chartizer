@@ -112,8 +112,8 @@ public sealed partial class MainWindow
             ?? new() { new(0, 0, w, h) };
     }
 
-    /// <summary>The other cells' legend lines (made once): each one line, cut with an ellipsis at its chart's price axis.</summary>
-    private static readonly CanvasTextFormat CellLegendFormat = new()
+    /// <summary>The other cells' legend lines and source labels: each one line, cut with an ellipsis.</summary>
+    private static readonly CanvasTextFormat CellFormat = new()
     {
         FontFamily = "Segoe UI Variable Text", FontSize = 12, WordWrapping = CanvasWordWrapping.NoWrap,
         TrimmingGranularity = CanvasTextTrimmingGranularity.Character, TrimmingSign = CanvasTrimmingSign.Ellipsis,
@@ -151,7 +151,7 @@ public sealed partial class MainWindow
         {
             var runs = (l?["runs"] as JsonArray ?? new JsonArray()).ToList();
             var texts = runs.Select((r, k) => (k > 0 ? "  " : "") + ((string?)r?[0] ?? "")).ToList();
-            using var line = new CanvasTextLayout(ds, string.Concat(texts), CellLegendFormat, (float)(double)l!["width"]!, 20);
+            using var line = new CanvasTextLayout(ds, string.Concat(texts), CellFormat, (float)(double)l!["width"]!, 20);
             for (int k = 0, at = 0; k < runs.Count; at += texts[k++].Length)
             {
                 var c = (string?)runs[k]?[1] is { } hex ? ParseColor(hex) : plain;
@@ -455,12 +455,6 @@ public sealed partial class MainWindow
                 : new Thickness(56, 0, 0, sourceBottom);
     }
 
-    private static readonly CanvasTextFormat CellSourceFormat = new()
-    {
-        FontFamily = "Segoe UI Variable Text", FontSize = 12, WordWrapping = CanvasWordWrapping.NoWrap,
-        TrimmingGranularity = CanvasTextTrimmingGranularity.Character, TrimmingSign = CanvasTrimmingSign.Ellipsis,
-    };
-
     /// <summary>A grid's other chart's source label where the active one's badge sits: bottom left of the price chart,
     /// <paramref name="bottom"/> above the chart's bottom edge (core sourceLabelBottom: above indicator panes, the time
     /// axis and the lowest row of event bubbles), clear of the drawing strip at the area's left edge.</summary>
@@ -472,7 +466,7 @@ public sealed partial class MainWindow
         const double h = 21;
         var y = f.Height - bottom - h;
         if (maxW < 30 || y < 0) return;
-        using var layout = new CanvasTextLayout(ds, text, CellSourceFormat, (float)maxW, (float)h);
+        using var layout = new CanvasTextLayout(ds, text, CellFormat, (float)maxW, (float)h);
         var w = layout.LayoutBounds.Width + 20;
         var bg = IsDark ? Microsoft.UI.ColorHelper.FromArgb(217, 40, 40, 40) : Microsoft.UI.ColorHelper.FromArgb(217, 250, 250, 250);
         ds.FillRoundedRectangle((float)left, (float)y, (float)w, (float)h, 10, 10, bg);
@@ -485,26 +479,23 @@ public sealed partial class MainWindow
         if (i == active) { Load(null, null); return; }
         var h = cells[i];
         var part = await Ci.Run(() => Native.Load(chartLock, h, "", "", demo));
-        ShowFailed();
         RestoreZoom(cells.IndexOf(h));
-        Canvas.Invalidate();
         RefreshQuotes();
-        await LoadRest(h, part.More);
+        await LoadRest(h, part);
     }
 
-    /// <summary>The parts of a load that come later (load.rs "more"): the bars an older copy stood in for, a new symbol's
-    /// earnings and dividends.</summary>
-    private async Task LoadRest(IntPtr h, JsonNode? more)
+    /// <summary>Shows a load's part and those after it (load.rs "more"); <paramref name="loaded"/> once the chart's own bars
+    /// are in or failed.</summary>
+    private async Task LoadRest(IntPtr h, Native.Loaded part, Action<string?>? loaded = null)
     {
-        while (more != null)
+        while (!part.Stale)
         {
-            var ask = more;
-            var part = await Ci.Run(() => Native.More(chartLock, h, ask));
-            if (part.Stale) return;
             ShowFailed();
             if (h == chart) { RefreshCompares(); extrasLoaded?.Invoke(); }
             Canvas.Invalidate();
-            more = part.More;
+            if (!part.Loading) { loaded?.Invoke(part.Error); loaded = null; }
+            if (part.More is not { } more) return;
+            part = await Ci.Run(() => Native.More(chartLock, h, more));
         }
     }
 
@@ -626,11 +617,9 @@ public sealed partial class MainWindow
                 panel.Children.Add(clear);
             }
         }
-        panel.Children.Add(new TextBlock
-        {
-            Text = (string?)m?["help"] ?? "", TextWrapping = TextWrapping.Wrap, MaxWidth = 380, HorizontalAlignment = HorizontalAlignment.Left,
-            Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"], Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
-        });
+        var help = Caption((string?)m?["help"]);
+        (help.MaxWidth, help.HorizontalAlignment) = (380, HorizontalAlignment.Left);
+        panel.Children.Add(help);
         var reset = new Button { Content = (string?)m?["reset"], HorizontalAlignment = HorizontalAlignment.Right };
         reset.Click += (_, _) => Edit(new JsonObject { ["op"] = "reset" });
         panel.Children.Add(reset);

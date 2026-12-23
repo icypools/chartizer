@@ -40,7 +40,7 @@ fun IndicatorPicker(model: ChartModel, run: (String) -> Unit) {
     // Reading version and prefs recomposes after each change ("added", the switched built-ins).
     val answer = remember(query, model.version, model.prefs.toString(), model.studyInfo.toString(), model.builtins.toString()) {
         model.command(JSONObject().put("cmd", "indicatorPicker").put("query", query).put("phone", true))
-            ?.let { runCatching { JSONObject(it) }.getOrNull() } ?: JSONObject()
+            .let(::json) ?: JSONObject()
     }
     val rows = answer.optJSONArray("items") ?: JSONArray()
     Column(Modifier.padding(bottom = 24.dp)) {

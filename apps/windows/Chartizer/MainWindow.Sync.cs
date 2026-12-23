@@ -24,7 +24,7 @@ public sealed partial class MainWindow
     private static JsonNode? SyncCall(JsonObject req)
     {
         req["localDir"] = ConfigDir;
-        return JsonNode.Parse(Native.Call(req.ToJsonString()));
+        return Call(req);
     }
 
     private static void InitSync()
@@ -109,12 +109,7 @@ public sealed partial class MainWindow
         var s = SyncCall(new JsonObject { ["fn"] = "syncStatus" });
         var header = new TextBlock { Text = SyncWord("title"), Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"], Margin = new Thickness(0, 8, 0, 0) };
         panel.Children.Add(header);
-        panel.Children.Add(new TextBlock
-        {
-            Text = SyncWord("footer"),
-            TextWrapping = TextWrapping.Wrap, Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
-            Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
-        });
+        panel.Children.Add(Caption(SyncWord("footer")));
         var on = new ToggleSwitch { Header = SyncWord("on"), IsOn = (bool?)s?["enabled"] == true };
         panel.Children.Add(on);
         var folder = new TextBlock { TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center, IsTextSelectionEnabled = true };
@@ -127,11 +122,7 @@ public sealed partial class MainWindow
         folderRow.Children.Add(folder);
         folderRow.Children.Add(choose);
         panel.Children.Add(folderRow);
-        var status = new TextBlock
-        {
-            TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center, Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
-            Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
-        };
+        var status = Caption();
         var now = new Button { Content = SyncWord("now") };
         var statusRow = new Grid { ColumnSpacing = 12 };
         statusRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -203,11 +194,7 @@ public sealed partial class MainWindow
     {
         var export = new Button { Content = SyncWord("export") };
         var import = new Button { Content = SyncWord("import") };
-        var status = new TextBlock
-        {
-            TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center, Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
-            Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
-        };
+        var status = Caption();
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         row.Children.Add(export);
         row.Children.Add(import);

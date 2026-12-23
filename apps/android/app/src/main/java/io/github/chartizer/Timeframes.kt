@@ -56,7 +56,7 @@ private fun ChartModel.editTimeframes(name: String, vararg args: Pair<String, An
 fun TimeframeChips(model: ChartModel, onPick: (String) -> Unit, onMore: () -> Unit) {
     val tf = rememberTimeframes(model)
     // The core's chips: the starred timeframes and the current one, in order (the same on every platform).
-    val shown = tf.optJSONArray("chips")?.let { a -> List(a.length()) { a.getJSONObject(it).optString("name") } } ?: emptyList()
+    val shown = tf.optJSONArray("chips").objects().map { it.optString("name") }
     // The current timeframe's chip scrolled into view, as on the iPhone (a timeframe from the sheet is the last chip).
     val current = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
     LaunchedEffect(model.interval, shown.size) { runCatching { current.bringIntoView() } }
@@ -133,8 +133,8 @@ private fun AddTimeframeRow(model: ChartModel, units: JSONArray) {
     var count by remember { mutableStateOf("") }
     var unit by remember { mutableIntStateOf(0) }
     var error by remember { mutableStateOf<String?>(null) }
-    val names = List(units.length()) { units.getJSONObject(it).optString("name") }
-    val suffixes = List(units.length()) { units.getJSONObject(it).optString("suffix") }
+    val names = units.objects().map { it.optString("name") }
+    val suffixes = units.objects().map { it.optString("suffix") }
     Column(Modifier.padding(horizontal = 24.dp, vertical = 12.dp)) {
         HorizontalDivider(Modifier.padding(bottom = 12.dp))
         Text(w("addTimeframe"), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
@@ -157,7 +157,7 @@ private fun AddTimeframeRow(model: ChartModel, units: JSONArray) {
 
 /** One scale switch (`log`, `percent`, `inverted`, `autoScale`, `eth`); ETH saves prefs and reloads intraday bars. */
 fun ChartModel.setScaleOption(key: String, on: Boolean, demo: Boolean, scope: CoroutineScope) {
-    val r = cmd("setScale", key to on)?.let { s -> runCatching { JSONObject(s) }.getOrNull() } ?: return
+    val r = cmd("setScale", key to on).let(::json) ?: return
     r.optJSONObject("prefs")?.let { setPref(it) }
     afterSettingsChange() // saves chart.json (logScale, percentScale, inverted, autoScale) and redraws
     if (r.optBoolean("reload")) scope.launch { load(null, null, demo) }

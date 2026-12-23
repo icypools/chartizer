@@ -23,11 +23,11 @@ public sealed partial class MainWindow
         var again = false;
         double width = 820;
         var dark = IsDark;
-        JsonObject? Fetch() => JsonNode.Parse(Native.Call(new JsonObject
+        JsonObject? Fetch() => Call(new JsonObject
         {
             ["fn"] = "curveView", ["symbol"] = symbol, ["demo"] = demo, ["overlays"] = overlays, ["w"] = width, ["h"] = 300.0,
             ["dark"] = dark, ["hover"] = hoverX, ["again"] = again,
-        }.ToJsonString())) as JsonObject;
+        }) as JsonObject;
 
         var host = new Grid { Width = Math.Min(860, Root.ActualWidth - 120), Height = Math.Min(640, Root.ActualHeight - 200) };
         host.Children.Add(new ProgressRing { IsActive = true, Width = 40, Height = 40 });

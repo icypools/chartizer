@@ -133,19 +133,12 @@ public sealed partial class MainWindow
             .ContinueWith(_ => DispatcherQueue.TryEnqueue(() => { Canvas.Invalidate(); extrasLoaded?.Invoke(); }));
     }
 
-    private static Windows.UI.Color ParseColor(string? hex)
-    {
-        hex = (hex ?? "#000000").TrimStart('#');
-        if (hex.Length < 6) hex = "000000";
-        return Windows.UI.Color.FromArgb(255, Convert.ToByte(hex[..2], 16), Convert.ToByte(hex[2..4], 16), Convert.ToByte(hex[4..6], 16));
-    }
-
     private static string Hex(Windows.UI.Color c) => $"#{c.R:X2}{c.G:X2}{c.B:X2}";
 
     /// <summary>A swatch that opens a color picker flyout.</summary>
     private static Button ColorButton(string? hex, Action<string> changed)
     {
-        var swatch = new Microsoft.UI.Xaml.Shapes.Rectangle { Width = 22, Height = 22, RadiusX = 4, RadiusY = 4, Fill = new SolidColorBrush(ParseColor(hex)) };
+        var swatch = new Microsoft.UI.Xaml.Shapes.Rectangle { Width = 22, Height = 22, RadiusX = 4, RadiusY = 4, Fill = HexBrush(hex) };
         var picker = new ColorPicker { Color = ParseColor(hex), IsAlphaEnabled = false, IsMoreButtonVisible = false, IsColorChannelTextInputVisible = false };
         picker.ColorChanged += (_, e) => { swatch.Fill = new SolidColorBrush(e.NewColor); changed(Hex(e.NewColor)); };
         return new Button { Content = swatch, Padding = new Thickness(5), Flyout = new Flyout { Content = picker }, VerticalAlignment = VerticalAlignment.Center };
@@ -222,7 +215,7 @@ public sealed partial class MainWindow
             Grid.SetColumn(remove, 1);
             head.Children.Add(remove);
             card.Children.Add(head);
-            card.Children.Add(SettingsCaption((string?)b["detail"] ?? ""));
+            card.Children.Add(Caption((string?)b["detail"] ?? ""));
             var shown = new ToggleSwitch { IsOn = (bool?)b["hidden"] != true, OnContent = "", OffContent = "", MinWidth = 0 };
             shown.Toggled += (_, _) => RunMenu("toggleHidden", key);
             card.Children.Add(LabeledRow(W("shown"), shown));
@@ -235,32 +228,14 @@ public sealed partial class MainWindow
             var id = (string?)st!["id"] ?? "";
             // The core's page (study_ui.rs): sections and rows in the Mac's order and words.
             var pg = Cmd(new { cmd = "studyPage", id }) ?? new JsonObject();
-            var d = pg["defaults"];
             var card = new StackPanel { Spacing = 4 };
             var head = new Grid();
             head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             head.Children.Add(new TextBlock { Text = (string?)pg["title"], Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"], VerticalAlignment = VerticalAlignment.Center });
             var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
-            // "Save as My Default", and Reset to my default / to the shipped default (DefaultButtons on the Mac).
-            var saveDefault = new Button { Content = (string?)d?["save"] };
-            ToolTipService.SetToolTip(saveDefault, (string?)d?["saveHelp"]);
-            var resetMenu = new MenuFlyout();
-            var toMine = new MenuFlyoutItem { Text = (string?)d?["mineTitle"], Visibility = d?["mine"] is JsonValue ? Visibility.Visible : Visibility.Collapsed };
-            var toShipped = new MenuFlyoutItem { Text = (string?)d?["shipped"] };
-            resetMenu.Items.Add(toMine);
-            resetMenu.Items.Add(toShipped);
-            var reset = new DropDownButton { Content = (string?)d?["reset"], Flyout = resetMenu };
-            ToolTipService.SetToolTip(reset, (string?)d?["resetHelp"]);
-            saveDefault.Click += (_, _) =>
-            {
-                SetStudyDefaults(Cmd(new { cmd = "saveStudyDefault", id })?["defaults"]);
-                saveDefault.Content = (string?)d?["saved"];
-                toMine.Visibility = Visibility.Visible;
-            };
             void ResetTo(string to) { SetStudyDefaults(Cmd(new { cmd = "resetStudy", id, to })?["defaults"]); Changed(); rebuild(); }
-            toMine.Click += (_, _) => ResetTo("mine");
-            toShipped.Click += (_, _) => ResetTo("shipped");
+            var (saveDefault, reset) = DefaultButtons(pg["defaults"], () => SetStudyDefaults(Cmd(new { cmd = "saveStudyDefault", id })?["defaults"]), ResetTo);
             var remove = new Button { Content = new FontIcon { Glyph = "\uE74D", FontSize = 14 } };
             ToolTipService.SetToolTip(remove, (string?)pg["remove"]);
             AutomationProperties.SetName(remove, (string?)pg["remove"]);
@@ -284,7 +259,7 @@ public sealed partial class MainWindow
                 extrasLoaded += rebuild;
                 card.Unloaded += (_, _) => extrasLoaded -= rebuild;
             }
-            card.Children.Add(SettingsCaption((string?)pg["footer"] ?? ""));
+            card.Children.Add(Caption((string?)pg["footer"] ?? ""));
             panel.Children.Add(Card(card));
         }
         return panel;
@@ -311,16 +286,14 @@ public sealed partial class MainWindow
             case "percent":
             case "stepper":
             {
-                var nb = new NumberBox { Value = N("value"), Minimum = N("min"), Maximum = N("max"), SmallChange = N("step", 1), SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Inline, Width = 150 };
-                AutomationProperties.SetName(nb, label);
                 // "Default 14", while it is another number.
                 var hint = new TextBlock { Text = (string?)r["hint"] ?? "", FontSize = 11, Opacity = 0.7, VerticalAlignment = VerticalAlignment.Center };
-                nb.ValueChanged += (_, e) =>
+                var nb = Number(label, N("value"), N("min"), N("max"), N("step", 1), v =>
                 {
-                    if (double.IsNaN(e.NewValue)) return;
-                    var now = Send(e.NewValue)?["sections"]?.AsArray().SelectMany(s => s!["rows"]!.AsArray()).FirstOrDefault(x => (string?)x!["id"] == row);
+                    var now = Send(v)?["sections"]?.AsArray().SelectMany(s => s!["rows"]!.AsArray()).FirstOrDefault(x => (string?)x!["id"] == row);
                     hint.Text = (string?)now?["hint"] ?? "";
-                };
+                });
+                nb.Width = 150;
                 card.Children.Add(LabeledRow(label, new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { hint, nb } }));
                 break;
             }
@@ -335,8 +308,8 @@ public sealed partial class MainWindow
                 body.Children.Add(LabeledRow(W("color"), ColorButton((string?)r["color"], c => Send(c, "color"))));
                 if ((bool?)r["sized"] != false)
                 {
-                    var w = new NumberBox { Value = N("width", 1.2), Minimum = N("minWidth", 0.5), Maximum = N("maxWidth", 6), SmallChange = N("widthStep", 0.5), SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Inline, Width = 150 };
-                    w.ValueChanged += (_, e) => { if (!double.IsNaN(e.NewValue)) Send(e.NewValue, "width"); };
+                    var w = Number(W("width"), N("width"), N("minWidth"), N("maxWidth"), N("widthStep"), v => Send(v, "width"));
+                    w.Width = 150;
                     body.Children.Add(LabeledRow(W("width"), w));
                 }
                 if ((bool?)r["dashable"] == true)
@@ -437,19 +410,13 @@ public sealed partial class MainWindow
                 card.Children.Add(new TextBlock { Text = label, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 6, 0, 0) });
                 break;
             case "caption":
-                card.Children.Add(SettingsCaption(label));
+                card.Children.Add(Caption(label));
                 break;
             case "note":
                 card.Children.Add(new TextBlock { Text = label, Opacity = 0.7 });
                 break;
         }
     }
-
-    private static TextBlock SettingsCaption(string text) => new()
-    {
-        Text = text, TextWrapping = TextWrapping.Wrap, Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
-        Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
-    };
 
     /// <summary>A combo box over the core's [{value, title}] options, showing the titles; changed gets the chosen value.</summary>
     private static ComboBox ChoiceBox(string? name, JsonNode? options, JsonNode? current, Action<JsonNode?> changed)
@@ -481,24 +448,7 @@ public sealed partial class MainWindow
         top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         top.Children.Add(new TextBlock { Text = (string?)pg["empty"] ?? (string?)pg["help"], Opacity = 0.7, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap });
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
-        var d = pg["defaults"];
-        var saveDefault = new Button { Content = (string?)d?["save"] };
-        ToolTipService.SetToolTip(saveDefault, (string?)d?["saveHelp"]);
-        var resetMenu = new MenuFlyout();
-        var toMine = new MenuFlyoutItem { Text = (string?)d?["mineTitle"], Visibility = d?["mine"] is JsonValue ? Visibility.Visible : Visibility.Collapsed };
-        var toShipped = new MenuFlyoutItem { Text = (string?)d?["shipped"] };
-        resetMenu.Items.Add(toMine);
-        resetMenu.Items.Add(toShipped);
-        var reset = new DropDownButton { Content = (string?)d?["reset"], Flyout = resetMenu };
-        ToolTipService.SetToolTip(reset, (string?)d?["resetHelp"]);
-        saveDefault.Click += (_, _) =>
-        {
-            Run(new JsonObject { ["cmd"] = "saveAveragesDefault" }, false);
-            saveDefault.Content = (string?)d?["saved"];
-            toMine.Visibility = Visibility.Visible;
-        };
-        toMine.Click += (_, _) => Run(new JsonObject { ["cmd"] = "resetAverages", ["to"] = "mine" }, true);
-        toShipped.Click += (_, _) => Run(new JsonObject { ["cmd"] = "resetAverages", ["to"] = "shipped" }, true);
+        var (saveDefault, reset) = DefaultButtons(pg["defaults"], () => Run(new JsonObject { ["cmd"] = "saveAveragesDefault" }, false), to => Run(new JsonObject { ["cmd"] = "resetAverages", ["to"] = to }, true));
         var add = new Button { Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { new FontIcon { Glyph = "\uE710", FontSize = 12 }, new TextBlock { Text = (string?)pg["add"] } } }, Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
         add.Click += (_, _) => Run(new JsonObject { ["cmd"] = "averageAdd" }, true);
         buttons.Children.Add(saveDefault);
@@ -536,23 +486,18 @@ public sealed partial class MainWindow
             header.Children.Add(del);
             var body = new StackPanel { Spacing = 4 };
             body.Children.Add(LabeledRow(Word("type"), ChoiceBox(Word("type"), pg["kinds"], ma["kind"], v => Set("kind", v))));
-            NumberBox Num(string name, string k, double value, double step)
+            NumberBox Num(string k, double step)
             {
-                var n = new NumberBox { Value = value, Minimum = R(k, 0), Maximum = R(k, 1), SmallChange = step, SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Inline, Width = 190 };
-                AutomationProperties.SetName(n, name);
+                var n = Number(Word(k), (double?)ma[k] ?? 0, R(k, 0), R(k, 1), step, v => Set(k, v));
+                n.Width = 190;
                 return n;
             }
-            var len = Num(Word("length"), "length", (double?)ma["length"] ?? 0, 1);
-            len.ValueChanged += (_, e) => { if (!double.IsNaN(e.NewValue)) Set("length", e.NewValue); };
-            body.Children.Add(LabeledRow(Word("length"), len));
+            body.Children.Add(LabeledRow(Word("length"), Num("length", 1)));
             body.Children.Add(LabeledRow(Word("source"), ChoiceBox(Word("source"), pg["sources"], ma["source"], v => Set("source", v))));
-            var off = Num(Word("offset"), "offset", (double?)ma["offset"] ?? 0, 1);
+            var off = Num("offset", 1);
             ToolTipService.SetToolTip(off, Word("offsetHelp"));
-            off.ValueChanged += (_, e) => { if (!double.IsNaN(e.NewValue)) Set("offset", e.NewValue); };
             body.Children.Add(LabeledRow(Word("offset"), off));
-            var width = Num(Word("width"), "width", (double?)ma["width"] ?? 0, R("width", 2));
-            width.ValueChanged += (_, e) => { if (!double.IsNaN(e.NewValue)) Set("width", e.NewValue); };
-            body.Children.Add(LabeledRow(Word("width"), width));
+            body.Children.Add(LabeledRow(Word("width"), Num("width", R("width", 2))));
             var dashed = new CheckBox { Content = Word("dashed"), IsChecked = (bool?)ma["dashed"] == true };
             dashed.Click += (_, _) => Set("dashed", dashed.IsChecked == true);
             body.Children.Add(dashed);

@@ -276,7 +276,14 @@ public sealed partial class MainWindow : Window
         var dark = IsDark;
         foreach (var r in rows)
         {
-            if (r.IsSection || !doc.RootElement.TryGetProperty(r.Symbol, out var q)) continue;
+            if (r.IsSection) continue;
+            if (!doc.RootElement.TryGetProperty(r.Symbol, out var q))
+            {
+                // A price there is no longer: gone here too.
+                if (r.ShownQuote != null) r.Price = r.Change = r.Ext = r.ExtChange = "";
+                r.ShownQuote = null;
+                continue;
+            }
             // (rows are rebuilt on every edit; quotes are filled in again from the last fetch). A tick changes a few
             // quotes: the rows of the others are left as they are.
             var shown = (dark ? "d" : "l") + q.GetRawText();
@@ -313,45 +320,47 @@ public sealed partial class MainWindow : Window
     {
         var token = ++loadToken;
         shownLegendRows = null;
-        Legend.Text = (string?)Call(new { fn = "windowTitle", symbol = symbol ?? Native.Symbol(chart), interval = interval ?? Native.Interval(chart) })?["loading"] ?? "";
         var picked = symbol != null || interval != null;
         var pick = picked ? ++pickToken : 0;
         var h = chart;
+        // First the chart itself, over the bars kept of it or none; its own come with LoadRest.
         var part = await Ci.Run(() => Native.Load(chartLock, h, symbol ?? "", interval ?? "", demo));
         // Another symbol or timeframe was picked for this chart meanwhile: that load finishes it.
         if (part.Stale) return;
-        ShowFailed();
         var at = cells.IndexOf(h);
         RestoreZoom(at);
         // Linked charts follow the one that changed, which may no longer be the active one; a later pick in the window wins.
         if (at >= 0 && picked && pick == pickToken) EditWindow(new JsonObject { ["op"] = "follow", ["cell"] = at });
-        // Another chart of the grid was made the active one: this one is done, the header and panels are the other's.
-        if (h != chart)
+        Canvas.Invalidate();
+        // (Another chart of the grid was made the active one: the header and panels are the other's.)
+        bool Shown() => h == chart && token == loadToken;
+        if (Shown())
         {
-            Canvas.Invalidate();
-            _ = LoadRest(h, part.More);
-            return;
+            ShowLegend();
+            // The window's title ("NVDA · D"), as the taskbar and list_tabs show it.
+            AppWindow.Title = (string?)Call(new { fn = "windowTitle", symbol = Native.Symbol(chart), interval = Native.Interval(chart) })?["text"] ?? "";
+            ShowTopQuote();
+            SelectChartRow();
+            // The chart's symbol with its logo over the search box (the Mac's symbol button).
+            ShowSymbolChip();
+            SyncPanelButtons();
+            if (tabGroup != null) RefreshTabStrips();
+            // The chart's symbol is kept live whether or not the watchlist has it.
+            RefreshQuotes();
+            SyncFeedButton();
+            BuildIntervalChips();
         }
-        if (token != loadToken) return;
-        if (part.Error != null && screenshot != null) await Ci.Run(() => Native.Load(chartLock, h, "", "", true));
+        await LoadRest(h, part, error => { if (Shown()) ShowLoaded(error); });
+    }
+
+    /// <summary>The active chart has its bars, or they failed.</summary>
+    private async void ShowLoaded(string? error)
+    {
+        var h = chart;
+        if (error != null && screenshot != null) await LoadRest(h, await Ci.Run(() => Native.Load(chartLock, h, "", "", true)));
         ShowLegend();
         SyncTypeBox();
-        // The window's title ("NVDA · D"), as the taskbar and list_tabs show it.
-        AppWindow.Title = (string?)Call(new { fn = "windowTitle", symbol = Native.Symbol(chart), interval = Native.Interval(chart) })?["text"] ?? "";
-        ShowTopQuote();
-        SelectChartRow();
-        // The chart's symbol with its logo over the search box (the Mac's symbol button).
-        ShowSymbolChip();
-        SyncPanelButtons();
-        if (tabGroup != null) RefreshTabStrips();
-        Canvas.Invalidate();
-        // The chart's symbol is kept live whether or not the watchlist has it.
-        RefreshQuotes();
-        _ = LoadRest(chart, part.More);
         RefreshDrawTools();
-        RefreshCompares();
-        SyncFeedButton();
-        BuildIntervalChips();
         if (!drawDemoDone && !IsMainWindow) { drawDemoDone = true; SaveGrid(); ResetUndoBase(); }
         if (!drawDemoDone) { drawDemoDone = true; SaveGrid(); await Ci.Delay(300); DrawDemoIfAsked(); EventsDebug(); ScaleDebug(); FlashDebug(); SettingsBundleDebug(); ZoomDebug(); SeriesDebug(); ResetUndoBase(); UndoDebug(); KeysDebug(); }
         if (IsMainWindow) Ci.MarkLoaded();
@@ -405,7 +414,7 @@ public sealed partial class MainWindow : Window
         if (!Monitor.TryEnter(chartLock)) return;
         try
         {
-            if (pinch is { } z) Cmd(new { cmd = "pinch", x = z.X, y = z.Y, magnification = Spread() / z.Spread });
+            if (pinch is { } z) Cmd(new { cmd = "pinch", x = z.X, y = z.Y, magnification = Spread(fingers) / z.Spread });
             if (dragging) { Cmd(new { cmd = "pointerMove", x = p.X, y = p.Y }); SyncScaleButtons(); }
             else SetChartCursor((string?)Cmd(new { cmd = "cursorAt", x = p.X, y = p.Y })?["cursor"]);
             Native.cz_chart_hover(chart, p.X, p.Y);
@@ -432,12 +441,6 @@ public sealed partial class MainWindow : Window
     private readonly Dictionary<uint, Windows.Foundation.Point> fingers = new();
     private (double X, double Y, double Spread)? pinch;
 
-    private double Spread()
-    {
-        var f = fingers.Values.ToArray();
-        return f.Length < 2 ? 1 : Math.Max(1, Math.Sqrt(Math.Pow(f[0].X - f[1].X, 2) + Math.Pow(f[0].Y - f[1].Y, 2)));
-    }
-
     /// <summary>What the pointer does on the chart is the core's (pointer.rs); this passes it on and does what the
     /// answer asks: the chart's settings saved, its zoom and margin saved once the person stops, an event's card.</summary>
     private void Canvas_PointerPressed(object sender, PointerRoutedEventArgs e)
@@ -453,7 +456,7 @@ public sealed partial class MainWindow : Window
         if (fingers.Count == 2)
         {
             var f = fingers.Values.ToArray();
-            pinch = ((f[0].X + f[1].X) / 2, (f[0].Y + f[1].Y) / 2, Spread());
+            pinch = ((f[0].X + f[1].X) / 2, (f[0].Y + f[1].Y) / 2, Spread(fingers));
         }
         if (fingers.Count > 1) return;
         dragging = true;

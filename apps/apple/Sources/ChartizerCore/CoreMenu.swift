@@ -24,10 +24,7 @@ struct CoreMenuItems: View {
             } else {
                 Button(role: it["destructive"] as? Bool == true ? .destructive : nil) {
                     let id = it["id"] as? String ?? ""
-                    if let c = it["confirm"] as? [String: String] {
-                        CoreMenuConfirm.shared.pending = .init(title: c["title"] ?? "", message: c["message"] ?? "",
-                                                               button: c["button"] ?? W("ok")) { run(id) }
-                    } else { run(id) }
+                    if let q = Question(it["confirm"], run: { run(id) }) { CoreMenuConfirm.shared.pending = q } else { run(id) }
                 } label: { label(it) }
                 .disabled(it["enabled"] as? Bool == false)
             }
@@ -75,8 +72,18 @@ struct CoreMenuItems: View {
 /// An item the core marks "confirm" asks first: the view showing `coreMenuConfirmations()` puts up the question.
 @Observable final class CoreMenuConfirm {
     static let shared = CoreMenuConfirm()
-    struct Pending { let title, message, button: String; let run: () -> Void }
-    var pending: Pending?
+    var pending: Question?
+}
+
+/// A question from the core ({title, message, button}) and what a yes runs.
+struct Question {
+    let title, message, button: String
+    let run: () -> Void
+    /// nil: nothing to ask.
+    init?(_ q: Any?, run: @escaping () -> Void) {
+        guard let q = q as? [String: Any] else { return nil }
+        title = q.text("title"); message = q.text("message"); button = q.text("button"); self.run = run
+    }
 }
 
 extension View {
@@ -88,6 +95,14 @@ extension View {
             Button(p.button, role: .destructive) { p.run() }
             Button(W("cancel"), role: .cancel) {}
         } message: { p in Text(p.message) }
+    }
+
+    /// Asks the question set, from the view it is about.
+    func question(_ q: Binding<Question?>) -> some View {
+        confirmationDialog(q.wrappedValue?.title ?? "", isPresented: Binding(get: { q.wrappedValue != nil }, set: { if !$0 { q.wrappedValue = nil } }),
+                           titleVisibility: .visible, presenting: q.wrappedValue) { p in
+            Button(p.button, role: .destructive) { p.run() }
+        } message: { p in if !p.message.isEmpty { Text(p.message) } }
     }
 }
 

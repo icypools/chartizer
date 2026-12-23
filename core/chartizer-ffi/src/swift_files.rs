@@ -30,13 +30,14 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
             Ok(()) => json!({}),
             Err(e) => json!({ "error": e.to_string() }),
         }),
-        // Damaged files kept aside in the app's folder ("dir"): Settings' line ("1 damaged file kept aside") and its
+        // Damaged files kept aside in the app's folder ("dir"): Settings' line ("1 damaged file kept aside"), what to "ask" first, and its
         // Remove (after the person confirms). Not in AI control: removing them is destructive, like clearing the cache.
         "userFilesAside" | "userFilesAsideRemove" => {
             let dir = std::path::Path::new(st(&v["dir"]));
             let removed = if f == "userFilesAsideRemove" { userfile::remove_set_asides(dir) } else { 0 };
             let files: Vec<String> = userfile::set_asides(dir).iter().filter_map(|p| p.file_name().map(|n| n.to_string_lossy().into_owned())).collect();
-            Ok(json!({ "count": files.len(), "text": userfile::set_asides_text(files.len()), "files": files, "removed": removed }))
+            Ok(json!({ "count": files.len(), "text": userfile::set_asides_text(files.len()), "files": files, "removed": removed,
+                "ask": {"title": "Remove the damaged files kept aside?", "message": "They are copies of files that couldn't be read. This can't be undone.", "button": "Remove"} }))
         }
         "wlLoad" => Ok(match wl::parse_swift(st(&v["text"])) {
             Some((lists, selected)) => Lists { lists, selected }.to_json(),

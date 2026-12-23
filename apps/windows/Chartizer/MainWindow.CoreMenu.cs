@@ -31,13 +31,17 @@ public sealed partial class MainWindow
         fly.ShowAt(at);
     }
 
-    /// <summary>Asks before a deletion, beside <paramref name="at"/>.</summary>
-    private static void AskAt(FrameworkElement at, string question, string yes, Action then)
+    /// <summary>The core's question before a step that loses something ({title, message, button}): <paramref name="then"/> on a yes.</summary>
+    private static Flyout AskFlyout(JsonNode? q, Action then)
     {
-        var go = new Button { Content = yes, Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
-        var fly = new Flyout { Content = new StackPanel { Spacing = 8, Children = { new TextBlock { Text = question, TextWrapping = TextWrapping.Wrap, MaxWidth = 260 }, go } } };
+        var go = new Button { Content = Text(q, "button"), Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
+        var panel = new StackPanel { Spacing = 8, MaxWidth = 280 };
+        panel.Children.Add(new TextBlock { Text = Text(q, "title"), Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"], TextWrapping = TextWrapping.Wrap });
+        if (Text(q, "message") is { Length: > 0 } message) panel.Children.Add(new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap });
+        panel.Children.Add(go);
+        var fly = new Flyout { Content = panel };
         go.Click += (_, _) => { fly.Hide(); then(); };
-        fly.ShowAt(at);
+        return fly;
     }
 
     /// <summary>The question a desk's answer asks before a step ("ask" for a name, "confirm"), beside <paramref name="at"/>,
@@ -45,7 +49,7 @@ public sealed partial class MainWindow
     private static void AskStep(FrameworkElement at, JsonNode r, Action<string, JsonObject?> act)
     {
         if (r["ask"] is { } q) AskNameAt(at, (string?)q["name"] ?? "", name => act((string)q["op"]!, new JsonObject { ["name"] = name }));
-        else if (r["confirm"] is { } c) AskAt(at, $"{c["title"]}\n{c["message"]}".TrimEnd(), (string?)c["button"] ?? "", () => act((string)c["op"]!, null));
+        else if (r["confirm"] is { } c) AskFlyout(c, () => act((string)c["op"]!, null)).ShowAt(at);
     }
 
     /// <summary>A row's menu, built when asked for (a right-click, a long press or the menu key).</summary>
@@ -84,7 +88,7 @@ public sealed partial class MainWindow
             item.Text = label;
             item.IsEnabled = enabled;
             item.Icon = (string?)it?["swatch"] is { } hex
-                ? new FontIcon { Glyph = "\uE91F", Foreground = new SolidColorBrush(Hex(hex)) }
+                ? new FontIcon { Glyph = "\uE91F", Foreground = HexBrush(hex) }
                 : CoreIcon((string?)it?["icon"]);
             if ((string?)it?["keys"] is { } keys) item.KeyboardAcceleratorTextOverride = keys;
             var confirm = it?["confirm"];

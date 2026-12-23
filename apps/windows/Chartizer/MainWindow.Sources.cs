@@ -74,7 +74,7 @@ public sealed partial class MainWindow
     /// <summary>One of the core's words for a Settings page ("data", "sync" or "ai", settings_ui.rs).</summary>
     private static string SettingsWord(string page, string key)
     {
-        settingsWords ??= JsonNode.Parse(Native.Call("{\"fn\":\"settingsUi\",\"platform\":\"windows\",\"prefs\":{}}"));
+        settingsWords ??= Call(new { fn = "settingsUi", platform = "windows", prefs = new { } });
         return (string?)settingsWords?[page]?[key] ?? key;
     }
     private static string DataWord(string key) => SettingsWord("data", key);
@@ -85,11 +85,7 @@ public sealed partial class MainWindow
         var st = BrokerCall(new JsonObject { ["fn"] = "fredStatus" });
         var p = new StackPanel { Spacing = 6, Margin = new Thickness(0, 16, 0, 0) };
         p.Children.Add(new TextBlock { Text = DataWord("fred"), Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"] });
-        p.Children.Add(new TextBlock
-        {
-            Text = (string?)st?["blurb"] ?? "", TextWrapping = TextWrapping.Wrap,
-            Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"], Foreground = Res("TextFillColorSecondaryBrush"),
-        });
+        p.Children.Add(Caption((string?)st?["blurb"]));
         var box = new PasswordBox { Header = (string?)st?["title"] ?? "" };
         var note = new TextBlock { Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"] };
         var save = new Button { Content = DataWord("save") };
@@ -233,7 +229,7 @@ public sealed partial class MainWindow
     private static void AddCachePanel(StackPanel panel)
     {
         var size = new TextBlock { Foreground = Res("TextFillColorSecondaryBrush"), VerticalAlignment = VerticalAlignment.Center };
-        void Show() => size.Text = (string?)JsonNode.Parse(Native.Call(new JsonObject { ["fn"] = "cacheStatus" }.ToJsonString()))?["text"] ?? "";
+        void Show() => size.Text = Text(Call(new { fn = "cacheStatus" }), "text");
         Show();
         var clear = new Button { Content = DataWord("clearCache") };
         ToolTipService.SetToolTip(clear, DataWord("clearCacheTip"));
@@ -250,7 +246,7 @@ public sealed partial class MainWindow
         row.Children.Add(size);
         row.Children.Add(clear);
         panel.Children.Add(row);
-        panel.Children.Add(SettingsCaption(DataWord("cacheFooter")));
+        panel.Children.Add(Caption(DataWord("cacheFooter")));
         AddDamagedFilesRow(panel);
     }
 
@@ -259,34 +255,16 @@ public sealed partial class MainWindow
     /// page is already a ContentDialog). "Clear Cache" doesn't touch them; AI control can't remove them.</summary>
     private static void AddDamagedFilesRow(StackPanel panel)
     {
-        string Ask(string fn) => (string?)JsonNode.Parse(Native.Call(new JsonObject { ["fn"] = fn, ["dir"] = ConfigDir }.ToJsonString()))?["text"] ?? "";
-        var text = new TextBlock { Text = Ask("swift.userFilesAside"), Foreground = Res("TextFillColorSecondaryBrush"), VerticalAlignment = VerticalAlignment.Center };
-        var confirm = new Button { Content = DataWord("remove") };
-        var flyout = new Flyout
-        {
-            Content = new StackPanel
-            {
-                Spacing = 8,
-                MaxWidth = 320,
-                Children =
-                {
-                    new TextBlock { Text = DataWord("asideAsk") + " " + DataWord("asideDetail"), TextWrapping = TextWrapping.Wrap },
-                    confirm,
-                },
-            },
-        };
-        var remove = new Button { Content = DataWord("asideRemove"), Flyout = flyout };
-        ToolTipService.SetToolTip(remove, DataWord("asideTip"));
+        JsonNode? Ask(string fn) => Call(new { fn, dir = ConfigDir });
+        var text = new TextBlock { Foreground = Res("TextFillColorSecondaryBrush"), VerticalAlignment = VerticalAlignment.Center };
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Margin = new Thickness(0, 8, 0, 0) };
+        void Show(JsonNode? r) => (text.Text, row.Visibility) = (Text(r, "text"), Text(r, "text").Length > 0 ? Visibility.Visible : Visibility.Collapsed);
+        var aside = Ask("swift.userFilesAside");
+        Show(aside);
+        var remove = new Button { Content = DataWord("asideRemove"), Flyout = AskFlyout(aside?["ask"], () => Show(Ask("swift.userFilesAsideRemove"))) };
+        ToolTipService.SetToolTip(remove, DataWord("asideTip"));
         row.Children.Add(text);
         row.Children.Add(remove);
-        row.Visibility = text.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-        confirm.Click += (_, _) =>
-        {
-            flyout.Hide();
-            text.Text = Ask("swift.userFilesAsideRemove");
-            row.Visibility = text.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-        };
         panel.Children.Add(row);
     }
 
@@ -319,11 +297,7 @@ public sealed partial class MainWindow
         {
             panel.Children.Clear();
             if (list == null) return;
-            panel.Children.Add(new TextBlock
-            {
-                Text = DataWord("footer"), TextWrapping = TextWrapping.Wrap,
-                Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"], Foreground = Res("TextFillColorSecondaryBrush"),
-            });
+            panel.Children.Add(Caption(DataWord("footer")));
             var rows = list["sources"]?.AsArray() ?? new JsonArray();
             foreach (var r in rows)
             {
@@ -333,7 +307,7 @@ public sealed partial class MainWindow
                 panel.Children.Add(BrokerRow(r, list, Fill));
             }
             panel.Children.Add(new TextBlock { Text = DataWord("freeTitle"), Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"], Margin = new Thickness(0, 16, 0, 0) });
-            panel.Children.Add(SettingsCaption(DataWord("free")));
+            panel.Children.Add(Caption(DataWord("free")));
             panel.Children.Add(FredPanel());
             AddCachePanel(panel);
         }
@@ -481,11 +455,7 @@ public sealed partial class MainWindow
         var go = new Button { Content = (string?)r["texts"]?["devPage"] ?? "" };
         go.Click += async (_, _) => await Windows.System.Launcher.LaunchUriAsync(new Uri(url));
         p.Children.Add(go);
-        p.Children.Add(new TextBlock
-        {
-            Text = DataWord("helpFooter"), TextWrapping = TextWrapping.Wrap,
-            Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"], Foreground = Res("TextFillColorSecondaryBrush"),
-        });
+        p.Children.Add(Caption(DataWord("helpFooter")));
         return new Flyout { Content = p };
     }
 }

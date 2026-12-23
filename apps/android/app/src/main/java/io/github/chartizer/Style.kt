@@ -9,8 +9,22 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import org.json.JSONObject
+
+/** A choice of a few, side by side; `check` false leaves the check mark out, for long names. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun Segments(names: List<String>, picked: Int, modifier: Modifier = Modifier.fillMaxWidth(), size: TextUnit = TextUnit.Unspecified, check: Boolean = true, onPick: (Int) -> Unit) {
+    SingleChoiceSegmentedButtonRow(modifier) {
+        names.forEachIndexed { i, name ->
+            SegmentedButton(i == picked, { onPick(i) }, SegmentedButtonDefaults.itemShape(i, names.size), icon = { if (check) SegmentedButtonDefaults.Icon(i == picked) }) {
+                Text(name, fontSize = size, maxLines = 1, softWrap = false)
+            }
+        }
+    }
+}
 
 @Composable
 private fun PercentSlider(title: String, value: Float, range: ClosedFloatingPointRange<Float>, text: String, onValue: (Float) -> Unit) {

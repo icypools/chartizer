@@ -96,15 +96,11 @@ public sealed partial class MainWindow
         if (Environment.GetEnvironmentVariable("CHARTIZER_CHART_MENU") == "scan")
         {
             lock (chartLock) Native.Render(chart, Canvas.ActualWidth, Canvas.ActualHeight);
-            var x = Canvas.ActualWidth * 0.6;
-            for (var y = 30.0; y < Canvas.ActualHeight - 120; y += 1)
+            if (Cmd(new { cmd = "seriesSpot" }) is { } spot)
             {
-                if ((string?)Cmd(new { cmd = "click", x, y })?["series"] is { Length: > 0 } k && k != "volume")
-                {
-                    var at = new Windows.Foundation.Point(x, y);
-                    ChartMenu(at).ShowAt(Canvas, at);
-                    break;
-                }
+                var at = new Windows.Foundation.Point((double)spot["x"]!, (double)spot["y"]!);
+                Cmd(new { cmd = "click", x = at.X, y = at.Y });
+                ChartMenu(at).ShowAt(Canvas, at);
             }
         }
         if (At("CHARTIZER_CHART_MENU") is { } m)

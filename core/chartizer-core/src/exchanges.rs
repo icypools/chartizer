@@ -103,6 +103,13 @@ pub fn flag(country: &str) -> String {
     country.to_uppercase().chars().filter_map(|c| char::from_u32(127_397 + c as u32)).collect()
 }
 
+/// The country of the flag emoji a text starts with ("🇯🇵 Tokyo" → "jp"); None without one.
+pub fn flag_code(text: &str) -> Option<String> {
+    let letter = |c: char| (c as u32).checked_sub(127_397).filter(|l| (65..=90).contains(l)).and_then(char::from_u32);
+    let two: String = text.chars().take(2).filter_map(letter).collect();
+    (two.len() == 2).then(|| two.to_lowercase())
+}
+
 #[cfg(test)]
 mod tests {
     use crate::{feeds, futures, names, timezones};

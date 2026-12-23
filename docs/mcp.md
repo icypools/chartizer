@@ -69,6 +69,7 @@ The agent gets one tool for each feature:
 - **Extended-hours shading:** `set_preferences` `extended_hours_color` (hex or `theme`), `extended_hours_opacity`
   (pre/post-market, 0–40 %) and `overnight_opacity` (8 PM–4 AM ET, same color, 0–40 %, 0 turns it off).
 - **Zoom:** `get_zoom`, `set_zoom` (candle width in points per bar, saved per chart, the same on every timeframe).
+- **Loading:** right after a switch `get_state` says `loading: true` and has no `last_bar` until the new chart's bars are in.
 - **Scroll:** `pan_chart` (by a number of bars, past the first or last bar into empty space, or back to the latest).
 - **Extended-hours price line:** on daily and longer charts, when the quote's newest price is a pre-market,
   after-hours or overnight one, `get_state` shows it as `extended_price` (`{"price", "session", "shown"}`, or null);

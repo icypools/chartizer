@@ -49,9 +49,6 @@ public sealed partial class MainWindow
 
     private async Task OpenPortfolios()
     {
-        static JsonArray Arr(JsonNode? n) => n as JsonArray ?? new JsonArray();
-        static string Text(JsonNode? n, string k) => (string?)n?[k] ?? "";
-        static bool On(JsonNode? n, string k) => (bool?)n?[k] == true;
         JsonObject last = new();
         bool syncing = false;
         Action<JsonNode>? refresh = null;

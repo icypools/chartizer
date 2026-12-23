@@ -202,7 +202,7 @@ impl LogoKind {
     pub fn to_json(&self) -> Value {
         match self {
             LogoKind::Remote { key, urls } => json!({"kind": "remote", "key": key, "urls": urls, "text": placeholder(key)}),
-            LogoKind::Flag(t) => json!({"kind": "flag", "text": t}),
+            LogoKind::Flag(t) => json!({"kind": "flag", "text": t, "code": crate::exchanges::flag_code(t)}),
             LogoKind::Symbol(icon, sf, color) => json!({"kind": "symbol", "icon": icon, "sf": sf, "color": color}),
             LogoKind::Metal(t, color) => json!({"kind": "metal", "text": t, "color": color}),
             LogoKind::Letter(t) => json!({"kind": "letter", "text": t}),
@@ -259,11 +259,7 @@ mod tests {
     /// search's exchange names): a new country here needs its PNG there (THIRD_PARTY.md says how).
     #[test]
     fn windows_bundles_every_flag() {
-        fn code(emoji: &str) -> Option<String> {
-            let c: Vec<char> = emoji.chars().take(2).collect();
-            (c.len() == 2 && c.iter().all(|x| ('\u{1F1E6}'..='\u{1F1FF}').contains(x)))
-                .then(|| c.iter().map(|x| char::from_u32(*x as u32 - 0x1F1E6 + 'a' as u32).unwrap()).collect())
-        }
+        let code = crate::exchanges::flag_code;
         let mut symbols: Vec<String> = BOND_PREFIX.iter().map(|p| format!("{p}10Y")).collect();
         symbols.extend(crate::exchanges::INDICES.iter().map(|e| e.suffix.to_string()));
         symbols.extend(crate::futures::ROOTS.iter().map(|r| format!("{}1!", r.0)));

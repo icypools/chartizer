@@ -62,23 +62,7 @@ fn content(cs: Rc<Vec<CurveContract>>) -> gtk::ScrolledWindow {
     root.set_margin_end(16);
 
     // Summary tiles.
-    let tiles = gtk::FlowBox::builder().selection_mode(gtk::SelectionMode::None).min_children_per_line(2).max_children_per_line(4).column_spacing(28).row_spacing(10).homogeneous(true).build();
-    for item in curve_view::summary(&cs).as_array().into_iter().flatten() {
-        let b = gtk::Box::new(gtk::Orientation::Vertical, 2);
-        b.append(&gtk::Label::builder().label(item[0].as_str().unwrap_or("")).xalign(0.0).css_classes(["caption", "dim-label"]).build());
-        let v = gtk::Label::builder().xalign(0.0).css_classes(["title-4", "numeric"]).build();
-        let text = item[1].as_str().unwrap_or("");
-        match item[2].as_str() {
-            Some(c) => v.set_markup(&format!("<span foreground='{c}'>{}</span>", glib::markup_escape_text(text))),
-            None => v.set_text(text),
-        }
-        if let Some(h) = item[3].as_str().filter(|h| !h.is_empty()) {
-            b.set_tooltip_text(Some(h));
-        }
-        b.append(&v);
-        tiles.insert(&b, -1);
-    }
-    root.append(&tiles);
+    root.append(&crate::widgets::figures(&curve_view::summary(&cs), 4, 28));
 
     // Overlay toggles.
     let area = gtk::DrawingArea::builder().content_height(300).hexpand(true).build();

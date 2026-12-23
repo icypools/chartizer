@@ -1,5 +1,6 @@
 package io.github.chartizer
 
+import org.json.JSONArray
 import org.json.JSONObject
 import com.sun.jna.Library
 import com.sun.jna.Native as Jna
@@ -61,5 +62,12 @@ const val PAUSE = 60.0
 
 /** One of the core's switches that its answers leave out while it is on ("enabled" of a menu's item). */
 fun JSONObject.on(key: String): Boolean = opt(key) != false
+/** An answer read (null: none, or not JSON). */
+fun json(t: String?): JSONObject? = t?.let { runCatching { JSONObject(it) }.getOrNull() }
+fun jsonList(t: String?): JSONArray? = t?.let { runCatching { JSONArray(it) }.getOrNull() }
+fun JSONArray?.objects(): List<JSONObject> = this?.let { a -> List(a.length()) { a.getJSONObject(it) } } ?: emptyList()
+fun JSONArray?.strings(): List<String> = this?.let { a -> List(a.length()) { a.getString(it) } } ?: emptyList()
+/** The core's choices, [[id, name], …]. */
+fun JSONArray?.pairs(): List<Pair<String, String>> = this?.let { a -> List(a.length()) { a.getJSONArray(it).let { p -> p.getString(0) to p.getString(1) } } } ?: emptyList()
 /** A text, or "" when the core has none (null). */
 fun JSONObject.text(key: String): String = if (isNull(key)) "" else optString(key)

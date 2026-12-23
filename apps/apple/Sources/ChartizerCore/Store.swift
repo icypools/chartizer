@@ -108,6 +108,7 @@ final class Store {
             for (k, v) in quotes where oldValue[k] != v {   // (also observed by the grid's background charts)
                 cell(k).quote = v
             }
+            for k in oldValue.keys where quotes[k] == nil { cell(k).quote = nil }
         }
     }
     @ObservationIgnored private var quoteCells: [String: QuoteCell] = [:]
@@ -130,12 +131,15 @@ final class Store {
     let live = LiveBars()
     /// The live chart's dividends and earnings (ChartPart.events).
     var events = "[]"
+    /// The symbol whose `events` came.
+    @ObservationIgnored var eventsSymbol: String?
+    /// What `bars` are of: the picked symbol and timeframe as soon as the loader has answered, before they came.
     var barsSymbol: String?
-    /// The timeframe of `bars` (the chart keeps showing the previous one while a new timeframe loads).
     var barsInterval: Interval?
     /// The next earnings date of the shown symbol.
     var nextEarnings: Date?
     var error: String?
+    /// The chart's own bars are still to come.
     var loading = false
     /// When quotes last came (the Reload button's tooltip, ReloadButton: the only view that reads it).
     var lastUpdate: Date?
@@ -433,27 +437,22 @@ final class Store {
         await loadBars()
     }
 
-    /// The symbol to name around the chart: while another loads, still the one the chart shows, so they change together.
-    var topSymbol: String? { loading ? barsSymbol ?? selectedSymbol : selectedSymbol }
-
     func loadBars() async {
         guard let sym = selectedSymbol else { if !bars.isEmpty { bars = [] }; return }
-        let iv = interval, newSymbol = sym != barsSymbol
-        let newView = newSymbol || iv != barsInterval || bars.isEmpty
-        // The spinner is for a chart without bars yet; a refresh of the same chart changes nothing on screen.
-        if newView {
-            if !loading { loading = true }
-            if error != nil { error = nil }
-        }
+        let iv = interval
         lastFullBarLoad = Date()
-        await ChartPart.load(sym, iv, new: newView, newSymbol: newSymbol, compares: compareSymbols) { p in
+        await ChartPart.load(sym, iv, new: sym != barsSymbol || iv != barsInterval || bars.isEmpty, newSymbol: sym != eventsSymbol, compares: compareSymbols) { p in
             guard sym == selectedSymbol, iv == interval else { return false }   // the person moved on
+            if p.settled || p.loading {
+                if loading != p.loading { loading = p.loading }
+                if error != p.error { error = p.error }
+            }
+            if p.events != nil { eventsSymbol = p.loading ? nil : sym }
             if p.bars != nil || p.events != nil {
                 show(p.bars ?? barStore, sym, iv, nextEarnings: p.events == nil ? nextEarnings : p.nextEarnings, events: p.events)
             }
-            if p.settled { error = p.error; Self.drawTestRanges(self, sym, barStore) }
+            if p.settled { Self.drawTestRanges(self, sym, barStore) }
             for (s, b) in p.compares where compareSymbols.contains(s) && compareBars[s] != b { compareBars[s] = b }
-            if loading, p.settled { loading = false }
             // Tried again when the core says, not at the refresh planned before it failed.
             if p.settled, p.error != nil { wakeRefresh() }
             return true
@@ -494,7 +493,7 @@ final class Store {
     /// The bars with the live price on them (RustCore.liveStep, the core's rule): the newest bar moved while its
     /// period runs, the next bar started when the price is from a later one, nothing for a price older than the bars.
     private func livePatched(_ b: [Bar], _ sym: String, _ iv: Interval) -> [Bar] {
-        RustCore.liveStep(last: b.last, symbol: sym, interval: iv, quote: quotes[sym], eth: extendedHours).on(b)
+        loading ? b : RustCore.liveStep(last: b.last, symbol: sym, interval: iv, quote: quotes[sym], eth: extendedHours).on(b)
     }
 
     /// Hands the core what is shown (the list's open rows, the charts and their compares), to be kept live. Cheap when
@@ -515,7 +514,7 @@ final class Store {
     /// New prices from the core: the rows, then the flashes, then the chart's newest bar.
     private func take(_ a: LiveStream.Answer) {
         if let s = a.style { TickFlash.style = s }
-        if a.quotes.contains(where: { quotes[$0.key] != $0.value }) { quotes.merge(a.quotes) { _, new in new } }
+        if quotes != a.quotes { quotes = a.quotes }
         for s in openListSymbols where cell(s).missing != a.missing[s] { cell(s).missing = a.missing[s] }
         for (s, up) in a.flash { cell(s).tick(up: up) }
         lastUpdate = Date()
@@ -534,7 +533,7 @@ final class Store {
     /// Moves the newest bar with the latest quote, or starts the next one, so the chart ticks between full reloads
     /// (the core's rule, live.rs, through RustCore.liveStep).
     private func patchLastBar(traded: Double, seen: Double?) {
-        guard let sym = barsSymbol, sym == selectedSymbol, let iv = barsInterval, !barStore.isEmpty else { return }
+        guard let sym = barsSymbol, sym == selectedSymbol, let iv = barsInterval, !loading, !barStore.isEmpty else { return }
         switch RustCore.liveStep(last: barStore.last, symbol: sym, interval: iv, quote: quotes[sym], eth: extendedHours, traded: traded, seen: seen) {
         case .none: break
         case .move(let n): setNewest(n)

@@ -43,7 +43,7 @@ fun CoreMenuItems(items: JSONArray, close: () -> Unit, run: (String) -> Unit, st
     var level = items
     var title: String? = null
     for (id in path) {
-        val sub = (0 until level.length()).map { level.getJSONObject(it) }.firstOrNull { it.optString("id") == id } ?: break
+        val sub = level.objects().firstOrNull { it.optString("id") == id } ?: break
         title = sub.optString("label")
         level = sub.optJSONArray("items") ?: JSONArray()
     }
@@ -65,7 +65,7 @@ fun CoreMenuItems(items: JSONArray, close: () -> Unit, run: (String) -> Unit, st
         }
     }
     // Where some items have a leading icon, the others keep its space, so the labels line up.
-    val indent = title != null || (0 until level.length()).map { level.getJSONObject(it) }.any { it.has("swatch") || it.has("checked") || coreIcon(it.optString("icon")) != null }
+    val indent = title != null || level.objects().any { it.has("swatch") || it.has("checked") || coreIcon(it.optString("icon")) != null }
     for (i in 0 until level.length()) {
         val it = level.getJSONObject(i)
         if (it.optBoolean("separator")) { HorizontalDivider(); continue }
@@ -110,28 +110,28 @@ object CoreMenuConfirm {
 @Composable
 fun CoreMenuConfirmDialog() {
     val (c, run) = CoreMenuConfirm.pending ?: return
-    ConfirmDialog(c, { CoreMenuConfirm.pending = null }) { CoreMenuConfirm.pending = null; run() }
+    ConfirmDialog(c, { CoreMenuConfirm.pending = null }, run)
 }
 
 /** The question a desk's answer asks before a step ("ask" for a name, "confirm"), then that step (`act`: its op and arguments). */
 @Composable
 fun StepQuestion(r: JSONObject, close: () -> Unit, act: (String, JSONObject) -> Unit) {
     r.optJSONObject("ask")?.let { q -> NameDialog(q.optString("title"), q.optString("name"), q.optString("placeholder"), close) { act(q.optString("op"), JSONObject().put("name", it)) } }
-    r.optJSONObject("confirm")?.let { c -> ConfirmDialog(c, close) { act(c.optString("op"), JSONObject()); close() } }
+    r.optJSONObject("confirm")?.let { c -> ConfirmDialog(c, close) { act(c.optString("op"), JSONObject()) } }
 }
 
 /** Whether a desk's answer asks something first. */
 val JSONObject.asks get() = has("ask") || has("confirm")
 
-/** {title, message, button}: `run` on a yes. */
+/** A question from the core, {title, message, button}: `run`, then `close`, on a yes. */
 @Composable
-private fun ConfirmDialog(c: JSONObject, close: () -> Unit, run: () -> Unit) {
+fun ConfirmDialog(c: JSONObject, close: () -> Unit, run: () -> Unit) {
     androidx.compose.material3.AlertDialog(
         onDismissRequest = close,
         title = { Text(c.optString("title")) },
         text = c.optString("message").takeIf { it.isNotEmpty() }?.let { { Text(it) } },
         confirmButton = {
-            androidx.compose.material3.TextButton(onClick = run) {
+            androidx.compose.material3.TextButton(onClick = { run(); close() }) {
                 Text(c.optString("button"), color = MaterialTheme.colorScheme.error)
             }
         },

@@ -222,12 +222,7 @@ fun PortfoliosSheet(model: ChartModel, chartScope: CoroutineScope, demo: Boolean
             Typed(form, e.text("startText"), w("startingValue"), Modifier.fillMaxWidth(), number = true) { desk.set("startValue", it) }
             Text(w("rebalance"), fontSize = 13.sp)
             val opts = e.optJSONArray("rebalanceOptions").objects()
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                opts.forEachIndexed { i, o ->
-                    SegmentedButton(selected = e.text("rebalance") == o.text("value"), onClick = { desk.set("rebalance", o.text("value")) },
-                        shape = SegmentedButtonDefaults.itemShape(i, opts.size)) { Text(o.text("title"), fontSize = 12.sp, maxLines = 1) }
-                }
-            }
+            Segments(opts.map { it.text("title") }, opts.indexOfFirst { it.text("value") == e.text("rebalance") }, size = 12.sp) { desk.set("rebalance", opts[it].text("value")) }
             SwitchRow(w("reinvest"), w("reinvestHelp"), e.optBoolean("dividends")) { desk.set("dividends", it) }
             val currencies = e.optJSONArray("currencies").objects().map { it.text("id") to it.text("label") }
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -259,7 +254,7 @@ fun PortfoliosSheet(model: ChartModel, chartScope: CoroutineScope, demo: Boolean
             }
             Text(e.text("weightSummary"), fontSize = 12.sp, color = if (e.optBoolean("overLong")) warnColor else dim)
             val problems = e.optJSONArray("problems") ?: JSONArray()
-            for (t in (0 until problems.length()).map { problems.getString(it) }) Text(t, fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
+            for (t in problems.strings()) Text(t, fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
             Text(w("holdingsNote"), fontSize = 12.sp, color = dim)
             e.optJSONObject("now")?.let { now ->
                 // The core's table: a row a holding (weight at the start, now, P&L), then the value line.

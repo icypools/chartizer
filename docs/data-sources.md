@@ -35,7 +35,9 @@ their 36 px image. The Financials window shows the last copy at once with a smal
 failed refresh keeps it); event markers appear under the chart when they arrive and never hold the chart back. Logos
 are checked again in the background after a week (If-Modified-Since, else the bytes compared) and replaced only when
 they changed. The exchanges' market lists and
-the US listings are downloaded again once a day (`day_list.rs`). The folder is capped at 200 MB: the least recently used files go first, checked on writes. **Settings →
+the US listings are downloaded again once a day (`day_list.rs`), and no chart waits for them: until they are in, a
+coin's market is asked of each exchange directly. A coin's chart starts with the newest page of its own exchange; the
+pages before it and the older history of other exchanges come after and are kept (half a day) while the app runs. The folder is capped at 200 MB: the least recently used files go first, checked on writes. **Settings →
 Data Sources → Cache** shows its size and **Clear cache** empties it (settings, layouts and watchlists aren't in it).
 
 ## Brokerage accounts (optional)

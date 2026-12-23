@@ -2,6 +2,7 @@
 //! the weights check and what it's worth now. Its state and every rule are the core's (portfolio_desk.rs): the window
 //! sends what was done and draws the answer. portfolios.json is in the shape every platform shares.
 
+use crate::widgets::{list, text};
 use crate::{config_dir, load, Shared, Ui};
 use adw::prelude::*;
 use gtk::{gio, glib, pango};
@@ -56,14 +57,6 @@ fn chart(state: &Shared, ui: &Rc<Ui>, mut v: Value) {
         crate::load::active(state, ui, "extras");
         ui.area.queue_draw();
     }
-}
-
-fn text<'a>(v: &'a Value, k: &str) -> &'a str {
-    v[k].as_str().unwrap_or("")
-}
-
-fn list<'a>(v: &'a Value, k: &str) -> impl Iterator<Item = &'a Value> {
-    v[k].as_array().into_iter().flatten()
 }
 
 struct Desk {
@@ -222,9 +215,7 @@ impl Desk {
     }
 
     fn fill_form(self: &Rc<Self>, e: &Value) {
-        while let Some(c) = self.body.first_child() {
-            self.body.remove(&c);
-        }
+        crate::widgets::clear(&self.body);
         *self.live.borrow_mut() = None;
         if e.is_null() {
             return;
@@ -434,9 +425,7 @@ impl Desk {
         }
         l.add_to.set_visible(e["addToList"].is_string());
         l.add_to.set_title(text(e, "addToList"));
-        while let Some(c) = l.now.first_child() {
-            l.now.remove(&c);
-        }
+        crate::widgets::clear(&l.now);
         if e["now"].is_object() {
             l.now.append(&now_group(&e["now"]));
         }

@@ -38,7 +38,6 @@ private fun op(name: String, vararg kv: Pair<String, Any?>) = JSONObject().apply
 }
 
 /** The objects of a JSON list; none without one. */
-fun JSONArray?.objects(): List<JSONObject> = this?.let { a -> List(a.length()) { a.getJSONObject(it) } } ?: emptyList()
 
 /** A watchlist or search question to the core (list_ui.rs) about the saved lists. "searchView" with "online" blocks. */
 fun ChartModel.listCall(fn: String, about: JSONObject): JSONObject =
@@ -196,7 +195,7 @@ fun WatchlistScreen(model: ChartModel, popup: String?, open: (String) -> Unit) {
         }
     }
     if (model.flagColorsShown) FlagColorsDialog(model) { model.flagColorsShown = false }
-    if (adding) AddDialog(model, onDismiss = { adding = false }) { sym, sec -> model.runListItem("add:${model.listId}|${sec ?: ""}", JSONObject().put("symbol", sym), open) }
+    if (adding) AddDialog(model, onDismiss = { adding = false }) { sym, place -> model.runListItem(place, JSONObject().put("symbol", sym), open) }
     model.listAsk?.let { (ask, edit) ->
         NameDialog(ask.optString("title"), ask.optString("name"), ask.optString("placeholder"), onDismiss = { model.listAsk = null }) { name -> model.editList(edit.put("name", name)) }
     }
@@ -206,8 +205,7 @@ fun WatchlistScreen(model: ChartModel, popup: String?, open: (String) -> Unit) {
 internal fun quoteText(symbol: String, price: Double, prev: Double, ext: Pair<Double, String>?): JSONObject {
     val q = JSONArray().put(price).put(prev)
     if (ext != null) q.put(ext.first).put(ext.second)
-    val r = call(JSONObject().put("fn", "quoteText").put("quotes", JSONObject().put(symbol, q)))
-    return r?.let { runCatching { JSONObject(it).optJSONObject(symbol) }.getOrNull() } ?: JSONObject()
+    return callJson(JSONObject().put("fn", "quoteText").put("quotes", JSONObject().put(symbol, q)))?.optJSONObject(symbol) ?: JSONObject()
 }
 
 /** A delayed feed's small superscript right of a symbol: an orange "D", a grey "EOD" (`color` null). */
@@ -311,13 +309,13 @@ private fun QuoteRow(model: ChartModel, r: Row, onClick: () -> Unit, onLongClick
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun AddDialog(model: ChartModel, onDismiss: () -> Unit, onAdd: (String, String?) -> Unit) {
+private fun AddDialog(model: ChartModel, onDismiss: () -> Unit, onAdd: (symbol: String, place: String) -> Unit) {
     var text by remember { mutableStateOf("") }
     // Where it goes: the core's places, the sections and then the end.
     val places = model.listView.optJSONArray("places").objects()
     var place by remember { mutableIntStateOf(0) }
     val view = searchView(model, text)
-    fun add(sym: String) { onAdd(sym, places.getOrNull(place)?.takeUnless { it.isNull("section") }?.optString("section")); onDismiss() }
+    fun add(sym: String) { places.getOrNull(place)?.let { onAdd(sym, it.optString("id")) }; onDismiss() }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(w("addToNamed", model.listName)) },

@@ -82,7 +82,7 @@ public sealed partial class MainWindow
     /// futures curve's button only for a future with a curve (the core's panelsFor).</summary>
     private void SyncPanelButtons()
     {
-        var p = JsonNode.Parse(Native.Call(new JsonObject { ["fn"] = "panelsFor", ["symbol"] = Native.Symbol(chart) }.ToJsonString()));
+        var p = Call(new { fn = "panelsFor", symbol = Native.Symbol(chart) });
         FinancialsButton.IsEnabled = (bool?)p?["financials"] == true;
         OptionsButton.IsEnabled = (bool?)p?["options"] == true;
         var curve = (bool?)p?["curve"] ?? false;

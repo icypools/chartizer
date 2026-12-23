@@ -148,7 +148,7 @@ pub fn run_item(state: &Shared, ui: &Rc<Ui>, v: Value) -> bool {
         let mut then = v.clone();
         then["confirm"] = Value::Null;
         let (state, ui2) = (state.clone(), ui.clone());
-        ask_confirm(ui, &v["confirm"], move || {
+        ask_confirm(&ui.window, &v["confirm"], move || {
             run_item(&state, &ui2, then.clone());
         });
         return true;
@@ -232,19 +232,9 @@ const TAB_CSS: &str = "
 /// The lists side by side above the rows (the Mac's tab strip): a click shows a list, a drag sideways reorders,
 /// right-click for its menu (the core's: Move Left, Move Right, Rename…, Delete).
 pub fn rebuild_tabs(state: &Shared, ui: &Rc<Ui>) {
-    TAB_STYLE.with(|d| {
-        if !d.replace(true) {
-            let provider = gtk::CssProvider::new();
-            provider.load_from_string(TAB_CSS);
-            if let Some(d) = gtk::gdk::Display::default() {
-                gtk::style_context_add_provider_for_display(&d, &provider, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
-            }
-        }
-    });
+    crate::widgets::css(TAB_CSS);
     let strip = &ui.list_tabs;
-    while let Some(c) = strip.first_child() {
-        strip.remove(&c);
-    }
+    crate::widgets::clear(strip);
     let (lists, current): (Vec<(String, String)>, String) = {
         let st = state.borrow();
         (st.lists.watchlists.iter().map(|w| (w.id.clone(), w.name.clone())).collect(), st.lists.current().id.clone())
@@ -313,26 +303,28 @@ fn movable(on: &impl IsA<gtk::Widget>, kind: &'static str, index: usize, moved: 
 }
 
 /// A menu at (x, y) of `on`, let go when it closes.
-pub fn popup_menu(on: &impl IsA<gtk::Widget>, menu: &gio::Menu, x: f64, y: f64) {
+pub fn popup_menu(on: &impl IsA<gtk::Widget>, menu: &gio::Menu, x: f64, y: f64) -> gtk::PopoverMenu {
     let pop = gtk::PopoverMenu::from_model(Some(menu));
     pop.set_parent(on);
     pop.set_pointing_to(Some(&gtk::gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
     pop.set_has_arrow(false);
+    pop.set_halign(gtk::Align::Start);
     pop.connect_closed(|p| {
         let p = p.clone();
         glib::idle_add_local_once(move || p.unparent());
     });
     pop.popup();
+    pop
 }
 
 /// Runs `open` with the widget and the point of a right click on it, or of a long press.
-pub fn menu_on(on: &impl IsA<gtk::Widget>, open: impl Fn(&gtk::Widget, f64, f64) + Clone + 'static) {
+pub fn menu_on<R>(on: &impl IsA<gtk::Widget>, open: impl Fn(&gtk::Widget, f64, f64) -> R + Clone + 'static) {
     let right = gtk::GestureClick::builder().button(3).build();
     let o = open.clone();
-    right.connect_pressed(move |g, _, x, y| if let Some(w) = g.widget() { o(&w, x, y) });
+    right.connect_pressed(move |g, _, x, y| if let Some(w) = g.widget() { o(&w, x, y); });
     on.add_controller(right);
     let long = gtk::GestureLongPress::new();
-    long.connect_pressed(move |g, x, y| if let Some(w) = g.widget() { open(&w, x, y) });
+    long.connect_pressed(move |g, x, y| if let Some(w) = g.widget() { open(&w, x, y); });
     on.add_controller(long);
 }
 
@@ -450,18 +442,19 @@ pub fn ask_step(ui: &Rc<Ui>, r: &Value, act: impl Fn(&str, Value) + 'static) {
         ask_name(ui, q["title"].as_str().unwrap_or(""), q["name"].as_str().unwrap_or(""), move |n| act(&op, json!({"name": n})));
     } else if r["confirm"].is_object() {
         let op = op(&r["confirm"]);
-        ask_confirm(ui, &r["confirm"], move || act(&op, json!({})));
+        ask_confirm(&ui.window, &r["confirm"], move || act(&op, json!({})));
     }
 }
 
 /// Asks a core menu item's "confirm" question ({title, message, button}); `then` runs on the destructive answer.
-pub fn ask_confirm(ui: &Rc<Ui>, confirm: &Value, then: impl Fn() + 'static) {
+pub fn ask_confirm(on: &impl IsA<gtk::Widget>, confirm: &Value, then: impl Fn() + 'static) {
     let d = adw::AlertDialog::builder().heading(confirm["title"].as_str().unwrap_or("")).body(confirm["message"].as_str().unwrap_or("")).build();
     d.add_responses(&[("cancel", crate::w("cancel")), ("ok", confirm["button"].as_str().unwrap_or(crate::w("ok")))]);
     d.set_response_appearance("ok", adw::ResponseAppearance::Destructive);
+    d.set_default_response(Some("cancel"));
     d.set_close_response("cancel");
     d.connect_response(None, move |_, r| if r == "ok" { then() });
-    d.present(Some(&ui.window));
+    d.present(Some(on));
 }
 
 /// A menu the core defines (menus.rs) as a GTK menu model: a separator starts a section, a titled group is one, a
@@ -507,7 +500,7 @@ pub fn core_menu(items: &Value, target: &dyn Fn(&Value) -> Option<(String, Strin
 /// The toolbar's contract menu for the chart's symbol, its own contract marked; None for anything but a future with others.
 pub fn contract_menu(state: &Shared, ui: &Rc<Ui>, symbol: &str) -> Option<gio::Menu> {
     let items = list_ui::menu(&state.borrow().lists, &json!({"menu": "contract", "symbol": symbol}))["items"].clone();
-    let to = |it: &Value| it["id"].as_str().unwrap_or("").trim_start_matches("contract:").to_string();
+    let to = |it: &Value| it["id"].as_str().unwrap_or("").to_string();
     let on = items.as_array()?.iter().find(|i| i["checked"] == true).map(to);
     if let Some(a) = ui.actions.lookup_action("chart-contract") {
         a.change_state(&on.unwrap_or_default().to_variant());
@@ -581,8 +574,7 @@ fn add_popover(state: &Shared, ui: &Rc<Ui>) -> gtk::Popover {
     let (matches, _) = {
         let (state2, ui, entry, sections, pop) = (state.clone(), ui.clone(), field.clone(), sections.clone(), pop.clone());
         let pick = move |sym: String| {
-            let sec = list_ui::view(&state2.borrow().lists, &[], "linux")["places"][sections.selected() as usize]["section"].clone();
-            let id = format!("add:{}|{}", state2.borrow().lists.current().id, sec.as_str().unwrap_or(""));
+            let id = list_ui::view(&state2.borrow().lists, &[], "linux")["places"][sections.selected() as usize]["id"].clone();
             if run_item(&state2, &ui, json!({"id": id, "symbol": sym})) {
                 entry.set_text("");
                 pop.popdown();
@@ -671,9 +663,6 @@ thread_local! {
     static ROWS: RefCell<HashMap<String, Vec<RowWidgets>>> = RefCell::new(HashMap::new());
     /// Each symbol's latest flash, so an older one's steps stop when a new tick comes.
     static FLASH_GEN: RefCell<HashMap<String, u64>> = RefCell::new(HashMap::new());
-    static CSS_DONE: Cell<bool> = const { Cell::new(false) };
-    /// Demo mode: symbols given a generated quote already.
-    static SEEDED: RefCell<HashSet<String>> = RefCell::new(HashSet::new());
     /// CHARTIZER_FLASH: the row kept lit.
     static FROZEN: RefCell<Option<String>> = const { RefCell::new(None) };
     /// The flash setting the stream was last given.
@@ -758,42 +747,30 @@ pub fn select_current(state: &Shared, ui: &Rc<Ui>) {
 }
 
 fn install_css(style: &Value) {
-    if CSS_DONE.with(|d| d.replace(true)) {
-        return;
-    }
     let up = style["up"].as_str().unwrap_or("");
     let down = style["down"].as_str().unwrap_or("");
     let strength = style["strength"].as_f64().unwrap_or(0.0);
     let half = strength * style["half"].as_f64().unwrap_or(0.0);
     let ms = style["stepMs"].as_u64().unwrap_or(0);
-    let css = format!(
+    crate::widgets::css(&format!(
         ".tick-price {{ padding: 1px 6px; margin: 0 -6px; border-radius: 7px; transition: background-color {ms}ms ease-out; }}
 .tick-price.flash-up-1 {{ background-color: alpha({up}, {strength}); transition: none; }}
 .tick-price.flash-up-2 {{ background-color: alpha({up}, {half}); }}
 .tick-price.flash-down-1 {{ background-color: alpha({down}, {strength}); transition: none; }}
 .tick-price.flash-down-2 {{ background-color: alpha({down}, {half}); }}"
-    );
-    let provider = gtk::CssProvider::new();
-    provider.load_from_string(&css);
-    if let Some(d) = gtk::gdk::Display::default() {
-        gtk::style_context_add_provider_for_display(&d, &provider, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION + 1);
-    }
-}
-
-/// The watchlist's tickers (sections left out).
-fn list_symbols(state: &Shared) -> Vec<String> {
-    state.borrow().lists.current().symbols.iter().filter(|s| watchlist::section(s).is_none()).cloned().collect()
+    ));
 }
 
 /// (Re)subscribes the stream to the watchlist: at start, when the list changes, when the window comes to the front
-/// or goes behind, and when the flash setting changes.
+/// or goes behind, and when the flash setting changes. Debug hook CHARTIZER_EXT=AAPL,…: those get a post-market price in a
+/// demo (CI screenshots).
 pub fn stream_set(state: &Shared, ui: &Rc<Ui>) {
     // The list with its headers and the collapsed sections' names: the core leaves their rows out (nothing is asked
     // or streamed for a collapsed section until it is expanded). The charts' symbols stay live at the chart's pace.
-    let (syms, collapsed, charts) = {
+    let (syms, charts) = {
         let st = state.borrow();
-        let id = st.lists.current().id.clone();
-        let collapsed: Vec<String> = collapsed().into_iter().filter_map(|k| k.strip_prefix(&format!("{id}|")).map(str::to_string)).collect();
+        let shown = list_ui::view(&st.lists, &collapsed(), "linux");
+        let syms: Vec<String> = crate::widgets::list(&shown, "rows").filter(|r| r["section"].is_null()).filter_map(|r| r["symbol"].as_str().map(String::from)).collect();
         // (The active chart's place in the grid holds a stand-in.)
         let mut charts = vec![st.s.symbol.clone()];
         for (_, c) in st.grid.cells.iter().enumerate().filter(|(i, _)| *i != st.grid.active) {
@@ -801,17 +778,13 @@ pub fn stream_set(state: &Shared, ui: &Rc<Ui>) {
                 charts.push(c.symbol.clone());
             }
         }
-        (st.lists.current().symbols.clone(), collapsed, charts)
+        (syms, charts)
     };
-    let demo = env("CHARTIZER_DEMO").is_some();
     let flash = state.borrow().s.prefs.flash_ticks;
     LAST_FLASH.with(|f| f.set(Some(flash)));
     // A minimised (suspended) window or a tab behind another asks for nothing until it shows again.
     let visible = !ui.window.is_suspended() && crate::windows::is_shown(ui);
-    chartizer_ffi::call(&json!({"fn":"streamSet","window":crate::windows::key(state).to_string(),"symbols":syms,"collapsed":collapsed,"charts":charts,"active":ui.window.is_active(),"visible":visible,"demo":demo,"flash":flash}));
-    if demo {
-        seed_demo(&list_symbols(state));
-    }
+    chartizer_ffi::call(&json!({"fn":"streamSet","window":crate::windows::key(state).to_string(),"symbols":syms,"charts":charts,"active":ui.window.is_active(),"visible":visible,"demo":env("CHARTIZER_DEMO").is_some(),"demoExt":env("CHARTIZER_EXT"),"flash":flash}));
 }
 
 /// `stream_set` for every tab: a change they all show.
@@ -826,27 +799,6 @@ pub fn sync_flash(state: &Shared, ui: &Rc<Ui>) {
     let flash = state.borrow().s.prefs.flash_ticks;
     if LAST_FLASH.with(|f| f.get()) != Some(flash) {
         stream_set(state, ui);
-    }
-}
-
-/// Demo mode has no network: each ticker gets a generated quote once (the last two closes of generated bars).
-fn seed_demo(syms: &[String]) {
-    for s in syms {
-        if !SEEDED.with(|x| x.borrow_mut().insert(s.clone())) {
-            continue;
-        }
-        let seed = s.bytes().fold(7u64, |h, b| h.wrapping_mul(31).wrapping_add(b as u64));
-        let bars = chartizer_core::session::demo_bars(30, seed % 1000, chartizer_core::Interval::D1);
-        if let [.., prev, last] = &bars[..] {
-            // Debug hook: CHARTIZER_EXT=AAPL,… gives those tickers a post-market price too (CI screenshots).
-            let ext = env("CHARTIZER_EXT").is_some_and(|e| e.split(',').any(|x| x.trim() == s));
-            let mut q = json!({"fn":"streamInject","symbol":s,"price":last.close,"previousClose":prev.close});
-            if ext {
-                q["ext"] = json!((last.close * 1.0042 * 100.0).round() / 100.0);
-                q["extLabel"] = json!("post");
-            }
-            chartizer_ffi::call(&q);
-        }
     }
 }
 
@@ -883,7 +835,15 @@ fn apply(state: &Shared, r: &Value) {
     crate::feeds::source_label_quoted(&quoted);
     let mut changed = vec![];
     {
+        // The answer has every price there is to show: one it no longer has is gone here too.
         let mut st = state.borrow_mut();
+        st.quotes.retain(|s, _| {
+            let kept = r["quotes"].get(s).is_some();
+            if !kept {
+                changed.push(s.clone());
+            }
+            kept
+        });
         for (sym, q) in r["quotes"].as_object().into_iter().flatten() {
             let (Some(price), Some(prev)) = (q[0].as_f64(), q[1].as_f64()) else { continue };
             // The pre / post-market price, when the quote has one.
@@ -912,9 +872,9 @@ fn apply(state: &Shared, r: &Value) {
     if !changed.is_empty() {
         update_rows(state, &changed);
         // The other windows keep the same quotes (the rows themselves are shared by symbol).
-        let qs: Vec<(String, Quote)> = { let st = state.borrow(); changed.iter().filter_map(|s| st.quotes.get(s).map(|q| (s.clone(), q.clone()))).collect() };
+        let quotes = state.borrow().quotes.clone();
         for (o, _) in crate::windows::others(state) {
-            o.borrow_mut().quotes.extend(qs.iter().cloned());
+            o.borrow_mut().quotes = quotes.clone();
         }
         for (s, u) in crate::windows::all() {
             crate::toolbar::quote(&s, &u);
@@ -948,13 +908,21 @@ fn apply(state: &Shared, r: &Value) {
 fn update_rows(state: &Shared, syms: &[String]) {
     let dark = state.borrow().s.chart.theme.dark;
     for sym in syms {
-        let Some(q) = state.borrow().quotes.get(sym).cloned() else { continue };
+        let q = state.borrow().quotes.get(sym).cloned();
         let sub = subtitle(state, sym);
         ROWS.with(|r| {
             for w in r.borrow().get(sym).into_iter().flatten() {
+                let Some(q) = &q else {
+                    for l in [&w.price, &w.change] {
+                        l.set_label("");
+                    }
+                    w.ext.set_visible(false);
+                    show_missing(sym, &w.price, &w.ext);
+                    continue;
+                };
                 w.price.set_label(&fmt(q.price));
-                set_ext(&w.ext, &q);
-                w.change.set_markup(&change_markup(&q, dark));
+                set_ext(&w.ext, q);
+                w.change.set_markup(&change_markup(q, dark));
                 w.subtitle.set_label(&sub);
                 w.subtitle.set_visible(!sub.is_empty());
             }

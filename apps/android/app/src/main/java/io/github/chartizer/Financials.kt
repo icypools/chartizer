@@ -261,19 +261,9 @@ private fun MetricCard(base: JSONObject, which: String, startAnnual: Boolean) {
             IconButton(onClick = { m?.let { shift = it.optInt("later") } }, enabled = m != null && !m.isNull("later")) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, finWord("later")) }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            SingleChoiceSegmentedButtonRow(Modifier.weight(1f)) {
-                listOf(finWord("quarterly"), finWord("annual")).forEachIndexed { i, t ->
-                    SegmentedButton(selected = annual == (i == 1), onClick = { annual = i == 1; shift = 0 }, shape = SegmentedButtonDefaults.itemShape(i, 2)) { Text(t, fontSize = 13.sp) }
-                }
-            }
-            val bases = m?.optJSONArray("bases") ?: JSONArray()
-            if (bases.length() > 1) {
-                SingleChoiceSegmentedButtonRow(Modifier.weight(1f)) {
-                    for (i in 0 until bases.length()) {
-                        SegmentedButton(selected = m?.optInt("basis") == i, onClick = { basis = i; shift = 0 }, shape = SegmentedButtonDefaults.itemShape(i, bases.length())) { Text(bases.getString(i), fontSize = 13.sp) }
-                    }
-                }
-            }
+            Periods(annual, Modifier.weight(1f)) { annual = it; shift = 0 }
+            val bases = m?.optJSONArray("bases").strings()
+            if (bases.size > 1) Segments(bases, m?.optInt("basis") ?: 0, Modifier.weight(1f), 13.sp) { basis = it; shift = 0 }
         }
         if (m != null) FinLegend(m, "■ ")
         ChartBox({ width = it }, m?.optInt("height") ?: 0) {
@@ -308,13 +298,8 @@ private fun FinStats(stats: JSONArray) {
 }
 
 @Composable
-private fun Toggle(a: String, b: String, second: Boolean, modifier: Modifier, onChange: (Boolean) -> Unit) {
-    SingleChoiceSegmentedButtonRow(modifier) {
-        listOf(a, b).forEachIndexed { i, t ->
-            SegmentedButton(selected = second == (i == 1), onClick = { onChange(i == 1) }, shape = SegmentedButtonDefaults.itemShape(i, 2)) { Text(t, fontSize = 13.sp) }
-        }
-    }
-}
+private fun Periods(annual: Boolean, modifier: Modifier, onChange: (Boolean) -> Unit) =
+    Segments(listOf(finWord("quarterly"), finWord("annual")), if (annual) 1 else 0, modifier, 13.sp) { onChange(it == 1) }
 
 /// Estimates: EPS or revenue, quarterly or annual; the actual line and the consensus fan, then Actual / Average / High /
 /// Low / # est. under each point.
@@ -330,8 +315,8 @@ private fun EstimatesCard(base: JSONObject, startAnnual: Boolean) {
     }
     FinCard {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Toggle(finWord("eps"), finWord("revenue"), revenue, Modifier.weight(1f)) { revenue = it }
-            Toggle(finWord("quarterly"), finWord("annual"), annual, Modifier.weight(1f)) { annual = it }
+            Segments(listOf(finWord("eps"), finWord("revenue")), if (revenue) 1 else 0, Modifier.weight(1f), 13.sp) { revenue = it == 1 }
+            Periods(annual, Modifier.weight(1f)) { annual = it }
         }
         val m = v
         val empty = m != null && !m.isNull("empty")
@@ -397,7 +382,7 @@ private fun StatementsCard(base: JSONObject, startAnnual: Boolean) {
     FinCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(v?.optString("title") ?: "", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-            Toggle(finWord("quarterly"), finWord("annual"), annual, Modifier.width(200.dp)) { annual = it }
+            Periods(annual, Modifier.width(200.dp)) { annual = it }
         }
         val m = v
         when {

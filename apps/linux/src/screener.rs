@@ -4,6 +4,7 @@
 //! answer. Saved screens live in prefs.json ("screener.screens"), which AI control's screen tools write too.
 //! Debug hooks: CHARTIZER_POPUP=screener opens it; CHARTIZER_SCREENER=<screen name> opens it on that screen.
 
+use crate::widgets::{list, text};
 use crate::{env, load, Shared, Ui};
 use adw::prelude::*;
 use gtk::{gio, glib, pango};
@@ -17,14 +18,6 @@ const CELL_W: i32 = 84;
 /// The screener's words from the core (screener.rs `WORDS`).
 fn w(k: &str) -> &str {
     chartizer_core::screener::word(k)
-}
-
-fn text<'a>(v: &'a Value, k: &str) -> &'a str {
-    v[k].as_str().unwrap_or("")
-}
-
-fn list<'a>(v: &'a Value, k: &str) -> impl Iterator<Item = &'a Value> {
-    v[k].as_array().into_iter().flatten()
 }
 
 struct Desk {
@@ -235,9 +228,7 @@ fn choice(d: &Rc<Desk>, e: &Value, all: &str, key: &'static str) -> gtk::DropDow
 
 fn fill_form(desk: &Rc<Desk>, e: &Value) {
     let form = &desk.form;
-    while let Some(c) = form.first_child() {
-        form.remove(&c);
-    }
+    crate::widgets::clear(form);
     if e.is_null() {
         return;
     }
@@ -350,9 +341,7 @@ fn menu_row(pb: &gtk::Box, pop: &gtk::Popover, desk: &Rc<Desk>, label: &str, op:
 /// The line above the matches: how many, why a run failed or what was added, and Add to Watchlist.
 fn fill_status(desk: &Rc<Desk>, r: &Value) {
     let status = &desk.status;
-    while let Some(c) = status.first_child() {
-        status.remove(&c);
-    }
+    crate::widgets::clear(status);
     status.append(&gtk::Label::builder().label(text(r, "status")).css_classes(["heading"]).build());
     if r["running"] == true {
         status.append(&gtk::Spinner::builder().spinning(true).build());
@@ -374,9 +363,7 @@ fn fill_status(desk: &Rc<Desk>, r: &Value) {
 
 fn fill_results(desk: &Rc<Desk>, r: &Value) {
     let root = &desk.results;
-    while let Some(c) = root.first_child() {
-        root.remove(&c);
-    }
+    crate::widgets::clear(root);
     let res = &r["table"];
     if res.is_null() {
         return;

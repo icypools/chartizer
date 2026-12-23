@@ -42,9 +42,7 @@ fn row(title: &str) -> gtk::Box {
 }
 
 fn fill(body: &gtk::Box, state: &Shared, ui: &Rc<Ui>) {
-    while let Some(c) = body.first_child() {
-        body.remove(&c);
-    }
+    crate::widgets::clear(body);
     {
         // The theme first, as in the Mac's style settings; a pick fills the popover again (the colors below follow).
         let (b, state2, ui2) = (body.clone(), state.clone(), ui.clone());

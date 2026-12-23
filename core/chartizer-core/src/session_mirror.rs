@@ -38,7 +38,7 @@ impl Session {
     /// `settings` (settings.json's studies, movingAverages, drawings, compareSymbols, scale switches),
     /// `style` (ChartStyle), `hidden` and `layers` (the Store's), `events` ([[kind, unix time, value, estimate]]), `nextEarnings`,
     /// `clock12`, `activeTool` (placing a drawing), `locked`, `magnetActive` (the setting or ⌘ held), `accent` ([r, g, b, a]) and
-    /// `loadError` (why its bars could not be loaded, or null) and
+    /// `loading` (its bars are still to come), `loadError` (why they could not be loaded, or null) and
     /// `quote` (the chart symbol's live quote, `{price, time, ext, extTime, session}` or null).
     /// Then recomputes once.
     pub fn mirror(&mut self, v: &Value) {
@@ -58,6 +58,9 @@ impl Session {
             if v["symbol"].is_string() && !was.0.starts_with(&format!("{}|", self.symbol)) {
                 (self.chart.selected, self.chart.selected_series) = (None, None);
             }
+        }
+        if let Some(b) = v["loading"].as_bool() {
+            self.loading = b;
         }
         if v.get("loadError").is_some() {
             self.load_error = v["loadError"].as_str().map(str::to_string);

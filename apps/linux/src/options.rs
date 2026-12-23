@@ -185,9 +185,7 @@ impl Desk {
         p.iv.set_value(pay["ivPercent"].as_f64().unwrap_or(0.0));
         p.iv_label.set_text(&format!("{}  {}", w("ivChange"), pay["ivShiftText"].as_str().unwrap_or("")));
         if old["payoff"]["rows"] != pay["rows"] {
-            while let Some(ch) = p.stats.first_child() {
-                p.stats.remove(&ch);
-            }
+            crate::widgets::clear(&p.stats);
             for (i, r) in pay["rows"].as_array().into_iter().flatten().enumerate() {
                 let b = gtk::Box::new(gtk::Orientation::Vertical, 0);
                 b.append(&gtk::Label::builder().label(r[0].as_str().unwrap_or("")).xalign(0.0).css_classes(["caption", "dim-label"]).build());
@@ -230,9 +228,7 @@ pub fn show_builder(state: &Shared, ui: &Rc<Ui>) {
 /// The Columns button's popover (OptionsView's columnsPicker): each column, the two-sided filter, Reset to Defaults.
 /// Filled each time it opens (and again after a reset).
 fn fill_columns(d: &Rc<Desk>, body: &gtk::Box) {
-    while let Some(c) = body.first_child() {
-        body.remove(&c);
-    }
+    crate::widgets::clear(body);
     let set = d.last.borrow()["settings"].clone();
     let check = |label: &str, on: bool, op: &'static str, args: Value| {
         let b = gtk::CheckButton::builder().label(label).active(on).build();
@@ -274,9 +270,7 @@ fn fill_columns(d: &Rc<Desk>, body: &gtk::Box) {
 
 /// The Saved menu: each saved strategy (name · symbol · first expiry) with Load and Delete.
 fn fill_saved(d: &Rc<Desk>, body: &gtk::Box, pop: &glib::WeakRef<gtk::Popover>) {
-    while let Some(c) = body.first_child() {
-        body.remove(&c);
-    }
+    crate::widgets::clear(body);
     let list = d.last.borrow()["saved"].as_array().cloned().unwrap_or_default();
     if list.is_empty() {
         body.append(&gtk::Label::builder().label(w("noSaved")).css_classes(["dim-label"]).build());
@@ -746,9 +740,7 @@ fn apply_legs(d: &Rc<Desk>, v: &Value) {
     p.add_leg.set_menu_model(Some(&menu));
     // An entry being typed in keeps its focus and text when another edit's answer draws the legs again.
     let typing = p.legs.root().and_then(|r| r.focus()).and_then(|f| f.ancestor(gtk::Entry::static_type())).and_downcast::<gtk::Entry>().map(|e| (e.widget_name(), e.text(), e.position()));
-    while let Some(r) = p.legs.first_child() {
-        p.legs.remove(&r);
-    }
+    p.legs.remove_all();
     for (i, l) in v["strategy"]["legs"].as_array().into_iter().flatten().enumerate() {
         let row = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(6).margin_top(8).margin_bottom(8).margin_start(10).margin_end(10).build();
         let top = gtk::Box::new(gtk::Orientation::Horizontal, 6);
@@ -882,7 +874,7 @@ fn chain_grid(d: &Rc<Desk>, c: &Value) -> (gtk::Grid, gtk::Grid, Option<gtk::Wid
             let cell = &row[side];
             let bx = gtk::Box::new(gtk::Orientation::Horizontal, 0);
             let fill = if cell["held"] == true { format!("background: alpha({accent}, 0.22); ") } else if cell["itm"] == true { format!("background: {tint}; ") } else { String::new() };
-            css(&bx, &format!("box {{ {fill}padding: 3px 0; }}"));
+            crate::widgets::style(&bx, &format!("box {{ {fill}padding: 3px 0; }}"));
             let mut order: Vec<usize> = (0..cols.len()).collect();
             if side == "put" {
                 order.reverse();
@@ -896,7 +888,7 @@ fn chain_grid(d: &Rc<Desk>, c: &Value) -> (gtk::Grid, gtk::Grid, Option<gtk::Wid
                 }
                 let tap = cols[i]["tap"].as_i64().unwrap_or(0);
                 if let (true, Some(color)) = (tap != 0 && !cell.is_null(), color) {
-                    css(&l, &format!("label {{ background: alpha({color}, 0.08); border-radius: 3px; }} label:hover {{ background: alpha({color}, 0.24); }}"));
+                    crate::widgets::style(&l, &format!("label {{ background: alpha({color}, 0.08); border-radius: 3px; }} label:hover {{ background: alpha({color}, 0.24); }}"));
                     l.set_cursor_from_name(Some("pointer"));
                     l.set_tooltip_text(cell["hint"][i].as_str());
                     let click = gtk::GestureClick::new();
@@ -924,9 +916,3 @@ fn chain_grid(d: &Rc<Desk>, c: &Value) -> (gtk::Grid, gtk::Grid, Option<gtk::Wid
     (top, grid, money)
 }
 
-fn css(widget: &impl IsA<gtk::Widget>, text: &str) {
-    let prov = gtk::CssProvider::new();
-    prov.load_from_string(text);
-    #[allow(deprecated)]
-    widget.style_context().add_provider(&prov, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
-}

@@ -324,29 +324,23 @@ fn cache_group() -> adw::PreferencesGroup {
 /// file, gone after 30 days): a line while any is left, and Remove after a confirmation. "Clear Cache" doesn't touch
 /// them; AI control can't remove them.
 fn damaged_row() -> adw::ActionRow {
-    let ask = |f: &str| chartizer_ffi::call(&json!({"fn": f, "dir": config_dir().display().to_string()}))["text"].as_str().unwrap_or("").to_string();
-    let text = ask("swift.userFilesAside");
+    let ask = |f: &str| chartizer_ffi::call(&json!({"fn": f, "dir": config_dir().display().to_string()}));
+    let aside = ask("swift.userFilesAside");
+    let text = aside["text"].as_str().unwrap_or("").to_string();
     let row = adw::ActionRow::builder().use_markup(false).title(&text).visible(!text.is_empty()).build();
     let remove = gtk::Button::builder().label(w("asideRemove")).tooltip_text(w("asideTip")).valign(gtk::Align::Center).css_classes(["flat", "destructive-action"]).build();
     row.add_suffix(&remove);
     let weak = row.downgrade();
     remove.connect_clicked(move |b| {
-        let d = adw::AlertDialog::new(Some(&w("asideAsk")), Some(&w("asideDetail")));
-        d.add_responses(&[("cancel", w("cancel").as_str()), ("remove", w("remove").as_str())]);
-        d.set_response_appearance("remove", adw::ResponseAppearance::Destructive);
-        d.set_default_response(Some("cancel"));
-        d.set_close_response("cancel");
         let weak = weak.clone();
-        d.connect_response(None, move |_, r| {
-            if r == "remove" {
-                let text = ask("swift.userFilesAsideRemove");
-                if let Some(row) = weak.upgrade() {
-                    row.set_title(&text);
-                    row.set_visible(!text.is_empty());
-                }
+        crate::lists::ask_confirm(b, &aside["ask"], move || {
+            let left = ask("swift.userFilesAsideRemove");
+            let text = left["text"].as_str().unwrap_or("");
+            if let Some(row) = weak.upgrade() {
+                row.set_title(text);
+                row.set_visible(!text.is_empty());
             }
         });
-        d.present(Some(b));
     });
     row
 }

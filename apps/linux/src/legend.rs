@@ -200,9 +200,7 @@ fn fill(row: &gtk::Box, v: &Value) {
     let mark = list.iter().map(|b| format!("{}/{}", b["id"].as_str().unwrap_or(""), b["icon"].as_str().unwrap_or(""))).collect::<Vec<_>>().join(" ");
     if buttons.widget_name() != mark {
         buttons.set_widget_name(&mark);
-        while let Some(b) = buttons.first_child() {
-            buttons.remove(&b);
-        }
+        crate::widgets::clear(&buttons);
         for b in &list {
             let tip = b["tip"].as_str().unwrap_or("");
             let button = gtk::Button::builder().css_classes(["flat"]).tooltip_text(tip).focus_on_click(false).action_name("win.legend-menu")
@@ -321,11 +319,7 @@ pub fn place_panes(st: &crate::State, rows: &PaneRows) {
 
 /// The lines' look and "win.legend-pick" (key, right button, x, y in the chart's area): a click on a line.
 pub fn install(state: &crate::Shared, ui: &Rc<Ui>) {
-    let provider = gtk::CssProvider::new();
-    provider.load_from_string(CSS);
-    if let Some(d) = gtk::gdk::Display::default() {
-        gtk::style_context_add_provider_for_display(&d, &provider, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
-    }
+    crate::widgets::css(CSS);
     let pick = gtk::gio::SimpleAction::new("legend-pick", Some(gtk::glib::VariantTy::new("(sbdd)").expect("a valid type")));
     let (st, u) = (state.clone(), ui.clone());
     pick.connect_activate(move |_, v| {

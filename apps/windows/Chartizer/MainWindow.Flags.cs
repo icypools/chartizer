@@ -32,7 +32,7 @@ public sealed partial class MainWindow
         foreach (var r in rows.Where(r => !r.IsSection))
         {
             var hex = (string?)flags?[r.Symbol.ToUpperInvariant()]?["hex"];
-            r.FlagBrush = hex is null ? null : new SolidColorBrush(Hex(hex));
+            r.FlagBrush = hex is null ? null : HexBrush(hex);
         }
     }
 
@@ -55,7 +55,7 @@ public sealed partial class MainWindow
                 row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
                 row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
                 row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-                row.Children.Add(new Border { Width = 14, Height = 14, CornerRadius = new CornerRadius(7), Background = new SolidColorBrush(Hex((string?)c?["hex"])), VerticalAlignment = VerticalAlignment.Center });
+                row.Children.Add(new Border { Width = 14, Height = 14, CornerRadius = new CornerRadius(7), Background = HexBrush((string?)c?["hex"]), VerticalAlignment = VerticalAlignment.Center });
                 var name = new TextBlock { Text = (string?)c?["name"] ?? id, VerticalAlignment = VerticalAlignment.Center };
                 Grid.SetColumn(name, 1);
                 row.Children.Add(name);
@@ -73,7 +73,7 @@ public sealed partial class MainWindow
             reset.IsEnabled = (bool?)view?["canReset"] == true;
         }
         Fill();
-        var picker = new ColorPicker { IsAlphaEnabled = false, IsColorSpectrumVisible = true, IsColorPreviewVisible = false, IsColorChannelTextInputVisible = false, IsHexInputVisible = true, Color = Hex((string?)FlagsView()?["newColor"]) };
+        var picker = new ColorPicker { IsAlphaEnabled = false, IsColorSpectrumVisible = true, IsColorPreviewVisible = false, IsColorChannelTextInputVisible = false, IsHexInputVisible = true, Color = ParseColor((string?)FlagsView()?["newColor"]) };
         var add = new Button { Content = W("addColor") };
         add.Click += (_, _) =>
         {

@@ -123,11 +123,10 @@ public sealed partial class MainWindow
     };
 
     /// <summary>The lists as tabs (the Mac's strip): the shown one filled; click to open, drag to reorder, right-click to
-    /// move, rename or delete. Hidden while there is one list.</summary>
+    /// move, rename or delete.</summary>
     private void BuildListStrip()
     {
         ListStrip.Items.Clear();
-        ListStrip.Visibility = ListNames.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
         foreach (var (id, name) in ListNames)
         {
             var on = id == CurrentListId;
@@ -188,7 +187,7 @@ public sealed partial class MainWindow
     private async void AddFromFlyout(string sym)
     {
         var place = Places().ElementAtOrDefault(AddSection.SelectedIndex);
-        var r = await RunWatchItem($"add:{CurrentListId}|{(string?)place?["section"]}", new JsonObject { ["symbol"] = sym }, why => AddBox.Description = why);
+        var r = await RunWatchItem(Text(place, "id"), new JsonObject { ["symbol"] = sym }, why => AddBox.Description = why);
         if ((bool?)r?["done"] != true) return;
         AddBox.Text = "";
         AddFlyout.Hide();
@@ -312,8 +311,7 @@ public sealed partial class MainWindow
 
     private bool reloadAsked;
 
-    /// <summary>Bars whose time has come (the core's rule, pace.rs `bars_due`), on every chart of the window, without the
-    /// "loading…" text and keeping the view. Called on a chart tick, so nothing runs while prices stand still.</summary>
+    /// <summary>Bars whose time has come (the core's rule, pace.rs `bars_due`), on every chart of the window. Called on a chart tick, so nothing runs while prices stand still.</summary>
     private async void ReloadIfStale()
     {
         if (demo || reloadAsked) return;
@@ -321,10 +319,7 @@ public sealed partial class MainWindow
         foreach (var h in cells.ToList())
         {
             var part = await Task.Run(() => Native.Load(chartLock, h, "", "", false, "due"));
-            if (part.Stale) continue;
-            ShowFailed();
-            Canvas.Invalidate();
-            await LoadRest(h, part.More);
+            await LoadRest(h, part);
         }
         reloadAsked = false;
     }
@@ -419,7 +414,7 @@ public sealed partial class MainWindow
             ["symbols"] = new JsonArray(syms.Select(x => (JsonNode?)JsonValue.Create(x)).ToArray()),
             ["futuresNames"] = show,
         };
-        if (JsonNode.Parse(Native.Call(req.ToJsonString())) is not JsonObject names) return;
+        if (Call(req) is not JsonObject names) return;
         foreach (var row in rows)
         {
             if (row.IsSection) continue;
@@ -427,7 +422,7 @@ public sealed partial class MainWindow
             var d = names[row.Symbol]?["delay"];
             row.Delay = (string?)d?["badge"] ?? "";
             row.DelayTip = (string?)d?["tooltip"] ?? "";
-            row.DelayBrush = (string?)d?["color"] is { } late ? new SolidColorBrush(ParseColor(late)) : Secondary;
+            row.DelayBrush = (string?)d?["color"] is { } late ? HexBrush(late) : Secondary;
         }
     }
 

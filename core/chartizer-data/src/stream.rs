@@ -327,6 +327,11 @@ impl Board {
         self.quotes.insert(symbol.to_string(), q) != Some(q)
     }
 
+    fn forget(&mut self, symbol: &str) {
+        self.quotes.remove(symbol);
+        self.suspect.remove(symbol);
+    }
+
     pub fn tick(&mut self, symbol: &str, up: bool, now: Instant) {
         if !self.flash_enabled {
             return;
@@ -357,6 +362,7 @@ struct Shown {
 /// A flash not read within this isn't shown.
 const FLASH_AGE: Duration = Duration::from_secs(2);
 
+#[derive(Default)]
 struct Shared {
     board: Board,
     /// By window. The fields below are what all of them need together.
@@ -375,9 +381,13 @@ struct Shared {
     /// Symbol → streamed market (venue, ws id), and when its last trade came.
     streamed: HashMap<String, (Venue, String)>,
     last_tick: HashMap<String, Instant>,
+    /// Symbols nothing shows any more, and since when: after a minute their price is no longer one to show.
+    left: HashMap<String, Instant>,
     /// Symbol → the size traded on its stream since the app started (a chart adds what came since it last looked).
     traded: HashMap<String, f64>,
     baseline_at: Option<Instant>,
+    /// A chart's first price is in, or one the shells must drop: `wait` answers now, not with its next batch.
+    urgent: bool,
     /// When `wait` last answered.
     answered_at: Option<Instant>,
     /// Bumped by `set_symbols` so the poller runs right away.
@@ -389,24 +399,7 @@ struct Shared {
 fn shared() -> &'static Arc<Mutex<Shared>> {
     static S: OnceLock<Arc<Mutex<Shared>>> = OnceLock::new();
     S.get_or_init(|| {
-        Arc::new(Mutex::new(Shared {
-            board: Board::new(),
-            windows: BTreeMap::new(),
-            symbols: vec![],
-            charts: vec![],
-            chart_ticks: HashSet::new(),
-            active: true,
-            visible: true,
-            changed: 0,
-            delivered: 0,
-            streamed: HashMap::new(),
-            last_tick: HashMap::new(),
-            traded: HashMap::new(),
-            baseline_at: None,
-            answered_at: None,
-            generation: 0,
-            sockets: 0,
-        }))
+        Arc::new(Mutex::new(Shared { board: Board::new(), active: true, visible: true, ..Default::default() }))
     })
 }
 
@@ -441,14 +434,31 @@ impl Shared {
                 symbols.push(c.clone());
             }
         }
-        // A symbol that comes back shows the price it had at once, not with its next change.
+        for s in self.symbols.iter().filter(|s| !symbols.contains(s)) {
+            self.left.insert(s.clone(), Instant::now());
+        }
+        self.forget_old();
+        self.left.retain(|s, _| !symbols.contains(s));
+        // A symbol that comes back soon shows the price it had at once, not with its next change.
         if symbols.iter().any(|s| !self.symbols.contains(s) && self.board.quotes.contains_key(s)) {
+            self.urgent = true;
             self.bump();
         }
         if self.generation == 0 || (&self.symbols, &self.charts, self.active, self.visible) != (&symbols, &charts, active, visible) {
             (self.symbols, self.charts, self.active, self.visible) = (symbols, charts, active, visible);
             self.generation += 1;
             wake().notify_all();
+        }
+    }
+
+    /// Drops the prices of symbols that nothing has shown for a minute.
+    fn forget_old(&mut self) {
+        let old: Vec<String> = self.left.iter().filter(|(_, t)| t.elapsed() > Duration::from_secs(60)).map(|(s, _)| s.clone()).collect();
+        for s in old {
+            self.left.remove(&s);
+            self.board.forget(&s);
+            self.urgent = true;
+            self.bump();
         }
     }
 
@@ -497,6 +507,21 @@ pub fn set_symbols(window: &str, symbols: &[String], charts: &[String], active: 
     }
 }
 
+/// Without a network each symbol gets a made-up quote once: the last two closes of generated bars, and for those in
+/// `ext` ("AAPL,SPY") a post-market price.
+pub fn demo_quotes(symbols: &[String], ext: &str) {
+    let wanted = |s: &&str| !s.is_empty() && !s.starts_with("###") && quote(s).is_none() && crate::router::missing_reason(s).is_none();
+    for s in symbols.iter().map(|s| s.trim()).filter(wanted) {
+        let seed = s.bytes().fold(7u64, |h, b| h.wrapping_mul(31).wrapping_add(b as u64)) % 1000;
+        if let [.., prev, last] = &chartizer_core::session::demo_bars(30, seed, chartizer_core::Interval::D1)[..] {
+            inject(s, last.close, Some(prev.close));
+            if ext.split(',').any(|x| x.trim() == s) {
+                inject_ext(s, (last.close * 100.42).round() / 100.0, "post");
+            }
+        }
+    }
+}
+
 /// `window` closed: what only it showed is no longer kept live.
 pub fn close_window(window: &str) {
     if let Ok(mut s) = shared().lock() {
@@ -505,20 +530,44 @@ pub fn close_window(window: &str) {
     }
 }
 
-/// A chart is loading `symbol`: its price is asked for now, ahead of the shell's next list. False when nothing is kept
-/// live (a demo, no window shown).
-pub fn ahead(symbol: &str) -> bool {
-    let Ok(mut s) = shared().lock() else { return false };
-    if !s.visible || s.generation == 0 || !*started().lock().unwrap_or_else(|e| e.into_inner()) {
-        return false;
+/// A chart is loading `symbol`: a price it doesn't have yet is asked for now and on its own, so it waits neither for the
+/// shell's next list nor for the others the poller is asking for. Not when nothing is kept live (a demo, no window shown).
+pub fn ahead(symbol: &str) {
+    let on = *started().lock().unwrap_or_else(|e| e.into_inner());
+    let Ok(mut s) = shared().lock() else { return };
+    if !on || !s.visible || s.generation == 0 || s.symbols.iter().any(|x| x == symbol) {
+        return;
     }
-    if !s.symbols.iter().any(|x| x == symbol) {
-        s.symbols.push(symbol.to_string());
-        s.charts.push(symbol.to_string());
-        s.generation += 1;
-        wake().notify_all();
+    s.symbols.push(symbol.to_string());
+    s.charts.push(symbol.to_string());
+    s.forget_old();
+    s.left.remove(symbol);
+    s.generation += 1;
+    wake().notify_all();
+    drop(s);
+    crate::pace::note_asked(symbol, net::now());
+    let symbol = symbol.to_string();
+    std::thread::spawn(move || took(crate::quotes(&[symbol])));
+}
+
+/// Quotes the sources answered, through the bad-price guard.
+fn took(got: Vec<(String, Quote)>) {
+    let Ok(mut s) = shared().lock() else { return };
+    let now = Instant::now();
+    let mut changed = false;
+    for (k, q) in got {
+        let first = !s.board.quotes.contains_key(&k);
+        if s.board.accept(&k, q.price) && s.board.set(&k, q, now) {
+            changed = true;
+            if s.charts.contains(&k) {
+                s.urgent |= first;
+                s.chart_ticks.insert(k);
+            }
+        }
     }
-    true
+    if changed {
+        s.bump();
+    }
 }
 
 /// A chart's load failed: the poller looks again at when it is next needed.
@@ -628,11 +677,8 @@ pub fn wait(timeout: Duration) -> Value {
     let Ok(g) = shared().lock() else { return json!({}) };
     let Ok((s, _)) = wake().wait_timeout_while(g, timeout, |s| s.changed == s.delivered) else { return json!({}) };
     let early = s.answered_at.map(|t| BATCH.saturating_sub(t.elapsed())).unwrap_or_default();
-    drop(s);
-    if !early.is_zero() {
-        std::thread::sleep(early);
-    }
-    let Ok(mut s) = shared().lock() else { return json!({}) };
+    let Ok((mut s, _)) = wake().wait_timeout_while(s, early, |s| !s.urgent) else { return json!({}) };
+    s.urgent = false;
     s.answered_at = Some(Instant::now());
     poll_locked(&mut s)
 }
@@ -713,22 +759,7 @@ fn poller() {
             (want, Duration::from_secs_f64(wait))
         };
         if !want.is_empty() {
-            let got = crate::quotes(&want);
-            if let Ok(mut s) = shared().lock() {
-                let now = Instant::now();
-                let mut changed = false;
-                for (k, q) in got {
-                    if s.board.accept(&k, q.price) && s.board.set(&k, q, now) {
-                        changed = true;
-                        if s.charts.contains(&k) {
-                            s.chart_ticks.insert(k);
-                        }
-                    }
-                }
-                if changed {
-                    s.bump();
-                }
-            }
+            took(crate::quotes(&want));
             continue;
         }
         let Ok(g) = shared().lock() else { return };
@@ -988,4 +1019,33 @@ fn tls() -> Arc<rustls::ClientConfig> {
             .with_root_certificates(roots)
             .with_no_client_auth(),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn show(s: &mut Shared, symbols: &[&str]) {
+        let shown = Shown { symbols: symbols.iter().map(|x| x.to_string()).collect(), charts: vec![], active: true, visible: true };
+        s.windows.insert(String::new(), shown);
+        s.join_windows();
+    }
+
+    /// A list or chart that comes back soon has its price at once; after a minute it waits for a new one.
+    #[test]
+    fn a_price_nothing_has_shown_for_a_minute_is_dropped() {
+        let mut s = Shared::default();
+        show(&mut s, &["AAPL", "MSFT"]);
+        for k in ["AAPL", "MSFT"] {
+            s.board.set(k, Quote { price: 10.0, ..Default::default() }, Instant::now());
+        }
+        show(&mut s, &["MSFT"]);
+        show(&mut s, &["AAPL", "MSFT"]);
+        assert!(s.board.quotes.contains_key("AAPL") && s.left.is_empty());
+        show(&mut s, &["MSFT"]);
+        *s.left.get_mut("AAPL").unwrap() -= Duration::from_secs(61);
+        s.urgent = false;
+        show(&mut s, &["AAPL", "MSFT"]);
+        assert!(!s.board.quotes.contains_key("AAPL") && s.board.quotes.contains_key("MSFT") && s.urgent);
+    }
 }

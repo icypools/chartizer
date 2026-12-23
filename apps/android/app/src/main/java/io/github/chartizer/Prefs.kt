@@ -54,7 +54,7 @@ fun ChartModel.rereadPrefs() {
 fun ChartModel.loadPrefs(extra: String?, popup: String? = null) {
     loadCustomThemes()
     rereadPrefs()
-    extra?.let { e -> runCatching { JSONObject(e) }.getOrNull()?.let { applyPrefsAll(it) } }
+    extra?.let { json(it)?.let { applyPrefsAll(it) } }
     if (popup == "theme-demo" || popup == "theme-edit") customThemeDemo()
     applyPrefsAll(JSONObject())
 }
@@ -77,7 +77,7 @@ fun ChartModel.toggleCollapsed(section: String) {
 /** Writes the saved defaults a saveStudyDefault / resetStudy answer gives (none removes the key, as the Mac does) and
  *  gives them to every chart, so new indicators there start from them too. */
 fun ChartModel.setStudyDefaults(answer: String?) {
-    val d = answer?.let { runCatching { JSONObject(it) }.getOrNull() }?.optJSONObject("defaults")
+    val d = answer.let(::json)?.optJSONObject("defaults")
     setFilePrefs(JSONObject().put("indicator.defaults", d ?: JSONObject.NULL))
 }
 
@@ -142,26 +142,11 @@ fun SettingsScreen(model: ChartModel, demo: Boolean, startOnZones: Boolean = fal
         }
     }
     // The core's question first, as on the Mac.
-    if (confirmReset) {
-        val q = ui.optJSONObject("reset") ?: JSONObject()
-        AlertDialog(
-            onDismissRequest = { confirmReset = false },
-            title = { Text(q.optString("title")) },
-            text = { Text(q.optString("message")) },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirmReset = false
-                    scope.launch { model.resetSettings(demo) }
-                }) { Text(q.optString("button"), color = MaterialTheme.colorScheme.error) }
-            },
-            dismissButton = { TextButton(onClick = { confirmReset = false }) { Text(w("cancel")) } },
-        )
-    }
+    if (confirmReset) ConfirmDialog(ui.optJSONObject("reset") ?: JSONObject(), { confirmReset = false }) { scope.launch { model.resetSettings(demo) } }
     when (val k = picker) {
         "appearance", "lightTheme", "darkTheme" -> {
             val row = ui.optJSONObject("pages")?.optJSONObject("appearance")?.optJSONArray("rows").objects().firstOrNull { it.optString("key") == k } ?: JSONObject()
-            val cs = row.optJSONArray("choices") ?: JSONArray()
-            ChoiceSheet(row.optString("label"), (0 until cs.length()).map { cs.getJSONArray(it).getString(0) to cs.getJSONArray(it).getString(1) }, p.optString(k), onDismiss = { picker = null }) {
+            ChoiceSheet(row.optString("label"), row.optJSONArray("choices").pairs(), p.optString(k), onDismiss = { picker = null }) {
                 model.setPref(JSONObject().put(k, it)); picker = null
             }
         }
@@ -184,8 +169,7 @@ private fun SettingsRow(model: ChartModel, r: JSONObject, pick: (String) -> Unit
             trailingContent = { Switch(p.optBoolean(key), { model.setPref(JSONObject().put(key, it)) }) },
         )
         "choice" -> {
-            val cs = r.optJSONArray("choices") ?: JSONArray()
-            val name = (0 until cs.length()).map { cs.getJSONArray(it) }.firstOrNull { it.getString(0) == p.optString(key) }?.getString(1) ?: ""
+            val name = r.optJSONArray("choices").pairs().firstOrNull { it.first == p.optString(key) }?.second ?: ""
             val dim = if (enabled) 1f else 0.38f
             ListItem(headlineContent = { Text(r.optString("label"), Modifier.alpha(dim)) }, supportingContent = { Text(name, Modifier.alpha(dim)) },
                 modifier = if (enabled) Modifier.clickable { pick(key) } else Modifier)

@@ -55,6 +55,9 @@ fun syncFolderCopy(localDir: File, name: String): String? {
     }.getOrNull()
 }
 
+/** What a file picker offers for a JSON file: services name its type differently. */
+val jsonTypes = arrayOf("application/json", "application/octet-stream", "text/plain")
+
 /** What the person picked: a folder (OpenDocumentTree), or the one file with the whole sync in it, `bundle`, for the
  *  cloud apps that only let files be picked. Its files by name, read and written through DocumentsContract. */
 private class PickedPlace(private val ctx: Context, private val picked: Uri, private val bundle: String) {
@@ -120,7 +123,7 @@ suspend fun ChartModel.runSync(ctx: Context) = withContext(NonCancellable) {
                 val pf = PickedPlace(ctx, Uri.parse(folder), bundle)
                 val files = pf.list()
                 val all = st.optJSONArray("files")
-                val names = if (pf.fileOnly) listOf(bundle) else (0 until (all?.length() ?: 0)).map { all!!.getString(it) } + bundle
+                val names = if (pf.fileOnly) listOf(bundle) else all.strings() + bundle
                 val remote = JSONObject()
                 for (n in names) {
                     val e = files[n]
@@ -145,7 +148,7 @@ suspend fun ChartModel.runSync(ctx: Context) = withContext(NonCancellable) {
             }
         }
         val reload = r.optJSONArray("reload")
-        reloadSynced((0 until (reload?.length() ?: 0)).map { reload!!.getString(it) }.toSet())
+        reloadSynced(reload.strings().toSet())
         r.remove("reload")
         if (r.has("state")) folderSyncState.value = r
     } finally {
@@ -232,13 +235,12 @@ val settingsFileStatus = mutableStateOf("")
 fun ChartModel.settingsFileDemo(cacheDir: File) {
     val text = syncCall(JSONObject().put("fn", "syncExport")).optString("text")
     File(cacheDir, "Chartizer settings.json").writeText(text)
-    val files = JSONObject(text).optJSONObject("files") ?: JSONObject()
     val wl = Core.take(Core.lib.cz_watchlist_apply(watchlistJson, JSONObject().put("op", "newList").put("name", "Imported").put("id", "B0000000-0000-4000-8000-0000000000AA").toString())) ?: watchlistJson
     val doc = JSONObject().put("chartizer", 1).put("files", JSONObject().put("watchlists.json", JSONObject(wl)).put("prefs.json", JSONObject().put("chart.rightMargin", 20)))
     val r = syncCall(JSONObject().put("fn", "syncImport").put("text", doc.toString()))
     val reload = r.optJSONArray("reload")
-    reloadSynced((0 until (reload?.length() ?: 0)).map { reload!!.getString(it) }.toSet())
-    settingsFileStatus.value = "Exported ${files.length()} files · " + if (r.has("error")) r.optString("error") else r.optString("text")
+    reloadSynced(reload.strings().toSet())
+    settingsFileStatus.value = syncWord("exported") + " · " + if (r.has("error")) r.optString("error") else r.optString("text")
 }
 
 /** The Sync section of the Settings tab. */
@@ -286,7 +288,7 @@ fun SyncSection(model: ChartModel) {
                     TextButton(onClick = { choosing = true }, enabled = !s.optBoolean("envFolder")) { Text(syncWord("choose")) }
                     DropdownMenu(choosing, { choosing = false }) {
                         DropdownMenuItem({ Text(syncWord("chooseFolder")) }, { choosing = false; picker.launch(null) })
-                        DropdownMenuItem({ Text(syncWord("chooseFile")) }, { choosing = false; filePicker.launch(arrayOf("application/json", "application/octet-stream", "text/plain")) })
+                        DropdownMenuItem({ Text(syncWord("chooseFile")) }, { choosing = false; filePicker.launch(jsonTypes) })
                         DropdownMenuItem({ Text(syncWord("newFile")) }, { choosing = false; newFile.launch(syncWord("bundle")) })
                     }
                 }
@@ -308,7 +310,7 @@ fun SyncSection(model: ChartModel) {
                 val r = model.syncCall(JSONObject().put("fn", "syncImport").put("text", text))
                 if (r.has("error")) r.optString("error") else {
                     val reload = r.optJSONArray("reload")
-                    model.reloadSynced((0 until (reload?.length() ?: 0)).map { reload!!.getString(it) }.toSet())
+                    model.reloadSynced(reload.strings().toSet())
                     r.optString("text")
                 }
             }.getOrElse { it.message ?: it.toString() }
@@ -319,7 +321,7 @@ fun SyncSection(model: ChartModel) {
                 Column {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = { exporter.launch(syncWord("fileName") + ".json") }) { Text(syncWord("export")) }
-                        OutlinedButton(onClick = { importer.launch(arrayOf("application/json", "application/octet-stream", "text/plain")) }) { Text(syncWord("import")) }
+                        OutlinedButton(onClick = { importer.launch(jsonTypes) }) { Text(syncWord("import")) }
                     }
                     if (fileStatus.isNotEmpty()) Text(fileStatus)
                     Text(syncWord("fileFooter"), style = MaterialTheme.typography.bodySmall)

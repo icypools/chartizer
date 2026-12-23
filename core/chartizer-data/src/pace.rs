@@ -277,16 +277,23 @@ pub fn due_with(symbols: &[String], charts: &[String], active: bool, now: f64, b
             next = next.min(at);
         }
     }
-    for s in &out {
-        for l in leaves(s) {
-            t.entry(l).or_default().asked = Some(now);
-        }
+    for l in out.iter().flat_map(|s| leaves(s)) {
+        t.entry(l).or_default().asked = Some(now);
     }
     // The ones just asked come round again too.
     for s in &out {
         next = next.min(due_at(&t, s, every(s)));
     }
     (out, next)
+}
+
+/// `symbol`'s quote is being asked for outside the poller's turns.
+pub fn note_asked(symbol: &str, now: f64) {
+    if let Ok(mut t) = table().lock() {
+        for l in leaves(symbol) {
+            t.entry(l).or_default().asked = Some(now);
+        }
+    }
 }
 
 /// Forgets every symbol's asks (tests; a broker change that should ask everything again).

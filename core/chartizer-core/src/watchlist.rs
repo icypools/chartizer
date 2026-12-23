@@ -14,21 +14,6 @@ pub struct Watchlist {
 /// The "Portfolios" list's fixed id (kept up to date by the app; read-only in the watchlist).
 pub const PORTFOLIOS_ID: &str = "0F0F0F0F-0000-4000-8000-00000000F0F0";
 
-/// The rows of a list that show (the tickers outside collapsed sections; headers left out): only these are quoted
-/// and streamed (the owner's rule: a collapsed section fetches when it is expanded). `collapsed`: section names.
-pub fn open_symbols(symbols: &[String], collapsed: &[String]) -> Vec<String> {
-    let mut hidden = false;
-    let mut out = vec![];
-    for s in symbols {
-        match section(s) {
-            Some(name) => hidden = collapsed.iter().any(|c| c.eq_ignore_ascii_case(&name)),
-            None if !hidden => out.push(s.clone()),
-            None => {}
-        }
-    }
-    out
-}
-
 /// The rows of list `list` that show, in order: every section header, and the tickers outside collapsed sections.
 /// `collapsed` holds the saved keys ("<list id>|<SECTION>", prefs.json "watchlist.collapsed"). Each row: its place in
 /// the whole list (`index`), its `symbol`, and for a header its `section` name and whether it is `collapsed`.

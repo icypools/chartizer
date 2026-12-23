@@ -12,12 +12,6 @@ namespace Chartizer;
 /// bars); a click on one opens its card (ChartView eventCard).</summary>
 public sealed partial class MainWindow
 {
-    private static Windows.UI.Color Hex(string? h)
-    {
-        h = (h ?? "#787B86").TrimStart('#');
-        return Windows.UI.Color.FromArgb(255, Convert.ToByte(h[..2], 16), Convert.ToByte(h[2..4], 16), Convert.ToByte(h[4..6], 16));
-    }
-
     /// <summary>The event's card over its bubble: the core's words and numbers (fin_view.rs event_card), what is known
     /// at once, then with the company's financials loaded.</summary>
     private Flyout EventCard(JsonObject spot)
@@ -34,8 +28,8 @@ public sealed partial class MainWindow
 
         async Task Load()
         {
-            var ask = Ask(true).ToJsonString();
-            if (await Ci.Run(() => JsonNode.Parse(Native.Call(ask)) as JsonObject) is { } v) fly.Content = EventCardBody(v);
+            var ask = Ask(true);
+            if (await Ci.Run(() => Call(ask)) is JsonObject v) fly.Content = EventCardBody(v);
         }
     }
 
@@ -45,11 +39,10 @@ public sealed partial class MainWindow
         var secondary = (Brush)res["TextFillColorSecondaryBrush"];
         var panel = new StackPanel { Spacing = 6, Width = 260 };
         var title = new TextBlock { Style = (Style)res["SubtitleTextBlockStyle"] };
-        title.Inlines.Add(new Run { Text = (string?)v["title"] ?? "", Foreground = new SolidColorBrush(Hex((string?)v["color"])) });
+        title.Inlines.Add(new Run { Text = (string?)v["title"] ?? "", Foreground = HexBrush((string?)v["color"]) });
         if ((string?)v["side"] is { } side) title.Inlines.Add(new Run { Text = "  " + side, Foreground = secondary });
         panel.Children.Add(title);
-        void Caption(string t) => panel.Children.Add(new TextBlock { Text = t, Style = (Style)res["CaptionTextBlockStyle"], Foreground = secondary, TextWrapping = TextWrapping.Wrap });
-        if ((string?)v["subtitle"] is { } sub) Caption(sub);
+        if ((string?)v["subtitle"] is { } sub) panel.Children.Add(Caption(sub));
         foreach (var s in v["sections"] as JsonArray ?? new JsonArray())
         {
             panel.Children.Add(new MenuFlyoutSeparator());
@@ -62,7 +55,7 @@ public sealed partial class MainWindow
                 rows.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
                 var name = new TextBlock { Text = (string?)r?[0] ?? "", Foreground = secondary };
                 var value = new TextBlock { Text = (string?)r?[1] ?? "", HorizontalAlignment = HorizontalAlignment.Right };
-                if ((string?)r?[2] is { } c) value.Foreground = new SolidColorBrush(Hex(c));
+                if ((string?)r?[2] is { } c) value.Foreground = HexBrush(c);
                 Grid.SetRow(name, rows.RowDefinitions.Count - 1);
                 Grid.SetRow(value, rows.RowDefinitions.Count - 1);
                 Grid.SetColumn(value, 1);
@@ -72,7 +65,7 @@ public sealed partial class MainWindow
             panel.Children.Add(rows);
         }
         if ((bool?)v["loading"] == true) panel.Children.Add(new ProgressRing { IsActive = true, Width = 18, Height = 18, HorizontalAlignment = HorizontalAlignment.Left });
-        foreach (var n in v["notes"] as JsonArray ?? new JsonArray()) Caption((string?)n ?? "");
+        foreach (var n in Arr(v["notes"])) panel.Children.Add(Caption((string?)n));
         return panel;
     }
 
@@ -92,7 +85,6 @@ public sealed partial class MainWindow
         Cmd(new { cmd = "demoEvents" });
         Canvas.Invalidate();
         if (hook != "card") return;
-        if (Cmd(new { cmd = "eventSpots" }) is JsonArray spots && spots.LastOrDefault(s => (string?)s!["kind"] == "earnings") is JsonObject s)
-            EventCard(s);
+        if (Cmd(new { cmd = "eventSpots", last = "earnings" }) is JsonObject s) EventCard(s);
     }
 }

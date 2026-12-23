@@ -48,7 +48,10 @@ impl Session {
             let title: Vec<String> = [Some(symbol), name, Some(self.interval.name().to_string())].into_iter().flatten().collect();
             runs.push(json!([title.join(" · "), null, true]));
         }
-        if let Some(b) = i.and_then(|i| self.chart.bars.get(i)) {
+        if self.loading && !self.chart.bars.is_empty() {
+            // Bars kept from earlier: no numbers of theirs until the new ones are in.
+            runs.push(json!([crate::words::w("loading"), null, true]));
+        } else if let Some(b) = i.and_then(|i| self.chart.bars.get(i)) {
             for (k, x) in [("O", b.open), ("H", b.high), ("L", b.low), ("C", b.close)] {
                 runs.push(json!([k, null, true]));
                 runs.push(json!([fmt(x), null, false]));

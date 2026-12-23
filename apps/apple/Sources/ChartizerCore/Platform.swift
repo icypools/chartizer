@@ -230,14 +230,6 @@ extension View {
         #endif
     }
 
-    /// "Reset to Defaults", asked first in the core's words.
-    func resetConfirmation(_ shown: Binding<Bool>, run: @escaping () -> Void) -> some View {
-        let r = CoreSettings.reset
-        return confirmationDialog(r.text("title"), isPresented: shown, titleVisibility: .visible) {
-            Button(r.text("button"), role: .destructive, action: run)
-        } message: { Text(r.text("message")) }
-    }
-
     /// Pointer cursor change on hover (macOS only).
     func hoverCursor(_ resize: Bool = false, vertical: Bool = false) -> some View {
         #if os(macOS)

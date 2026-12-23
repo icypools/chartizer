@@ -1,7 +1,7 @@
 import Foundation
 
 /// A chart's bars, compares, earnings and dividends from the core's loader (load.rs), part by part as it hands them out:
-/// a new symbol or timeframe paints once, an older copy stands in for a slow source, and events never hold the bars back.
+/// first a new symbol or timeframe itself, over the bars kept of it or none, then its own data as it comes.
 struct ChartPart {
     /// What there is replaces the chart's own (load.rs `answer`). nil: this part has no bars (`error` when they failed).
     var bars: [Bar]?, error: String?
@@ -9,8 +9,10 @@ struct ChartPart {
     /// The dividends and earnings as the core's session takes them (JSON); nil: unchanged, as is the next earnings date then.
     var events: String?
     var nextEarnings: Date?
+    /// The chart's own bars are still to come: `bars` are the kept ones.
+    var loading = false
     /// The bars came or failed.
-    var settled: Bool { bars != nil || error != nil }
+    var settled: Bool { !loading && (bars != nil || error != nil) }
 
     /// `new`: another symbol or timeframe than the chart shows, or none yet. `newSymbol`: its events come too. `take`
     /// answers false when the chart has moved on, which ends the load.
@@ -22,7 +24,7 @@ struct ChartPart {
             guard let r = await RustData.reply("chartLoad", a) else { return }
             RustRoute.apply(r, brokers: true)
             var p = ChartPart()
-            p.bars = RustCore.bars(r["bars"]); p.error = r["error"] as? String
+            p.bars = RustCore.bars(r["bars"]); p.error = r["error"] as? String; p.loading = r["loading"] as? Bool == true
             for (s, b) in r["compares"] as? [String: Any] ?? [:] { p.compares[s] = RustCore.bars(b) ?? [] }
             if let e = r["events"] as? [Any] { p.events = RustCore.text(e) }
             p.nextEarnings = (r["nextEarnings"] as? Double).map { Date(timeIntervalSince1970: $0) }
@@ -38,6 +40,8 @@ struct ChartPart {
     var events = "[]"
     var compareBars: [String: [Bar]] = [:]
     var symbol = ""
+    /// The symbol whose `events` came.
+    @ObservationIgnored var eventsSymbol: String?
     /// The timeframe of `bars`, and the next earnings date.
     var interval: Interval?
     var nextEarnings: Date?
@@ -54,16 +58,14 @@ struct ChartPart {
         if k == key, !RustCore.barsDue(sym, iv, asked: askedAt).due { return }
         if k != key {
             key = k
-            error = nil
-            if bars.isEmpty { loading = true }
             compareBars = compareBars.filter { compares.contains($0.key) }
         }
         askedAt = Date()
-        await ChartPart.load(sym, iv, new: sym != symbol || iv != interval || bars.isEmpty, newSymbol: sym != symbol, compares: compares) { p in
+        await ChartPart.load(sym, iv, new: sym != symbol || iv != interval || bars.isEmpty, newSymbol: sym != eventsSymbol, compares: compares) { p in
             guard key == k else { return false }
-            if p.settled { error = p.error; loading = false }
+            if p.settled || p.loading { error = p.error; loading = p.loading }
             if let b = p.bars { bars = b; symbol = sym; interval = iv }
-            if let e = p.events { events = e; nextEarnings = p.nextEarnings }
+            if let e = p.events { events = e; nextEarnings = p.nextEarnings; eventsSymbol = p.loading ? nil : sym }
             compareBars.merge(p.compares) { $1 }
             return true
         }

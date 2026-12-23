@@ -13,7 +13,7 @@ struct ContractMenu<Label: View>: View {
             label(false)
         } else {
             Menu {
-                CoreMenuItems(items: items) { id in store.selectedSymbol = items.first { $0.text("id") == id }?.text("symbol") }
+                CoreMenuItems(items: items) { store.selectedSymbol = $0 }
             } label: { label(true) }
                 .accessibilityLabel(W("switchContract")).accessibilityIdentifier("contractMenu")
         }

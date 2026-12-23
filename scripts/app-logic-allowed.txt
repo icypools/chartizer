@@ -13,7 +13,6 @@ default apple/Sources/ChartizerCore/Platform.swift NSApp?.isActive ?? true
 default apple/Sources/ChartizerCore/Store.swift nil) as String? ?? "\(status)"
 default windows/Chartizer/App.xaml.cs e?.ToString() ?? "unknown error"
 default windows/Chartizer/MainWindow.Windows.cs ?? "main"
-default android/app/src/main/java/io/github/chartizer/Grid.kt ?: "$i"
 default android/app/src/main/java/io/github/chartizer/Settings.kt { it !in range } ?: true
 default windows/Chartizer/Native.cs => Take(cz_control(h, json)) ?? "{\"
 
@@ -26,17 +25,11 @@ price apple/Sources/ChartizerCore/ChartView.swift last.open, ext: (last.close * 
 math apple/Sources/ChartizerCore/ChartView.swift time: t, extTime: t + 3600
 text apple/Sources/ChartizerCore/ChartView.swift w.title = "Settings preview"
 price apple/Sources/ChartizerCore/Store.swift "price": b[i].close * u
-rule linux/src/events.rs s["kind"] == "earnings"
 text linux/src/grid.rs let long = "SPY · State Street SPDR S&P 500 ETF Trust · NYSEArca · D O 736.05 H 742.45 L 734.59 C 741.69 +12.23 (+1.68%)"
-math linux/src/lists.rs let seed = s.bytes().fold(
-math linux/src/lists.rs = json!((last.close * 1.0042 * 100.0
-price linux/src/lists.rs q["ext"] = json!((last.close * 1
 list linux/src/main.rs for t in ["8 EMAs & MAs", "P&L on <date>", "a > b"
-rule windows/Chartizer/MainWindow.Events.cs => (string?)s!["kind"] == "earnings"
 list android/app/src/main/java/io/github/chartizer/MainActivity.kt { it in listOf("overview", "estimates", "dividends"
 math android/app/src/main/java/io/github/chartizer/Options.kt " + (0 until groups.length()).sumOf {
 text android/app/src/main/java/io/github/chartizer/Sync.kt File(cacheDir, "Chartizer settings.json"
-text android/app/src/main/java/io/github/chartizer/Sync.kt settingsFileStatus.value = "Exported ${files.length()} files · "
 
 # The time of day in the system's own clock (12 or 24 hours); the words around it are the core's.
 format apple/Sources/Chartizer/App.swift { W("reloadUpdated", $0.formatted(
@@ -56,9 +49,7 @@ list apple/Sources/ChartizerCore/SettingsSections.swift [String: [String: String
 list linux/src/lists.rs let marks = ["win.row-pick", "win.list-pick", "win.chart-contract"
 list linux/src/lists.rs FLASH_CLASSES: [&str; 4] = ["flash-up-1", "flash-up-2", "flash-down-1"
 list linux/src/options.rs atm { vec!["heading", "numeric", "accent"
-rule linux/src/series.rs st.s.size.1).is_some_and(|k| k != "volume"
 rule linux/src/sync.rs == "12h"
-rule windows/Chartizer/MainWindow.Series.cs is { Length: > 0 } k && k != "volume"
 list android/app/src/main/java/io/github/chartizer/Options.kt if (op in listOf("open", "save", "load"
 
 # Places and sizes on the screen, and a list turned into a dictionary.
@@ -66,9 +57,8 @@ order apple/Sources/Chartizer/Control.swift }) ?? shown.max(by:
 math apple/Sources/ChartizerCore/DataSourcesView.swift l.list("sources").reduce(
 math apple/Sources/ChartizerCore/OptionsView.swift = cols.map { $0.width + 4 }.reduce(
 math apple/Sources/ChartizerCore/SettingsSections.swift = ["data", "sync", "ai"].reduce(
-math windows/Chartizer/MainWindow.Options.cs return Math.Max(1, Math.Sqrt(
 order windows/Chartizer/MainWindow.Timeframes.cs chips.AsEnumerable().Reverse().OrderBy(
-math windows/Chartizer/MainWindow.xaml.cs < 2 ? 1 : Math.Max(1, Math.Sqrt(
+math windows/Chartizer/MainWindow.Widgets.cs return f.Length < 2 ? 1 : Math.Max(1, Math.Sqrt(
 
 # Measuring tools and self-tests for developers (docs/dev.md): nothing the app shows.
 format apple/Sources/Chartizer/Validate.swift *
@@ -95,9 +85,7 @@ network apple/Sources/ChartizerCore/RustData.swift *
 
 # File types the system's file picker takes; this computer's own addresses.
 list apple/Sources/ChartizerCore/Brokers.swift ["localhost", "127.0.0.1", "::1"
-list android/app/src/main/java/io/github/chartizer/Sync.kt false; filePicker.launch(arrayOf("application/json", "application/octet-stream", "text/plain"
-list android/app/src/main/java/io/github/chartizer/Sync.kt = { importer.launch(arrayOf("application/json", "application/octet-stream", "text/plain"
-list android/app/src/main/java/io/github/chartizer/Themes.kt = { importer.launch(arrayOf("application/json", "text/plain", "application/octet-stream"
+list android/app/src/main/java/io/github/chartizer/Sync.kt val jsonTypes = arrayOf("application/json", "application/octet-stream", "text/plain"
 
 # The core's ids of the chart types, read back from its files; not shown.
 text apple/Sources/ChartizerCore/ChartTypes.swift case bars = "Bars", candles = "
@@ -138,6 +126,6 @@ text windows/Chartizer/MainWindow.xaml Title="Chartizer"
 
 # Names of the system's fonts.
 text windows/Chartizer/ChartPainter.cs FontFamily = mono ? "Cascadia Mono, Consolas"
-text windows/Chartizer/MainWindow.Grid.cs x2 FontFamily = "Segoe UI Variable Text"
+text windows/Chartizer/MainWindow.Grid.cs FontFamily = "Segoe UI Variable Text"
 text windows/Chartizer/MainWindow.Logos.cs FontFamily = new FontFamily("Segoe UI Symbol"
 

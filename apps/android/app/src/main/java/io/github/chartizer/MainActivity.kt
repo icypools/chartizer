@@ -162,7 +162,7 @@ class ChartModel(dark: Boolean, val filesDir: File) {
     fun <T> locked(f: () -> T): T = kotlinx.coroutines.runBlocking { lock.withLock { f() } }
 
     fun refresh() {
-        cmd("scale")?.let { s -> if (s != scale.toString()) runCatching { JSONObject(s) }.getOrNull()?.let { scale = it } }
+        cmd("scale")?.let { s -> if (s != scale.toString()) json(s)?.let { scale = it } }
         version++
     }
 
@@ -175,8 +175,7 @@ class ChartModel(dark: Boolean, val filesDir: File) {
     /** Bumped when a chart's symbol ticks (Stream.kt). */
     var chartTicks by mutableIntStateOf(0)
 
-    /** Bars whose time has come (the core's rule, pace.rs `bars_due`), on every chart, without the loading state and
-     *  keeping the view. */
+    /** Bars whose time has come (the core's rule, pace.rs `bars_due`), on every chart. */
     private var reloadAsked = false
     suspend fun reloadIfStale() {
         if (loading || reloadAsked) { reloadMissed = true; return }
@@ -184,12 +183,7 @@ class ChartModel(dark: Boolean, val filesDir: File) {
         try {
             do {
                 reloadMissed = false
-                for (h in cells.toList()) {
-                    val r = Ci.io { loadChart(h, "", "", false, "due") }
-                    if (r.stale) continue
-                    refresh()
-                    loadRest(h, r.more)
-                }
+                for (h in cells.toList()) loadRest(h, Ci.io { loadChart(h, "", "", false, "due") })
             } while (reloadMissed)
         } finally { reloadAsked = false }
     }
@@ -213,6 +207,7 @@ class ChartModel(dark: Boolean, val filesDir: File) {
         if (symbol != null) selectedSeries = null
         if (iv != null) interval = iv
         val h = handle
+        // First the chart itself, over the bars kept of it or none; its own come with `loadRest`.
         val r = Ci.io { loadChart(h, symbol ?: "", iv ?: "", demo) }
         // Another symbol or timeframe was picked for this chart meanwhile: that load finishes it.
         if (r.stale) { if (h !in cells) loading = false; return }
@@ -220,22 +215,12 @@ class ChartModel(dark: Boolean, val filesDir: File) {
         restoreZoom(at, h)
         // Linked charts follow the one that changed, which may no longer be the active one; a later pick wins.
         if (at >= 0 && picked && pick == picks) editWindow(JSONObject().put("op", "follow").put("cell", at))
-        // Another chart was made the active one: this one is done, the header is the other's.
-        if (h != handle) {
-            loading = false
-            refresh()
-            loadRest(h, r.more)
-            return
-        }
-        loading = false
-        cmd("compares")?.let { compares = JSONObject(it) }
-        refresh()
-        loadRest(h, r.more)
+        loadRest(h, r) { loading = false }
     }
 
     /** What one step of a load did. Stale: the chart moved on meanwhile (or there was nothing to do) and nothing
-     *  changed. `more`: a later part to run `loadRest` for. */
-    class LoadResult(val stale: Boolean, val more: Long? = null)
+     *  changed. `loading`: the chart's own bars are still to come. `more`: a later part (`loadRest`). */
+    class LoadResult(val stale: Boolean, val loading: Boolean = false, val more: Long? = null)
 
     /** Loads a chart in the core's three steps (load.rs): the lock is held only to ask what to fetch and to take it, never
      *  while the network answers. `only`: "compares" or "extras", the ones not loaded yet; "due", the bars when their
@@ -247,25 +232,25 @@ class ChartModel(dark: Boolean, val filesDir: File) {
     }
 
     private suspend fun ask(h: com.sun.jna.Pointer, o: JSONObject) =
-        lock.withLock { Core.take(Core.lib.cz_chart_command(h, o.toString())) }?.let { runCatching { JSONObject(it) }.getOrNull() }
+        lock.withLock { Core.take(Core.lib.cz_chart_command(h, o.toString())) }.let(::json)
 
     private suspend fun loadStep(h: com.sun.jna.Pointer, key: String, what: Any): LoadResult {
-        val got = Core.take(Core.lib.cz_call(JSONObject().put("fn", "loadFetch").put(key, what).toString()))?.let { runCatching { JSONObject(it) }.getOrNull() }
+        val got = Core.take(Core.lib.cz_call(JSONObject().put("fn", "loadFetch").put(key, what).toString())).let(::json)
         val r = ask(h, JSONObject().put("cmd", "loadTake").put("ticket", got?.opt("ticket"))) ?: return LoadResult(true)
-        return LoadResult(r.optBoolean("stale"), if (r.isNull("more")) null else r.getLong("more"))
+        return LoadResult(r.optBoolean("stale"), r.optBoolean("loading"), if (r.isNull("more")) null else r.getLong("more"))
     }
 
-    /** The parts of a load that come later: the bars an older copy stood in for, a new symbol's earnings and dividends. */
-    suspend fun loadRest(h: com.sun.jna.Pointer, more: Long?) {
-        var next = more
-        while (next != null) {
-            val ask = next
-            val r = Ci.io { loadStep(h, "more", ask) }
-            if (r.stale) return
+    /** Shows a load's part and those after it; `loaded` once the chart's own bars are in or failed (or it is gone). */
+    suspend fun loadRest(h: com.sun.jna.Pointer, part: LoadResult, loaded: () -> Unit = {}) {
+        var r = part
+        while (!r.stale) {
             if (h == handle) cmd("compares")?.let { compares = JSONObject(it) }
+            if (!r.loading) loaded()
             refresh()
-            next = r.more
+            val more = r.more ?: return
+            r = Ci.io { loadStep(h, "more", more) }
         }
+        if (h !in cells) loaded()
     }
 
     /** `extras` false: the bars aren't loaded yet (the load fetches the extras with them). */
@@ -306,7 +291,7 @@ class ChartModel(dark: Boolean, val filesDir: File) {
         command(JSONObject().apply { put("cmd", name); kv.forEach { (k, v) -> put(k, v ?: JSONObject.NULL) } })
 
     /** The same with the answer read. */
-    fun ask(name: String, vararg kv: Pair<String, Any?>): JSONObject? = cmd(name, *kv)?.let { runCatching { JSONObject(it) }.getOrNull() }
+    fun ask(name: String, vararg kv: Pair<String, Any?>): JSONObject? = cmd(name, *kv).let(::json)
 
     /** Saves chart.json and refreshes what the settings sheet and the indicator chips show. */
     fun afterSettingsChange() {
@@ -329,8 +314,8 @@ class ChartModel(dark: Boolean, val filesDir: File) {
 
     fun loadSettings(extra: String?) {
         val saved = readUser(settingsFile)
-        listOfNotNull(saved, extra).forEach { t -> runCatching { JSONObject(t) }.getOrNull()?.optJSONObject("zoom")?.let { zoom = it } }
-        listOfNotNull(saved, extra).forEach { s -> runCatching { JSONObject(s) }.getOrNull()?.let { cmd("applySettings", "settings" to it) } }
+        listOfNotNull(saved, extra).forEach { t -> json(t)?.optJSONObject("zoom")?.let { zoom = it } }
+        listOfNotNull(saved, extra).forEach { s -> json(s)?.let { cmd("applySettings", "settings" to it) } }
         afterSettingsChange()
     }
 }
@@ -355,7 +340,7 @@ class MainActivity : ComponentActivity() {
             val model = remember {
                 appContext = ctx.applicationContext
                 ChartModel(false, ctx.filesDir).also { m ->
-                    extra("raw_prefs")?.let { runCatching { JSONObject(it) }.getOrNull() }?.let { o -> o.keys().forEach { k -> m.setRawPref(k, o.get(k)) } }
+                    extra("raw_prefs").let(::json)?.let { o -> o.keys().forEach { k -> m.setRawPref(k, o.get(k)) } }
                     m.loadPrefs(extra("prefs"), extra("popup")); m.initPortfolios(); m.loadCryptoFeeds(ctx.cacheDir); userFileSaved = m::noteEdit
                 }
             }
@@ -521,7 +506,7 @@ fun ChartScreen(model: ChartModel, demo: Boolean, popup: String? = null, drawDem
         var first: String? = null
         for (attempt in 0 until 30) {
             Ci.delay(500)
-            model.cmd("studies")?.let { runCatching { org.json.JSONArray(it) }.getOrNull() }?.optJSONObject(0)?.optString("id")?.let { first = it }
+            model.cmd("studies").let(::jsonList)?.optJSONObject(0)?.optString("id")?.let { first = it }
             if (first != null && !model.loading) break
         }
         val id = first ?: return@LaunchedEffect
@@ -537,8 +522,8 @@ fun ChartScreen(model: ChartModel, demo: Boolean, popup: String? = null, drawDem
     LaunchedEffect(selectHook, model.version) {
         if (selectHook == null || model.selectedSeries != null || model.loading) return@LaunchedEffect
         Ci.delay(600)
-        val key = if (selectHook == "pane") model.cmd("studies")?.let { runCatching { org.json.JSONArray(it) }.getOrNull() }?.let { a ->
-            (0 until a.length()).map { a.getJSONObject(it) }.firstOrNull { !it.optBoolean("overlay") }?.optString("id")?.let { "st:$it" } } else selectHook
+        val key = if (selectHook == "pane") model.cmd("studies").let(::jsonList)?.let { a ->
+            a.objects().firstOrNull { !it.optBoolean("overlay") }?.optString("id")?.let { "st:$it" } } else selectHook
         if (key != null) model.selectSeries(key)
     }
     // Debug hook: popup=draw-tools opens the drawing tools with magnet on and the more-tools menu open.
@@ -553,16 +538,15 @@ fun ChartScreen(model: ChartModel, demo: Boolean, popup: String? = null, drawDem
     var compareDialog by remember { mutableStateOf(popup == "compare") }
     var eventCard by remember { mutableStateOf<JSONObject?>(null) }
     // Debug hooks: the events extra: generated events; events=card the latest earnings card.
-    LaunchedEffect(model.version > 0) {
-        if (model.version <= 0 || eventsHook == null) return@LaunchedEffect
+    val drawn = model.version > 0 && !model.loading
+    LaunchedEffect(drawn) {
+        if (!drawn || eventsHook == null) return@LaunchedEffect
         Ci.delay(500)
         model.cmd("demoEvents")
         model.refresh()
         // events=card-dividend: the latest dividend's card.
         if (eventsHook.startsWith("card")) {
-            val kind = if (eventsHook == "card-dividend") "dividend" else "earnings"
-            val spots = model.cmd("eventSpots")?.let { org.json.JSONArray(it) } ?: return@LaunchedEffect
-            eventCard = (spots.length() - 1 downTo 0).map { spots.getJSONObject(it) }.firstOrNull { it.optString("kind") == kind }
+            eventCard = model.ask("eventSpots", "last" to if (eventsHook == "card-dividend") "dividend" else "earnings")
         }
     }
     // Debug hook: popup=layouts opens the menu at Layouts.
@@ -616,7 +600,7 @@ fun ChartScreen(model: ChartModel, demo: Boolean, popup: String? = null, drawDem
                     Box {
                         IconButton(onClick = { contractMenu = true }) { Icon(Icons.Filled.UnfoldMore, w("switchContract")) }
                         DropdownMenu(expanded = contractMenu, onDismissRequest = { contractMenu = false }) {
-                            CoreMenuItems(contracts, close = { contractMenu = false }, run = { id -> scope.launch { model.load(id.removePrefix("contract:"), null, demo) } })
+                            CoreMenuItems(contracts, close = { contractMenu = false }, run = { id -> scope.launch { model.load(id, null, demo) } })
                         }
                     }
                 }

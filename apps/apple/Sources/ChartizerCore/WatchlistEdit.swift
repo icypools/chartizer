@@ -10,7 +10,12 @@ struct ListPanel {
     let rows: [Row]
     /// The Portfolios list: its rows don't move.
     let readOnly: Bool
-    let count: Int, emptyTitle: String, emptyText: String
+    let count: Int
+    private let emptyTitle: String, emptyText: String
+    /// What an empty list shows in its place.
+    @ViewBuilder @MainActor var emptyView: some View {
+        if count == 0 { ContentUnavailableView(emptyTitle, systemImage: "list.bullet", description: Text(emptyText)) }
+    }
     /// What the list's + does: a list menu's item.
     let add: (id: String, label: String)
 
@@ -105,25 +110,17 @@ extension View {
 /// portfolio_desk.rs), and then that step.
 struct StepQuestion {
     var name: NameAsk?
-    var confirm: CoreMenuConfirm.Pending?
+    var confirm: Question?
 
     init() {}
     @MainActor init(_ r: [String: Any], act: @escaping @MainActor (_ op: String, _ args: [String: Any]) -> Void) {
         if let q = r["ask"] as? [String: Any] { name = NameAsk(q) { act(q.text("op"), ["name": $0]) } }
-        if let c = r["confirm"] as? [String: Any] {
-            confirm = .init(title: c.text("title"), message: c.text("message"), button: c.text("button")) { act(c.text("op"), [:]) }
-        }
+        if let c = r["confirm"] as? [String: Any] { confirm = Question(c) { act(c.text("op"), [:]) } }
     }
 }
 
 extension View {
-    func stepQuestion(_ q: Binding<StepQuestion>) -> some View {
-        namePrompt(q.name)
-            .confirmationDialog(q.wrappedValue.confirm?.title ?? "", isPresented: Binding(get: { q.wrappedValue.confirm != nil }, set: { if !$0 { q.wrappedValue.confirm = nil } }),
-                                titleVisibility: .visible, presenting: q.wrappedValue.confirm) { c in
-                Button(c.button, role: .destructive) { c.run() }
-            } message: { c in if !c.message.isEmpty { Text(c.message) } }
-    }
+    func stepQuestion(_ q: Binding<StepQuestion>) -> some View { namePrompt(q.name).question(q.confirm) }
 }
 
 private struct NamePrompt: ViewModifier {

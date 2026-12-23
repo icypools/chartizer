@@ -26,7 +26,7 @@ import java.io.File
 fun call(o: JSONObject): String? = Core.take(Core.lib.cz_call(o.toString()))
 
 /** The same with the answer read. */
-fun callJson(o: JSONObject): JSONObject? = call(o)?.let { runCatching { JSONObject(it) }.getOrNull() }
+fun callJson(o: JSONObject): JSONObject? = call(o).let(::json)
 
 private val words by lazy { callJson(JSONObject().put("fn", "words").put("platform", "android")) ?: JSONObject() }
 
@@ -36,7 +36,7 @@ fun w(key: String): String = words.optString(key)
 /** A text with a name in it. */
 fun w(key: String, name: String): String = w(key).replace("{name}", name)
 
-fun commandOn(h: Pointer, o: JSONObject): JSONObject? = Core.take(Core.lib.cz_chart_command(h, o.toString()))?.let { runCatching { JSONObject(it) }.getOrNull() }
+fun commandOn(h: Pointer, o: JSONObject): JSONObject? = Core.take(Core.lib.cz_chart_command(h, o.toString())).let(::json)
 
 /** A read or edit of the window in the core (window.rs `Window::call`), on its charts; `cells` comes back as the edit
  *  left it. */
@@ -50,7 +50,7 @@ fun ChartModel.windowCall(q: JSONObject): JSONObject {
         for (i in 0 until n.value) cells.add(charts[i]!!)
         r
     }
-    return r?.let { runCatching { JSONObject(it) }.getOrNull() } ?: JSONObject()
+    return r.let(::json) ?: JSONObject()
 }
 
 /** Runs an edit of the window, then loads, saves and shows what came of it. `note` false: no change to undo; `loadActive`
@@ -77,7 +77,7 @@ private fun ChartModel.gridRequest(fn: String): JSONObject = JSONObject().put("f
 
 /** The dividers' new places, from a grid call's answer. */
 private fun ChartModel.takeShares(answer: String?) {
-    val s = answer?.let { runCatching { JSONObject(it) }.getOrNull() } ?: return
+    val s = answer.let(::json) ?: return
     grid.put("outer", s.opt("outer")).put("inner", s.opt("inner"))
     refresh()
 }
@@ -155,17 +155,15 @@ suspend fun ChartModel.reloadAll() {
 }
 
 /** Chart `i`'s id, which its saved zoom goes by. */
-fun ChartModel.cellId(i: Int): String = grid.optJSONArray("cellIDs")?.optString(i) ?: "$i"
+fun ChartModel.cellId(i: Int): String = grid.optJSONArray("cellIDs").strings().getOrElse(i) { "" }
 
 /** Loads chart `i`'s bars (the active one goes through `load`). */
 private suspend fun ChartModel.loadCell(i: Int) {
     if (i == active) { load(null, null, demoMode); return }
     val h = cells.getOrNull(i) ?: return
     val r = Ci.io { loadChart(h, "", "", demoMode) }
-    if (r.stale) return
     restoreZoom(cells.indexOf(h), h)
-    refresh()
-    loadRest(h, r.more)
+    loadRest(h, r)
 }
 
 /** The window with every chart's setup, as it is saved. */
@@ -173,7 +171,7 @@ fun ChartModel.saveGrid() = windowCall(JSONObject().put("op", "snapshot")).optJS
 
 /** The window saved last time, before anything is loaded or saved; its active chart is left to load. */
 fun ChartModel.startWindow() {
-    val g = readUser(File(filesDir, "grid.json"))?.let { runCatching { JSONObject(it) }.getOrNull() } ?: JSONObject()
+    val g = readUser(File(filesDir, "grid.json")).let(::json) ?: JSONObject()
     editWindow(JSONObject().put("op", "start").put("snapshot", g), note = false, loadActive = false)
 }
 

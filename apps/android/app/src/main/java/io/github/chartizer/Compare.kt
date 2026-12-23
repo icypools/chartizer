@@ -31,7 +31,7 @@ fun moveColor(dir: Int, flat: Color = Color.Unspecified): Color =
 fun hexColor(hex: String?): Color = runCatching { Color(android.graphics.Color.parseColor(hex!!.take(7))) }.getOrDefault(Color.Gray)
 
 /** The colors offered first where one is picked. */
-val swatches: List<String> by lazy { moveColors.optJSONArray("swatches")?.let { a -> List(a.length()) { a.getString(it) } } ?: emptyList() }
+val swatches: List<String> by lazy { moveColors.optJSONArray("swatches").strings() }
 
 /** Adds a compare symbol or formula and fetches its bars off the main thread; the reason when the core refuses it. */
 fun ChartModel.addCompare(sym: String, demo: Boolean): String? {

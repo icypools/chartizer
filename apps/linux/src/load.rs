@@ -31,7 +31,8 @@ pub fn chart_then(state: &Shared, ui: &Rc<Ui>, i: usize, only: &'static str, don
     let (state, ui) = (state.clone(), ui.clone());
     // (A chart keeps its place in the grid; one swapped in meanwhile finds these are not its own and leaves them.)
     glib::spawn_future_local(async move {
-        let (mut ask, mut first) = (json!({"plan": plan}), only.is_empty());
+        // The chart itself, then (once) its bars.
+        let (mut ask, mut first, mut waits) = (json!({"plan": plan}), only.is_empty(), only.is_empty());
         loop {
             let Ok(got) = crate::ci::blocking(move || core::fetch(&ask)).await else { return };
             let Some(took) = on(&state, i, |s| {
@@ -53,6 +54,10 @@ pub fn chart_then(state: &Shared, ui: &Rc<Ui>, i: usize, only: &'static str, don
             }
             if i == state.borrow().grid.active {
                 if first {
+                    legend::show(&ui, &state.borrow().s);
+                }
+                if waits && took["loading"] != true {
+                    waits = false;
                     shown(&state, &ui, took["error"].is_string());
                 }
                 show_failed(&state, &ui);

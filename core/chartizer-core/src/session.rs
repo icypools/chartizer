@@ -181,8 +181,9 @@ pub struct Session {
     /// When each finer timeframe and each venue sum was last asked for (also when nothing came back).
     pub(crate) fine_at: HashMap<Interval, f64>,
     pub(crate) net_volume_at: HashMap<String, f64>,
-    /// A load under way: the chart's symbol and timeframe when it began, and the ones it brings (`wanted`).
-    wants: Option<(String, Interval, String, Interval)>,
+    /// The bars of the chart's symbol and timeframe are still to come (`switch_to`): the ones shown, if any, were kept
+    /// from an earlier load.
+    pub loading: bool,
     /// Why its last load brought no bars.
     pub load_error: Option<String>,
     /// When its bars were last asked for (seconds since 1970).
@@ -265,7 +266,7 @@ impl Session {
             extras_for: String::new(),
             fine_at: HashMap::new(),
             net_volume_at: HashMap::new(),
-            wants: None,
+            loading: false,
             load_error: None,
             asked_at: 0.0,
             asked_extended: false,
@@ -502,6 +503,15 @@ impl Session {
         }
     }
 
+    /// Another symbol or timeframe, on the chart at once: its name over the bars kept of it, or over none ("loading…"),
+    /// never over the last one's. Its own bars come with `set_bars`.
+    pub fn switch_to(&mut self, symbol: &str, interval: Interval, kept: Vec<Bar>) {
+        (self.symbol, self.interval) = (symbol.to_string(), interval);
+        (self.loading, self.load_error) = (true, None);
+        self.set_bars(kept);
+        self.forget_extras();
+    }
+
     pub fn set_bars(&mut self, bars: Vec<Bar>) {
         self.sync_drawings();
         if self.compare_interval != Some(self.interval) {
@@ -519,9 +529,9 @@ impl Session {
         self.chart.interval = self.interval;
         // Newer bars for the chart already shown (same symbol and timeframe) keep its view: the candle width, the
         // right edge's place counted from the latest bar, the hand-set price range. A new symbol or timeframe opens at
-        // home.
-        let key = self.bars_key();
-        if self.bars_for == key {
+        // home, once it has bars.
+        let key = if self.chart.bars.is_empty() { String::new() } else { self.bars_key() };
+        if key.is_empty() || self.bars_for == key {
             let n = self.chart.bars.len();
             self.chart.right_offset = crate::viewport::clamp_offset(self.chart.right_offset, self.chart.visible_count, n);
         } else {
@@ -1155,16 +1165,30 @@ impl Session {
                 }
                 self.extended_json()
             }
-            // Every bubble on screen, left to right.
+            // Every bubble on screen, left to right; with "last" (a kind), the latest of that kind or null.
             "eventSpots" => {
                 let (w, h) = self.size;
                 let plot = self.chart.plot_rect(w, h);
                 let spots = self.chart.frame(plot).map(|f| self.chart.marker_spots(&f, plot)).unwrap_or_default();
-                Value::Array(spots.iter().map(|s| s.to_json()).collect())
+                let spots: Vec<Value> = spots.iter().map(|s| s.to_json()).collect();
+                match v["last"].as_str() {
+                    Some(kind) => spots.into_iter().rfind(|s| s["kind"] == kind).unwrap_or(Value::Null),
+                    None => Value::Array(spots),
+                }
             }
             "demoEvents" => {
                 self.demo_events();
                 self.events_json()
+            }
+            // Debug hook: a point where a series other than the volume is drawn, looked for down the chart `back` bars (40)
+            // before the right edge; null when there is none.
+            "seriesSpot" => {
+                let (w, h) = self.size;
+                let plot = self.chart.plot_rect(w, h);
+                let back = v["back"].as_f64().unwrap_or(40.0);
+                let x = self.chart.frame(plot).map(|f| f.x((f.end as f64 - back).max(0.0)));
+                let y = x.and_then(|x| (plot.y as i64..plot.max_y() as i64).map(|y| y as f64).find(|&y| self.chart.series_at(x, y, w, h).is_some_and(|k| k != "volume")));
+                x.zip(y).map_or(Value::Null, |(x, y)| json!({"x": x, "y": y}))
             }
             // Why the last load failed: "text" for a notice over the bars still drawn (null: none, or no bars), "failed" either way.
             "failedLoad" => json!({"text": self.failed_load(), "failed": self.load_error.is_some()}),
@@ -1874,44 +1898,18 @@ impl Session {
         self.chart.layers = self.resolved_layers();
     }
 
-    /// The symbol and timeframe bars belong to.
     /// Whether the bars on the chart are `symbol`'s at `interval`.
     pub fn shows(&self, symbol: &str, interval: Interval) -> bool {
         !self.chart.bars.is_empty() && self.bars_for == format!("{symbol}|{}", interval.name())
     }
 
+    /// The symbol and timeframe bars belong to.
     fn bars_key(&self) -> String {
         format!("{}|{}", self.symbol, self.interval.name())
     }
 
     pub(crate) fn extras_key(&self) -> String {
         format!("{}|{}|{}", self.symbol, self.interval.name(), self.prefs.extended_hours)
-    }
-
-    /// What the chart is about to show: the symbol and timeframe of a load under way (`want`), else its own. A symbol or
-    /// timeframe set on the chart since the load began (a layout, an undo) ends that.
-    pub fn wanted(&self) -> (String, Interval) {
-        match &self.wants {
-            Some((from, from_iv, to, iv)) if *from == self.symbol && *from_iv == self.interval => (to.clone(), *iv),
-            _ => (self.symbol.clone(), self.interval),
-        }
-    }
-
-    pub fn want(&mut self, symbol: &str, interval: Interval) {
-        self.wants = Some((self.symbol.clone(), self.interval, symbol.to_string(), interval));
-    }
-
-    pub fn done_wanting(&mut self) {
-        self.wants = None;
-    }
-
-    /// What the studies need for `symbol` at `interval`, nothing loaded yet (a load asks before the chart changes).
-    pub fn extras_request_for(&mut self, symbol: &str, interval: Interval) -> Option<ExtrasRequest> {
-        let kept = (std::mem::replace(&mut self.symbol, symbol.to_string()), self.interval, std::mem::take(&mut self.fine_at), std::mem::take(&mut self.net_volume_at));
-        self.interval = interval;
-        let r = self.extras_request();
-        (self.symbol, self.interval, self.fine_at, self.net_volume_at) = kept;
-        r
     }
 
     /// 24-hour markets (crypto, market caps, index names on their perpetual): profile periods start at 00:00 UTC.
@@ -2204,7 +2202,7 @@ impl Session {
         let key = self.bars_key();
         let seen = std::mem::replace(&mut self.live_traded, (key, traded));
         let Some((sym, q)) = self.live_quote.clone() else { return false };
-        if self.quote_pinned || !sym.eq_ignore_ascii_case(self.symbol.trim()) || self.bars_for != self.live_traded.0 {
+        if self.loading || self.quote_pinned || !sym.eq_ignore_ascii_case(self.symbol.trim()) || self.bars_for != self.live_traded.0 {
             return false;
         }
         let tz = crate::timezones::exchange_zone(&self.symbol);
@@ -2248,7 +2246,8 @@ impl Session {
     }
 
     pub fn render(&mut self, w: f64, h: f64) -> Vec<crate::chart::Op> {
-        self.chart.ext_price = self.extended_quote().filter(|_| self.prefs.ext_price_line).map(|e| e.0);
+        self.chart.stale = self.loading;
+        self.chart.ext_price = self.extended_quote().filter(|_| self.prefs.ext_price_line && !self.loading).map(|e| e.0);
         self.sync_drawings();
         self.size = (w, h);
         self.chart.second_zone = self.own_second_zone();
@@ -2286,7 +2285,7 @@ impl Session {
 
     /// The first line of what a chart without bars says.
     pub(crate) fn empty_title(&self) -> &'static str {
-        crate::words::w(match (&self.load_error, self.wanted().0.is_empty()) {
+        crate::words::w(match (&self.load_error, self.symbol.is_empty()) {
             (Some(_), _) => "couldntLoad",
             (None, true) => "typeASymbol",
             (None, false) => "loading",

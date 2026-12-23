@@ -180,7 +180,7 @@ fn hover_tips(area: &gtk::DrawingArea, hover: Rc<Cell<Option<usize>>>, key: &'st
 /// The core's rows under a chart (`v`: its answer). Each value sits under its bar: the cells share the plot's width evenly, and the row's
 /// title has the axis's.
 fn fill_rows(table: &gtk::Grid, v: &Value) {
-    clear_grid(table);
+    crate::widgets::clear(table);
     for (r, row) in v["rows"].as_array().into_iter().flatten().enumerate() {
         let cells = gtk::Box::builder().homogeneous(true).hexpand(true).build();
         for cell in row["cells"].as_array().into_iter().flatten() {
@@ -218,14 +218,7 @@ fn legend_markup(legend: &Value, mark: &str) -> String {
 fn overview(f: &Rc<Financials>) -> gtk::Box {
     let root = gtk::Box::new(gtk::Orientation::Vertical, 18);
     let v = fin_view::overview(f, 400.0, dark(), false, None);
-    let stats = gtk::FlowBox::builder().selection_mode(gtk::SelectionMode::None).min_children_per_line(2).max_children_per_line(4).column_spacing(12).row_spacing(12).homogeneous(true).build();
-    for s in v["stats"].as_array().into_iter().flatten() {
-        let b = gtk::Box::new(gtk::Orientation::Vertical, 2);
-        b.append(&caption(s[0].as_str().unwrap_or("")));
-        b.append(&gtk::Label::builder().label(s[1].as_str().unwrap_or("—")).xalign(0.0).css_classes(["title-4", "numeric"]).build());
-        stats.insert(&b, -1);
-    }
-    root.append(&stats);
+    root.append(&crate::widgets::figures(&v["stats"], 4, 12));
     let row = gtk::Box::new(gtk::Orientation::Horizontal, 16);
     row.set_homogeneous(true);
     for chart in fin_view::overview_charts(f, false) {
@@ -335,9 +328,7 @@ fn bar_card(make: BarParts) -> gtk::Box {
             *view.borrow_mut() = v.clone();
             // The basis toggle (Adjusted / GAAP), rebuilt when the choices change.
             let bases: Vec<String> = v["bases"].as_array().into_iter().flatten().filter_map(|b| b.as_str().map(String::from)).collect();
-            while let Some(ch) = basis_box.first_child() {
-                basis_box.remove(&ch);
-            }
+            crate::widgets::clear(&basis_box);
             if bases.len() > 1 {
                 let mut first: Option<gtk::ToggleButton> = None;
                 for (k, name) in bases.iter().enumerate() {
@@ -400,12 +391,6 @@ fn pair(a: &str, b: &str, second: bool, on_change: impl Fn(bool) + 'static) -> g
     bx.append(&x);
     bx.append(&y);
     bx
-}
-
-fn clear_grid(g: &gtk::Grid) {
-    while let Some(ch) = g.first_child() {
-        g.remove(&ch);
-    }
 }
 
 /// Estimates (EstimatesTab): EPS or revenue, quarterly or annual; the actual line and the consensus fan; Actual /
@@ -485,14 +470,7 @@ fn dividends(f: &Rc<Financials>, data: Rc<(Vec<ChartEvent>, Vec<Split>)>) -> gtk
         root.append(&adw::StatusPage::builder().icon_name("x-office-calendar-symbolic").title(e).build());
         return root;
     }
-    let stats = gtk::FlowBox::builder().selection_mode(gtk::SelectionMode::None).min_children_per_line(2).max_children_per_line(5).column_spacing(12).row_spacing(12).homogeneous(true).build();
-    for s in v["stats"].as_array().into_iter().flatten() {
-        let b = gtk::Box::new(gtk::Orientation::Vertical, 2);
-        b.append(&caption(s[0].as_str().unwrap_or("")));
-        b.append(&gtk::Label::builder().label(s[1].as_str().unwrap_or("—")).xalign(0.0).css_classes(["title-4", "numeric"]).build());
-        stats.insert(&b, -1);
-    }
-    root.append(&stats);
+    root.append(&crate::widgets::figures(&v["stats"], 5, 12));
     {
         let (f, data) = (f.clone(), data.clone());
         root.append(&bar_card(Rc::new(move |a, b, s, w, hover| fin_view::dividends_parts(&f, &data.0, &data.1, a, b, s, fin_view::window(a, false), w, dark(), hover, now))));
@@ -530,9 +508,7 @@ fn statements(f: &Rc<Financials>) -> gtk::Box {
     let fill: Rc<dyn Fn(bool)> = {
         let (f, body) = (f.clone(), body.clone());
         Rc::new(move |annual| {
-            while let Some(ch) = body.first_child() {
-                body.remove(&ch);
-            }
+            crate::widgets::clear(&body);
             let v = fin_view::statements(&f, annual, false);
             if let Some(e) = v["empty"].as_str() {
                 body.append(&gtk::Label::builder().label(e).css_classes(["dim-label"]).wrap(true).height_request(120).build());

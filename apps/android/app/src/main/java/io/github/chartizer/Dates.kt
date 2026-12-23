@@ -28,8 +28,8 @@ import java.util.Locale
 fun datePresets(): List<Triple<String, LocalDate, String>> {
     val zone = ZoneId.systemDefault()
     val list = call(org.json.JSONObject().put("fn", "datePresets").put("zone", zone.id).put("offset", zone.rules.getOffset(Instant.now()).totalSeconds))
-        ?.let { runCatching { org.json.JSONArray(it) }.getOrNull() } ?: return emptyList()
-    return (0 until list.length()).mapNotNull { i -> list.optJSONObject(i) }.map {
+        .let(::jsonList) ?: return emptyList()
+    return list.objects().map {
         Triple(it.optString("short"), Instant.ofEpochSecond(it.optLong("date")).atZone(zone).toLocalDate(), it.optString("title"))
     }
 }

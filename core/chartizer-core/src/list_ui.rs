@@ -23,7 +23,7 @@ fn shown(f: &WatchlistFile) -> Option<&Watchlist> {
 /// The panel: the shown list's `id`, `name` and `readOnly` (the Portfolios list: its rows don't move), every list's
 /// name for the tabs (`lists`), the `rows` that show (watchlist.rs `shown_rows`, each header with its `title` as an
 /// edit prompt starts with it, each ticker with its `display`), how many entries there are (`count`), where a new
-/// symbol can go (`places`: the sections, then the end), what its + does (`add`: a menu item's `id` and `label`) and
+/// symbol can go (`places`: the sections, then the end, each the `id` of the item that adds it there), what its + does (`add`: a menu item's `id` and `label`) and
 /// what an empty list says (`emptyTitle`, `emptyText`). `collapsed`: the saved keys.
 pub fn view(f: &WatchlistFile, collapsed: &[String], platform: &str) -> Value {
     let Some(l) = shown(f) else { return json!({"rows": [], "lists": [], "places": []}) };
@@ -34,8 +34,9 @@ pub fn view(f: &WatchlistFile, collapsed: &[String], platform: &str) -> Value {
             None => r["display"] = json!(crate::symbols::display(r["symbol"].as_str().unwrap_or(""))),
         }
     }
-    let mut places: Vec<Value> = l.sections().iter().map(|s| json!({"section": s, "label": named("inNamed", &section_title(s))})).collect();
-    places.push(json!({"section": null, "label": w("atTheEnd")}));
+    let place = |s: &str, label: String| json!({"id": format!("add:{}|{s}", l.id), "label": label});
+    let mut places: Vec<Value> = l.sections().iter().map(|s| place(s, named("inNamed", &section_title(s)))).collect();
+    places.push(place("", w("atTheEnd").into()));
     let (add, label) = if l.is_portfolios() { ("newPortfolio", "newPortfolioMore") } else { ("addSymbol", "addSymbolMore") };
     let empty = match platform {
         "ios" => "emptyListPhone",
@@ -66,12 +67,17 @@ pub fn step(f: &WatchlistFile, collapsed: &[String], symbol: &str, back: bool) -
 
 /// The watchlist's menus (menus.rs), by `menu`: "row" (`symbol`; `drag`, `open`: menus.rs `row`), "section" (`section`),
 /// "lists" (the watchlists menu; `choices`; `undo`, `redo` where the menu carries them), "tab" (`list`), "area" (the panel's empty part), "add" (a search result's +,
-/// `symbol`: `add_menu`), "contract" (a future's other contracts, `symbol`). `prefs`: prefs.json's text (the flags),
+/// `symbol`: `add_menu`), "contract" (a future's other contracts, `symbol`; the ids are symbols). `prefs`: prefs.json's text (the flags),
 /// `collapsed`: the saved keys. Answers `{"items"}`; what an item does: `run`.
 pub fn menu(f: &WatchlistFile, v: &Value) -> Value {
     let sym = v["symbol"].as_str().unwrap_or("");
     if v["menu"] == "contract" {
-        return json!({"items": contract_items(sym)});
+        // The chart's: each item is the symbol it charts.
+        let mut items = contract_items(sym);
+        for i in items.iter_mut().filter(|i| i["symbol"].is_string()) {
+            i["id"] = i["symbol"].clone();
+        }
+        return json!({"items": items});
     }
     let Some(l) = shown(f) else { return json!({"items": []}) };
     let names = json!(f.watchlists.iter().map(|w| json!({"id": w.id, "name": w.name})).collect::<Vec<_>>());
@@ -210,9 +216,10 @@ pub fn run(f: &WatchlistFile, v: &Value) -> Value {
         "renameList" => ask("renameWatchlist", json!(l.name), "watchlistName", json!({"op": "renameList", "id": list})),
         "deleteList" => json!({"edit": {"op": "deleteList", "id": list}}),
         "moveLeft" | "moveRight" => json!({"edit": {"op": "moveList", "id": list, "by": if head == "moveLeft" { -1 } else { 1 }}}),
-        // A search result's +: into the shown list, which opens it too, or into another.
+        // A search result's +: into the shown list ("add" alone: at its end), which opens it too, or into another.
         "add" => {
             let (to, sec) = arg.split_once('|').unwrap_or((arg, ""));
+            let to = if to.is_empty() { &l.id } else { to };
             let there = f.watchlists.iter().find(|l| l.id == to).filter(|l| has(l, &watchlist::normalize(sym.as_str().unwrap_or(""))));
             if let Some(l) = there {
                 return json!({"problem": named("alreadyIn", &l.name)});
@@ -255,7 +262,11 @@ pub fn search_view(hits: &[crate::search::SearchHit], f: &WatchlistFile, v: &Val
     for r in &mut rows {
         let s = r["symbol"].as_str().unwrap_or("").to_string();
         let both: Vec<&str> = [r["exchange"].as_str(), r["kind"].as_str()].into_iter().flatten().filter(|t| !t.is_empty()).collect();
-        r["where"] = json!(both.join(" · "));
+        let place = both.join(" · ");
+        // The flag it starts with apart, for a system without flags among its emoji.
+        r["flag"] = json!(crate::exchanges::flag_code(&place));
+        r["place"] = json!(if r["flag"].is_null() { &place } else { place.split_once(' ').map_or("", |p| p.1) });
+        r["where"] = json!(place);
         let inside: Vec<&str> = f.watchlists.iter().filter(|l| l.symbols.contains(&s)).map(|l| l.name.as_str()).collect();
         r["inList"] = json!(cur.is_some_and(|l| has(l, &s)));
         r["lists"] = json!(if inside.is_empty() { String::new() } else { named("inYourWatchlists", &inside.join(", ")) });
@@ -273,9 +284,17 @@ pub fn search_view(hits: &[crate::search::SearchHit], f: &WatchlistFile, v: &Val
         (false, true) if v["compare"] == true => w("searchKeysCompare"),
         (false, true) => w("searchKeysMac"),
     };
+    let caption = if listed { cur.map(|l| l.name.clone()).unwrap_or_default() } else { String::new() };
+    // The one line under or over the rows: what a formula is, the list's name, or how the search stands (a panel's
+    // switcher with matches says nothing).
+    let note = match () {
+        _ if formula => w("formulaHint"),
+        _ if listed => &caption,
+        _ if v["panel"] == true && !rows.is_empty() => "",
+        _ => status,
+    };
     json!({
-        "hits": rows, "pick": pick, "status": status, "pauseMs": SEARCH_PAUSE_MS,
-        "caption": if listed { cur.map(|l| l.name.clone()).unwrap_or_default() } else { String::new() },
+        "hits": rows, "pick": pick, "status": status, "note": note, "pauseMs": SEARCH_PAUSE_MS, "caption": caption,
         "formula": formula.then(|| json!({"symbol": crate::search::typed(q), "hint": w("formulaHint"), "label": named("chartFormula", &q.to_uppercase())})),
     })
 }
@@ -311,7 +330,7 @@ mod tests {
         assert_eq!((&v["name"], &v["count"], &v["readOnly"]), (&json!("Mine"), &json!(4), &json!(false)));
         assert_eq!(v["rows"].as_array().unwrap().len(), 2);
         assert_eq!(v["rows"][1]["title"], "Us Stocks");
-        assert_eq!(v["places"], json!([{"section": "US STOCKS", "label": "In Us Stocks"}, {"section": null, "label": "At the End"}]));
+        assert_eq!(v["places"], json!([{"id": format!("add:{B}|US STOCKS"), "label": "In Us Stocks"}, {"id": format!("add:{B}|"), "label": "At the End"}]));
         assert!(v["emptyText"].as_str().unwrap().contains("Mine"));
     }
 
@@ -329,7 +348,7 @@ mod tests {
         assert_eq!(a["show"], "AAPL");
         assert!(f.apply(&a["edit"]));
         assert_eq!(f.current().symbols[4], "AAPL");
-        assert_eq!(run(&f, &json!({"id": format!("add:{B}|"), "symbol": "aapl"})), json!({"problem": "Already in Mine"}));
+        assert_eq!(run(&f, &json!({"id": "add", "symbol": "aapl"})), json!({"problem": "Already in Mine"}));
         assert_eq!(menu(&f, &json!({"menu": "match", "symbol": "TLT"}))["items"][3]["section"], "Add to Mine");
         let a = run(&f, &json!({"id": format!("add:{C}|"), "symbol": "TLT"}));
         assert!(a["show"].is_null() && f.apply(&a["edit"]));
@@ -362,7 +381,14 @@ mod tests {
         assert_eq!((&v["pick"], &v["hits"][1]["inList"], &v["hits"][0]["where"]), (&json!(1), &json!(true), &json!("NYSE · stock")));
         assert_eq!(v["hits"][0]["lists"], "In your watchlists: Tech");
         assert_eq!(v["status"], w("searchKeys"));
+        assert_eq!((&v["note"], &v["hits"][0]["flag"], &v["hits"][0]["place"]), (&v["status"], &Value::Null, &json!("NYSE · stock")));
+        let mut tokyo = hit("7203.T");
+        tokyo.exchange = "🇯🇵 Tokyo".into();
+        let v = search_view(&[tokyo], &file(), &json!({"q": "7203", "online": true, "panel": true}));
+        assert_eq!((&v["note"], &v["hits"][0]["flag"], &v["hits"][0]["place"]), (&json!(""), &json!("jp"), &json!("Tokyo · stock")));
+        assert_eq!(menu(&file(), &json!({"menu": "contract", "symbol": "GC1!"}))["items"][1]["id"], "GC2!");
         let v = search_view(&[], &file(), &json!({"q": "", "panel": true}));
+        assert_eq!(v["note"], "Mine");
         assert_eq!((&v["caption"], v["hits"].as_array().unwrap().len()), (&json!("Mine"), 3));
         assert_eq!(search_choice("aapl / msft", Some("QQQ"), || None).unwrap(), "AAPL/MSFT");
         assert_eq!(search_choice("app", Some("AAPL"), || None).unwrap(), "AAPL");

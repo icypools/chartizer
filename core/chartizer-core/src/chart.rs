@@ -292,6 +292,8 @@ pub struct Chart {
     /// The extended-hours price (pre-market, after hours, overnight) on a daily or longer chart: a dotted line with its
     /// own "Extended" tag beside the last close (session.rs `extended_quote`); the bars stay as they are.
     pub ext_price: Option<f64>,
+    /// The bars are ones kept from earlier while the chart's own load: no line and tag for their last price.
+    pub stale: bool,
     /// A second row of times under the axis in this zone (the device's, when it differs from the chart's).
     pub second_zone: Option<Tz>,
     /// Times on a 12-hour clock without am / pm (the Mac's "hh:mm" in a 12-hour locale).
@@ -461,6 +463,7 @@ impl Chart {
             second_zone: None,
             ext_session: None,
             ext_price: None,
+            stale: false,
             accent: None,
             pane_drag: None,
             pane_stretch: None,
@@ -684,7 +687,9 @@ impl Chart {
         let ink = self.tc(&t.line);
         let last = self.bars[self.bars.len() - 1];
         let y = f.y(last.close, None);
-        ops.push(Op::Stroke { path: line_path((plot.x, y), (plot.max_x(), y)), color: ink.opacity(0.6), width: 1.0, dash: vec![2.0, 3.0] });
+        if !self.stale {
+            ops.push(Op::Stroke { path: line_path((plot.x, y), (plot.max_x(), y)), color: ink.opacity(0.6), width: 1.0, dash: vec![2.0, 3.0] });
+        }
         // The extended-hours price (daily and longer): its own dotted line, the candle unchanged.
         let ext = self.ext_price.map(|p| (p, f.y(p, None))).filter(|(_, ey)| *ey > plot.y && *ey < plot.max_y());
         let ext_color = self.tc(t.extended_color());
@@ -693,7 +698,7 @@ impl Chart {
         }
         ops.push(Op::Unclip);
         self.profile_axis_tags(&mut ops, &f, plot);
-        let last_shown = y > plot.y && y < plot.max_y();
+        let last_shown = !self.stale && y > plot.y && y < plot.max_y();
         if last_shown {
             let label = if o.percent { pct(f.label_from_v(f.v(last.close, None))) } else { tag_text(last.close) };
             self.tag(&mut ops, label, y, plot.max_x(), ink, 20.0, 11.0);

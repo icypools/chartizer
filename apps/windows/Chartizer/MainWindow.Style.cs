@@ -92,7 +92,6 @@ public sealed partial class MainWindow
             return text;
         }
         TextBlock Text(string? t) => new() { Text = t ?? "", VerticalAlignment = VerticalAlignment.Center };
-        TextBlock Caption(string? t) => new() { Text = t ?? "", Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"], Foreground = Secondary, VerticalAlignment = VerticalAlignment.Center };
         Button Swatch(JsonNode? c, bool enabled = true)
         {
             var b = ColorButton((string?)c?["color"], hex => Send((string?)c?["id"] ?? "", hex));
@@ -146,8 +145,7 @@ public sealed partial class MainWindow
             case "line":
             {
                 var w = r["width"]!;
-                var width = new NumberBox { Value = (double?)w["value"] ?? 0, Minimum = (double?)w["min"] ?? 0, Maximum = (double?)w["max"] ?? 0, SmallChange = (double?)w["step"] ?? 0, SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Inline };
-                width.ValueChanged += (_, a) => { if (!double.IsNaN(a.NewValue)) Send((string?)w["id"] ?? "", a.NewValue); };
+                var width = Number(label, (double?)w["value"] ?? 0, (double?)w["min"] ?? 0, (double?)w["max"] ?? 0, (double?)w["step"] ?? 0, v => Send((string?)w["id"] ?? "", v));
                 ToolTipService.SetToolTip(width, (string?)r["help"]);
                 Line((Text(label), 0, 1), (Swatch(r), 1, 1), (width, 2, 1));
                 break;

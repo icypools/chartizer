@@ -12,9 +12,7 @@ pub fn refresh(state: &Shared, ui: &Rc<Ui>) {
     // Adding a compare turns the % scale on: the scale toggles follow.
     crate::scale::refresh(state, ui);
     crate::legend::refresh(state, ui);
-    while let Some(c) = ui.compare_list.first_child() {
-        ui.compare_list.remove(&c);
-    }
+    crate::widgets::clear(&ui.compare_list);
     for c in v["compares"].as_array().cloned().unwrap_or_default() {
         let sym = c["symbol"].as_str().unwrap_or_default().to_string();
         let color = c["color"].as_str().unwrap_or("#888888");

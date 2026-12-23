@@ -167,12 +167,8 @@ private fun Editor(p: JSONObject, ed: JSONObject, act: ScreenerAct, item: (Strin
     OutlinedTextField(p.optString("name"), { set("name", it) }, label = { Text(sw("name")) }, placeholder = { Text(p.optString("title")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
     Pick(sw("universe"), ed.optJSONArray("universes").objects(), ed.optString("universe")) { set("universe", it) }
     // The bars the moving-average, RSI, ADR and ATR filters are worked out on (the 50-day average is the 50-week one on Weekly).
-    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-        val frames = ed.optJSONArray("timeframes").objects()
-        frames.forEachIndexed { i, t ->
-            SegmentedButton(selected = ed.optString("timeframe") == t.optString("id"), onClick = { set("timeframe", t.optString("id")) }, shape = SegmentedButtonDefaults.itemShape(i, frames.size)) { Text(t.optString("label"), fontSize = 12.sp) }
-        }
-    }
+    val frames = ed.optJSONArray("timeframes").objects()
+    Segments(frames.map { it.optString("label") }, frames.indexOfFirst { it.optString("id") == ed.optString("timeframe") }, size = 12.sp) { set("timeframe", frames[it].optString("id")) }
     Text(sw("filters"), style = MaterialTheme.typography.titleMedium)
     val filters = ed.optJSONArray("filters").objects()
     if (filters.isEmpty()) Text(sw("noFilters"), fontSize = 13.sp, color = dim)

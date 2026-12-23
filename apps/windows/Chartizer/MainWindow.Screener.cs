@@ -21,8 +21,6 @@ public sealed partial class MainWindow
     {
         screenerWords ??= Call(new { fn = "screenerWords" });
         string W(string k) => (string?)screenerWords?["words"]?[k] ?? k;
-        static JsonArray Arr(JsonNode? n) => n as JsonArray ?? new JsonArray();
-        static string Text(JsonNode? n, string k) => (string?)n?[k] ?? "";
         JsonObject last = new();
         bool syncing = false;
         string? charted = null;

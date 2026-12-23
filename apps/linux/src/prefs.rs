@@ -245,13 +245,8 @@ pub(crate) fn fill(dialog: &adw::PreferencesDialog, state: &Shared, ui: &Rc<Ui>)
         let (state, ui, d) = (state.clone(), ui.clone(), dialog.clone());
         let confirm = core["reset"].clone();
         btn.connect_clicked(move |_| {
-            let (parent, d, state, ui) = (d.clone(), d.clone(), state.clone(), ui.clone());
-            let q = adw::AlertDialog::builder().heading(confirm["title"].as_str().unwrap_or("")).body(confirm["message"].as_str().unwrap_or("")).build();
-            q.add_responses(&[("cancel", crate::w("cancel")), ("ok", confirm["button"].as_str().unwrap_or_default())]);
-            q.set_response_appearance("ok", adw::ResponseAppearance::Destructive);
-            q.set_close_response("cancel");
-            q.connect_response(None, move |_, r| if r == "ok" { reset_all(&d, &state, &ui) });
-            q.present(Some(&parent));
+            let (d2, state, ui) = (d.clone(), state.clone(), ui.clone());
+            crate::lists::ask_confirm(&d, &confirm, move || reset_all(&d2, &state, &ui));
         });
     }
     reset.add(&btn);
@@ -368,9 +363,7 @@ fn zone_page(dialog: &adw::PreferencesDialog, state: &Shared, ui: &Rc<Ui>) {
     let show: Rc<dyn Fn(&str)> = {
         let (state, ui, list, dialog) = (state.clone(), ui.clone(), list.clone(), dialog.clone());
         Rc::new(move |q: &str| {
-            while let Some(c) = list.first_child() {
-                list.remove(&c);
-            }
+            list.remove_all();
             let (choices, current) = {
                 let mut st = state.borrow_mut();
                 (st.s.command(&json!({"cmd":"choices","query": q})), st.s.prefs.time_zone.clone())

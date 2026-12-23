@@ -42,6 +42,7 @@ mod sync;
 mod timeframes;
 mod toolbar;
 mod undo;
+mod widgets;
 mod windows;
 mod zoom;
 
@@ -265,7 +266,6 @@ pub(crate) fn load(state: &Shared, ui: &Rc<Ui>) {
         let st = state.borrow();
         (st.s.symbol.clone(), st.s.interval)
     };
-    ui.legend.set_text(&chartizer_core::menus::loading_title(&symbol, interval.name()));
     ui.page().set_title(&chartizer_core::menus::window_title(&symbol, interval.name()));
     load::active(state, ui, "");
 }
@@ -365,9 +365,7 @@ pub(crate) fn refresh_quotes(state: &Shared, ui: &Rc<Ui>) {
 }
 
 pub(crate) fn fill_list(state: &Shared, ui: &Rc<Ui>) {
-    while let Some(row) = ui.list.first_child() {
-        ui.list.remove(&row);
-    }
+    ui.list.remove_all();
     lists::clear_rows();
     let st = state.borrow();
     let dark = st.s.chart.theme.dark;
@@ -722,34 +720,15 @@ pub(crate) fn build_tab(app: &adw::Application, from: Option<&Shared>, host: Opt
         header.pack_end(&primary);
         header.pack_end(&ui.bar.reload);
         header.pack_end(&ui.bar.quote);
-        let act = gio::SimpleAction::new("settings", None);
-        let (st2, ui2) = (state.clone(), ui.clone());
-        act.connect_activate(move |_, _| prefs::open(&st2, &ui2));
+    }
+    // The windows and panels, by the core's names (menus.rs `panels`), each with its shortcut if it has one.
+    let opens: [(&'static str, fn(&Shared, &Rc<Ui>)); 6] = [("settings", |s, u| prefs::open(s, u)), ("financials", |s, u| financials::open(s, u)), ("curve", |s, u| curve::open(s, u)), ("options", |s, u| options::open(s, u)), ("portfolios", |s, u| portfolios::open(s, u)), ("screener", |s, u| screener::open(s, u))];
+    for (name, open) in opens {
+        let act = gio::SimpleAction::new(name, None);
+        let (st, u) = (state.clone(), ui.clone());
+        act.connect_activate(move |_, _| open(&st, &u));
         actions.add_action(&act);
-        ui.accel("win.settings", "settings");
-        let act = gio::SimpleAction::new("financials", None);
-        let (st3, ui3) = (state.clone(), ui.clone());
-        act.connect_activate(move |_, _| financials::open(&st3, &ui3));
-        actions.add_action(&act);
-        ui.accel("win.financials", "financials");
-        let act = gio::SimpleAction::new("curve", None);
-        let (st5, ui5) = (state.clone(), ui.clone());
-        act.connect_activate(move |_, _| curve::open(&st5, &ui5));
-        actions.add_action(&act);
-        let act = gio::SimpleAction::new("options", None);
-        let (st4, ui4) = (state.clone(), ui.clone());
-        act.connect_activate(move |_, _| options::open(&st4, &ui4));
-        actions.add_action(&act);
-        ui.accel("win.options", "options");
-        let act = gio::SimpleAction::new("portfolios", None);
-        let (st6, ui6) = (state.clone(), ui.clone());
-        act.connect_activate(move |_, _| portfolios::open(&st6, &ui6));
-        actions.add_action(&act);
-        let act = gio::SimpleAction::new("screener", None);
-        let (st7, ui7) = (state.clone(), ui.clone());
-        act.connect_activate(move |_, _| screener::open(&st7, &ui7));
-        actions.add_action(&act);
-        ui.accel("win.screener", "screener");
+        ui.accel(&format!("win.{name}"), name);
     }
     // The actions behind the core's other shortcuts.
     {

@@ -408,7 +408,7 @@ pub fn call(v: &serde_json::Value) -> serde_json::Value {
         // A window's title: {symbol, interval} → {text}.
         "windowTitle" => {
             let (s, i) = (v["symbol"].as_str().unwrap_or(""), v["interval"].as_str().unwrap_or(""));
-            json!({"text": chartizer_core::menus::window_title(s, i), "loading": chartizer_core::menus::loading_title(s, i)})
+            json!({"text": chartizer_core::menus::window_title(s, i)})
         }
         // A stepper row's label with its value: {row, value} ("Right Margin: 6 bars").
         "stepperText" => json!({"text": chartizer_core::settings_ui::stepper_label(&v["row"], v["value"].as_i64().unwrap_or(0))}),
@@ -557,9 +557,10 @@ pub fn call(v: &serde_json::Value) -> serde_json::Value {
 }
 
 /// Live quotes (`chartizer_data::stream`): `{"fn":"streamSet","window"?: its key (each window or tab sends its own;
-/// "streamClose" {"window"} once it is gone),"symbols":[…],"charts"?:[the symbols charts show: kept
-/// live at the chart's pace; streamPoll's "charts" lists those whose quote changed, redraw the charts then],"collapsed"?:[section
-/// names: with the list's "###SECTION" headers among `symbols`, the rows under these aren't quoted or streamed],"active"?:true,"visible"?:true,"demo"?:false,"flash"?:true}`
+/// "streamClose" {"window"} once it is gone),"symbols":[the rows that show: a collapsed section's aren't asked for until it
+/// opens],"charts"?:[the symbols charts show: kept live at the chart's pace; streamPoll's "charts" lists those whose
+/// quote changed, redraw the charts then],"active"?:true,"visible"?:true,"demo"?:false (no network: made-up quotes;
+/// "demoExt"?: "AAPL,SPY" get a post-market price too),"flash"?:true}`
 /// keeps those symbols live (websocket trades for crypto, polling for the rest at pace.rs's pace; `visible` false: a
 /// minimised or hidden window, nothing asked or streamed) → `{"ok":true}`; `{"fn":"streamWait","ms"?:30000}` blocks until
 /// something changed (or `ms` passed) and answers like `streamPoll` (shells loop on it off the UI thread);
@@ -579,11 +580,11 @@ fn stream_call(v: &serde_json::Value) -> serde_json::Value {
             if let Some(f) = v["flash"].as_bool() {
                 stream::set_flash_enabled(f);
             }
-            // The list as it is (headers included) with its collapsed sections: their rows aren't quoted or streamed.
-            let collapsed: Vec<String> = chartizer_core::texts(&v["collapsed"]);
-            let syms = chartizer_core::watchlist::open_symbols(&syms, &collapsed);
             let charts: Vec<String> = v["charts"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(|s| s.trim().to_uppercase())).collect()).unwrap_or_default();
-            stream::set_symbols(v["window"].as_str().unwrap_or(""), &syms, &charts, v["active"].as_bool().unwrap_or(true), v["visible"].as_bool().unwrap_or(true), v["demo"].as_bool().unwrap_or(false));
+            stream::set_symbols(v["window"].as_str().unwrap_or(""), &syms, &charts, v["active"].as_bool().unwrap_or(true), v["visible"].as_bool().unwrap_or(true), v["demo"] == true);
+            if v["demo"] == true {
+                stream::demo_quotes(&syms, v["demoExt"].as_str().unwrap_or(""));
+            }
             json!({"ok": true})
         }
         "streamClose" => {
@@ -830,8 +831,14 @@ mod tests {
             v
         };
         let plan = run(json!({"cmd": "loadPlan", "symbol": "spy", "interval": "D", "demo": true}));
-        let got = call(&json!({"fn": "loadFetch", "plan": plan}));
-        assert_eq!(run(json!({"cmd": "loadTake", "ticket": got["ticket"]})), json!({"error": null}));
+        let (mut ask, mut said) = (json!({"plan": plan}), vec![]);
+        while !ask.is_null() {
+            ask["fn"] = json!("loadFetch");
+            let r = run(json!({"cmd": "loadTake", "ticket": call(&ask)["ticket"]}));
+            said.push(r["loading"].clone());
+            ask = r["more"].as_u64().map_or(Value::Null, |m| json!({"more": m}));
+        }
+        assert_eq!((&said[0], said.last()), (&json!(true), Some(&json!(false))));
         let st = CString::new("BB,RSI").unwrap();
         cz_chart_set_studies(h, st.as_ptr());
         let r = cz_chart_render(h, 800.0, 500.0);

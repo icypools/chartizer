@@ -585,9 +585,7 @@ pub fn grid_button(state: &Shared, ui: &Rc<Ui>) -> gtk::MenuButton {
 }
 
 fn fill_panel(state: &Shared, ui: &Rc<Ui>, body: &gtk::Box, pop: &gtk::Popover) {
-    while let Some(c) = body.first_child() {
-        body.remove(&c);
-    }
+    crate::widgets::clear(body);
     let added = json!(state.borrow().s.prefs.custom_intervals);
     let m = with_window(&mut state.borrow_mut(), |w, cells| w.panel(cells, &added));
     let text = |v: &Value| v.as_str().unwrap_or("").to_string();
@@ -780,7 +778,7 @@ fn layout_item(state: &Shared, ui: &Rc<Ui>, id: &str) {
         return layout_action(state, ui, id, None);
     }
     let (state, ui2, id) = (state.clone(), ui.clone(), id.to_string());
-    crate::lists::ask_confirm(ui, &confirm, move || layout_action(&state, &ui2, &id, None));
+    crate::lists::ask_confirm(&ui.window, &confirm, move || layout_action(&state, &ui2, &id, None));
 }
 
 fn layout_action(state: &Shared, ui: &Rc<Ui>, id: &str, name: Option<&str>) {

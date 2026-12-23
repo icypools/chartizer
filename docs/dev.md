@@ -37,8 +37,10 @@ the manual test pass in [qa.md](qa.md); open technical work in [follow-ups.md](f
   JSON, sends each edit (`cz_window` on its charts; the Mac and iPhone the charts' setups, `Store.editWindow`) and then
   loads and saves what the answer says. On the Mac and iPhone the live chart (Store state) is the active cell of
   `liveWindow`; other cells render from `CellFeed`. Undoing window commands: control/window_steps.rs.
-- Loading a chart (core/chartizer-ffi/src/load.rs): `loadPlan`, `loadFetch`, `loadTake`, again for each `"more"`; the
-  Apple apps, which keep their charts' data in Swift, get the same parts from `chartLoad` (ChartLoad.swift). Bars go
+- Loading a chart (core/chartizer-ffi/src/load.rs): `loadPlan` switches the chart at once (the new name, no bars or the
+  ones kept of it, `loading`), then `loadFetch` and `loadTake` for each part as it comes (the bars, the price,
+  compares, events) while there is `"more"`; the Apple apps, which keep their charts' data in Swift, get the same parts
+  from `chartLoad` (ChartLoad.swift). While `Session::loading` the chart shows no last price and takes no tick. Bars go
   through `shelf.rs` (chartizer-data), the one in-memory cache; whatever changes where prices come from calls its
   `sources_changed`. When bars are due again is `pace::bars_due`.
 - Cache (core/chartizer-data/src/cache.rs, logos.rs): everything the feeds keep goes under `net::cache_dir()`

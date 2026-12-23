@@ -540,11 +540,7 @@ struct WatchlistView: View {
                 return .ignored
             }
             }
-            .overlay {
-                if panel.count == 0 {
-                    ContentUnavailableView(panel.emptyTitle, systemImage: "list.bullet", description: Text(panel.emptyText))
-                }
-            }
+            .overlay { panel.emptyView }
             .contextMenu {
                 // Right-click on empty space in the list (rows have their own menu).
                 CoreMenuItems(items: store.listMenu("area")) { store.runListItem($0) }
@@ -836,7 +832,7 @@ struct SearchPanel: View {
     private func returned(_ held: EventModifiers) -> Bool {
         if Shortcut.pressed("searchCompare", .return, held) { choose(compare: true); return true }
         guard Shortcut.pressed("searchAdd", .return, held) else { return false }
-        if let s = search.choice(store.searchText, store), let l = store.currentList, store.runListItem("add:\(l.id.uuidString)|", ["symbol": s]) {
+        if let s = search.choice(store.searchText, store), store.runListItem("add", ["symbol": s]) {
             store.searchText = ""
             dismiss()
         }
@@ -900,7 +896,7 @@ struct DetailView: View {
     }
 
     private var windowTitle: String {
-        var sym = store.topSymbol, iv = store.interval
+        var sym = store.selectedSymbol, iv = store.interval
         if windowID != store.liveWindow, let w = store.chartWindows.first(where: { $0.id == windowID }), w.cells.indices.contains(w.active) {
             sym = w.cells[w.active].symbol; iv = w.cells[w.active].interval
         }
@@ -928,7 +924,7 @@ struct DetailView: View {
         // The quote and reload stay at the window's right edge whatever the groups on the left take.
         if #available(macOS 26, *) { ToolbarSpacer(.flexible) }
         ToolbarItem(placement: .primaryAction) {
-            if let s = store.topSymbol { TopQuote(cell: store.cell(s), detail: quoteDetail).padding(.leading, 12).padding(.trailing, 6) }
+            if let s = store.selectedSymbol { TopQuote(cell: store.cell(s), detail: quoteDetail).padding(.leading, 12).padding(.trailing, 6) }
         }
         ToolbarItem(placement: .primaryAction) { ReloadButton() }
     }
@@ -1078,13 +1074,14 @@ struct DetailView: View {
             Button { store.searchForCompare = false; store.showSearch = true } label: {
                 HStack(spacing: 4) {
                     Image(systemName: "magnifyingglass")
-                    if let sel = store.topSymbol { TickerLogo(symbol: sel) }
-                    Text(SymbolMap.display(store.topSymbol ?? W("search"))).fontWeight(.semibold)
-                    if let sel = store.topSymbol { DelayBadge(symbol: sel) }
+                    if let sel = store.selectedSymbol { TickerLogo(symbol: sel) }
+                    // (A borderless button dims its label.)
+                    Text(SymbolMap.display(store.selectedSymbol ?? W("search"))).fontWeight(.semibold).foregroundStyle(.primary)
+                    if let sel = store.selectedSymbol { DelayBadge(symbol: sel) }
                 }
             }.buttonStyle(.borderless).tip(W("symbolSearchHelp")).fixedSize()
             // A future: its other contracts (front, next, third month and the dated ones).
-            ContractMenu(symbol: store.topSymbol ?? "") { hasMenu in
+            ContractMenu(symbol: store.selectedSymbol ?? "") { hasMenu in
                 if hasMenu { Image(systemName: "chevron.up.chevron.down").font(.caption.weight(.semibold)) }
             }
             .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
@@ -1179,7 +1176,7 @@ struct DetailView: View {
 /// centered the first time, is resizable, and remembers its frame and the last section. Esc and ⌘W close it.
 struct SettingsView: View {
     @Environment(Store.self) private var store
-    @StateVar private var confirmReset = false
+    @StateVar private var question: Question?
     /// Bumped by Reset: the pages read their values again.
     @StateVar private var resets = 0
 
@@ -1200,13 +1197,15 @@ struct SettingsView: View {
             // Esc closes the window, like ⌘W.
             Button("") { NSApp.keyWindow?.performClose(nil) }.keyboardShortcut(.cancelAction).hidden()
         }
-        .resetConfirmation($confirmReset) {
-            store.resetToDefaults()
-            // The person's own Reset: AI control goes back to its default too (off), the switch and the server.
-            LocalPrefs.shared.set(nil, forKey: "aiControl")
-            ControlServer.shared.setEnabled(Defaults.aiControl)
-            resets += 1
-        }
+        .question($question)
+    }
+
+    private func reset() {
+        store.resetToDefaults()
+        // The person's own Reset: AI control goes back to its default too (off), the switch and the server.
+        LocalPrefs.shared.set(nil, forKey: "aiControl")
+        ControlServer.shared.setEnabled(Defaults.aiControl)
+        resets += 1
     }
 
     /// A section's grouped form across the window's full width, over a fixed bottom bar that never covers it.
@@ -1218,7 +1217,7 @@ struct SettingsView: View {
                     Divider()
                     HStack {
                         Spacer()
-                        Button(W("resetToDefaultsMore")) { confirmReset = true }
+                        Button(W("resetToDefaultsMore")) { question = Question(CoreSettings.reset, run: reset) }
                     }
                     .padding(.horizontal, 20).padding(.vertical, 10)
                 }

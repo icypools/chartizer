@@ -157,6 +157,7 @@ extension Store {
             // Its own bars stay up while they are loaded again.
             if let w = windowIndex(liveWindow), let f = cellFeeds[chartWindows[w].cellIDs[chartWindows[w].active]], f.symbol == s, f.interval == c.interval {
                 bars = f.bars; barsSymbol = s; barsInterval = c.interval; events = f.events; nextEarnings = f.nextEarnings; compareBars = f.compareBars
+                (eventsSymbol, error, loading) = (f.eventsSymbol, f.error, f.loading)
             }
             selectedSymbol = s
         }
@@ -442,11 +443,10 @@ struct GridCellView: View {
         let isActive = st?.active == index
         let cell = st?.cells[safe: index]
         let feed = store.feed(cellID)
-        // What its bars are of; without bars, what it loads (the core draws why there is nothing yet).
-        let empty = isLive ? store.bars.isEmpty : feed.bars.isEmpty
-        let sym = (isLive ? (empty ? store.selectedSymbol : store.barsSymbol) : (empty ? cell?.symbol : feed.symbol)) ?? ""
-        let iv = (isLive ? (empty ? nil : store.barsInterval) : (empty ? cell?.interval : feed.interval)) ?? store.interval
-        let bars = isLive ? store.bars : RustCore.liveStep(last: feed.bars.last, symbol: sym, interval: iv, quote: store.cell(sym).quote, eth: store.extendedHours).on(feed.bars)
+        // What its bars are of (before its first load answered: what it is to show).
+        let sym = (isLive ? store.barsSymbol ?? store.selectedSymbol : feed.interval == nil ? cell?.symbol : feed.symbol) ?? ""
+        let iv = (isLive ? store.barsInterval : feed.interval ?? cell?.interval) ?? store.interval
+        let bars = isLive ? store.bars : feed.loading ? feed.bars : RustCore.liveStep(last: feed.bars.last, symbol: sym, interval: iv, quote: store.cell(sym).quote, eth: store.extendedHours).on(feed.bars)
         // The same view live or not, so a menu opened on another chart still runs on it once it is the live one.
         LiveBarsReader(live: isLive ? store.live : nil, bars: bars) { b in chart(isLive: isLive, cell: cell, feed: feed, sym: sym, iv: iv, bars: b) }
             .id("\(cellID)-\(sym)-\(iv.rawValue)")
@@ -476,7 +476,7 @@ struct GridCellView: View {
             }
         }
         .overlayPreferenceValue(SourceLabelBottomKey.self, alignment: .bottomLeading) { b in
-            sourceTag(sym, live: isLive, loaded: !empty, last: index == (st?.cells.count ?? 1) - 1, bottom: b)
+            sourceTag(sym, live: isLive, loaded: !bars.isEmpty, last: index == (st?.cells.count ?? 1) - 1, bottom: b)
         }
         .clipped()
         .overlay {
@@ -496,7 +496,7 @@ struct GridCellView: View {
         let cmpBars = isLive ? store.compareBars : feed.compareBars
         let sync = multi
         return ChartView(
-            symbol: sym, bars: bars, loadError: isLive ? store.error : feed.error, interval: iv,
+            symbol: sym, bars: bars, loading: isLive ? store.loading : feed.loading, loadError: isLive ? store.error : feed.error, interval: iv,
             averages: isLive ? store.movingAverages : (cell?.movingAverages ?? []),
             volume: isLive ? store.volumeOn : (cell?.volume ?? Defaults.volume),
             events: isLive ? store.events : feed.events,

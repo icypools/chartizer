@@ -17,13 +17,12 @@ public sealed partial class MainWindow
     private static readonly Lazy<JsonObject> finWords = new(() => Call(new { fn = "finWords" }) as JsonObject ?? new());
     private static string Fw(string key) => (string?)finWords.Value[key] ?? key;
 
-    private static Brush HexBrush(string h) => new SolidColorBrush(Hex(h));
 
-    private static readonly Lazy<JsonNode?> moveColors = new(() => JsonNode.Parse(Native.Call("{\"fn\":\"moveColors\"}")));
+    private static readonly Lazy<JsonNode?> moveColors = new(() => Call(new { fn = "moveColors" }));
     /// <summary>A move's green or red, the core's (format.rs `move_colors`).</summary>
     private static Brush MoveBrush(int dir) => dir >= 0 ? upBrush ??= Of("up") : downBrush ??= Of("down");
     private static Brush? upBrush, downBrush;
-    private static Brush Of(string k) => HexBrush((string?)moveColors.Value?[k] ?? "#787B86");
+    private static Brush Of(string k) => HexBrush((string?)moveColors.Value?[k]);
 
     private void Financials_Click(object sender, RoutedEventArgs e) => _ = OpenFinancials();
 
@@ -37,7 +36,7 @@ public sealed partial class MainWindow
         // The kept copy is showing (the core's "stale"): every tab asks for it.
         var fromCache = false;
         JsonObject Base(string tab, double w) => new() { ["fn"] = "finView", ["symbol"] = symbol, ["demo"] = demo, ["dark"] = dark, ["tab"] = tab, ["w"] = w, ["cached"] = fromCache };
-        async Task<JsonObject?> View(JsonObject o) => await Ci.Run(() => JsonNode.Parse(Native.Call(o.ToJsonString())) as JsonObject);
+        async Task<JsonObject?> View(JsonObject o) => await Ci.Run(() => Call(o) as JsonObject);
 
         // The tabs, and the one asked for, else the one last used ("fin.tab").
         var words = Call(new { fn = "finWords", tab = startTab ?? (string?)FilePref("fin.tab"), symbol })!;

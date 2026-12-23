@@ -165,16 +165,7 @@ fn content(icon: &impl IsA<gtk::Widget>, text: &str) -> (gtk::Box, gtk::Label) {
 impl Toolbar {
     /// The widgets, before the window's state exists (`install` wires them). `search` is the header's field.
     pub fn new(search: &gtk::SearchEntry) -> Toolbar {
-        thread_local! {
-            static STYLED: Cell<bool> = const { Cell::new(false) };
-        }
-        if !STYLED.with(|s| s.replace(true)) {
-            let provider = gtk::CssProvider::new();
-            provider.load_from_string(CSS);
-            if let Some(d) = gtk::gdk::Display::default() {
-                gtk::style_context_add_provider_for_display(&d, &provider, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
-            }
-        }
+        crate::widgets::css(CSS);
         let logo = gtk::Box::new(gtk::Orientation::Horizontal, 0);
         let name = gtk::Label::builder().css_classes(["bar-symbol"]).build();
         let badge = gtk::Label::builder().use_markup(true).valign(gtk::Align::Start).visible(false).build();
@@ -260,9 +251,7 @@ pub fn refresh(state: &Shared, ui: &Rc<Ui>) {
     bar.charts.set_label(&charts.to_string());
     bar.charts.set_visible(charts > 1);
     if *bar.shown.borrow() != symbol {
-        while let Some(c) = bar.logo.first_child() {
-            bar.logo.remove(&c);
-        }
+        crate::widgets::clear(&bar.logo);
         bar.logo.append(&logos::widget(&symbol, 18));
         bar.name.set_label(&display(&symbol));
         lists::set_badge(&bar.badge, &lists::feed_delays(std::slice::from_ref(&symbol))[symbol.as_str()]["delay"]);

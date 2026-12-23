@@ -587,10 +587,18 @@ impl CustomTheme {
         if dark { &mut self.dark } else { &mut self.light }
     }
 
-    /// The editor's view: id, name, base, and each variant with its colors by key.
+    /// What to ask before deleting it or resetting its colors: {delete, reset}, each {title, message, button}.
+    fn ask(&self) -> Value {
+        serde_json::json!({
+            "delete": {"title": crate::words::named("deleteNamed", &self.name), "message": "Charts using it go back to Paper.", "button": crate::words::w("delete")},
+            "reset": {"title": "Reset Colors?", "message": "Every color goes back to the theme it was made from.", "button": "Reset"},
+        })
+    }
+
+    /// The editor's view: id, name, base, each variant with its colors by key, and its "ask".
     pub fn to_view(&self) -> Value {
         let v = |t: &ChartTheme| serde_json::json!({"id": t.id, "name": t.name, "monospaced": t.monospaced, "colors": t.colors(), "background": t.background, "up": t.up_body, "down": t.down_body, "line": t.line});
-        serde_json::json!({"id": self.id, "name": self.name, "base": self.base.clone().unwrap_or_else(|| "paper".into()), "light": v(&self.light), "dark": v(&self.dark)})
+        serde_json::json!({"id": self.id, "name": self.name, "base": self.base.clone().unwrap_or_else(|| "paper".into()), "light": v(&self.light), "dark": v(&self.dark), "ask": self.ask()})
     }
 }
 
@@ -642,11 +650,7 @@ const THEME_WORDS: &[(&str, &str)] = &[
     ("saveFailed", "Couldn't save the theme."),
     ("fileType", "Chartizer Theme (JSON)"),
     ("reset", "Reset Colors…"),
-    ("resetTitle", "Reset Colors?"),
-    ("resetBody", "Every color goes back to the theme it was made from."),
-    ("resetButton", "Reset"),
     ("delete", "Delete Theme…"),
-    ("deleteBody", "Charts using it go back to Paper."),
     ("editing", "Editing"),
     ("light", "Light"),
     ("dark", "Dark"),
@@ -664,7 +668,7 @@ const THEME_WORDS: &[(&str, &str)] = &[
 ];
 /// The ones that are the shared words (words.rs): this table's key, then theirs.
 const THEME_SHARED: &[(&str, &str)] = &[
-    ("theme", "theme"), ("done", "done"), ("cancel", "cancel"), ("deleteButton", "delete"), ("create", "create"), ("name", "name"), ("duplicate", "duplicate"), ("deleteTitle", "deleteNamed"),
+    ("theme", "theme"), ("done", "done"), ("cancel", "cancel"), ("create", "create"), ("name", "name"), ("duplicate", "duplicate"),
 ];
 
 /// The person's custom themes: themes.json's contents.
@@ -897,7 +901,7 @@ pub fn all_families_json() -> Vec<Value> {
     out
 }
 
-/// The theme picker: every family with whether it is the one in use ("picked": both variants; "lightPicked" and
+/// The theme picker: every family with its menu (and what to "ask" before one of yours is deleted), whether it is the one in use ("picked": both variants; "lightPicked" and
 /// "darkPicked" for one half), "current" (the chart shows one of its variants: what a new theme starts from) and its
 /// spoken name, and the line under the appearance choice.
 pub fn picker(light: &str, dark: &str, showing: &str, appearance: &str) -> Value {
@@ -911,10 +915,11 @@ pub fn picker(light: &str, dark: &str, showing: &str, appearance: &str) -> Value
             // Its menu: a custom theme's own, or a copy of a built-in one to change.
             let item = |id: &str, k: &str| serde_json::json!({"id": id, "label": word(k)});
             f["menu"] = if f["custom"] == true {
-                serde_json::json!([item("edit", "editItem"), item("duplicate", "duplicate"), item("export", "export"), {"id": "delete", "label": word("deleteButton"), "icon": "trash", "destructive": true}])
+                serde_json::json!([item("edit", "editItem"), item("duplicate", "duplicate"), item("export", "export"), {"id": "delete", "label": crate::words::w("delete"), "icon": "trash", "destructive": true}])
             } else {
                 serde_json::json!([item("duplicate", "customizeCopy")])
             };
+            f["ask"] = custom().themes.iter().find(|t| f["id"] == t.id.as_str()).map(|t| t.ask()).into();
             f["tile"] = word("tile").replace("{name}", f["name"].as_str().unwrap_or_default()).into();
             (f["lightPicked"], f["darkPicked"], f["picked"]) = (l.into(), d.into(), (l && d).into());
             f

@@ -258,25 +258,15 @@ private fun CacheEntry() {
  *  them. */
 @Composable
 private fun DamagedFilesEntry(model: ChartModel) {
-    fun ask(fn: String) = callJson(JSONObject().put("fn", fn).put("dir", model.filesDir.absolutePath))?.optString("text") ?: ""
-    var text by remember { mutableStateOf(ask("swift.userFilesAside")) }
+    fun ask(fn: String) = callJson(JSONObject().put("fn", fn).put("dir", model.filesDir.absolutePath)) ?: JSONObject()
+    var aside by remember { mutableStateOf(ask("swift.userFilesAside")) }
     var confirm by remember { mutableStateOf(false) }
-    if (text.isEmpty()) return
+    if (aside.optString("text").isEmpty()) return
     ListItem(
-        headlineContent = { Text(text) },
+        headlineContent = { Text(aside.optString("text")) },
         trailingContent = { TextButton(onClick = { confirm = true }) { Text(dataWord("asideRemove")) } },
     )
-    if (confirm) {
-        AlertDialog(
-            onDismissRequest = { confirm = false },
-            title = { Text(dataWord("asideAsk")) },
-            text = { Text(dataWord("asideDetail")) },
-            confirmButton = {
-                TextButton(onClick = { confirm = false; text = ask("swift.userFilesAsideRemove") }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text(dataWord("remove")) }
-            },
-            dismissButton = { TextButton(onClick = { confirm = false }) { Text(dataWord("cancel")) } },
-        )
-    }
+    if (confirm) ConfirmDialog(aside.optJSONObject("ask") ?: JSONObject(), { confirm = false }) { aside = ask("swift.userFilesAsideRemove") }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

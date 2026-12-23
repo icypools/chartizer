@@ -93,6 +93,14 @@ fn fill_studies_into(state: &Shared, ui: &Rc<Ui>, page: &adw::PreferencesPage, g
     let (page, groups) = (page.clone(), groups.clone());
     let only = only.map(str::to_string);
         clear(&page, &mut groups.borrow_mut());
+        // Fills the page again, once the click or edit that asked for it is over.
+        let refill: Rc<dyn Fn()> = {
+            let (state, ui, page, groups, only) = (state.clone(), ui.clone(), page.clone(), groups.clone(), only.clone());
+            Rc::new(move || {
+                let (state, ui, page, groups, only) = (state.clone(), ui.clone(), page.clone(), groups.clone(), only.clone());
+                glib::idle_add_local_once(move || fill_studies_into(&state, &ui, &page, &groups, only.as_deref()));
+            })
+        };
         let list = state.borrow_mut().s.command(&json!({"cmd":"studies"}));
         let items: Vec<Value> = list.as_array().into_iter().flatten().filter(|s| only.as_deref().is_none_or(|id| s["id"] == id)).cloned().collect();
         // The moving averages and the volume, while on the chart: shown or hidden, and removed, like any indicator.
@@ -111,15 +119,11 @@ fn fill_studies_into(state: &Shared, ui: &Rc<Ui>, page: &adw::PreferencesPage, g
                 shown.connect_active_notify(move |_| crate::series::run(&state, &ui, "toggleHidden", &key));
             }
             g.add(&shown);
-            {
-                let only = only.clone();
-                let (state, ui, key, page2, groups2) = (state.clone(), ui.clone(), key.clone(), page.clone(), groups.clone());
-                remove.connect_clicked(move |_| {
-                    crate::series::run(&state, &ui, &format!("remove:{key}"), "");
-                    let (state, ui, page, groups, only) = (state.clone(), ui.clone(), page2.clone(), groups2.clone(), only.clone());
-                    glib::idle_add_local_once(move || fill_studies_into(&state, &ui, &page, &groups, only.as_deref()));
-                });
-            }
+            let (state, ui, refill) = (state.clone(), ui.clone(), refill.clone());
+            remove.connect_clicked(move |_| {
+                crate::series::run(&state, &ui, &format!("remove:{key}"), "");
+                refill();
+            });
             page.add(&g);
             groups.borrow_mut().push(g);
         }
@@ -137,24 +141,24 @@ fn fill_studies_into(state: &Shared, ui: &Rc<Ui>, page: &adw::PreferencesPage, g
             // The core's page (study_ui.rs): sections and rows in the Mac's order and words.
             let pg = state.borrow_mut().s.command(&json!({"cmd": "studyPage", "id": id}));
             if pg["waits"] == true {
-                again_when_loaded(state, &page, &id, {
-                    let (state, ui, page, groups, only) = (state.clone(), ui.clone(), page.clone(), groups.clone(), only.clone());
-                    move || fill_studies_into(&state, &ui, &page, &groups, only.as_deref())
-                });
+                again_when_loaded(state, &page, &id, refill.clone());
             }
             let g = adw::PreferencesGroup::builder().title(crate::esc(pg["title"].as_str().unwrap_or_default()))
                 .description(pg["footer"].as_str().unwrap_or_default()).build();
             let actions = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-            // "Save as My Default", and Reset to my default / to the shipped default (DefaultButtons on the Mac).
-            let d = &pg["defaults"];
-            let save_default = gtk::Button::builder().label(d["save"].as_str().unwrap_or_default()).css_classes(["flat"]).tooltip_text(d["saveHelp"].as_str().unwrap_or_default()).build();
-            let to_mine = gtk::Button::builder().label(d["mineTitle"].as_str().unwrap_or_default()).css_classes(["flat"]).visible(d["mine"].is_string()).build();
-            let to_shipped = gtk::Button::builder().label(d["shipped"].as_str().unwrap_or_default()).css_classes(["flat"]).build();
-            let menu = gtk::Box::new(gtk::Orientation::Vertical, 2);
-            menu.append(&to_mine);
-            menu.append(&to_shipped);
-            let popover = gtk::Popover::builder().child(&menu).build();
-            let reset = gtk::MenuButton::builder().label(d["reset"].as_str().unwrap_or_default()).css_classes(["flat"]).tooltip_text(d["resetHelp"].as_str().unwrap_or_default()).popover(&popover).build();
+            let (save_default, reset) = {
+                let (st, u, i) = (state.clone(), ui.clone(), id.clone());
+                let (state, ui, id, refill) = (state.clone(), ui.clone(), id.clone(), refill.clone());
+                crate::widgets::default_buttons(&pg["defaults"], move || {
+                    let r = st.borrow_mut().s.command(&json!({"cmd":"saveStudyDefault","id":i}));
+                    crate::prefs::set_study_defaults(&st, &r["defaults"]);
+                    u.area.queue_draw();
+                }, move |to| {
+                    let r = cmd(&state, &ui, json!({"cmd":"resetStudy","id":id,"to":to}));
+                    crate::prefs::set_study_defaults(&state, &r["defaults"]);
+                    refill();
+                })
+            };
             let remove = gtk::Button::builder().icon_name("user-trash-symbolic").css_classes(["flat"]).tooltip_text(pg["remove"].as_str().unwrap_or_default()).build();
             actions.append(&save_default);
             actions.append(&reset);
@@ -171,51 +175,19 @@ fn fill_studies_into(state: &Shared, ui: &Rc<Ui>, page: &adw::PreferencesPage, g
                     sg
                 };
                 for r in sec["rows"].as_array().cloned().unwrap_or_default() {
-                    let (state2, ui2, page2, groups2, only2) = (state.clone(), ui.clone(), page.clone(), groups.clone(), only.clone());
-                    page_row(state, ui, &id, &r, &sg, Rc::new(move || {
-                        let (state, ui, page, groups, only) = (state2.clone(), ui2.clone(), page2.clone(), groups2.clone(), only2.clone());
-                        glib::idle_add_local_once(move || fill_studies_into(&state, &ui, &page, &groups, only.as_deref()));
-                    }));
+                    page_row(state, ui, &id, &r, &sg, refill.clone());
                 }
             }
-            {
-                let (state, ui, id) = (state.clone(), ui.clone(), id.clone());
-                let (to_mine2, saved) = (to_mine.clone(), d["saved"].as_str().unwrap_or_default().to_string());
-                save_default.connect_clicked(move |b| {
-                    let r = state.borrow_mut().s.command(&json!({"cmd":"saveStudyDefault","id":id}));
-                    crate::prefs::set_study_defaults(&state, &r["defaults"]);
-                    b.set_label(&saved);
-                    to_mine2.set_visible(true);
-                    ui.area.queue_draw();
-                });
-            }
-            for (button, to) in [(&to_mine, "mine"), (&to_shipped, "shipped")] {
-                let only = only.clone();
-                let (state, ui, id, page2, groups2, popover) = (state.clone(), ui.clone(), id.clone(), page.clone(), groups.clone(), popover.clone());
-                button.connect_clicked(move |_| {
-                    popover.popdown();
-                    let r = cmd(&state, &ui, json!({"cmd":"resetStudy","id":id,"to":to}));
-                    crate::prefs::set_study_defaults(&state, &r["defaults"]);
-                    let (state, ui, page, groups, only) = (state.clone(), ui.clone(), page2.clone(), groups2.clone(), only.clone());
-                    glib::idle_add_local_once(move || fill_studies_into(&state, &ui, &page, &groups, only.as_deref()));
-                });
-            }
-            {
-                let only = only.clone();
-                let (state, ui, id, page2, groups2) = (state.clone(), ui.clone(), id.clone(), page.clone(), groups.clone());
-                remove.connect_clicked(move |_| {
-                    crate::series::run(&state, &ui, &format!("remove:st:{id}"), "");
-                    {
-                        let (state, ui, page, groups, only) = (state.clone(), ui.clone(), page2.clone(), groups2.clone(), only.clone());
-                        glib::idle_add_local_once(move || fill_studies_into(&state, &ui, &page, &groups, only.as_deref()));
-                    }
-                });
-            }
+            let (state, ui, refill) = (state.clone(), ui.clone(), refill.clone());
+            remove.connect_clicked(move |_| {
+                crate::series::run(&state, &ui, &format!("remove:st:{id}"), "");
+                refill();
+            });
         }
 }
 
 /// Runs `refill` once the data the indicator's page waits for has come, while the page is open.
-fn again_when_loaded(state: &Shared, page: &adw::PreferencesPage, id: &str, refill: impl Fn() + 'static) {
+fn again_when_loaded(state: &Shared, page: &adw::PreferencesPage, id: &str, refill: Rc<dyn Fn()>) {
     let (state, page, id) = (state.clone(), page.downgrade(), id.to_string());
     glib::timeout_add_seconds_local(1, move || {
         if page.upgrade().is_none_or(|p| p.root().is_none()) {
@@ -409,35 +381,15 @@ fn fill_averages_into(state: &Shared, ui: &Rc<Ui>, page: &adw::PreferencesPage, 
     let word = |k: &str| pg["words"][k].as_str().unwrap_or_default().to_string();
     let g = adw::PreferencesGroup::builder().title(pg["title"].as_str().unwrap_or_default()).description(pg["empty"].as_str().or(pg["help"].as_str()).unwrap_or_default()).build();
     let actions = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-    let d = &pg["defaults"];
-    let save_default = gtk::Button::builder().label(d["save"].as_str().unwrap_or_default()).css_classes(["flat"]).tooltip_text(d["saveHelp"].as_str().unwrap_or_default()).build();
-    let to_mine = gtk::Button::builder().label(d["mineTitle"].as_str().unwrap_or_default()).css_classes(["flat"]).visible(d["mine"].is_string()).build();
-    let to_shipped = gtk::Button::builder().label(d["shipped"].as_str().unwrap_or_default()).css_classes(["flat"]).build();
-    let menu = gtk::Box::new(gtk::Orientation::Vertical, 2);
-    menu.append(&to_mine);
-    menu.append(&to_shipped);
-    let popover = gtk::Popover::builder().child(&menu).build();
-    let reset = gtk::MenuButton::builder().label(d["reset"].as_str().unwrap_or_default()).css_classes(["flat"]).tooltip_text(d["resetHelp"].as_str().unwrap_or_default()).popover(&popover).build();
+    let (save_default, reset) = {
+        let (save, reset) = (run.clone(), run.clone());
+        crate::widgets::default_buttons(&pg["defaults"], move || save(json!({"cmd": "saveAveragesDefault"}), false), move |to| reset(json!({"cmd": "resetAverages", "to": to}), true))
+    };
     let add = gtk::Button::builder().icon_name("list-add-symbolic").css_classes(["flat"]).tooltip_text(pg["add"].as_str().unwrap_or_default()).build();
     actions.append(&save_default);
     actions.append(&reset);
     actions.append(&add);
     g.set_header_suffix(Some(&actions));
-    {
-        let (run, saved, to_mine) = (run.clone(), d["saved"].as_str().unwrap_or_default().to_string(), to_mine.clone());
-        save_default.connect_clicked(move |b| {
-            run(json!({"cmd": "saveAveragesDefault"}), false);
-            b.set_label(&saved);
-            to_mine.set_visible(true);
-        });
-    }
-    for (button, to) in [(&to_mine, "mine"), (&to_shipped, "shipped")] {
-        let (run, popover) = (run.clone(), popover.clone());
-        button.connect_clicked(move |_| {
-            popover.popdown();
-            run(json!({"cmd": "resetAverages", "to": to}), true);
-        });
-    }
     {
         let run = run.clone();
         add.connect_clicked(move |_| run(json!({"cmd": "averageAdd"}), true));

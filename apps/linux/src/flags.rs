@@ -62,9 +62,7 @@ pub fn colors_dialog(ui: &Rc<Ui>) {
     {
         let (body, run) = (body.clone(), run.clone());
         *fill.borrow_mut() = Some(Box::new(move || {
-            while let Some(c) = body.first_child() {
-                body.remove(&c);
-            }
+            crate::widgets::clear(&body);
             let v = view();
             let list = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::None).css_classes(["boxed-list"]).build();
             for c in v["colors"].as_array().into_iter().flatten() {

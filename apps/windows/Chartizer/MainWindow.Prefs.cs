@@ -193,7 +193,7 @@ public sealed partial class MainWindow
             foreach (var part in Cmd(new { cmd = "choices", query = q })!["timeZones"]!.AsArray())
             {
                 if ((string?)part!["title"] is { } title)
-                    rows.Add(new TextBlock { Text = title, Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"], Foreground = Secondary });
+                    rows.Add(Caption(title));
                 foreach (var z in part["rows"]!.AsArray())
                     rows.Add(new TextBlock { Text = ((string?)z!["id"] == current ? "\u2713  " : "     ") + (string?)z["title"], Tag = (string?)z["id"] });
             }
@@ -233,7 +233,11 @@ public sealed partial class MainWindow
             var sp = new StackPanel();
             sp.Children.Add(new TextBlock { Text = (string?)r["label"] });
             if ((string?)r["help"] is { } h)
-                sp.Children.Add(new TextBlock { Text = h, Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"], Opacity = 0.7, TextWrapping = TextWrapping.Wrap, MaxWidth = 480 });
+            {
+                var help = Caption(h);
+                help.MaxWidth = 480;
+                sp.Children.Add(help);
+            }
             return sp;
         }
         ComboBox Combo(JsonNode r, List<(string id, string name)> items, string current, Action<string> set)
@@ -281,9 +285,9 @@ public sealed partial class MainWindow
                     case "stepper":
                         // "Right Margin: 6 bars", the core's text, as on the Mac.
                         object StepperText(double v) => (string?)Call(new JsonObject { ["fn"] = "stepperText", ["row"] = r!.DeepClone(), ["value"] = (int)v })?["text"] ?? Label(r);
-                        var margin = new NumberBox { Header = StepperText((double?)prefs[key] ?? 0), Minimum = (double?)r["min"] ?? 0, Maximum = (double?)r["max"] ?? 0, Value = (double?)prefs[key] ?? 0, SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Inline };
-                        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(margin, (string?)r["label"]);
-                        margin.ValueChanged += (_, a) => { if (double.IsNaN(a.NewValue)) return; margin.Header = StepperText(a.NewValue); SetPref(new JsonObject { [key] = a.NewValue }); };
+                        NumberBox margin = null!;
+                        margin = Number(Text(r, "label"), (double?)prefs[key] ?? 0, (double?)r["min"] ?? 0, (double?)r["max"] ?? 0, 1, v => { margin.Header = StepperText(v); SetPref(new JsonObject { [key] = v }); });
+                        margin.Header = StepperText(margin.Value);
                         panel.Children.Add(margin);
                         break;
                     case "timeZone":
@@ -292,7 +296,7 @@ public sealed partial class MainWindow
                 }
             }
             if ((string?)page["footer"] is { } f)
-                panel.Children.Add(new TextBlock { Text = f, Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"], Opacity = 0.7, TextWrapping = TextWrapping.Wrap });
+                panel.Children.Add(Caption(f));
             if (id == "appearance") AddThemesSection(panel, Cmd(new { cmd = "choices" })!.AsObject());
         }
 

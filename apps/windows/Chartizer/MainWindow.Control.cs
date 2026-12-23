@@ -54,12 +54,7 @@ public sealed partial class MainWindow
         var t = new ToggleSwitch { Header = SettingsWord("ai", "on"), IsOn = controlCts != null };
         t.Toggled += (_, _) => SetAIControl(t.IsOn);
         panel.Children.Add(t);
-        panel.Children.Add(new TextBlock
-        {
-            Text = SettingsWord("ai", "footer"),
-            TextWrapping = TextWrapping.Wrap, Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
-            Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
-        });
+        panel.Children.Add(Caption(SettingsWord("ai", "footer")));
     }
 
     private static void StartControl()
@@ -236,15 +231,17 @@ public sealed partial class MainWindow
     private JsonNode RunSession(string name, JsonObject args, bool toast)
     {
         // An undo or redo of another chart of the grid: that one is shown, and puts it back.
-        if (name is "undo_edit" or "redo_edit")
+        var info = Call(new { fn = "controlInfo", command = name });
+        bool Wants(string part) => Arr(info?["wants"]).Any(w => (string?)w == part);
+        if ((bool?)info?["peek"] is { } redo)
         {
-            var peek = EditCall("edit_peek", new JsonObject { ["redo"] = name == "redo_edit" });
+            var peek = EditCall("edit_peek", new JsonObject { ["redo"] = redo });
             if ((string?)peek?["desk"] == windowId && (int?)peek?["cell"] is { } of && of < cells.Count) Activate(of);
         }
         var q = new JsonObject { ["command"] = name, ["args"] = args.DeepClone(), ["state"] = ControlState() };
-        if (name == "get_state") q["state"]!["shell"] = new JsonObject { ["grid"] = WindowInfo(), ["event_card"] = eventShown, ["windows"] = OpenWindows.Count };
-        if (name is "undo_edit" or "redo_edit") q["state"]!["window"] = WindowCall(new JsonObject { ["op"] = "snapshot" })["result"]?.DeepClone();
-        if ((bool?)Call(new { fn = "controlInfo", command = name })?["capture"] == true) q["state"]!["layoutCapture"] = WindowCall(new JsonObject { ["op"] = "capture", ["includeSymbol"] = true })["result"]?.DeepClone();
+        if (Wants("shell")) q["state"]!["shell"] = new JsonObject { ["grid"] = WindowInfo(), ["event_card"] = eventShown, ["windows"] = OpenWindows.Count };
+        if (Wants("window")) q["state"]!["window"] = WindowCall(new JsonObject { ["op"] = "snapshot" })["result"]?.DeepClone();
+        if (Wants("layoutCapture")) q["state"]!["layoutCapture"] = WindowCall(new JsonObject { ["op"] = "capture", ["includeSymbol"] = true })["result"]?.DeepClone();
         string raw;
         lock (chartLock) raw = Native.Control(chart, q.ToJsonString());
         var r = JsonNode.Parse(raw) as JsonObject ?? new JsonObject { ["ok"] = false, ["error"] = W("noAnswer") };

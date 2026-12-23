@@ -17,11 +17,8 @@ public sealed partial class MainWindow
     private void BuildCompare()
     {
         var box = new AutoSuggestBox { PlaceholderText = W("comparePrompt"), QueryIcon = new SymbolIcon(Symbol.Add) };
-        var hint = new TextBlock
-        {
-            Text = W("compareAbout"), TextWrapping = TextWrapping.Wrap, MaxWidth = 360,
-            Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"], Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
-        };
+        var hint = Caption(W("compareAbout"));
+        hint.MaxWidth = 360;
         Suggest(box, SymbolRow, 380, s =>
         {
             var why = AddCompare(s);
@@ -74,7 +71,7 @@ public sealed partial class MainWindow
             var name = (string?)c["display"] ?? sym;
             // The core's text: the change over the bars in view (the axis tag's number), "loading…" or "unavailable".
             var change = (string?)c["changeText"] ?? "";
-            var brush = new SolidColorBrush(ParseColor((string?)c["color"] ?? "#888888"));
+            var brush = HexBrush((string?)c["color"] ?? "#888888");
             var remove = new Button
             {
                 Content = new FontIcon { Glyph = "\uE711", FontSize = 10 }, Padding = new Thickness(4), MinWidth = 0, MinHeight = 0,

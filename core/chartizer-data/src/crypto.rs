@@ -12,7 +12,7 @@ use chartizer_core::bars::{clean, resample};
 use chartizer_core::crypto::{feed_for, Directory, Pair, Venue};
 use chartizer_core::{Bar, Interval};
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
@@ -31,6 +31,30 @@ fn get(url: &str) -> Result<Value, DataError> {
         }
     }
     unreachable!()
+}
+
+/// How long a chart's newest page of candles stands for (the pages behind it load right after it), and an older page,
+/// which its address pins to a time.
+pub(crate) const NEW_PAGE: f64 = 5.0;
+pub(crate) const OLD_PAGE: f64 = 12.0 * 3600.0;
+
+/// One page of an exchange's candles by its address: the one kept when younger than `secs`, else fetched, so a chart
+/// drawn again asks for its newest page only. In memory, the last 120.
+pub(crate) fn page(url: &str, secs: f64, fetch: impl FnOnce() -> Result<Vec<Bar>, DataError>) -> Result<Vec<Bar>, DataError> {
+    static PAGES: Mutex<BTreeMap<String, (f64, Vec<Bar>)>> = Mutex::new(BTreeMap::new());
+    let now = crate::net::now();
+    if let Some((_, b)) = PAGES.lock().ok().and_then(|m| m.get(url).filter(|(t, _)| now - t < secs).cloned()) {
+        return Ok(b);
+    }
+    let b = fetch()?;
+    if let Ok(mut m) = PAGES.lock() {
+        m.insert(url.to_string(), (now, b.clone()));
+        while m.len() > 120 {
+            let Some(old) = m.iter().min_by(|a, b| a.1 .0.total_cmp(&b.1 .0)).map(|e| e.0.clone()) else { break };
+            m.remove(&old);
+        }
+    }
+    Ok(b)
 }
 
 /// The largest of `bases` (minutes) that divides the timeframe; 1440 (daily candles) for daily and longer.
@@ -213,9 +237,7 @@ pub fn feed(symbol: &str) -> Option<String> {
 
 /// Where a symbol's prices come from: its picked feed, else its own exchange (or the first that lists it).
 pub fn pair(symbol: &str) -> Option<Pair> {
-    let d = directory();
-    let raw = feed(symbol).unwrap_or_else(|| symbol.to_string());
-    d.resolve(&raw)
+    pair_now(&feed(symbol).unwrap_or_else(|| symbol.to_string()))
 }
 
 /// The Feed menu for a crypto symbol: the default market, the picked one and every market on each exchange.
@@ -277,11 +299,11 @@ fn kraken_error(v: &Value) -> Option<String> {
 /// Kraken keeps the latest 720 candles per interval.
 fn kraken_bars(p: &Pair, interval: Interval) -> Result<Vec<Bar>, DataError> {
     let m = base_minutes(interval, &[1, 5, 15, 30, 60, 240]);
-    let v = get(&format!("{KRAKEN}/OHLC?pair={}&interval={m}", p.rest))?;
-    if let Some(e) = kraken_error(&v) {
-        return Err(DataError::BadResponse(e));
-    }
-    Ok(parse_kraken_ohlc(&v))
+    let url = format!("{KRAKEN}/OHLC?pair={}&interval={m}", p.rest);
+    page(&url, NEW_PAGE, || {
+        let v = get(&url)?;
+        kraken_error(&v).map_or(Ok(parse_kraken_ohlc(&v)), |e| Err(DataError::BadResponse(e)))
+    })
 }
 
 /// Binance's candle name for a base timeframe in minutes.
@@ -296,10 +318,10 @@ pub fn binance_interval(m: i64) -> &'static str {
     }
 }
 
-/// Up to 1000 candles a page, newest page first (4 pages of daily, 2 of intraday).
-fn binance_bars(p: &Pair, interval: Interval) -> Result<Vec<Bar>, DataError> {
+/// Up to 1000 candles a page, newest page first (4 pages of daily, 2 of intraday; `first`: the newest only).
+fn binance_bars(p: &Pair, interval: Interval, first: bool) -> Result<Vec<Bar>, DataError> {
     let m = base_minutes(interval, &[1, 5, 15, 60, 240]);
-    let pages = if m == 1440 { 4 } else { 2 };
+    let pages = if first { 1 } else if m == 1440 { 4 } else { 2 };
     let mut end: Option<i64> = None;
     let mut out: Vec<Bar> = vec![];
     for k in 0..pages {
@@ -307,13 +329,12 @@ fn binance_bars(p: &Pair, interval: Interval) -> Result<Vec<Bar>, DataError> {
         if let Some(e) = end {
             url.push_str(&format!("&endTime={e}"));
         }
-        let v = match get(&url) {
-            Ok(v) => v,
+        let page = match page(&url, if k == 0 { NEW_PAGE } else { OLD_PAGE }, || Ok(parse_binance_klines(&get(&url)?))) {
+            Ok(b) => b,
             Err(e) if k == 0 => return Err(e),
             Err(_) => break,
         };
-        let n = v.as_array().map(|a| a.len()).unwrap_or(0);
-        let page = parse_binance_klines(&v);
+        let n = page.len();
         let Some(first) = page.first().copied() else { break };
         out.splice(0..0, page);
         if n < 1000 {
@@ -336,46 +357,51 @@ pub fn okx_interval(m: i64) -> &'static str {
     }
 }
 
-/// 100 candles a page, newest first, paged back with `after` (12 pages of daily, 10 of intraday).
-fn okx_bars(p: &Pair, interval: Interval) -> Result<Vec<Bar>, DataError> {
+/// 100 candles a page, newest first, paged back with `after` (12 pages of daily, 10 of intraday; `first`: the newest only).
+fn okx_bars(p: &Pair, interval: Interval, first: bool) -> Result<Vec<Bar>, DataError> {
     let m = base_minutes(interval, &[1, 5, 15, 60, 240]);
-    let mut after: Option<String> = None;
+    let mut after: Option<i64> = None;
     let mut out: Vec<Bar> = vec![];
-    for k in 0..(if m == 1440 { 12 } else { 10 }) {
+    for k in 0..(if first { 1 } else if m == 1440 { 12 } else { 10 }) {
         let mut url = format!("{OKX}/market/history-candles?instId={}&bar={}&limit=100", p.rest, okx_interval(m));
-        if let Some(a) = &after {
+        if let Some(a) = after {
             url.push_str(&format!("&after={a}"));
         }
-        let v = match get(&url) {
-            Ok(v) => v,
+        let fetch = || {
+            let v = get(&url)?;
+            if v["code"].as_str().is_some_and(|c| c != "0") {
+                return Err(DataError::BadResponse(format!("OKX: {}", v["msg"].as_str().unwrap_or("error"))));
+            }
+            Ok(parse_okx_candles(&v))
+        };
+        let page = match page(&url, if k == 0 { NEW_PAGE } else { OLD_PAGE }, fetch) {
+            Ok(b) => b,
             Err(e) if k == 0 => return Err(e),
             Err(_) => break,
         };
-        if k == 0 && v["code"].as_str().map(|c| c != "0").unwrap_or(false) {
-            return Err(DataError::BadResponse(format!("OKX: {}", v["msg"].as_str().unwrap_or("error"))));
-        }
-        let rows = v["data"].as_array().cloned().unwrap_or_default();
-        if rows.is_empty() {
+        let (n, oldest) = (page.len(), page.first().map(|b| (b.time * 1000.0) as i64));
+        out.splice(0..0, page);
+        if n < 100 {
             break;
         }
-        out.splice(0..0, parse_okx_candles(&v));
-        let last = rows.last().and_then(|r| r.get(0)).and_then(Value::as_str).map(str::to_string);
-        match last {
-            Some(l) if rows.len() == 100 => after = Some(l),
-            _ => break,
-        }
+        after = oldest;
     }
     Ok(out)
 }
 
 /// One market's bars at any timeframe, resampled (UTC days) and cleaned.
 pub fn market_bars(p: &Pair, interval: Interval) -> Result<Vec<Bar>, DataError> {
+    pages(p, interval, false)
+}
+
+/// `first`: the newest page alone, the one request a chart can be drawn from.
+fn pages(p: &Pair, interval: Interval, first: bool) -> Result<Vec<Bar>, DataError> {
     let raw = match p.venue {
-        Venue::Coinbase => return coinbase::bars(&p.rest, interval),
+        Venue::Coinbase => return coinbase::bars(&p.rest, interval, first),
         Venue::Kraken => kraken_bars(p, interval)?,
-        Venue::Binance => binance_bars(p, interval)?,
-        Venue::Okx => okx_bars(p, interval)?,
-        Venue::Hyperliquid => crate::hyperliquid::bars(p, interval)?,
+        Venue::Binance => binance_bars(p, interval, first)?,
+        Venue::Okx => okx_bars(p, interval, first)?,
+        Venue::Hyperliquid => page(&format!("{} {}", p.symbol(), interval.name()), NEW_PAGE, || crate::hyperliquid::bars(p, interval))?,
     };
     if raw.is_empty() {
         return Err(DataError::BadResponse(format!("No bars from {} for {}", p.venue.title(), p.label())));
@@ -401,15 +427,58 @@ pub fn seam(main: &[Bar], older: &[Bar], interval: Interval) -> Option<(Vec<Bar>
     Some((prefix, day, (twin.close / first.close - 1.0) * 100.0))
 }
 
-/// The lists in memory (else the cache file, else a download): what a symbol resolves to right away. A symbol the
-/// cached lists don't know waits for a fresh download (it may be new).
+/// The market a symbol is, by the lists there are (`DayList::soon`: a day-old one is good while today's downloads).
+/// Before the first ones are in, Coinbase's; a symbol the lists don't know waits for a fresh download (it may be new).
 pub fn pair_now(raw: &str) -> Option<Pair> {
-    if let Some(d) = directory_cached().filter(|d| d.is_loaded()) {
-        if let Some(p) = d.resolve(raw) {
-            return Some(p);
+    directory_soon().resolve(raw).or_else(|| directory().resolve(raw))
+}
+
+/// A coin chart's newest bars, from one request to its own exchange, to draw while the pages behind them and the older
+/// history from the other exchanges load. None: `bars` has them as soon.
+pub fn newest_bars(symbol: &str, interval: Interval) -> Option<Vec<Bar>> {
+    let p = pair(symbol)?;
+    let paged = matches!(p.venue, Venue::Coinbase | Venue::Binance | Venue::Okx);
+    if !paged && !joins(&p, interval, feed(symbol).is_some()) {
+        return None;
+    }
+    pages(&p, interval, true).ok().filter(|b| !b.is_empty())
+}
+
+/// Whether a coin's chart has older history from another exchange in front of its own: daily and longer, not a
+/// perpetual's or a market picked by hand.
+fn joins(p: &Pair, interval: Interval, picked: bool) -> bool {
+    !(interval.is_intraday() || p.perp || picked)
+}
+
+/// The exchange with the oldest daily history of `raw`, other than `p`'s own, and that history: asked once in 12 hours.
+/// Only dollar markets join (a EUR or BTC price isn't the same series).
+fn older_history(raw: &str, p: &Pair) -> Option<(Pair, Vec<Bar>)> {
+    type Kept = BTreeMap<String, (f64, Option<(Pair, Vec<Bar>)>)>;
+    static KEPT: Mutex<Kept> = Mutex::new(BTreeMap::new());
+    let now = crate::net::now();
+    if let Some((_, h)) = KEPT.lock().ok().and_then(|m| m.get(raw).filter(|(t, _)| now - t < OLD_PAGE).cloned()) {
+        return h;
+    }
+    let jobs: Vec<_> = directory_soon()
+        .feeds(raw)
+        .into_iter()
+        .filter(|o| !o.perp && o != p && o.venue != p.venue && chartizer_core::symbols::USD_LIKE.contains(&o.quote.as_str()))
+        .map(|o| std::thread::spawn(move || (market_bars(&o, Interval::D1), o)))
+        .collect();
+    let got: Vec<_> = jobs.into_iter().filter_map(|h| h.join().ok()).collect();
+    let all_answered = got.iter().all(|(b, _)| b.is_ok());
+    let start = |b: &[Bar]| b.first().map_or(f64::INFINITY, |f| f.time);
+    let oldest = got.into_iter().filter_map(|(b, o)| Some((o, b.ok()?))).filter(|(_, b)| !b.is_empty()).min_by(|a, b| start(&a.1).total_cmp(&start(&b.1)));
+    if all_answered {
+        if let Ok(mut m) = KEPT.lock() {
+            m.insert(raw.to_string(), (now, oldest.clone()));
+            while m.len() > 24 {
+                let Some(old) = m.iter().min_by(|a, b| a.1 .0.total_cmp(&b.1 .0)).map(|e| e.0.clone()) else { break };
+                m.remove(&old);
+            }
         }
     }
-    directory().resolve(raw)
+    oldest
 }
 
 /// A crypto symbol's bars and where they came from (`{"sources": [labels], "seams": [{at, from, to, gap_pct}],
@@ -419,7 +488,11 @@ pub fn bars_with_sources(raw: &str, interval: Interval, picked: bool) -> Result<
     let Some(p) = pair_now(raw) else {
         return Err(DataError::BadResponse(format!("{} isn't listed on Coinbase, Kraken, Binance, OKX or Hyperliquid", chartizer_core::symbols::display(raw))));
     };
-    let main = market_bars(&p, interval)?;
+    let (main, older) = std::thread::scope(|s| {
+        let older = joins(&p, interval, picked).then(|| s.spawn(|| older_history(raw, &p)));
+        (market_bars(&p, interval), older.and_then(|h| h.join().ok()).flatten())
+    });
+    let main = main?;
     let alone = |main: Vec<Bar>, note: Option<String>| {
         let mut info = json!({"sources": [p.label()], "seams": []});
         if let Some(n) = note {
@@ -428,25 +501,7 @@ pub fn bars_with_sources(raw: &str, interval: Interval, picked: bool) -> Result<
         Ok((main, info))
     };
     let Some(first) = main.first().copied() else { return alone(main, None) };
-    if interval.is_intraday() || p.perp || picked {
-        return alone(main, None);
-    }
-    // Only dollar markets join (a EUR or BTC price isn't the same series).
-    let dir = directory_cached().unwrap_or_default();
-    let others: Vec<Pair> = dir
-        .feeds(raw)
-        .into_iter()
-        .filter(|o| !o.perp && *o != p && o.venue != p.venue && chartizer_core::symbols::USD_LIKE.contains(&o.quote.as_str()))
-        .collect();
-    let got: Vec<(Pair, Vec<Bar>)> = others
-        .into_iter()
-        .map(|o| std::thread::spawn(move || { let b = market_bars(&o, Interval::D1).unwrap_or_default(); (o, b) }))
-        .collect::<Vec<_>>()
-        .into_iter()
-        .filter_map(|h| h.join().ok())
-        .collect();
-    let best = got.into_iter().filter(|(_, b)| b.first().map(|f| f.time < first.time - 86_400.0 * 7.0).unwrap_or(false)).min_by(|a, b| a.1[0].time.total_cmp(&b.1[0].time));
-    let Some((o, older)) = best else { return alone(main, None) };
+    let Some((o, older)) = older.filter(|(_, b)| b[0].time < first.time - 86_400.0 * 7.0) else { return alone(main, None) };
     let Some((mut prefix, day, gap)) = seam(&main, &older, interval) else {
         return alone(main, Some(format!("{} has older bars but differs by more than 1% where they meet", o.label())));
     };

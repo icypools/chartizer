@@ -65,6 +65,7 @@ struct ChartView: View {
     var symbol: String = ""
     let bars: [Bar]
     /// Why the bars didn't load.
+    var loading = false
     var loadError: String? = nil
     let interval: Interval
     let averages: [CoreRecord]
@@ -533,7 +534,7 @@ struct ChartView: View {
         CoreChart.Input(symbol: symbol, interval: interval, bars: bars, compares: compares, averages: averages, studies: studies,
                         drawings: drawings, options: options, style: style, layers: layers, hidden: hidden, volume: volume,
                         events: events, nextEarnings: nextEarnings, activeTool: activeTool,
-                        magnetActive: MagnetState.shared.active, quote: liveQuote, loadError: loadError)
+                        magnetActive: MagnetState.shared.active, quote: liveQuote, loading: loading, loadError: loadError)
     }
 
     /// The quote handed to the core. Debug hook: CHARTIZER_FAKE_EXT=<percent> stands in an after-hours quote that

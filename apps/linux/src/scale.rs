@@ -30,11 +30,7 @@ const CSS: &str = "
 ";
 
 pub fn capsule() -> Capsule {
-    let provider = gtk::CssProvider::new();
-    provider.load_from_string(CSS);
-    if let Some(d) = gtk::gdk::Display::default() {
-        gtk::style_context_add_provider_for_display(&d, &provider, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
-    }
+    crate::widgets::css(CSS);
     let widget = gtk::Box::builder()
         .orientation(gtk::Orientation::Horizontal)
         .spacing(1)
@@ -155,9 +151,7 @@ pub fn refresh(state: &Shared, ui: &Rc<Ui>) {
     let was = ui.syncing.replace(true);
     let chips: Vec<&Value> = r["chips"].as_array().into_iter().flatten().collect();
     if !c.chips.borrow().iter().map(|(k, _)| k.as_str()).eq(chips.iter().filter_map(|x| x["key"].as_str())) {
-        while let Some(old) = c.widget.first_child() {
-            c.widget.remove(&old);
-        }
+        crate::widgets::clear(&c.widget);
         *c.chips.borrow_mut() = chips.iter().map(|x| (x["key"].as_str().unwrap_or("").to_string(), chip(state, ui, x))).collect();
     }
     for ((_, b), x) in c.chips.borrow().iter().zip(&chips) {

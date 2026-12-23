@@ -295,21 +295,23 @@ fn handle_one(state: &Shared, ui: &Rc<Ui>, req: &Value, name: &str, info: &Value
 /// Runs a chart command on the main thread and applies what it changed.
 pub(crate) fn run_session(state: &Shared, ui: &Rc<Ui>, mut q: Value, toast: bool) -> Value {
     // An undo or redo of another chart of the grid: that one is shown, and puts it back.
-    if let Some(redo) = match q["command"].as_str() { Some("undo_edit") => Some(false), Some("redo_edit") => Some(true), _ => None } {
+    let info = control::info(q["command"].as_str().unwrap_or(""));
+    if let Some(redo) = info["peek"].as_bool() {
         let of = crate::undo::call(state, "edit_peek", json!({"redo": redo}));
         if let Some(i) = of["cell"].as_u64().filter(|_| of["desk"] == crate::windows::key(state).to_string().as_str()) {
             crate::grid::activate(state, ui, i as usize);
         }
     }
     q["state"] = state_json(state);
-    if q["command"] == "get_state" {
+    let wants = |part: &str| crate::widgets::list(&info, "wants").any(|w| w == part);
+    if wants("shell") {
         let card = EVENT_CARD.with(|c| c.borrow().as_ref().filter(|(w, _)| w.upgrade().is_some_and(|p| p.is_visible())).map(|(_, shown)| shown.clone()));
         q["state"]["shell"] = json!({"grid": window_info(state), "event_card": card, "windows": crate::windows::all().len()});
     }
-    if matches!(q["command"].as_str(), Some("undo_edit" | "redo_edit")) {
+    if wants("window") {
         q["state"]["window"] = crate::grid::snapshot(state);
     }
-    if control::info(q["command"].as_str().unwrap_or(""))["capture"] == true {
+    if wants("layoutCapture") {
         q["state"]["layoutCapture"] = crate::grid::with_window(&mut state.borrow_mut(), |w, cells| w.capture(cells, "", true));
     }
     let r = {

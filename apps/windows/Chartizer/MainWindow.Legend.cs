@@ -56,7 +56,7 @@ public sealed partial class MainWindow
         foreach (var r in v?["head"]?["runs"] as JsonArray ?? new JsonArray())
         {
             var run = new Run { Text = (Legend.Inlines.Count > 0 ? "  " : "") + ((string?)r?[0] ?? "") };
-            if ((string?)r?[1] is { } c) run.Foreground = new SolidColorBrush(ParseColor(c));
+            if ((string?)r?[1] is { } c) run.Foreground = HexBrush(c);
             else if ((bool?)r?[2] == true) run.Foreground = Secondary;
             Legend.Inlines.Add(run);
         }
@@ -196,7 +196,7 @@ public sealed partial class MainWindow
             if ((string?)r?["dot"] is { Length: > 0 } dot)
             {
                 // A compared symbol's line starts with its color.
-                text.Inlines.Add(new Run { Text = "● ", Foreground = new SolidColorBrush(ParseColor(dot)) });
+                text.Inlines.Add(new Run { Text = "● ", Foreground = HexBrush(dot) });
                 text.Inlines.Add(new Run { Text = title, FontWeight = FontWeights.SemiBold });
             }
             else if (title != "") text.Inlines.Add(new Run { Text = title, Foreground = window.Secondary });

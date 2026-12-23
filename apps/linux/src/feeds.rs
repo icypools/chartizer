@@ -333,9 +333,7 @@ pub fn button(state: &Shared, ui: &Rc<Ui>) -> gtk::MenuButton {
     let b = gtk::MenuButton::builder().child(&text).always_show_arrow(true).has_frame(false).css_classes(["scale-capsule", "source-label", "caption"]).valign(gtk::Align::End).tooltip_text(crate::w("feedAbout")).popover(&pop).visible(false).build();
     let (state2, ui2) = (state.clone(), ui.clone());
     pop.connect_show(move |pop| {
-        while let Some(c) = body.first_child() {
-            body.remove(&c);
-        }
+        crate::widgets::clear(&body);
         body.append(&gtk::Label::builder().label(crate::w("feedLoading")).css_classes(["dim-label"]).build());
         let sym = state2.borrow().s.symbol.clone();
         let (body, pop, state, ui) = (body.clone(), pop.clone(), state2.clone(), ui2.clone());
@@ -344,9 +342,7 @@ pub fn button(state: &Shared, ui: &Rc<Ui>) -> gtk::MenuButton {
             // The core's source menu: an index name's sources, else a crypto symbol's markets (network on the first).
             let req = json!({"fn": "feedMenu", "symbol": sym, "file": file});
             let m: Value = crate::ci::blocking(move || chartizer_ffi::call(&req)).await.unwrap_or(Value::Null);
-            while let Some(c) = body.first_child() {
-                body.remove(&c);
-            }
+            crate::widgets::clear(&body);
             let run: Rc<dyn Fn(&str)> = Rc::new(move |id: &str| run_source(&state, &ui, &sym, id));
             render(&body, &pop, &m["items"], run, &mut None);
         });

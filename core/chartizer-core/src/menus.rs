@@ -234,11 +234,6 @@ pub fn window_title(symbol: &str, interval: &str) -> String {
     format!("{} · {interval}", crate::symbols::display(symbol))
 }
 
-/// The chart's first line while its bars load.
-pub fn loading_title(symbol: &str, interval: &str) -> String {
-    format!("{}   {}", window_title(symbol, interval), crate::words::w("loading"))
-}
-
 /// The panels a chart opens, in the toolbars' order: `applies` (panelsFor's answers for its symbol) greys out Financials
 /// and Options and hides the futures curve ("shown") where they don't apply. "label" is short, for a button; "title" is
 /// the window's name, for a menu. "onChart": it is about the chart's symbol itself (the phone's buttons over the chart).

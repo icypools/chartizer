@@ -52,16 +52,7 @@ pub fn legend_menu(state: &Shared, ui: &Rc<Ui>, key: &str, x: f64, y: f64) {
     let items = state.borrow_mut().s.command(&json!({"cmd":"legendMenu","key":key}))["items"].clone();
     let k = key.to_string();
     let menu = crate::lists::core_menu(&items, &|it| Some(("win.legend-menu".into(), format!("{k}|{}", it["id"].as_str()?))));
-    let pop = gtk::PopoverMenu::from_model(Some(&menu));
-    pop.set_parent(&ui.area);
-    pop.set_has_arrow(false);
-    pop.set_halign(gtk::Align::Start);
-    pop.set_pointing_to(Some(&gtk::gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
-    pop.connect_closed(|p| {
-        let p = p.clone();
-        glib::idle_add_local_once(move || p.unparent());
-    });
-    pop.popup();
+    crate::lists::popup_menu(&ui.area, &menu, x, y);
 }
 
 /// The chart's menu at (x, y) (the drawing area's coordinates; `lx`, `ly` the active chart's own).
@@ -71,19 +62,9 @@ pub fn menu(state: &Shared, ui: &Rc<Ui>, x: f64, y: f64, lx: f64, ly: f64) {
     };
     ui.area.queue_draw();
     let menu = crate::lists::core_menu(&items, &|it| Some(("win.chart-menu".into(), it["id"].as_str()?.to_string())));
-    let pop = gtk::PopoverMenu::from_model(Some(&menu));
-    pop.set_parent(&ui.area);
-    pop.set_has_arrow(false);
-    pop.set_halign(gtk::Align::Start);
-    pop.set_pointing_to(Some(&gtk::gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
-    pop.connect_closed(|p| {
-        let p = p.clone();
-        glib::idle_add_local_once(move || p.unparent());
-    });
-    pop.popup();
+    let pop = crate::lists::popup_menu(&ui.area, &menu, x, y);
     if crate::env("CHARTIZER_CHART_MENU").is_some() {
-        let p2 = pop.clone();
-        crate::ci::after(std::time::Duration::from_millis(500), move || eprintln!("chart menu shown: {}", p2.is_visible()));
+        crate::ci::after(std::time::Duration::from_millis(500), move || eprintln!("chart menu shown: {}", pop.is_visible()));
     }
 }
 
@@ -101,20 +82,15 @@ pub fn debug_hook(state: &Shared, ui: &Rc<Ui>) {
     let (state, ui) = (state.clone(), ui.clone());
     crate::ci::after(std::time::Duration::from_millis(2500), move || {
         let p = {
-            let st = state.borrow_mut();
-            let plot = st.s.chart.plot_rect(st.s.size.0, st.s.size.1);
-            // "pane": in the bottom indicator pane, just above the time axis.
-            let y = if which == "pane" { st.s.size.1 - st.s.chart.time_axis_height() - 25.0 } else { plot.max_y() - 2.0 };
-            let at = st.s.chart.frame(plot).map(|f| (f.x((f.end.max(40) - 40) as f64), y));
-            match at {
-                // "line": the first point down that bar where a line (not the volume) is hit.
-                Some((x, _)) if which == "line" => {
-                    let (top, bottom) = (plot.y as i64, plot.max_y() as i64);
-                    (top..bottom).map(|y| y as f64).find(|&y| {
-                        st.s.chart.series_at(x, y, st.s.size.0, st.s.size.1).is_some_and(|k| k != "volume")
-                    }).map(|y| (x, y))
-                }
-                p => p,
+            let mut st = state.borrow_mut();
+            if which == "line" {
+                let at = st.s.command(&json!({"cmd": "seriesSpot"}));
+                at["x"].as_f64().zip(at["y"].as_f64())
+            } else {
+                let plot = st.s.chart.plot_rect(st.s.size.0, st.s.size.1);
+                // "pane": in the bottom indicator pane, just above the time axis.
+                let y = if which == "pane" { st.s.size.1 - st.s.chart.time_axis_height() - 25.0 } else { plot.max_y() - 2.0 };
+                st.s.chart.frame(plot).map(|f| (f.x((f.end.max(40) - 40) as f64), y))
             }
         };
         if let Some((x, y)) = p {

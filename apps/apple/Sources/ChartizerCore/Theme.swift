@@ -74,6 +74,9 @@ struct CustomTheme: Decodable, Identifiable {
         views.first { $0["id"] as? String == id }?[dark ? "dark" : "light"] as? [String: Any] ?? [:]
     }
 
+    /// What to ask before a theme is deleted ("delete") or its colors go back ("reset").
+    func question(_ id: String, _ what: String) -> Any? { (views.first { $0["id"] as? String == id }?["ask"] as? [String: Any])?[what] }
+
     /// One of the core's edits (`themeCreate`, `themeSetColor`…): the theme's id and the picks that go with it
     /// (Store.editTheme applies them), or the sentence that says why not.
     func edit(_ fn: String, _ args: [String: Any]) throws -> (id: String?, prefs: [String: Any]) {
@@ -198,7 +201,7 @@ struct ThemePicker: View {
     @StateVar private var editing: String? = ProcessInfo.processInfo.environment["CHARTIZER_THEME_EDIT"]
     @StateVar private var importing = false
     @StateVar private var importError: String?
-    @StateVar private var deleting: (id: String, name: String)?
+    @StateVar private var question: Question?
     @StateVar private var exporting: (name: String, file: SettingsDocument)?
     /// Whether the last export was saved.
     @StateVar private var exported: Bool?
@@ -273,7 +276,7 @@ struct ThemePicker: View {
                             case "edit": pick(); editing = id
                             case "duplicate": editing = try? store.editTheme("themeDuplicate", ["id": id])
                             case "export": exporting = (name, SettingsDocument(data: CustomThemes.shared.export(id)))
-                            case "delete": deleting = (id, name)
+                            case "delete": question = Question((f["ask"] as? [String: Any])?["delete"]) { _ = try? store.editTheme("themeDelete", ["id": id]) }
                             default: break
                             }
                         }
@@ -309,10 +312,7 @@ struct ThemePicker: View {
                                              contentType: .json, defaultFilename: exporting?.name) { r in
             exported = (try? r.get()) != nil
         })
-        .confirmationDialog(CustomTheme.word("deleteTitle", name: deleting?.name ?? ""), isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
-                            titleVisibility: .visible, presenting: deleting) { t in
-            Button(CustomTheme.word("deleteButton"), role: .destructive) { _ = try? store.editTheme("themeDelete", ["id": t.id]) }
-        } message: { _ in Text(CustomTheme.word("deleteBody")) }
+        .question($question)
         .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { r in
             guard case .success(let u) = r else { return }
             let ok = u.startAccessingSecurityScopedResource(); defer { if ok { u.stopAccessingSecurityScopedResource() } }

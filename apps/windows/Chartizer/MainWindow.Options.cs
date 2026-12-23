@@ -344,23 +344,18 @@ public sealed partial class MainWindow
         // Two fingers pinch it, around where they began.
         var touches = new Dictionary<uint, Windows.Foundation.Point>();
         (double X, double Spread)? pinched = null;
-        double Apart()
-        {
-            var f = touches.Values.ToArray();
-            return Math.Max(1, Math.Sqrt(Math.Pow(f[0].X - f[1].X, 2) + Math.Pow(f[0].Y - f[1].Y, 2)));
-        }
         payoff.PointerPressed += (_, e) =>
         {
             held = payoff.CapturePointer(e.Pointer);
             if (e.Pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Touch) touches[e.Pointer.PointerId] = e.GetCurrentPoint(payoff).Position;
-            if (touches.Count == 2) pinched = ((touches.Values.First().X + touches.Values.Last().X) / 2, Apart());
+            if (touches.Count == 2) pinched = ((touches.Values.First().X + touches.Values.Last().X) / 2, Spread(touches));
             else if (touches.Count < 2) Act("payoffDown", At(e));
         };
         payoff.PointerMoved += (_, e) =>
         {
             if (touches.ContainsKey(e.Pointer.PointerId)) touches[e.Pointer.PointerId] = e.GetCurrentPoint(payoff).Position;
             if (pinched is not { } p) Act(held ? "payoffDrag" : "hover", At(e));
-            else if (touches.Count > 1) Act("payoffPinch", new JsonObject { ["m"] = Apart() / p.Spread, ["x"] = p.X });
+            else if (touches.Count > 1) Act("payoffPinch", new JsonObject { ["m"] = Spread(touches) / p.Spread, ["x"] = p.X });
         };
         void Lifted(PointerRoutedEventArgs e)
         {

@@ -14,8 +14,7 @@ struct ThemeEditor: View {
     @StateVar private var exportDoc: SettingsDocument?
     /// Whether the last export was saved.
     @StateVar private var exported: Bool?
-    @StateVar private var confirmDelete = false
-    @StateVar private var confirmReset = false
+    @StateVar private var question: Question?
     /// Appearance before editing switched it to show the variant being edited; put back when the editor closes.
     @StateVar private var savedAppearance: AppearanceMode?
     /// The name as typed; the core takes it (unique, trimmed) on Return or when the field is left.
@@ -39,9 +38,9 @@ struct ThemeEditor: View {
                             open(copy)
                         }
                         Button(CustomTheme.word("export")) { exportDoc = SettingsDocument(data: CustomThemes.shared.export(t.id)); exporting = true }
-                        Button(CustomTheme.word("reset")) { confirmReset = true }
+                        Button(CustomTheme.word("reset")) { question = Question(CustomThemes.shared.question(id, "reset")) { edit("themeReset") } }
                         Divider()
-                        Button(CustomTheme.word("delete"), role: .destructive) { confirmDelete = true }
+                        Button(CustomTheme.word("delete"), role: .destructive) { question = Question(CustomThemes.shared.question(id, "delete")) { edit("themeDelete"); done() } }
                     } label: { Image(systemName: "ellipsis.circle") }
                         .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
                         .tip(CustomTheme.word("actions")).accessibilityLabel(CustomTheme.word("actions"))
@@ -72,12 +71,7 @@ struct ThemeEditor: View {
             .fileExporter(isPresented: $exporting, document: exportDoc, contentType: .json, defaultFilename: t.name) { r in
                 exported = (try? r.get()) != nil
             }
-            .confirmationDialog(CustomTheme.word("deleteTitle", name: t.name), isPresented: $confirmDelete) {
-                Button(CustomTheme.word("deleteButton"), role: .destructive) { edit("themeDelete"); done() }
-            } message: { Text(CustomTheme.word("deleteBody")) }
-            .confirmationDialog(CustomTheme.word("resetTitle"), isPresented: $confirmReset) {
-                Button(CustomTheme.word("resetButton"), role: .destructive) { edit("themeReset") }
-            } message: { Text(CustomTheme.word("resetBody")) }
+            .question($question)
             .onAppear { variant = ThemeState.shared.showsDark ? 1 : 0; savedAppearance = store.appearance }
             .onDisappear { rename(); if let a = savedAppearance, store.appearance != a { store.appearance = a } }
         } else {

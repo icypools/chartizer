@@ -5,7 +5,7 @@
 
 use crate::{config_dir, env, prefs, Shared, Ui};
 use adw::prelude::*;
-use gtk::{gdk, gio, glib};
+use gtk::{gio, glib};
 use serde_json::{json, Value};
 use std::cell::Cell;
 use std::rc::Rc;
@@ -115,10 +115,7 @@ pub fn group(dialog: &adw::PreferencesDialog, state: &Shared, ui: &Rc<Ui>) -> ad
 
 /// A small two-color square: background with an up-candle stripe.
 fn swatch(b: &gtk::Box, bg: &str, up: &str) {
-    let css = gtk::CssProvider::new();
-    css.load_from_string(&format!("box {{ background: linear-gradient(90deg, {bg} 60%, {up} 60%); border-radius: 4px; border: 1px solid alpha(currentColor, 0.25); }}"));
-    #[allow(deprecated)]
-    b.style_context().add_provider(&css, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
+    crate::widgets::style(b, &format!("box {{ background: linear-gradient(90deg, {bg} 60%, {up} 60%); border-radius: 4px; border: 1px solid alpha(currentColor, 0.25); }}"));
 }
 
 fn json_filter() -> gio::ListStore {
@@ -161,26 +158,14 @@ fn export_file(dialog: &adw::PreferencesDialog, ui: &Rc<Ui>, id: &str) {
     });
 }
 
-fn confirm(dialog: &adw::PreferencesDialog, heading: &str, body: &str, action: &str, then: impl Fn() + 'static) {
-    let a = adw::AlertDialog::new(Some(heading), Some(body));
-    let cancel = w("cancel");
-    a.add_responses(&[("cancel", cancel.as_str()), ("ok", action)]);
-    a.set_response_appearance("ok", adw::ResponseAppearance::Destructive);
-    a.set_default_response(Some("cancel"));
-    a.connect_response(None, move |_, r| {
-        if r == "ok" {
-            then();
-        }
-    });
-    a.present(Some(dialog));
-}
-
-/// Deletes a theme once confirmed, then runs `then`.
-fn ask_delete(dialog: &adw::PreferencesDialog, state: &Shared, ui: &Rc<Ui>, id: &str, then: impl Fn() + 'static) {
+/// Deletes a theme ("delete") or resets its colors ("reset") once confirmed, then runs `then`.
+fn ask_first(what: &'static str, dialog: &adw::PreferencesDialog, state: &Shared, ui: &Rc<Ui>, id: &str, then: impl Fn() + 'static) {
     let (d, state, ui, id) = (dialog.clone(), state.clone(), ui.clone(), id.to_string());
-    let name = call(json!({"fn": "themesList"}))["themes"].as_array().and_then(|a| a.iter().find(|t| t["id"] == id.as_str()).and_then(|t| t["name"].as_str().map(String::from))).unwrap_or_default();
-    confirm(dialog, &w("deleteTitle").replace("{name}", &name), &w("deleteBody"), &w("deleteButton"), move || {
-        if edit(&state, &ui, &d, json!({"fn":"themeDelete","id": id})).is_some() {
+    let list = call(json!({"fn": "themesList"}));
+    let Some(t) = crate::widgets::list(&list, "themes").find(|t| t["id"] == id.as_str()) else { return };
+    crate::lists::ask_confirm(dialog, &t["ask"][what], move || {
+        let run = if what == "delete" { "themeDelete" } else { "themeReset" };
+        if edit(&state, &ui, &d, json!({"fn": run, "id": id})).is_some() {
             then();
         }
     });
@@ -211,7 +196,7 @@ fn tile_menu(tile: &gtk::Button, state: &Shared, ui: &Rc<Ui>, f: &Value) {
                 "export" => export_file(&d, &ui, &id),
                 "delete" => {
                     let (d2, state2, ui2) = (d.clone(), state.clone(), ui.clone());
-                    ask_delete(&d, &state, &ui, &id, move || refill_later(&d2, &state2, &ui2, None));
+                    ask_first("delete", &d, &state, &ui, &id, move || refill_later(&d2, &state2, &ui2, None));
                 }
                 _ => {}
             }
@@ -295,12 +280,8 @@ pub fn editor(dialog: &adw::PreferencesDialog, state: &Shared, ui: &Rc<Ui>, id: 
         item(
             &w("reset"),
             Box::new(move || {
-                let (d2, state, ui, id, content) = (d.clone(), state.clone(), ui.clone(), id.clone(), content.clone());
-                confirm(&d, &w("resetTitle"), &w("resetBody"), &w("resetButton"), move || {
-                    if edit(&state, &ui, &d2, json!({"fn":"themeReset","id": id})).is_some() {
-                        content();
-                    }
-                });
+                let content = content.clone();
+                ask_first("reset", &d, &state, &ui, &id, move || content());
             }),
         );
     }
@@ -310,7 +291,7 @@ pub fn editor(dialog: &adw::PreferencesDialog, state: &Shared, ui: &Rc<Ui>, id: 
             &w("delete"),
             Box::new(move || {
                 let d2 = d.clone();
-                ask_delete(&d, &state, &ui, &id, move || {
+                ask_first("delete", &d, &state, &ui, &id, move || {
                     d2.pop_subpage();
                 });
             }),
@@ -456,14 +437,7 @@ fn preview(id: &str) -> gtk::DrawingArea {
 /// theme as a tile, its light variant on the left and its dark one on the right; a click picks both. `changed` runs
 /// after a pick (the popover fills itself again). Custom themes are made and edited in Settings > Appearance.
 pub fn picker(state: &Shared, ui: &Rc<Ui>, changed: Rc<dyn Fn()>) -> gtk::Box {
-    thread_local! { static CSS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
-    if !CSS.with(|c| c.replace(true)) {
-        let p = gtk::CssProvider::new();
-        p.load_from_string(".theme-tile { padding: 3px; } .theme-tile .theme-art { border-radius: 6px; border: 1px solid alpha(currentColor, 0.25); } .theme-tile.picked .theme-art { border: 2px solid @accent_color; } .theme-tile.picked label { color: @accent_color; } .theme-half { border: 2px solid transparent; } .theme-half.picked { border-color: @accent_color; }");
-        if let Some(d) = gdk::Display::default() {
-            gtk::style_context_add_provider_for_display(&d, &p, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
-        }
-    }
+    crate::widgets::css(".theme-tile { padding: 3px; } .theme-tile .theme-art { border-radius: 6px; border: 1px solid alpha(currentColor, 0.25); } .theme-tile.picked .theme-art { border: 2px solid @accent_color; } .theme-tile.picked label { color: @accent_color; } .theme-half { border: 2px solid transparent; } .theme-half.picked { border-color: @accent_color; }");
     let choices = state.borrow_mut().s.command(&json!({"cmd":"choices"}));
     let mode = state.borrow().s.prefs.appearance.clone();
     let out = gtk::Box::new(gtk::Orientation::Vertical, 8);

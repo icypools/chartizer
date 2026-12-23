@@ -242,13 +242,20 @@ pub fn tools() -> Value {
     Value::Array(registry().iter().map(|c| json!({"name": c.name, "description": c.summary, "inputSchema": c.schema(), "mutates": c.mutates})).collect())
 }
 
-/// `{"known","kind","mutates","windowStep","capture"}` for a command name (shells route by kind). `windowStep`: what it
-/// changed in the windows is undone as a window step (window_steps.rs); `capture`: it takes the window's layout
-/// (`state.layoutCapture`).
+/// `{"known","kind","mutates","windowStep","wants","peek"}` for a command name (shells route by kind). `windowStep`:
+/// what it changed in the windows is undone as a window step (window_steps.rs); `wants`: the parts of `state` it needs
+/// beyond the usual ones ("layoutCapture" the window as a layout would save it, "shell" what is open, "window" its
+/// snapshot); `peek`: an undo (false) or redo (true) of the person's own edits, to look up with `edit_peek` first.
 pub fn info(name: &str) -> Value {
+    let (wants, peek): (&[&str], Option<bool>) = match name {
+        "get_state" => (&["layoutCapture", "shell"], None),
+        "save_layout" => (&["layoutCapture"], None),
+        "undo_edit" | "redo_edit" => (&["window"], Some(name == "redo_edit")),
+        _ => (&[], None),
+    };
     match registry().into_iter().find(|c| c.name == name) {
         Some(c) => json!({"known": true, "kind": c.kind.name(), "mutates": c.mutates, "windowStep": c.mutates && (c.kind == Kind::Shell || name == "load_layout"),
-                            "capture": matches!(name, "save_layout" | "get_state")}),
+                            "wants": wants, "peek": peek}),
         None => json!({"known": name == "list", "kind": if name == "list" { "data" } else { "" }, "mutates": false}),
     }
 }

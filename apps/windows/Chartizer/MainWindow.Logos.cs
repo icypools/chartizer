@@ -25,7 +25,7 @@ public sealed partial class MainWindow
     private static JsonObject LogoKind(string symbol)
     {
         if (logoKinds.TryGetValue(symbol, out var k)) return k;
-        k = JsonNode.Parse(Native.Call(new JsonObject { ["fn"] = "logoKind", ["symbol"] = symbol }.ToJsonString())) as JsonObject ?? new JsonObject { ["kind"] = "letter", ["text"] = "?" };
+        k = Call(new { fn = "logoKind", symbol }) as JsonObject ?? new JsonObject { ["kind"] = "letter", ["text"] = "?" };
         logoKinds[symbol] = k;
         return k;
     }
@@ -53,9 +53,9 @@ public sealed partial class MainWindow
             case "remote":
                 return RemoteLogo((string?)k["key"] ?? "", (string?)k["text"] ?? "", k["urls"]?.AsArray().Select(u => (string?)u ?? "").ToList() ?? new(), size);
             case "flag":
-                return Flag(FlagCode((string?)k["text"]) ?? "", size);
+                return Flag((string?)k["code"] ?? "", size);
             case "symbol":
-                return Disc(size, new SolidColorBrush(ParseColor((string?)k["color"])), Glyph((string?)k["icon"] ?? "", size * 0.52));
+                return Disc(size, HexBrush((string?)k["color"]), Glyph((string?)k["icon"] ?? "", size * 0.52));
             case "metal":
             {
                 var c = ParseColor((string?)k["color"]);
@@ -161,7 +161,7 @@ public sealed partial class MainWindow
             px = data.DetachPixelData();
         }
         catch (Exception) { } // (unreadable: the core's disc for an opaque logo)
-        var r = LogoCall(new JsonObject { ["fn"] = "logoDiscs", ["px"] = Convert.ToBase64String(px), ["premultiplied"] = true });
+        var r = Call(new JsonObject { ["fn"] = "logoDiscs", ["px"] = Convert.ToBase64String(px), ["premultiplied"] = true });
         Windows.UI.Color Of(string k) => r?[k]?.AsArray().Select(x => (byte)(int)x!).ToArray() is { Length: 4 } c ? Windows.UI.Color.FromArgb(c[3], c[0], c[1], c[2]) : Microsoft.UI.Colors.White;
         return logoDiscs[key] = (Of("light"), Of("dark"));
     }
@@ -178,13 +178,6 @@ public sealed partial class MainWindow
 
     /// <summary>Country code → the bundled flag's PNG (null: none bundled).</summary>
     private static readonly Dictionary<string, byte[]?> flagBytes = new();
-
-    /// <summary>"US" for a flag emoji (two regional indicator letters) at the start of the text, else null.</summary>
-    private static string? FlagCode(string? text)
-    {
-        var r = (text ?? "").EnumerateRunes().Take(2).ToArray();
-        return r.Length == 2 && r.All(x => x.Value is >= 0x1F1E6 and <= 0x1F1FF) ? new string(r.Select(x => (char)('A' + x.Value - 0x1F1E6)).ToArray()) : null;
-    }
 
     /// <summary>A country's flag on a disc. Windows draws flag emoji as their two letters, so the flags the core can
     /// name (logo.rs, search.rs) are bundled as 48 px PNGs (Assets/Flags, from flag-icons, MIT: THIRD_PARTY.md); a
@@ -211,13 +204,11 @@ public sealed partial class MainWindow
         return host;
     }
 
-    private static JsonObject? LogoCall(JsonObject req) => JsonNode.Parse(Native.Call(req.ToJsonString())) as JsonObject;
-
     /// <summary>Off the UI thread: the cached PNG (a due one re-checked in the background), else a fetch.</summary>
     private static async Task<byte[]?> LoadLogo(string key, List<string> urls)
     {
         if (key.Length == 0) return null;
-        var l = LogoCall(new JsonObject { ["fn"] = "logoLookup", ["key"] = key });
+        var l = Call(new JsonObject { ["fn"] = "logoLookup", ["key"] = key });
         if ((string?)l?["png"] is { Length: > 0 } path && File.Exists(path))
         {
             if ((bool?)l!["due"] == true) _ = Ci.Run(() => FetchLogo(key, urls, true));
@@ -237,17 +228,17 @@ public sealed partial class MainWindow
             var start = 0;
             while (start < urls.Count)
             {
-                var r = LogoCall(new JsonObject { ["fn"] = "logoFetch", ["key"] = key, ["urls"] = new JsonArray(urls.Select(u => (JsonNode?)u).ToArray()), ["start"] = start, ["check"] = check });
+                var r = Call(new JsonObject { ["fn"] = "logoFetch", ["key"] = key, ["urls"] = new JsonArray(urls.Select(u => (JsonNode?)u).ToArray()), ["start"] = start, ["check"] = check });
                 if (r == null || r["unchanged"] != null) return null;
                 if ((string?)r["new"] is not { } b64 || (int?)r["index"] is not { } i || i >= urls.Count) break;
                 if (await Downsample(Convert.FromBase64String(b64), 36) is { } small)
                 {
-                    LogoCall(new JsonObject { ["fn"] = "logoStore", ["key"] = key, ["png"] = Convert.ToBase64String(small), ["hash"] = (string?)r["hash"] ?? "", ["url"] = urls[i] });
+                    Call(new JsonObject { ["fn"] = "logoStore", ["key"] = key, ["png"] = Convert.ToBase64String(small), ["hash"] = (string?)r["hash"] ?? "", ["url"] = urls[i] });
                     return small;
                 }
                 start = i + 1;
             }
-            if (!check) LogoCall(new JsonObject { ["fn"] = "logoMiss", ["key"] = key });
+            if (!check) Call(new JsonObject { ["fn"] = "logoMiss", ["key"] = key });
             return null;
         }
         catch { return null; }

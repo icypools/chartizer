@@ -9,9 +9,7 @@ use std::rc::Rc;
 
 /// Fills `list` with the rows for `query` (and again after each change).
 pub fn fill(list: &gtk::Box, query: &str, pop: &gtk::Popover, state: &Shared, ui: &Rc<Ui>) {
-    while let Some(c) = list.first_child() {
-        list.remove(&c);
-    }
+    crate::widgets::clear(list);
     let rows = state.borrow_mut().s.command(&json!({"cmd": "indicatorPicker", "query": query}));
     let footer = rows["footer"].as_str().map(str::to_string);
     for r in rows["items"].as_array().into_iter().flatten() {

@@ -1,5 +1,5 @@
-//! A symbol switch paints once, from the final data: newer bars for the chart already shown keep its view and take
-//! the newest price, and the room for the next earnings date is decided once, when the chart opens.
+//! A symbol switch shows at once, over the new symbol's kept bars or none and never the last one's; its bars open at
+//! home, and newer bars for the chart already shown keep its view and take the newest price.
 use chartizer_core::model::{Bar, Interval};
 use chartizer_core::session::{demo_bars, Session};
 
@@ -46,4 +46,51 @@ fn a_new_symbol_or_timeframe_opens_at_home() {
     s.interval = Interval::D1;
     s.set_bars(demo_bars(300, 7, Interval::D1));
     assert_eq!((s.chart.visible_count, s.chart.right_offset), home);
+}
+
+/// Words the chart draws, and its legend's first line.
+fn said(s: &mut Session) -> (Vec<String>, String) {
+    let texts = s.render(900.0, 500.0).into_iter().filter_map(|o| match o {
+        chartizer_core::chart::Op::Text { text, .. } => Some(text),
+        _ => None,
+    });
+    let texts = texts.collect();
+    let head = s.command(&serde_json::json!({"cmd": "legendRows"}))["head"]["runs"].as_array().cloned().unwrap_or_default();
+    (texts, head.iter().filter_map(|r| r[0].as_str()).collect::<Vec<_>>().join(" "))
+}
+
+/// Between the pick and the bars: the new name, no candle, price or number of the last symbol, and a price that comes
+/// first moves nothing.
+#[test]
+fn a_pick_clears_the_last_chart_until_its_own_bars_come() {
+    let mut s = session("MU");
+    s.set_bars(demo_bars(300, 7, Interval::H1));
+    s.render(900.0, 500.0);
+    s.switch_to("SNPS", Interval::H1, vec![]);
+    let (drawn, head) = said(&mut s);
+    assert!(s.chart.bars.is_empty() && drawn.iter().any(|t| t == "loading…"), "{drawn:?}");
+    assert!(head.starts_with("SNPS") && !head.contains(" C "), "{head}");
+    s.set_bars(demo_bars(300, 3, Interval::H1));
+    s.loading = false;
+    assert_eq!(s.chart.right_offset, -(s.prefs.right_margin as f64), "opens at home");
+    assert!(said(&mut s).1.contains(" C "));
+}
+
+/// The new symbol's kept bars show at once, without a price to mistake for a fresh one; its own then keep the view.
+#[test]
+fn kept_bars_say_they_are_loading_and_show_no_last_price() {
+    let mut s = session("MU");
+    let kept = demo_bars(300, 3, Interval::H1);
+    let tag = format!("{:.2}", kept[299].close);
+    s.switch_to("SNPS", Interval::H1, kept.clone());
+    let (drawn, head) = said(&mut s);
+    assert!(head.contains("loading…") && !head.contains(" C "), "{head}");
+    assert!(!drawn.contains(&tag), "{drawn:?}");
+    s.view_set(80.0, 25.0);
+    s.loading = false;
+    s.set_bars(kept);
+    assert_eq!((s.chart.visible_count, s.chart.right_offset), (80.0, 25.0));
+    s.view_set(80.0, -5.0);
+    let (drawn, head) = said(&mut s);
+    assert!(drawn.contains(&tag) && head.contains(" C "), "{drawn:?} {head}");
 }

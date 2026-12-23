@@ -12,6 +12,6 @@ public sealed partial class MainWindow
         var items = ListCall("listMenu", new JsonObject { ["menu"] = "contract", ["symbol"] = symbol })?["items"] as JsonArray;
         var any = items is { Count: > 0 };
         ContractButton.Visibility = any ? Visibility.Visible : Visibility.Collapsed;
-        ContractButton.Flyout = any ? CoreMenu(items, id => Load(id["contract:".Length..], null)) : null;
+        ContractButton.Flyout = any ? CoreMenu(items, id => Load(id, null)) : null;
     }
 }
