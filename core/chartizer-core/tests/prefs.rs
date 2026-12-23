@@ -53,7 +53,8 @@ fn session_follows_prefs() {
     // Light system, appearance "dark": still dark.
     s.set_dark(false);
     assert!(s.is_dark());
-    let p = s.command(&json!({"cmd":"resetPrefs"}));
+    s.reset_to_defaults();
+    let p = s.command(&json!({"cmd":"prefs"}));
     assert_eq!(p["appearance"], "system");
     assert_eq!(s.chart.theme.id, "paper");
     assert_eq!(s.chart.tz.name(), "America/New_York");

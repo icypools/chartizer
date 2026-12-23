@@ -294,15 +294,6 @@ pub fn from_date(mut e: Value, day: i64) -> Value {
     e
 }
 
-/// The start of `t`'s day in `tz`, in seconds.
-pub fn day_start(t: f64, tz: chrono_tz::Tz) -> i64 {
-    chrono::DateTime::from_timestamp(t as i64, 0)
-        .and_then(|d| d.with_timezone(&tz).date_naive().and_hms_opt(0, 0, 0))
-        .and_then(|d| d.and_local_timezone(tz).earliest())
-        .map(|d| d.timestamp())
-        .unwrap_or(t as i64)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -361,7 +352,7 @@ mod tests {
         let (utc, day) = (chrono_tz::UTC, 1_767_571_200);
         let d = page(&StudyRecord::from_json(&edit_saved(&st, "vwap:anchor", &json!("date"), None, day).unwrap()).unwrap().describe(&[], true), false, Interval::H1, utc, None);
         let shown = find(&d, "vwap:date")["value"].clone();
-        assert_eq!(day_start(shown.as_f64().unwrap(), tz()), shown.as_f64().unwrap() as i64);
+        assert_eq!(crate::model::day_start_at(shown.as_f64().unwrap(), tz()), shown.as_f64().unwrap() as i64);
         assert_eq!(edit("vwap:date", &shown, None, &rec(&[]), utc)["vwap"]["anchor"], format!("t:{day}"));
         assert_eq!(find(&p, "vwap:bands")["items"][2]["value"], true);
         st = go(&st, "vwap:anchor", json!(""));

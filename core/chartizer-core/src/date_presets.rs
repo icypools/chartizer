@@ -7,7 +7,7 @@ use chrono::{DateTime, Datelike, NaiveDate, TimeZone};
 pub fn presets<T: TimeZone>(now: &DateTime<T>) -> Vec<(&'static str, i64, &'static str)> {
     let tz = now.timezone();
     let day = now.date_naive();
-    let start = |d: NaiveDate| d.and_hms_opt(0, 0, 0).and_then(|t| tz.from_local_datetime(&t).earliest()).map(|t| t.timestamp()).unwrap_or(now.timestamp());
+    let start = |d: NaiveDate| crate::model::day_start(d, &tz);
     // A year back on the same day (29 February: the 28th).
     let ago = |y: i32| NaiveDate::from_ymd_opt(day.year() - y, day.month(), day.day()).or_else(|| NaiveDate::from_ymd_opt(day.year() - y, day.month(), day.day() - 1)).unwrap_or(day);
     let ytd = NaiveDate::from_ymd_opt(day.year(), 1, 1).unwrap_or(day);

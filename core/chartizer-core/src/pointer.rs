@@ -153,15 +153,37 @@ impl Session {
         self.studies.iter().position(|r| r.id == id)
     }
 
-    /// Saves pane `k`'s stretch with its indicator ("paneScale"; None or about 1: fitted).
+    /// Saves pane `k`'s stretch with its indicator.
     fn set_pane_scale(&mut self, k: usize, v: Option<f64>) {
         if let Some(i) = self.pane_study(k) {
-            match v.filter(|v| (v - 1.0).abs() >= 0.02) {
-                Some(v) => self.studies[i].extra.insert("paneScale".into(), json!(v)),
-                None => self.studies[i].extra.remove("paneScale"),
-            };
+            self.set_study_scale(i, v);
         }
+    }
+
+    /// Indicator `i`'s pane stretch ("paneScale", 0.05–20; None or about 1: fitted).
+    pub fn set_study_scale(&mut self, i: usize, v: Option<f64>) {
+        match v.map(|v| v.clamp(0.05, 20.0)).filter(|v| (v - 1.0).abs() >= 0.02) {
+            Some(v) => self.studies[i].extra.insert("paneScale".into(), json!(v)),
+            None => self.studies[i].extra.remove("paneScale"),
+        };
         self.recompute();
+    }
+
+    /// The price axis' hand-set scale, against the range that would fit; None while it fits by itself.
+    pub fn price_scale(&self) -> Option<crate::theme::PriceScale> {
+        if self.chart.options.auto_scale {
+            return None;
+        }
+        let hand = self.chart.manual_range.zip(self.chart.fit(self.panes_now().0)).and_then(|(r, f)| vp::price_scale_of(r, f.auto));
+        hand.or(self.chart.price_scale)
+    }
+
+    /// Stretches and shifts the price axis as a drag on it does (0.05–20, ±20); false without bars.
+    pub fn set_price_scale(&mut self, stretch: f64, shift: f64) -> bool {
+        let Some(fit) = self.chart.fit(self.panes_now().0) else { return false };
+        let (stretch, shift) = crate::ui_state::price_scale(stretch, shift);
+        self.set_range(crate::theme::PriceScale { stretch, shift }.apply(fit.auto.0, fit.auto.1));
+        true
     }
 
     /// A press at (x, y): `on` says what it holds ("edge", "paneAxis", "scale", "drawing", "plot"), or "none" on a
@@ -400,10 +422,7 @@ impl Session {
         if let Some(Value::Object(n)) = self.width_to_save().and_then(|w| crate::ui_state::zoom_noted(zoom, chart, w)) {
             m = n;
         }
-        let plot = self.panes_now().0;
-        let hand = self.chart.manual_range.zip(self.chart.fit(plot)).and_then(|(r, f)| vp::price_scale_of(r, f.auto));
-        let scale = if self.chart.options.auto_scale { None } else { hand.or(self.chart.price_scale) };
-        crate::ui_state::scale_noted(&mut m, chart, scale.map(|p| (p.stretch, p.shift)));
+        crate::ui_state::scale_noted(&mut m, chart, self.price_scale().map(|p| (p.stretch, p.shift)));
         // As it reads back, so that only another saved scale (undo, an agent) replaces the hand-set range.
         self.chart.price_scale = crate::ui_state::scale_saved(&json!(m), chart).map(|(stretch, shift)| crate::theme::PriceScale { stretch, shift });
         let m = Value::Object(m);

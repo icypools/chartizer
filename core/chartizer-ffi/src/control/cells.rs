@@ -6,6 +6,7 @@
 //! `state.cells` the commands act on the session's own view (control.rs), but for an indicator pane's stretch (here).
 
 use super::*;
+use chartizer_core::ui_state as ui;
 
 /// The command is one of these and the shell keeps each chart's zoom.
 pub(super) fn keeps(name: &str, state: &Value) -> bool {
@@ -20,7 +21,7 @@ pub(super) fn run(ctx: &mut Ctx, name: &str, a: &Args) -> Option<R> {
 
 /// The grid's saved zoom map and the chart a command is about (`chart`: 1-based, else the active one); a `timeframe`
 /// is checked as the Mac does, though nothing here depends on it.
-fn target(ctx: &Ctx, a: &Args) -> Result<(Map<String, Value>, String), String> {
+fn target(ctx: &Ctx, a: &Args) -> Result<(Value, String), String> {
     let c = &ctx.state["cells"];
     let ids: Vec<String> = c["ids"].as_array().map(|v| v.iter().filter_map(|x| x.as_str().map(str::to_string)).collect()).unwrap_or_default();
     if ids.is_empty() {
@@ -34,29 +35,22 @@ fn target(ctx: &Ctx, a: &Args) -> Result<(Map<String, Value>, String), String> {
     if let Some(t) = a.str("timeframe") {
         Interval::typed(&t).ok_or_else(|| format!("Unknown timeframe {t}"))?;
     }
-    Ok((c["zoom"].as_object().cloned().unwrap_or_default(), id.clone()))
+    Ok((if c["zoom"].is_object() { c["zoom"].clone() } else { json!({}) }, id.clone()))
 }
 
-fn width(m: &Map<String, Value>, cell: &str) -> Value {
-    m.get(&format!("{cell}|w")).or_else(|| m.get("*|w")).cloned().unwrap_or(Value::Null)
-}
-
-fn scale(m: &Map<String, Value>, cell: &str) -> (Value, Value) {
-    match m.get(&format!("{cell}|ps")) {
-        Some(s) => (s.clone(), m.get(&format!("{cell}|pc")).cloned().unwrap_or(json!(0.0))),
-        None => (Value::Null, Value::Null),
-    }
+fn map(v: &Value) -> Map<String, Value> {
+    v.as_object().cloned().unwrap_or_default()
 }
 
 fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
     match name {
         "get_zoom" => {
-            let (m, cell) = target(ctx, a)?;
+            let (zoom, cell) = target(ctx, a)?;
             let margin = ctx.s()?.prefs.right_margin;
-            Ok(json!({"candle_width": width(&m, &cell), "right_margin": margin}))
+            Ok(json!({"candle_width": ui::zoom_saved(&zoom, &cell), "right_margin": margin}))
         }
         "set_zoom" => {
-            let (mut m, cell) = target(ctx, a)?;
+            let (zoom, cell) = target(ctx, a)?;
             if let Some(r) = a.f64("right_margin") {
                 let s = ctx.s()?;
                 s.apply_prefs(&json!({"chart.rightMargin": r.round() as i64}));
@@ -64,71 +58,51 @@ fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
                 ctx.prefs_changed();
                 if a.f64("width").is_none() && a.bool("reset") != Some(true) {
                     let margin = ctx.s()?.prefs.right_margin;
-                    return Ok(json!({"candle_width": width(&m, &cell), "right_margin": margin}));
+                    return Ok(json!({"candle_width": ui::zoom_saved(&zoom, &cell), "right_margin": margin}));
                 }
             }
             if a.bool("reset") == Some(true) {
-                let mine = format!("{cell}|");
+                let (mine, mut m) = (format!("{cell}|"), map(&zoom));
                 m.retain(|k, _| k.ends_with("|ps") || k.ends_with("|pc") || (!k.starts_with(&mine) && !k.starts_with("*|")));
                 ctx.changes.insert("zoomBars".into(), Value::Object(m));
                 return Ok(json!({"candle_width": null}));
             }
             let w = a.f64("width").filter(|w| *w > 0.0).ok_or("width: points per bar, e.g. 6")?;
-            let v = (w.clamp(0.2, 80.0) * 100.0).round() / 100.0;
-            m.insert(format!("{cell}|w"), json!(v));
-            m.insert("*|w".into(), json!(v));
-            ctx.changes.insert("zoomBars".into(), Value::Object(m));
-            Ok(json!({"candle_width": v}))
+            ctx.changes.insert("zoomBars".into(), ui::zoom_noted(&zoom, &cell, w).unwrap_or(zoom));
+            Ok(json!({"candle_width": ui::zoom_width(w)}))
         }
         "get_price_scale" => {
-            let (m, cell) = target(ctx, a)?;
-            let (stretch, shift) = scale(&m, &cell);
+            let (zoom, cell) = target(ctx, a)?;
+            let scale = ui::scale_saved(&zoom, &cell);
             let s = ctx.s()?;
             let panes: Vec<Value> = s
                 .studies
                 .iter()
                 .filter(|r| !r.study.kind.overlay())
-                .map(|r| json!({"id": r.id, "name": r.title(), "stretch": r.extra.get("paneScale").and_then(Value::as_f64).unwrap_or(1.0)}))
+                .map(|r| json!({"id": r.id, "name": r.title(), "stretch": r.pane_scale()}))
                 .collect();
-            Ok(json!({"auto": s.chart.options.auto_scale, "stretch": stretch, "shift": shift, "panes": panes}))
+            Ok(json!({"auto": s.chart.options.auto_scale, "stretch": scale.map(|x| x.0), "shift": scale.map(|x| x.1), "panes": panes}))
         }
         "set_price_scale" => {
             if let Some(key) = a.str("indicator") {
                 let s = ctx.s()?;
-                let r = s.studies.iter_mut().find(|r| r.id.eq_ignore_ascii_case(&key) && !r.study.kind.overlay()).ok_or_else(|| format!("No indicator pane {key}"))?;
-                let k = if a.bool("auto") == Some(true) { None } else { a.f64("stretch").map(|x| x.clamp(0.05, 20.0)) };
-                match k.filter(|k| (k - 1.0).abs() >= 0.001) {
-                    Some(k) => r.extra.insert("paneScale".into(), json!(k)),
-                    None => r.extra.remove("paneScale"),
-                };
-                let stretch = r.extra.get("paneScale").and_then(Value::as_f64).unwrap_or(1.0);
-                s.recompute();
+                let i = s.studies.iter().position(|r| r.id.eq_ignore_ascii_case(&key) && !r.study.kind.overlay()).ok_or_else(|| format!("No indicator pane {key}"))?;
+                s.set_study_scale(i, a.f64("stretch").filter(|_| a.bool("auto") != Some(true)));
+                let stretch = s.studies[i].pane_scale();
                 ctx.chart_changed();
                 return Ok(json!({"id": key, "stretch": stretch}));
             }
-            let (mut m, cell) = target(ctx, a)?;
-            let (ps, pc) = (format!("{cell}|ps"), format!("{cell}|pc"));
-            let auto = if a.bool("auto") == Some(true) {
-                m.remove(&ps);
-                m.remove(&pc);
-                true
-            } else if let Some(k) = a.f64("stretch") {
-                let (s, c) = chartizer_core::ui_state::price_scale(k, a.f64("shift").unwrap_or(0.0));
-                m.insert(ps, json!(s));
-                if c == 0.0 {
-                    m.remove(&pc);
-                } else {
-                    m.insert(pc, json!(c));
-                }
-                false
-            } else {
-                return Err("Give auto: true, or a stretch".into());
-            };
+            let (zoom, cell) = target(ctx, a)?;
+            let auto = a.bool("auto") == Some(true);
+            let scale = if auto { None } else { Some((a.f64("stretch").ok_or("Give auto: true, or a stretch")?, a.f64("shift").unwrap_or(0.0))) };
+            let mut m = map(&zoom);
+            ui::scale_noted(&mut m, &cell, scale);
             ctx.s()?.set_auto_scale(auto);
-            let (stretch, shift) = scale(&m, &cell);
-            ctx.changes.insert("zoomBars".into(), Value::Object(m));
+            let m = Value::Object(m);
+            let saved = ui::scale_saved(&m, &cell);
+            ctx.changes.insert("zoomBars".into(), m);
             ctx.chart_changed();
-            Ok(json!({"auto": auto, "stretch": stretch, "shift": shift}))
+            Ok(json!({"auto": auto, "stretch": saved.map(|x| x.0), "shift": saved.map(|x| x.1)}))
         }
         _ => Err(format!("Unknown command {name}")),
     }
@@ -172,5 +146,30 @@ mod tests {
         let r = control(Some(&mut s), &json!({"command": "set_price_scale", "args": {"indicator": id, "auto": true}, "state": {"shellUndo": true}}));
         assert_eq!(r["result"]["stretch"], 1.0);
         assert!(s.studies[0].extra.get("paneScale").is_none());
+    }
+
+    /// Without the grid's state: the chart's own axis, as a drag leaves it.
+    #[test]
+    fn a_chart_of_its_own_and_an_indicators_reset() {
+        let mut s = Session::new(false);
+        s.set_bars(session::demo_bars(300, 1, s.interval));
+        let state = json!({"shellUndo": true, "prefsFile": "{}"});
+        let mut go = |c: &str, a: Value| control(Some(&mut s), &json!({"command": c, "args": a, "state": state}));
+        assert_eq!(go("get_price_scale", json!({}))["result"], json!({"auto": true, "stretch": null, "shift": null}));
+        let r = go("set_price_scale", json!({"stretch": 50, "shift": 0.25}));
+        let near = |v: &Value, x: f64| (v.as_f64().unwrap() - x).abs() < 1e-9;
+        assert!(r["result"]["auto"] == false && near(&r["result"]["stretch"], 20.0) && near(&r["result"]["shift"], 0.25), "{r}");
+        go("set_toggles", json!({"auto": true}));
+        // Off again: the range shown stays, no old stretch comes back.
+        let r = go("set_toggles", json!({"auto": false}));
+        assert_eq!(r["result"]["auto"], false);
+        assert!(near(&go("get_price_scale", json!({}))["result"]["stretch"], 1.0));
+        // A reset keeps what belongs to this chart: the pane's stretch and side.
+        let id = go("add_indicator", json!({"name": "RSI", "params": {"Length": 9}}))["result"]["id"].as_str().unwrap().to_string();
+        go("set_price_scale", json!({"indicator": id, "stretch": 2.5}));
+        let r = go("update_indicator", json!({"id": id, "reset": "shipped"}));
+        assert!(r["error"].is_null() && r["changes"]["prefsFile"].is_null(), "{r}");
+        assert_eq!(s.studies[0].extra["paneScale"], 2.5);
+        assert_eq!(s.studies[0].study.params, chartizer_core::records::StudyRecord::new(chartizer_core::indicators::StudyKind::Rsi, "x".into()).study.params);
     }
 }

@@ -114,12 +114,40 @@ pub fn edit(list: &mut [MovingAverage], id: &str, field: &str, value: &Value) ->
     true
 }
 
+/// The first palette color no average uses.
+fn next_color(list: &[MovingAverage]) -> String {
+    PALETTE.iter().find(|c| !list.iter().any(|m| m.color.eq_ignore_ascii_case(c))).unwrap_or(&PALETTE[list.len() % PALETTE.len()]).to_string()
+}
+
+/// A whole set as AI control sends it: `[{"length", "kind"?: "EMA", "color"?, "source"?, "offset"?, "width"?, "dashed"?,
+/// "id"?}]`, kept within the editor's ranges; one without a color takes the next unused one. Err: what is wrong.
+pub fn from_list(list: &[Value], id: impl Fn() -> String) -> Result<Vec<MovingAverage>, String> {
+    let mut out: Vec<MovingAverage> = vec![];
+    for (i, v) in list.iter().enumerate() {
+        let kind = v["kind"].as_str().unwrap_or("EMA");
+        let kind = MaKind::ALL.iter().find(|x| x.name().eq_ignore_ascii_case(kind)).ok_or_else(|| format!("Unknown average kind {kind}"))?;
+        let length = v["length"].as_f64().ok_or_else(|| format!("Average {}: length missing", i + 1))?;
+        let mut m = MovingAverage {
+            id: v["id"].as_str().map(String::from).unwrap_or_else(&id),
+            kind: *kind,
+            length: length.round().max(1.0) as usize,
+            color: v["color"].as_str().or(v["colorHex"].as_str()).map(String::from).unwrap_or_else(|| next_color(&out)),
+            source: v["source"].as_str().and_then(PriceSource::from_name),
+            offset: v["offset"].as_f64().map(|x| x.round() as i64),
+            width: v["width"].as_f64(),
+            dashed: v["dashed"].as_bool(),
+        };
+        validate(&mut m);
+        out.push(m);
+    }
+    Ok(out)
+}
+
 /// "Add Moving Average": an EMA twice the longest length (at most 500) in the first palette color no average uses.
 pub fn add(list: &mut Vec<MovingAverage>, id: String) {
-    let used: Vec<String> = list.iter().map(|m| m.color.to_uppercase()).collect();
-    let color = PALETTE.iter().find(|c| !used.contains(&c.to_string())).unwrap_or(&PALETTE[list.len() % PALETTE.len()]);
+    let color = next_color(list);
     let next = list.iter().map(|m| m.length).max().unwrap_or(10) * 2;
-    list.push(MovingAverage { id, kind: MaKind::Ema, length: next.min(500), color: color.to_string(), source: None, offset: None, width: None, dashed: None });
+    list.push(MovingAverage { id, kind: MaKind::Ema, length: next.min(500), color, source: None, offset: None, width: None, dashed: None });
 }
 
 /// The saved set as prefs.json "indicator.movingAverages" holds it (the Mac's JSONEncoder text).
@@ -130,6 +158,16 @@ pub fn saved_text(list: &[MovingAverage]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_whole_set_keeps_the_ranges() {
+        let l = from_list(&[json!({"length": 21}), json!({"kind": "sma", "length": 9000, "width": 40, "offset": 900, "color": "#FF9800"}), json!({"length": 5, "id": "x"})], || "new".into()).unwrap();
+        assert_eq!((l[0].kind, l[0].length, l[0].color.as_str(), l[0].id.as_str()), (MaKind::Ema, 21, PALETTE[0], "new"));
+        assert_eq!((l[1].kind, l[1].length, l[1].width, l[1].offset), (MaKind::Sma, 2000, Some(6.0), Some(500)));
+        assert_eq!((l[2].color.as_str(), l[2].id.as_str()), (PALETTE[2], "x"));
+        assert_eq!(from_list(&[json!({"length": 5, "kind": "XMA"})], String::new).unwrap_err(), "Unknown average kind XMA");
+        assert_eq!(from_list(&[json!({})], String::new).unwrap_err(), "Average 1: length missing");
+    }
 
     #[test]
     fn edits_adds_and_words() {

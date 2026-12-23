@@ -1455,12 +1455,7 @@ fn portfolio_series(ctx: &mut Ctx, a: &Args) -> R {
     use chartizer_core::portfolios::PortfoliosFile;
     let file = PortfoliosFile::parse(&ctx.portfolios_text());
     let n = a.need("name")?;
-    let p = file
-        .portfolios
-        .iter()
-        .find(|p| p.name.eq_ignore_ascii_case(n.trim()) || p.symbol().eq_ignore_ascii_case(n.trim()) || p.id.eq_ignore_ascii_case(n.trim()))
-        .cloned()
-        .ok_or_else(|| format!("No portfolio {n}; there are: {}", file.portfolios.iter().map(|p| p.name.as_str()).collect::<Vec<_>>().join(", ")))?;
+    let p = file.find(&n).cloned().ok_or_else(|| file.none_called(&n))?;
     let iv = a.str("timeframe").and_then(|t| Interval::from_name(&t)).unwrap_or(Interval::D1);
     let res = if ctx.demo {
         chartizer_data::portfolio::series(&p, iv, &DemoLeaf)

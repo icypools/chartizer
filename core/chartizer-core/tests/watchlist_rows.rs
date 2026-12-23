@@ -41,6 +41,10 @@ fn names_of_one_future_share_a_row() {
     w.add("SILVER", None);
     w.add("ES1!", None);
     assert_eq!(w.symbols, rows(&["CL1!", "SI1!", "ES1!"]));
+    // Below a row; still one row for each instrument.
+    w.add_after("AAPL", None, Some("cl1!"));
+    w.add_after("USOIL", None, Some("ES1!"));
+    assert_eq!(w.symbols, rows(&["CL1!", "AAPL", "SI1!", "ES1!"]));
     // A flag set on the other name is the contract's.
     let prefs = chartizer_core::flags::edit("{}", &serde_json::json!({"op": "set", "symbol": "usoil", "color": "red"})).unwrap();
     assert!(prefs.contains("\"CL1!\""), "{prefs}");

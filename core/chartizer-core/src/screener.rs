@@ -198,25 +198,13 @@ pub struct Screen {
     pub builtin: bool,
 }
 
-/// A number a person typed: 10, 1.5B, 500M, 20K, 2T, 5%, $10, 1,000,000.
+/// A number a person typed (`format::typed_number`); an empty field is none.
 pub fn amount(v: &Value) -> Result<Option<f64>, String> {
     match v {
         Value::Null => Ok(None),
         Value::Number(n) => Ok(n.as_f64().filter(|x| x.is_finite())),
-        Value::String(s) => {
-            let t: String = s.trim().chars().filter(|c| !matches!(c, ',' | '$' | '%' | ' ' | '_')).collect();
-            if t.is_empty() {
-                return Ok(None);
-            }
-            let (num, mult) = match t.chars().last().map(|c| c.to_ascii_uppercase()) {
-                Some('K') => (&t[..t.len() - 1], 1e3),
-                Some('M') => (&t[..t.len() - 1], 1e6),
-                Some('B') => (&t[..t.len() - 1], 1e9),
-                Some('T') => (&t[..t.len() - 1], 1e12),
-                _ => (t.as_str(), 1.0),
-            };
-            num.replace('−', "-").parse::<f64>().ok().filter(|x| x.is_finite()).map(|x| Some(x * mult)).ok_or_else(|| format!("{s}: not a number (10, 1.5B, 500M, 20K)"))
-        }
+        Value::String(s) if s.trim().is_empty() => Ok(None),
+        Value::String(s) => crate::format::typed_number(s).map(Some).ok_or_else(|| format!("{s}: not a number (10, 1.5B, 500M, 20K)")),
         _ => Err("a number (10, 1.5B, 500M, 20K)".into()),
     }
 }

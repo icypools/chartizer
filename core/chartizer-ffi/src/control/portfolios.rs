@@ -17,32 +17,6 @@ pub(super) fn run(ctx: &mut Ctx, name: &str, a: &Args) -> Option<R> {
     handles(name).then(|| exec(ctx, name, a))
 }
 
-/// "yyyy-MM-dd" (UTC midnight) or ISO-8601.
-fn date(s: &str) -> Option<f64> {
-    let p: Vec<&str> = s.split('-').collect();
-    if let [y, m, d] = p[..] {
-        if y.len() == 4 && (1..=2).contains(&m.len()) && (1..=2).contains(&d.len()) {
-            let (y, m, d) = (y.parse::<i64>().ok()?, m.parse::<i64>().ok()?, d.parse::<i64>().ok()?);
-            if (1..=12).contains(&m) && (1..=31).contains(&d) {
-                // Days from 1970-01-01 (proleptic Gregorian).
-                let (y, m) = if m <= 2 { (y - 1, m + 9) } else { (y, m - 3) };
-                let era = y.div_euclid(400);
-                let yoe = y - era * 400;
-                let doy = (153 * m + 2) / 5 + d - 1;
-                let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-                return Some(((era * 146_097 + doe - 719_468) * 86_400) as f64);
-            }
-        }
-    }
-    chartizer_core::strategies::parse_iso(s).filter(|_| !s.contains('.')).map(|t| t as f64)
-}
-
-/// By "PF:" / "PFGEO:" symbol, name (as its symbol) or id.
-fn find(f: &PortfoliosFile, n: &str) -> Option<usize> {
-    let (u, k) = (n.to_uppercase(), chartizer_core::portfolio::Portfolio::symbol_name(n));
-    f.portfolios.iter().position(|p| p.symbol() == u || p.geo_symbol() == u || chartizer_core::portfolio::Portfolio::symbol_name(&p.name) == k || p.id == u)
-}
-
 /// A portfolio as the commands answer it: the currencies its quotes gave, its last FX rates to the base.
 fn info(p: &SavedPortfolio) -> Value {
     let e = p.engine();
@@ -82,7 +56,7 @@ fn apply(a: &Args, p: &mut SavedPortfolio) -> Result<(), String> {
         const BAD: &str = "Each holding needs symbol and weight (percent of the starting value)";
         let mut out = vec![];
         for h in hs {
-            let (Some(s), Some(w)) = (h["symbol"].as_str(), h["weight"].as_f64().or_else(|| h["weight"].as_str().and_then(|w| w.parse::<f64>().ok()))) else {
+            let (Some(s), Some(w)) = (h["symbol"].as_str(), h["weight"].as_f64().or_else(|| h["weight"].as_str().and_then(chartizer_core::format::typed_number))) else {
                 return Err(BAD.into());
             };
             let short = h["side"].as_str().map(str::to_lowercase).as_deref() == Some("short") || w < 0.0;
@@ -94,7 +68,7 @@ fn apply(a: &Args, p: &mut SavedPortfolio) -> Result<(), String> {
         p.holdings = out;
     }
     if let Some(s) = a.str("start") {
-        p.start = date(&s).ok_or("start as YYYY-MM-DD")?;
+        p.start = chartizer_core::portfolios::parse_date(&json!(s)).ok_or("start as YYYY-MM-DD")?;
     }
     if let Some(v) = a.f64("start_value") {
         p.start_value = v;
@@ -120,7 +94,7 @@ fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
         "list_portfolios" => return Ok(Value::Array(f.portfolios.iter().map(|p| info(p)).collect())),
         "create_portfolio" => {
             let n = a.need("name")?;
-            if find(&f, &n).is_some() {
+            if f.find(&n).is_some() {
                 return Err(format!("There's already a portfolio {n}: use update_portfolio"));
             }
             let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0);
@@ -131,10 +105,7 @@ fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
             if let Some(want) = a.str("from_watchlist") {
                 let lists = ctx.lists();
                 let l = lists.watchlists.iter().find(|l| l.name.eq_ignore_ascii_case(want.trim()) || l.id.eq_ignore_ascii_case(want.trim())).ok_or_else(|| format!("No watchlist {want}"))?;
-                p.holdings = chartizer_core::portfolios::equal_holdings(&l.symbols)
-                    .into_iter()
-                    .map(|(symbol, weight)| SavedHolding { id: watchlist::new_id(), holding: Holding { symbol, weight, short: false, currency: None } })
-                    .collect();
+                p.holdings = SavedHolding::long(chartizer_core::portfolios::equal_holdings(&l.symbols));
             }
             apply(a, &mut p)?;
             let out = info(&p);
@@ -156,9 +127,7 @@ fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
         }
         _ => {
             let n = a.need("name")?;
-            let Some(i) = find(&f, &n) else {
-                return Err(format!("No portfolio {n}; there are: {}", f.portfolios.iter().map(|p| p.name.as_str()).collect::<Vec<_>>().join(", ")));
-            };
+            let i = f.position(&n).ok_or_else(|| f.none_called(&n))?;
             if name == "delete_portfolio" {
                 let p = f.portfolios.remove(i);
                 json!({"deleted": p.name})
@@ -173,21 +142,4 @@ fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
     };
     ctx.changes.insert("portfolios".into(), json!(f.to_json()));
     Ok(out)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn start_dates() {
-        assert_eq!(date("2024-01-01"), Some(1_704_067_200.0));
-        assert_eq!(date("2000-03-01"), Some(951_868_800.0));
-        assert_eq!(date("2024-02-29T12:00:00Z"), Some(1_709_208_000.0));
-        assert_eq!(date("soon"), None);
-        // The day a start names: a UTC midnight is that day in any zone (New York doesn't show the day before).
-        use chartizer_core::portfolios::start_day;
-        assert_eq!(start_day(1_704_067_200.0, chrono_tz::America::New_York), "2024-01-01");
-        assert_eq!(start_day(1_704_067_200.0, chrono_tz::Asia::Tokyo), "2024-01-01");
-    }
 }

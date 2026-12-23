@@ -195,7 +195,7 @@ pub fn parse_bars(v: &Value, daily: bool) -> Vec<Bar> {
         .filter_map(|d| {
             let t = bar_time(&d["time"])?;
             Some(Bar {
-                time: if daily { super::ny_day_start(t)? } else { t },
+                time: if daily { chartizer_core::model::ny_day_start(t) } else { t },
                 open: num(&d["open"])?,
                 high: num(&d["high"])?,
                 low: num(&d["low"])?,

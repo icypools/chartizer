@@ -50,16 +50,9 @@ pub struct PortfolioDesk {
     asked: HashSet<String>,
 }
 
-/// A number as typed ("10,000", "12,5", "$5"): not a number when it can't be read.
+/// A number as typed: not a number when it can't be read.
 fn number(s: &str) -> f64 {
-    let mut t: String = s.chars().filter(|c| !c.is_whitespace() && !"$%'".contains(*c)).collect();
-    if let Some((a, b)) = t.split_once(',') {
-        // One comma that doesn't set off thousands is a decimal comma.
-        if !t.contains('.') && b.len() != 3 && !b.contains(',') {
-            t = format!("{a}.{b}");
-        }
-    }
-    t.replace(',', "").parse().unwrap_or(f64::NAN)
+    crate::format::typed_number(s).unwrap_or(f64::NAN)
 }
 
 fn typed(v: &Value) -> Option<String> {
@@ -140,10 +133,7 @@ impl PortfolioDesk {
     fn show_new(&mut self, name: &str, holdings: Option<Vec<(String, f64)>>) {
         let mut p = SavedPortfolio::new(watchlist::new_id(), &self.file.new_name(name), pfs::now());
         if let Some(hs) = holdings {
-            p.holdings = hs
-                .into_iter()
-                .map(|(symbol, weight)| SavedHolding { id: watchlist::new_id(), holding: Holding { symbol, weight, short: false, currency: None } })
-                .collect();
+            p.holdings = SavedHolding::long(hs);
         }
         self.show(p);
     }

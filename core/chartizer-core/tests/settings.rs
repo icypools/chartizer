@@ -26,7 +26,7 @@ fn study_settings_and_averages_round_trip() {
     t.apply_settings(&saved);
     assert_eq!(t.settings_json(), saved);
     // Reset, MA editing, MA reset.
-    s.update_study(&id, &json!({"reset":true}));
+    s.reset_study(&id, "shipped");
     assert_eq!(s.command(&json!({"cmd":"studies"}))[0]["params"][0]["value"], 14.0);
     s.set_averages(&json!([{"kind":"WMA","length":9,"colorHex":"#ff0000"},{"kind":"EMA","length":0,"colorHex":"#00ff00"}]));
     assert_eq!(s.averages.len(), 1, "invalid length dropped");
@@ -181,6 +181,6 @@ fn vwap_anchor_bands_and_fill_from_the_settings_sheet() {
     s.update_study(&id, &json!({"vwap":{"anchor":"nope"}}));
     assert_eq!(s.command(&json!({"cmd":"studies"}))[0]["vwap"]["anchor"], json!(null));
     // Reset: back to the defaults.
-    s.update_study(&id, &json!({"reset":true}));
+    s.reset_study(&id, "shipped");
     assert!(s.settings_json()["studies"][0].get("vw").is_none());
 }

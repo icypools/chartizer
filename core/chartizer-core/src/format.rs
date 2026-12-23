@@ -290,6 +290,28 @@ pub fn secondary(dark: bool) -> &'static str {
 /// The orange of small marks.
 pub const MARK: &str = "#FF9800";
 
+/// A number a person typed: 10, 12,5, 10,000, $1,234.5, 5 %, 1.5B, 500M, 20K, 2T. One comma that doesn't set off
+/// thousands is a decimal comma. None when it can't be read.
+pub fn typed_number(s: &str) -> Option<f64> {
+    let mut t: String = s.chars().filter(|c| !c.is_whitespace() && !"$%'_".contains(*c)).map(|c| if c == '−' { '-' } else { c }).collect();
+    let times = match t.chars().last()?.to_ascii_uppercase() {
+        'K' => 1e3,
+        'M' => 1e6,
+        'B' => 1e9,
+        'T' => 1e12,
+        _ => 1.0,
+    };
+    if times != 1.0 {
+        t.pop();
+    }
+    if let Some((a, b)) = t.split_once(',') {
+        if !t.contains('.') && !b.contains(',') && (b.len() != 3 || a.trim_start_matches('-') == "0") {
+            t = format!("{a}.{b}");
+        }
+    }
+    t.replace(',', "").parse::<f64>().ok().filter(|x| x.is_finite()).map(|x| x * times)
+}
+
 #[cfg(test)]
 mod quote_tests {
     use super::*;
@@ -346,5 +368,20 @@ mod quote_tests {
         assert_eq!(flat["move"], "0.00 (0.00%)");
         assert_eq!(flat["extChange"], "0.00%");
         assert!(quote_text(10.0, 9.0, None, None).get("ext").is_none());
+    }
+}
+
+#[cfg(test)]
+mod typed {
+    use super::typed_number;
+
+    #[test]
+    fn numbers_as_people_type_them() {
+        for (t, v) in [("10", 10.0), ("12,5", 12.5), ("0,125", 0.125), ("10,000", 1e4), ("$1,234.5", 1234.5), ("5 %", 5.0), ("1.5b", 1.5e9), ("1,000,000", 1e6), ("−4%", -4.0), ("2T", 2e12)] {
+            assert_eq!(typed_number(t), Some(v), "{t}");
+        }
+        for t in ["", " ", "x", "K", "inf", "1.2.3"] {
+            assert_eq!(typed_number(t), None, "{t}");
+        }
     }
 }

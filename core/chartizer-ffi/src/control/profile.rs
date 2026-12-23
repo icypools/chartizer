@@ -5,18 +5,10 @@ use chartizer_core::{volume_profile as vp, Bar};
 
 /// A date given as ISO 8601 (with a zone) or as yyyy-MM-dd (midnight in the chart's zone).
 fn date(s: &str, tz: chrono_tz::Tz) -> Option<f64> {
-    let s = s.trim();
-    let plain = s.len() == 10 && s.as_bytes().get(4) == Some(&b'-');
-    if !plain && !s.contains('T') {
-        return None;
+    match chrono::NaiveDate::parse_from_str(s.trim(), "%Y-%m-%d") {
+        Ok(d) => Some(chartizer_core::model::day_start(d, &tz) as f64),
+        Err(_) => parse_time(&json!(s)).filter(|_| s.contains('T')),
     }
-    let t = parse_time(&json!(s))?;
-    if !plain {
-        return Some(t);
-    }
-    let off = chartizer_core::timezones::seconds_from_gmt(tz, t) as f64;
-    let first = t - off;
-    Some(t - chartizer_core::timezones::seconds_from_gmt(tz, first) as f64)
 }
 
 pub(super) fn get(ctx: &mut Ctx, a: &Args) -> R {

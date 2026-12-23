@@ -86,9 +86,8 @@ pub fn parse_history(v: &Value) -> Vec<Bar> {
 
 /// "YYYY-MM-DD" → 00:00 New York that day.
 pub fn ny_midnight(s: &str) -> Option<f64> {
-    use chrono::TimeZone;
     let d = chrono::NaiveDate::parse_from_str(s.trim(), "%Y-%m-%d").ok()?;
-    chrono_tz::America::New_York.from_local_datetime(&d.and_hms_opt(0, 0, 0)?).earliest().map(|x| x.timestamp() as f64)
+    Some(chartizer_core::model::day_start(d, &chrono_tz::America::New_York) as f64)
 }
 
 pub fn option_chain(ctx: &Ctx, underlying: &str, chart_symbol: &str, expiry: Option<f64>, rate: f64) -> Result<OptionChain, BrokerError> {

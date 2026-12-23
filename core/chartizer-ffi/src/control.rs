@@ -20,6 +20,7 @@
 //! the shell's to run. Every mutating command snapshots the chart and the files first; `undo` restores the last
 //! snapshot. Not reachable here, as on the Mac: keys, broker sign-ins and the AI-control switch itself.
 
+use chartizer_core::averages_ui;
 use chartizer_core::chart::AXIS_WIDTH;
 use chartizer_core::drawings::{ChartPoint, Drawing, DrawingTool};
 use chartizer_core::indicators::StudyKind;
@@ -486,19 +487,7 @@ fn parse_time(v: &Value) -> Option<f64> {
 }
 
 fn iso(t: f64) -> String {
-    let d = (t / 86_400.0).floor() as i64;
-    let rem = (t - d as f64 * 86_400.0).max(0.0) as i64;
-    // Civil date from days since 1970 (Howard Hinnant's algorithm).
-    let z = d + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z - era * 146_097;
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = doy - (153 * mp + 2) / 5 + 1;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    let y = yoe + era * 400 + i64::from(m <= 2);
-    format!("{y:04}-{m:02}-{day:02}T{:02}:{:02}:{:02}Z", rem / 3600, rem % 3600 / 60, rem % 60)
+    chartizer_core::strategies::iso(t.floor() as i64)
 }
 
 /// The chart's time zone: the setting, the zone it means now (and its offset, title and abbreviation), the symbol's
@@ -704,20 +693,34 @@ fn apply_vwap_args(s: &mut Session, id: &str, a: &Args) -> Result<(), String> {
     Ok(())
 }
 
-/// The person's saved default for an indicator kind (prefs.json "indicator.defaults"), as a study record.
-fn indicator_default(ctx: &Ctx, kind: StudyKind) -> Option<chartizer_core::records::StudyRecord> {
+/// The chart with the person's saved indicators and averages ("Save as my default") as prefs.json has them now.
+fn with_defaults<'a>(ctx: &'a mut Ctx) -> Result<&'a mut Session, String> {
     let m = more::prefs_map(ctx);
-    let t = m.get("indicator.defaults")?.get(kind.name())?.as_str()?.to_string();
-    chartizer_core::records::StudyRecord::from_json(&serde_json::from_str(&t).ok()?)
+    let of = |k: &str| m.get(k).cloned().unwrap_or(Value::Null);
+    let p = json!({"indicator.defaults": of("indicator.defaults"), "indicator.movingAverages": of("indicator.movingAverages")});
+    let s = ctx.s()?;
+    s.prefs.apply(&p);
+    Ok(s)
 }
 
-/// Puts a saved default on a study, keeping its id and pane.
-fn apply_default(s: &mut Session, id: &str, d: &chartizer_core::records::StudyRecord) {
-    if let Some(rec) = s.studies.iter_mut().find(|x| x.id == id) {
-        rec.study = d.study.clone();
-        rec.extra = d.extra.clone();
+/// Writes the saved indicators and averages back to prefs.json when a command changed them.
+fn keep_defaults(ctx: &mut Ctx) -> Result<(), String> {
+    let p = &ctx.s()?.prefs;
+    let now = [("indicator.defaults", json!(p.indicator_defaults)), ("indicator.movingAverages", json!(p.averages_default))];
+    let was = more::prefs_map(ctx);
+    let mut m = was.clone();
+    for (k, v) in now {
+        more::set_or_remove(&mut m, k, v);
     }
-    s.recompute();
+    if m != was {
+        more::set_prefs_text(ctx, chartizer_core::prefs::file_text(&m));
+    }
+    Ok(())
+}
+
+/// `reset`: "mine" (the saved default, else shipped; also `true`) or "shipped" (forgets the saved default too).
+fn reset_to(a: &Args) -> Option<String> {
+    a.str("reset").filter(|r| r == "mine" || r == "shipped").or_else(|| (a.bool("reset") == Some(true)).then(|| "mine".to_string()))
 }
 
 fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
@@ -816,8 +819,7 @@ fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
                     if w.is_nan() || w <= 0.0 {
                         return Err("width: points per bar, e.g. 6".into());
                     }
-                    let w = w.clamp(0.2, 80.0);
-                    s.set_candle_width(w);
+                    s.set_candle_width(chartizer_core::ui_state::zoom_width(w));
                     s.chart.zoomed = true;
                 } else if !prefs {
                     return Err("Give width, reset or right_margin".into());
@@ -844,33 +846,17 @@ fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
             Ok(v)
         }
         "set_toggles" => {
-            let mut prefs = false;
             let s = ctx.s()?;
-            let (log, pct) = (a.bool("log").unwrap_or(s.chart.options.log), a.bool("percent").unwrap_or(s.chart.options.percent));
-            s.set_scale(log, pct);
-            if let Some(v) = a.bool("invert") {
-                s.chart.options.inverted = v;
-            }
-            if let Some(v) = a.bool("auto") {
-                s.chart.options.auto_scale = v;
-                if v {
-                    s.chart.manual_range = None;
-                }
-            }
+            let r = s.set_scale_options(&json!({"log": a.bool("log"), "percent": a.bool("percent"), "inverted": a.bool("invert"), "autoScale": a.bool("auto"), "eth": a.bool("eth")}));
             if let Some(v) = a.bool("locked") {
                 s.locked = v;
             }
-            if let Some(v) = a.bool("eth") {
-                if v != s.prefs.extended_hours {
-                    s.apply_prefs(&json!({"chart.eth": v}));
-                    prefs = true;
-                }
-            }
-            s.recompute();
             let t = toggles(s);
             ctx.chart_changed();
-            if prefs {
+            if !r["prefs"].is_null() {
                 ctx.prefs_changed();
+            }
+            if r["reload"] == true {
                 ctx.reload();
             }
             Ok(t)
@@ -878,12 +864,11 @@ fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
         "add_indicator" if session::builtin_study(&a.need("name")?).is_some() => {
             // The moving-average set (your saved set, else the shipped one) or the volume; one of each per chart.
             let key = session::builtin_study(&a.need("name")?).unwrap_or_default();
-            let mine = more::prefs_map(ctx).get("indicator.movingAverages").and_then(Value::as_str).and_then(|t| serde_json::from_str::<Value>(t).ok());
-            let s = ctx.s()?;
+            let s = with_defaults(ctx)?;
             if s.has_builtin(key) {
                 return Err(format!("{} is already on the chart (id {key})", builtin_name(key)));
             }
-            s.set_builtin(key, true, if key == "ma" { mine.as_ref() } else { None });
+            s.set_builtin(key, true, None);
             let info = builtin_answer(s, key);
             ctx.chart_changed();
             Ok(info)
@@ -891,12 +876,8 @@ fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
         "add_indicator" => {
             let n = a.need("name")?;
             let k = study_kind(&n).ok_or_else(|| format!("No indicator called {n}"))?;
-            let def = indicator_default(ctx, k);
-            let s = ctx.s()?;
+            let s = with_defaults(ctx)?;
             let id = s.add_study(k);
-            if let Some(d) = &def {
-                apply_default(s, &id, d);
-            }
             let mut upd = json!({});
             if let Some(p) = a.0["params"].as_object() {
                 upd["params"] = params_by_name(k, &p_values(s, &id), p);
@@ -913,7 +894,7 @@ fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
                 s.update_study(&id, &upd);
             }
             apply_vwap_args(s, &id, a)?;
-            let info = study_answer(s, &id, def.is_some());
+            let info = study_answer(s, &id);
             ctx.chart_changed();
             if matches!(k, StudyKind::VpFixed | StudyKind::VpVisible | StudyKind::NetVolume) {
                 ctx.extras();
@@ -951,23 +932,9 @@ fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
                 let kind = s.studies.iter().find(|x| x.id == id).map(|x| x.study.kind).unwrap_or(StudyKind::ALL[0]);
                 (id, kind)
             };
-            // reset: 'mine' (the saved default, else shipped) or 'shipped' (also forgets the saved default).
-            let reset = a.str("reset").filter(|r| r == "mine" || r == "shipped").or_else(|| (a.bool("reset") == Some(true)).then(|| "mine".to_string()));
-            if reset.as_deref() == Some("shipped") {
-                more::edit_prefs(ctx, |m| {
-                    if let Some(o) = m.get_mut("indicator.defaults").and_then(Value::as_object_mut) {
-                        o.remove(kind.name());
-                    }
-                });
-            }
-            let has_default = indicator_default(ctx, kind).is_some();
-            let def = if reset.as_deref() == Some("mine") { indicator_default(ctx, kind) } else { None };
-            let s = ctx.s()?;
-            if reset.is_some() {
-                s.update_study(&id, &json!({"reset": true}));
-                if let Some(d) = &def {
-                    apply_default(s, &id, d);
-                }
+            let s = with_defaults(ctx)?;
+            if let Some(to) = reset_to(a) {
+                s.reset_study(&id, &to);
             }
             let mut upd = json!({});
             if let Some(p) = a.0["params"].as_object() {
@@ -1018,19 +985,11 @@ fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
                 s.update_study(&id, &upd);
             }
             apply_vwap_args(s, &id, a)?;
-            let rec = s.studies.iter().find(|x| x.id == id).map(|r| r.to_json());
-            let save = a.bool("save_as_default") == Some(true);
-            let info = study_answer(s, &id, save || (reset.as_deref() != Some("shipped") && has_default));
-            if let (true, Some(rec)) = (save, rec) {
-                let t = chartizer_core::ui_state::indicator_template(&rec, &watchlist::new_id());
-                more::edit_prefs(ctx, |m| {
-                    let e = m.entry("indicator.defaults").or_insert(json!({}));
-                    if !e.is_object() {
-                        *e = json!({});
-                    }
-                    e[kind.name()] = json!(t);
-                });
+            if a.bool("save_as_default") == Some(true) {
+                s.save_study_default(&id);
             }
+            let info = study_answer(s, &id);
+            keep_defaults(ctx)?;
             if visible.is_some() {
                 ctx.prefs_changed();
             }
@@ -1067,56 +1026,24 @@ fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
             Ok(json!({"indicators": left}))
         }
         "set_moving_averages" => {
-            // reset: 'mine' (the saved set, else shipped) or 'shipped' (also forgets the saved set).
-            let reset = a.str("reset").filter(|r| r == "mine" || r == "shipped").or_else(|| (a.bool("reset") == Some(true)).then(|| "shipped".to_string()));
-            if reset.as_deref() == Some("shipped") {
-                more::edit_prefs(ctx, |m| {
-                    m.remove("indicator.movingAverages");
-                });
-            }
-            let mine = more::prefs_map(ctx).get("indicator.movingAverages").and_then(Value::as_str).and_then(|t| serde_json::from_str::<Value>(t).ok());
-            let s = ctx.s()?;
-            if let Some(r) = reset {
-                match (r.as_str(), mine) {
-                    ("mine", Some(m)) => s.set_averages(&m),
-                    _ => s.reset_averages(),
-                }
+            let s = with_defaults(ctx)?;
+            if let Some(to) = reset_to(a) {
+                s.command(&json!({"cmd": "resetAverages", "to": to}));
             } else {
                 let list = a.0["averages"].as_array().ok_or("Give averages (a list) or reset")?;
-                let mut out = vec![];
-                let mut hide: Vec<String> = vec![];
-                for (i, m) in list.iter().enumerate() {
-                    let kind = m["kind"].as_str().unwrap_or("EMA");
-                    let k = chartizer_core::indicators::MaKind::ALL.iter().find(|x| x.name().eq_ignore_ascii_case(kind)).ok_or_else(|| format!("Unknown average kind {kind}"))?;
-                    let len = m["length"].as_f64().ok_or_else(|| format!("Average {}: length missing", i + 1))?;
-                    let color = m["color"].as_str().or(m["colorHex"].as_str()).unwrap_or("#2962FF");
-                    let mut o = json!({"kind": k.name(), "length": len.round() as u64, "colorHex": color, "id": watchlist::new_id()});
-                    for key in ["source", "offset", "width", "dashed", "id"] {
-                        if !m[key].is_null() {
-                            o[key] = m[key].clone();
-                        }
+                let set = averages_ui::from_list(list, watchlist::new_id)?;
+                for (m, v) in set.iter().zip(list) {
+                    if let Some(show) = v["visible"].as_bool() {
+                        s.prefs.set_hidden(&format!("ma:{}", m.id), !show);
                     }
-                    if m["visible"].as_bool() == Some(false) {
-                        hide.push(format!("ma:{}", o["id"].as_str().unwrap_or_default()));
-                    }
-                    out.push(o);
                 }
-                s.set_averages(&Value::Array(out));
-                for k in &hide {
-                    s.prefs.set_hidden(k, true);
-                }
-                if !hide.is_empty() {
-                    s.recompute();
-                }
+                s.set_averages(&json!(set.iter().map(|m| m.to_json()).collect::<Vec<_>>()));
             }
-            let v = s.averages_json();
-            let answer = averages_answer(s);
             if a.bool("save_as_default") == Some(true) {
-                let t = chartizer_core::swift_json::encoder_compact(&v);
-                more::edit_prefs(ctx, |m| {
-                    m.insert("indicator.movingAverages".into(), json!(t));
-                });
+                s.command(&json!({"cmd": "saveAveragesDefault"}));
             }
+            let answer = averages_answer(s);
+            keep_defaults(ctx)?;
             ctx.prefs_changed();
             ctx.chart_changed();
             Ok(answer)
@@ -1268,20 +1195,7 @@ fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
             let text = chartizer_core::prefs::edit(&more::prefs_text(ctx), &chartizer_core::prefs::reset_keys());
             more::set_prefs_text(ctx, text);
             let s = ctx.s()?;
-            s.studies.clear();
-            s.volume = session::defaults::VOLUME;
-            for c in s.compare_symbols.clone() {
-                s.remove_compare(&c);
-            }
-            s.chart.style = ChartStyle::default();
-            s.set_scale(false, false);
-            s.chart.options.inverted = false;
-            s.chart.options.auto_scale = true;
-            s.chart.manual_range = None;
-            s.interval = session::defaults::INTERVAL;
-            s.reset_averages();
-            s.reset_view();
-            s.command(&json!({"cmd": "resetPrefs"}));
+            s.reset_to_defaults();
             let v = s.prefs.to_json();
             ctx.prefs_changed();
             ctx.chart_changed();
@@ -1373,7 +1287,7 @@ fn averages_answer(s: &Session) -> Value {
         .iter()
         .map(|m| {
             json!({"id": m.id, "kind": m.kind.name(), "length": m.length, "color": m.color, "source": m.source.map(|x| x.name()).unwrap_or("close"),
-                   "offset": m.offset.unwrap_or(0), "width": m.width.unwrap_or(1.2), "dashed": m.dashed == Some(true),
+                   "offset": m.offset.unwrap_or(0), "width": m.width.unwrap_or(averages_ui::WIDTH), "dashed": m.dashed == Some(true),
                    "visible": !s.prefs.is_hidden(&format!("ma:{}", m.id))})
         })
         .collect();
@@ -1401,8 +1315,8 @@ fn builtin_answer(s: &Session, key: &str) -> Value {
     v
 }
 
-fn study_answer(s: &Session, id: &str, has_default: bool) -> Value {
-    s.studies.iter().find(|x| x.id == id).map(|r| r.agent_info(has_default)).unwrap_or(Value::Null)
+fn study_answer(s: &Session, id: &str) -> Value {
+    s.studies.iter().find(|x| x.id == id).map(|r| r.agent_info(s.study_default(r.study.kind).is_some())).unwrap_or(Value::Null)
 }
 
 fn p_values(s: &Session, id: &str) -> Vec<f64> {
@@ -1827,27 +1741,9 @@ mod tests {
 
 // MARK: - Scale, visibility, timeframes, profiles
 
-/// The auto-fitted price range of the chart as drawn now.
-fn fitted_range(s: &mut Session) -> Option<(f64, f64)> {
-    let (auto, manual) = (s.chart.options.auto_scale, s.chart.manual_range);
-    s.chart.options.auto_scale = true;
-    let plot = s.chart.plot_rect(s.size.0, s.size.1);
-    let r = s.chart.frame(plot).map(|f| (f.lo, f.hi));
-    s.chart.options.auto_scale = auto;
-    s.chart.manual_range = manual;
-    r
-}
-
-fn price_scale_json(s: &mut Session) -> Value {
-    let fit = fitted_range(s);
-    let (stretch, shift) = match (s.chart.options.auto_scale, s.chart.manual_range, fit) {
-        (false, Some((lo, hi)), Some((a, b))) if b > a => {
-            let h = b - a;
-            (json!((hi - lo) / h), json!(((hi + lo) / 2.0 - (a + b) / 2.0) / h))
-        }
-        _ => (Value::Null, Value::Null),
-    };
-    json!({"auto": s.chart.options.auto_scale, "stretch": stretch, "shift": shift})
+fn price_scale_json(s: &Session) -> Value {
+    let p = s.price_scale();
+    json!({"auto": s.chart.options.auto_scale, "stretch": p.map(|p| p.stretch), "shift": p.map(|p| p.shift)})
 }
 
 fn chart_extra(ctx: &mut Ctx, name: &str, a: &Args) -> R {
@@ -1858,10 +1754,9 @@ fn chart_extra(ctx: &mut Ctx, name: &str, a: &Args) -> R {
             if a.bool("auto") == Some(true) {
                 s.set_auto_scale(true);
             } else if let Some(k) = a.f64("stretch") {
-                let fit = fitted_range(s).ok_or("No bars on the chart yet")?;
-                let ps = chartizer_core::theme::PriceScale { stretch: k.clamp(0.05, 20.0), shift: a.f64("shift").unwrap_or(0.0) };
-                s.chart.manual_range = Some(ps.apply(fit.0, fit.1));
-                s.chart.options.auto_scale = false;
+                if !s.set_price_scale(k, a.f64("shift").unwrap_or(0.0)) {
+                    return Err("No bars on the chart yet".into());
+                }
             } else if a.bool("auto") == Some(false) {
                 s.set_auto_scale(false);
             } else {

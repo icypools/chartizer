@@ -132,7 +132,7 @@ fn the_setting_hides_it() {
     assert_eq!(render(&mut s), plain);
     assert_eq!(s.extended_json()["shown"], json!(false), "AI control still reads the price");
     assert_eq!(s.prefs.to_json()["chart.extPriceLine"], json!(false));
-    s.command(&json!({"cmd": "resetPrefs"}));
+    s.reset_to_defaults();
     assert!(s.prefs.ext_price_line, "Reset to defaults turns it back on");
     assert!(ext_tag(&render(&mut s)).is_some());
 }

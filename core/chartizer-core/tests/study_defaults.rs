@@ -93,7 +93,7 @@ fn prefs_read_and_reset() {
     s.apply_prefs(&json!({"chart.eth": true}));
     assert_eq!(s.prefs.indicator_defaults.len(), 1);
     assert!(s.prefs.to_json().get("indicator.defaults").is_none(), "the shells write the key themselves");
-    s.command(&json!({"cmd": "resetPrefs"}));
+    s.reset_to_defaults();
     assert!(s.prefs.indicator_defaults.is_empty());
     s.apply_prefs(&json!({"indicator.defaults": {"Bollinger Bands": t}}));
     s.apply_prefs(&json!({"indicator.defaults": null}));

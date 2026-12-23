@@ -18,6 +18,13 @@ pub struct SavedHolding {
     pub holding: Holding,
 }
 
+impl SavedHolding {
+    /// New holdings, all long.
+    pub fn long(list: Vec<(String, f64)>) -> Vec<SavedHolding> {
+        list.into_iter().map(|(symbol, weight)| SavedHolding { id: watchlist::new_id(), holding: Holding { symbol, weight, short: false, currency: None } }).collect()
+    }
+}
+
 /// A portfolio as saved: the engine's portfolio plus its id and its holdings' ids.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SavedPortfolio {
@@ -268,9 +275,18 @@ impl PortfoliosFile {
 
     /// By chart symbol ("PF:NAME", "PFGEO:NAME"), name or id (Store.portfolio).
     pub fn find(&self, symbol_or_name: &str) -> Option<&SavedPortfolio> {
+        self.position(symbol_or_name).map(|i| &self.portfolios[i])
+    }
+
+    pub fn position(&self, symbol_or_name: &str) -> Option<usize> {
         let u = symbol_or_name.trim().to_uppercase();
         let n = Portfolio::symbol_name(symbol_or_name);
-        self.portfolios.iter().find(|p| p.symbol() == u || p.geo_symbol() == u || Portfolio::symbol_name(&p.name) == n || p.id == u)
+        self.portfolios.iter().position(|p| p.symbol() == u || p.geo_symbol() == u || Portfolio::symbol_name(&p.name) == n || p.id == u)
+    }
+
+    /// What AI control says when `find` finds nothing.
+    pub fn none_called(&self, name: &str) -> String {
+        format!("No portfolio {name}; there are: {}", self.portfolios.iter().map(|p| p.name.as_str()).collect::<Vec<_>>().join(", "))
     }
 
     pub fn by_id(&self, id: &str) -> Option<&SavedPortfolio> {

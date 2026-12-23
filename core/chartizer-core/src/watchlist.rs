@@ -222,21 +222,26 @@ impl Watchlist {
         Some(self.symbols[h + 1..].iter().position(|s| is_header(s)).map(|k| h + 1 + k).unwrap_or(self.symbols.len()))
     }
 
-    /// Adds a ticker at the end of a section, or at the very end when `section` is None. No duplicates.
-    pub fn add(&mut self, symbol: &str, section: Option<&str>) {
+    /// Adds a ticker below the row `after`, else at the end of a section, else at the very end. No duplicates.
+    pub fn add_after(&mut self, symbol: &str, section: Option<&str>, after: Option<&str>) {
         let symbol = &crate::symbols::contract_symbol(symbol);
         let key = instrument_key(symbol);
         if symbol.is_empty() || self.symbols.iter().any(|s| s == symbol || (key.is_some() && instrument_key(s) == key)) {
             return;
         }
-        match section.and_then(|n| self.end_of_section(n)) {
+        let below = after.and_then(|a| self.symbols.iter().position(|s| s.eq_ignore_ascii_case(a))).map(|i| i + 1);
+        match below.or_else(|| section.and_then(|n| self.end_of_section(n))) {
             Some(at) => self.symbols.insert(at, symbol.to_string()),
             None => self.symbols.push(symbol.to_string()),
         }
     }
 
+    pub fn add(&mut self, symbol: &str, section: Option<&str>) {
+        self.add_after(symbol, section, None);
+    }
+
     pub fn remove(&mut self, symbol: &str) {
-        self.symbols.retain(|s| s != symbol);
+        self.symbols.retain(|s| !s.eq_ignore_ascii_case(symbol));
     }
 
     /// Puts `new` in `old`'s row (a future switched to another contract). When `new` already has a row, `old`'s is
@@ -579,7 +584,7 @@ impl Watchlist {
         let section = op.get("section").and_then(Value::as_str);
         let row = |k: &str| op.get(k).and_then(Value::as_u64).map(|x| x as usize);
         match st("op") {
-            "add" => self.add(&normalize(st("symbol")), section),
+            "add" => self.add_after(&normalize(st("symbol")), section, op["after"].as_str()),
             "remove" => self.remove(st("symbol")),
             "replace" => {
                 self.replace(st("symbol"), &normalize(st("with")));

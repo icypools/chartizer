@@ -624,7 +624,7 @@ impl<'a> Desk<'a> {
 pub fn edit(s: &mut OptionStrategy, e: &Value, d: &Desk) {
     let i = e["i"].as_u64().map(|i| i as usize).filter(|i| *i < s.legs.len());
     // A number, or one as it was typed (with a decimal comma too).
-    let typed = |t: &str| t.trim().trim_end_matches('%').trim().replace(',', ".").parse::<f64>().ok();
+    let typed = crate::format::typed_number;
     let v = e["v"].as_f64().or_else(|| e["v"].as_str().and_then(typed)).filter(|v| v.is_finite());
     match (e["op"].as_str().unwrap_or(""), i) {
         ("quote", _) => {

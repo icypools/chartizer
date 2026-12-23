@@ -218,19 +218,13 @@ fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
             let w = &mut l.lists[i];
             match name {
                 "watchlist_add" => {
-                    let sym = a.need("symbol")?.to_uppercase().replace(' ', "");
-                    if w.symbols.contains(&sym) {
+                    let before = w.symbols.len();
+                    w.edit(&json!({"op": "add", "symbol": a.need("symbol")?.replace(' ', ""), "section": a.str("section"), "after": a.str("after")}));
+                    if w.symbols.len() == before {
                         return Ok(json!("already there"));
                     }
-                    match a.str("after").and_then(|x| w.symbols.iter().position(|s| *s == x.to_uppercase())) {
-                        Some(k) => w.symbols.insert(k + 1, sym),
-                        None => w.edit(&json!({"op": "add", "symbol": sym, "section": a.str("section")})),
-                    }
                 }
-                "watchlist_remove" => {
-                    let sym = a.need("symbol")?.to_uppercase();
-                    w.symbols.retain(|s| s.to_uppercase() != sym);
-                }
+                "watchlist_remove" => w.edit(&json!({"op": "remove", "symbol": a.need("symbol")?})),
                 "watchlist_set_contract" => {
                     let (sym, to) = (a.need("symbol")?.to_uppercase(), a.need("contract")?.to_uppercase());
                     let Some(row) = w.symbols.iter().find(|s| s.to_uppercase() == sym).cloned() else { return Err(format!("{sym} isn't in {}", w.name)) };

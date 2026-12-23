@@ -271,7 +271,7 @@ impl Interval {
 
 /// The first instant of a local day, as Foundation's `Calendar.startOfDay` gives it: midnight, or where a clock change
 /// skips midnight (Havana, Tehran, São Paulo in some years) the first time that exists that day.
-pub fn day_start(d: chrono::NaiveDate, tz: chrono_tz::Tz) -> i64 {
+pub fn day_start<T: chrono::TimeZone>(d: chrono::NaiveDate, tz: &T) -> i64 {
     use chrono::TimeZone;
     let midnight = d.and_hms_opt(0, 0, 0).unwrap_or_default();
     for m in 0..=24 * 60 {
@@ -280,4 +280,14 @@ pub fn day_start(d: chrono::NaiveDate, tz: chrono_tz::Tz) -> i64 {
         }
     }
     chrono::Utc.from_utc_datetime(&midnight).timestamp()
+}
+
+/// The start of the day time `t` falls on in `tz`.
+pub fn day_start_at(t: f64, tz: chrono_tz::Tz) -> i64 {
+    day_start(chrono::DateTime::from_timestamp(t.floor() as i64, 0).unwrap_or_default().with_timezone(&tz).date_naive(), &tz)
+}
+
+/// A daily bar's time: the start of the New York day `t` falls on.
+pub fn ny_day_start(t: f64) -> f64 {
+    day_start_at(t, chrono_tz::America::New_York) as f64
 }

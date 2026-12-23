@@ -175,7 +175,7 @@ pub fn bucket(t: f64, iv: Interval, tz: Tz) -> f64 {
     }
     let s = t + 6.0 * 3600.0;
     let d = Utc.timestamp_opt(s.floor() as i64, 0).unwrap().with_timezone(&tz).date_naive();
-    crate::model::day_start(d, tz) as f64
+    crate::model::day_start(d, &tz) as f64
 }
 
 /// The formula's bars at each time every leaf has (`series`: each leaf's bars by bucketed time, as f64 bits).

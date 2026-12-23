@@ -124,6 +124,11 @@ fn editor_view() {
 fn start_is_the_day_picked_in_every_zone() {
     use chartizer_core::portfolios::{parse_date, start_day};
     use chrono_tz::{America::Los_Angeles, America::New_York, Asia::Tokyo, Pacific::Auckland};
+    let at = |s: &str| parse_date(&json!(s));
+    assert_eq!((at("2024-01-01"), at("2000-03-01"), at("2024-02-29T12:00:00Z")), (Some(1_704_067_200.0), Some(951_868_800.0), Some(1_709_208_000.0)));
+    assert_eq!((at("soon"), at("2024-02-31")), (None, None));
+    // The day a start names: a UTC midnight is that day in any zone (New York doesn't show the day before).
+    assert_eq!((start_day(1_704_067_200.0, chrono_tz::America::New_York), start_day(1_704_067_200.0, chrono_tz::Asia::Tokyo)), ("2024-01-01".into(), "2024-01-01".into()));
     let t = parse_date(&json!("2025-01-02")).unwrap();
     assert_eq!(t, 1_735_776_000.0, "midnight UTC");
     for tz in [New_York, Los_Angeles, Tokyo, Auckland, chrono_tz::UTC] {

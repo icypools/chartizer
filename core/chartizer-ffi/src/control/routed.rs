@@ -59,8 +59,7 @@ pub(super) fn check_nv_options(a: &Args) -> Result<(), String> {
 /// The "PF:" symbol of a portfolio named by its name or symbol (Store.portfolio), from `state.portfolios`.
 pub(super) fn portfolio_symbol(ctx: &Ctx, n: &str) -> Option<String> {
     let f = chartizer_core::portfolios::PortfoliosFile::parse(&ctx.portfolios_text());
-    let n = n.trim();
-    f.portfolios.iter().find(|p| p.name.eq_ignore_ascii_case(n) || p.symbol().eq_ignore_ascii_case(n)).map(|p| p.symbol())
+    f.find(n).map(|p| p.symbol())
 }
 
 /// get_net_volume's answer: the bars (net, gross, each holding), the options and the venues counted.

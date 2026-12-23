@@ -174,18 +174,6 @@ fn strings(v: &Value) -> Vec<String> {
     v.as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default()
 }
 
-/// MovingAverage.label: "EMA 20", "SMA 50 high", "EMA 20 +3".
-fn ma_label(m: &Value) -> String {
-    let mut s = format!("{} {}", m["kind"].as_str().unwrap_or(""), m["length"].as_i64().unwrap_or(0));
-    if let Some(src) = m["source"].as_str().filter(|s| *s != "close") {
-        s += &format!(" {src}");
-    }
-    if let Some(o) = m["offset"].as_i64().filter(|o| *o != 0) {
-        s += &format!(" {}{o}", if o > 0 { "+" } else { "" });
-    }
-    s
-}
-
 /// Store.firstRunReport: `state` holds symbol, interval, movingAverages, studies (kinds), volume, watchlists (`[name, symbols…]`
 /// each), appearance, lightTheme, darkTheme, chartStyle, the five scale switches, chartTimeZone, showLocalTime,
 /// rightMargin and layerOrder; `default_lists` the first-run watchlists in the same shape.
@@ -205,7 +193,7 @@ pub fn first_run_report(state: &Value, default_lists: &[Vec<String>]) -> Value {
     let key = |m: &Value| format!("{}{}{}", m["kind"].as_str().unwrap_or(""), m["length"].as_i64().unwrap_or(0), m["color"].as_str().or(m["colorHex"].as_str()).unwrap_or(""));
     let shipped_mas = p["movingAverages"].as_array().cloned().unwrap_or_default();
     check("moving averages", mas.iter().map(key).collect::<Vec<_>>() == shipped_mas.iter().map(key).collect::<Vec<_>>(),
-          describe_strings(&mas.iter().map(ma_label).collect::<Vec<_>>()));
+          describe_strings(&mas.iter().filter_map(crate::records::MovingAverage::from_json).map(|m| crate::averages_ui::label(&m)).collect::<Vec<_>>()));
     let studies = strings(&state["studies"]);
     check("indicators", studies.is_empty(), describe_strings(&studies));
     // The Volume indicator (on when the state doesn't say).
@@ -235,13 +223,14 @@ pub fn first_run_report(state: &Value, default_lists: &[Vec<String>]) -> Value {
 }
 
 /// IndicatorDefaults.save: a study kept as the person's default for its kind, without what belongs to one chart (its
-/// id, which becomes `id`, its pane's height and side, a VWAP's date anchor); Swift's compact encoding of it.
+/// id, which becomes `id`, its pane's height, side and stretch, a VWAP's date anchor); Swift's compact encoding of it.
 pub fn indicator_template(study: &Value, id: &str) -> String {
     let mut t = study.clone();
     if let Some(o) = t.as_object_mut() {
         o.insert("id".into(), Value::from(id));
         o.remove("paneHeight");
         o.remove("abovePrice");
+        o.remove("paneScale");
         if let Some(vw) = o.get_mut("vw").and_then(Value::as_object_mut) {
             if vw.get("anchor").and_then(Value::as_str).is_some_and(|a| a.starts_with("date:")) {
                 vw.remove("anchor");

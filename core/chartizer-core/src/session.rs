@@ -748,16 +748,12 @@ impl Session {
         self.recompute();
     }
 
-    /// Settings sheet changes for one indicator (see `StudyRecord::update`); `{"reset":true}` goes back to defaults.
+    /// Settings sheet changes for one indicator (see `StudyRecord::update`).
     pub fn update_study(&mut self, id: &str, v: &Value) {
         if let Some(r) = self.studies.iter_mut().find(|s| s.id == id) {
-            if v.get("reset").and_then(Value::as_bool) == Some(true) {
-                r.reset();
-            } else {
-                // "From a Date…": the start of the latest bar's day, in the chart's time zone.
-                let t = self.chart.bars.last().map(|b| b.time).unwrap_or(0.0);
-                r.update(&crate::study_ui::from_date(v.clone(), crate::study_ui::day_start(t, self.chart.tz)));
-            }
+            // "From a Date…": the start of the latest bar's day, in the chart's time zone.
+            let t = self.chart.bars.last().map(|b| b.time).unwrap_or(0.0);
+            r.update(&crate::study_ui::from_date(v.clone(), crate::model::day_start_at(t, self.chart.tz)));
         }
         self.recompute();
     }
@@ -1142,18 +1138,6 @@ impl Session {
                 self.prefs_view()
             }
             // Everything in the Settings window back to the shipped defaults.
-            "resetPrefs" => {
-                self.prefs = crate::prefs::Prefs::default();
-                self.chart.magnet = self.prefs.magnet;
-                self.locked = false;
-                self.apply_theme();
-                self.apply_time_zone();
-                self.reset_view();
-                // The scale switches go back too (Store.resetToDefaults: log, %, invert off; auto on).
-                self.chart.options = crate::chart::ChartOptions { auto_scale: true, ..Default::default() };
-                self.percent_from_compare = false;
-                self.prefs_view()
-            }
             "choices" => self.choices(v),
             // Debug hook (CI screenshots, CHARTIZER_EXT_LINE): an after-hours quote on the chart's symbol, 0.6 % over
             // the last close (`pct` to change it), kept over the live quotes.
@@ -1829,7 +1813,7 @@ impl Session {
                 out,
                 color: s.color.clone(),
                 height: r.pane_height,
-                scale: r.extra.get("paneScale").and_then(Value::as_f64).unwrap_or(1.0),
+                scale: r.pane_scale(),
                 precision,
                 level_fill,
             };
@@ -2163,6 +2147,28 @@ impl Session {
         r["prefs"] = prefs;
         r["reload"] = json!(reload);
         r
+    }
+
+    /// "Reset to Defaults": indicators, averages, volume, compares, chart style, timeframe, scale and preferences as
+    /// shipped. The drawings stay.
+    pub fn reset_to_defaults(&mut self) {
+        self.studies.clear();
+        self.volume = defaults::VOLUME;
+        for c in self.compare_symbols.clone() {
+            self.remove_compare(&c);
+        }
+        self.chart.style = Default::default();
+        self.interval = defaults::INTERVAL;
+        self.prefs = crate::prefs::Prefs::default();
+        self.chart.magnet = self.prefs.magnet;
+        self.locked = false;
+        self.chart.options = crate::chart::ChartOptions { auto_scale: true, ..Default::default() };
+        self.chart.price_scale = None;
+        self.percent_from_compare = false;
+        self.apply_theme();
+        self.apply_time_zone();
+        self.reset_view();
+        self.reset_averages();
     }
 
     /// Auto-fit on (back to the fitted range) or off (the range shown now stays fixed).

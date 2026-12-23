@@ -677,13 +677,6 @@ pub fn str_of(v: &Value) -> Option<&str> {
     v.as_str().filter(|s| !s.is_empty())
 }
 
-/// 00:00 New York of the day a time falls on there (where the chart keeps a daily bar).
-pub fn ny_day_start(t: f64) -> Option<f64> {
-    use chrono::TimeZone;
-    let d = chrono_tz::America::New_York.timestamp_opt(t as i64, 0).single()?.date_naive();
-    chrono_tz::America::New_York.from_local_datetime(&d.and_hms_opt(0, 0, 0)?).earliest().map(|x| x.timestamp() as f64)
-}
-
 /// The largest supported bar size that divides the timeframe's minutes (Interval.base(from:)).
 pub fn base_minutes(interval: Interval, supported: &[i64]) -> i64 {
     match interval.minutes() {

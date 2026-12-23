@@ -56,7 +56,7 @@ fn favorite_timeframes_are_saved_in_picker_order() {
     assert_eq!(s.command(&json!({"cmd": "toggleTimeframeGroup", "title": "Nothing"}))["prefs"], json!(null));
     assert!(s.command(&json!({"cmd": "addTimeframe", "count": "0", "unit": "m"}))["error"].is_string());
     // Reset to defaults brings the shipped stars back.
-    s.command(&json!({"cmd": "resetPrefs"}));
+    s.reset_to_defaults();
     assert_eq!(s.prefs.favorite_intervals.len(), 10);
 }
 
@@ -108,7 +108,7 @@ fn scale_switches_axis_stretch_and_saving() {
     t.apply_settings(&saved);
     assert!(t.chart.options.log && t.chart.options.inverted && !t.chart.options.percent);
     // Reset to defaults: switches back.
-    s.command(&json!({"cmd": "resetPrefs"}));
+    s.reset_to_defaults();
     assert!(!s.chart.options.inverted && !s.chart.options.log && s.chart.options.auto_scale);
 }
 
@@ -196,7 +196,7 @@ fn volume_profiles_draw_and_report() {
     assert!(s.chart.profiles.is_empty());
     // Reset clears the options.
     s.prefs.set_hidden(&format!("st:{id}"), false);
-    s.update_study(&id, &json!({"reset": true}));
+    s.reset_study(&id, "shipped");
     assert!(s.settings_json()["studies"][0].get("period").is_none());
 }
 

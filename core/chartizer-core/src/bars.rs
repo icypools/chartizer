@@ -46,7 +46,7 @@ fn local(t: f64, tz: Tz) -> chrono::DateTime<Tz> {
 
 fn start_of_day(t: f64, tz: Tz) -> f64 {
     let d = local(t, tz).date_naive();
-    crate::model::day_start(d, tz) as f64
+    crate::model::day_start(d, &tz) as f64
 }
 
 /// The start of the intraday period `t` falls in, on the clock of `tz`: periods of `mins` minutes counted from local
@@ -86,7 +86,7 @@ pub fn resample(bars: &[Bar], interval: Interval, tz: Tz) -> Vec<Bar> {
         if interval.weeks().is_some() {
             let d = local(t, tz).date_naive();
             let monday = d - chrono::Duration::days(d.weekday().num_days_from_monday() as i64);
-            return crate::model::day_start(monday, tz);
+            return crate::model::day_start(monday, &tz);
         }
         if interval.days().is_some() {
             return start_of_day(t, tz) as i64;

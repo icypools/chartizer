@@ -208,7 +208,7 @@ pub fn parse_klines(s2c: &Value, minutes: Option<i64>) -> Vec<Bar> {
             Some(Bar {
                 time: match minutes {
                     Some(m) => t - m as f64 * 60.0,
-                    None => super::ny_day_start(t)?,
+                    None => chartizer_core::model::ny_day_start(t),
                 },
                 open: num(&k["openPrice"])?,
                 high: num(&k["highPrice"])?,
