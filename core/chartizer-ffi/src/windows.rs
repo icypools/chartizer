@@ -16,6 +16,8 @@
 //!   and shows its watchlist, and the event bubble whose card opened or closed.
 //! - `watchlistWidth` {"total","to"?} → {"width","min","max"}: how wide the watchlist is beside the charts of a window
 //!   `total` wide; `to`: as the person dragged it, for every window of this device.
+//! - `watchlistColumns` {"width","column"?,"to"?} → {"widths": [symbol, last, change]}: its columns in a list with
+//!   `width` for them; `to`: column 1 or 2 as the person dragged it, null for the shipped width.
 //! - `windowDo` {"window","op",…}: an edit (window.rs `Window::run`) → the view, with "ask" (a name to ask for) or
 //!   "result"; or {"error"}. Also "reload", "divider" {"divider","delta","w","h"} and "even" {"divider"}.
 //! - `windowRead` {"window","op",…} → {"result"} (window.rs `Window::read`).
@@ -439,9 +441,9 @@ pub(crate) fn chart_state(id: &str) -> Option<(usize, Value)> {
 // MARK: Charts
 
 /// Commands that only read.
-const READS: [&str; 41] = [
+const READS: [&str; 42] = [
     "averagesPage", "builtins", "candleWidth", "chartMenu", "chartType", "choices", "compares", "cursorAt", "drawState", "eventSpots", "extrasRequest", "failedLoad",
-    "hoverTime", "icons", "indicatorPicker", "keepouts", "layers", "layout", "legendInset", "legendLines", "legendMenu", "legendRows", "parts", "plotRect", "prefs",
+    "hoverTime", "icons", "indicatorPicker", "keepouts", "layers", "layout", "legendInset", "legendLines", "legendMenu", "legendRows", "magnetHeld", "parts", "plotRect", "prefs",
     "readPrefs", "scale", "selection", "seriesSpot", "seriesTitle", "setCandleWidth", "settings", "showTimes", "sourceLabelBottom", "spoken", "studies", "studyPage",
     "stylePage", "timeframes", "tools", "viewTimes",
 ];
@@ -800,6 +802,17 @@ fn list_width(v: &Value) -> Value {
     json!({"min": min, "max": max, "width": list_width(total, saved_width(saved))})
 }
 
+fn list_columns(v: &Value) -> Value {
+    use chartizer_core::prefs;
+    const KEY: &str = "watchlist.colWidths";
+    let mut saved: Vec<f64> = serde_json::from_value(prefs::values(&docs::text(Doc::Prefs), &[KEY])[KEY].clone()).unwrap_or_default();
+    if let (Some(to), Some(w)) = (v.get("to"), v["column"].as_u64().and_then(|c| saved.get_mut(c as usize))) {
+        *w = to.as_f64().map_or(prefs::defaults::COL_WIDTHS[v["column"].as_u64().unwrap_or(0) as usize], |w| w.clamp(36.0, 220.0));
+        docs_call::set_prefs(&json!({ KEY: saved }));
+    }
+    json!({"widths": chartizer_core::ui_state::list_columns(v["width"].as_f64().unwrap_or(0.0), saved.get(1).copied().unwrap_or(0.0), saved.get(2).copied().unwrap_or(0.0))})
+}
+
 /// Tab `id` comes to the front of its group.
 fn show(id: &str) {
     let _held = hold();
@@ -1141,6 +1154,7 @@ pub(crate) fn call(v: &Value) -> Option<Value> {
         }
         "windowSync" => sync(id),
         "watchlistWidth" => list_width(v),
+        "watchlistColumns" => list_columns(v),
         "wait" => wait(v["ms"].as_u64().unwrap_or(30_000), v["anew"] == true),
         _ => return None,
     })

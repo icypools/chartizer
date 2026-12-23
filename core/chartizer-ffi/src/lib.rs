@@ -13,6 +13,7 @@ use std::ffi::{c_char, CStr, CString};
 mod agent;
 pub mod broker_call;
 pub mod charts;
+mod checks;
 pub mod control;
 pub mod fred_call;
 mod docs_call;
@@ -34,6 +35,8 @@ mod pages;
 mod sync_call;
 mod watch;
 pub mod windows;
+
+pub use swift_chart::{cz_chart_draw, cz_drawlist_free, cz_drawlist_nums};
 
 /// Generated bars and prices, no network (`open`).
 static DEMO: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -324,7 +327,7 @@ pub fn call(v: &serde_json::Value) -> serde_json::Value {
         let mut q = v.clone();
         q["fn"] = name.into();
         let apple = || swift_call::own(name, v).filter(|_| v["fn"] != name);
-        pages::call(name, v).or_else(apple).unwrap_or_else(|| answer(&q))
+        pages::call(name, v).or_else(|| checks::call(name, v)).or_else(apple).unwrap_or_else(|| answer(&q))
     });
     pages::load(name, v, &r);
     effects::of(name, v, &mut r);

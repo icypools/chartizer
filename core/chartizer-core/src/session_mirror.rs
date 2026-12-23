@@ -37,7 +37,7 @@ impl Session {
     /// `systemDark` (with the prefs' picks: the theme to draw with),
     /// `settings` (settings.json's studies, movingAverages, drawings, compareSymbols, scale switches),
     /// `style` (ChartStyle), `hidden` and `layers` (the Store's), `events` ([[kind, unix time, value, estimate]]), `nextEarnings`,
-    /// `clock12`, `activeTool` (placing a drawing), `locked`, `magnetActive` (the setting or ⌘ held), `accent` ([r, g, b, a]) and
+    /// `clock12`, `activeTool` (placing a drawing), `locked`, `magnetActive` (the setting or ⌘ held) and
     /// `loading` (its bars are still to come), `loadError` (why they could not be loaded, or null) and
     /// `quote` (the chart symbol's live quote, `{price, time, ext, extTime, session}` or null).
     /// Then recomputes once.
@@ -106,7 +106,7 @@ impl Session {
             self.percent_from_compare = b;
         }
         if let Some(c) = v["clock12"].as_bool() {
-            self.chart.clock12 = c;
+            crate::chart::CLOCK12.store(c, std::sync::atomic::Ordering::Relaxed);
         }
         // The tool picked to draw with; another one starts over.
         if let Some(t) = v.get("activeTool") {
@@ -115,10 +115,6 @@ impl Session {
                 self.chart.active_tool = t;
                 self.chart.pending.clear();
             }
-        }
-        if let Some(c) = v["accent"].as_array() {
-            let f = |k: usize| c.get(k).and_then(|x| x.as_f64()).unwrap_or(1.0) as f32;
-            self.chart.accent = Some(crate::chart::Rgba { r: f(0), g: f(1), b: f(2), a: f(3) });
         }
         if v.get("nextEarnings").is_some() {
             self.chart.next_earnings = v["nextEarnings"].as_f64();

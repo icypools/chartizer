@@ -145,6 +145,19 @@ pub fn list_width(total: f64, w: Option<f64>) -> f64 {
     w.unwrap_or(total * crate::prefs::defaults::WATCHLIST_FRACTION).clamp(min, max)
 }
 
+/// A watchlist's columns (symbol, last, change) in `width`: the last two as wide as they were dragged, narrower where the
+/// symbols would have too little room; the symbols take the rest.
+pub fn list_columns(width: f64, last: f64, change: f64) -> [f64; 3] {
+    const SYMBOL: f64 = 78.0;
+    let width = width.max(150.0);
+    let (mut l, mut c) = (last, change);
+    if width - l - c < SYMBOL {
+        let k = ((width - SYMBOL) / (l + c)).max(0.6);
+        (l, c) = ((l * k).round().max(56.0), (c * k).round().max(50.0));
+    }
+    [(width - l - c).max(40.0), l, c]
+}
+
 /// Swift's `String.debugDescription`.
 fn debug_string(s: &str) -> String {
     let mut o = String::from("\"");

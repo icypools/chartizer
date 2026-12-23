@@ -30,6 +30,8 @@ void cz_chart_hover(CzChart *h, double x, double y);
 char *cz_chart_command(CzChart *h, const char *json);
 double cz_grid_sync(CzChart *const *charts, size_t n, size_t active, int crosshair, int time);
 char *cz_chart_render(CzChart *h, double width, double height);
+/* The same as a draw list in memory (swift_chart.rs), for the Swift apps; NULL when the chart is gone. */
+struct CzDrawList *cz_chart_draw(CzChart *h, double width, double height);
 
 /* AI control commands on a chart (h may be NULL for data commands). */
 char *cz_control(CzChart *h, const char *json);

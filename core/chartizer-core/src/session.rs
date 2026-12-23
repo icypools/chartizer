@@ -168,6 +168,8 @@ pub struct Session {
     pub percent_from_compare: bool,
     /// The chart's lock (no zoom, pan or drawing edits by gesture): the Mac's toggle.
     pub locked: bool,
+    /// The key that turns the magnet the other way is down (⌘ on the Mac).
+    pub magnet_held: bool,
     /// The Mac or iPhone has told what its chart shows (`mirror`).
     pub mirrored: bool,
     /// Earnings and dividends of `events_symbol` (Store.events), and its next earnings date.
@@ -252,6 +254,7 @@ impl Session {
             compare_errors: Default::default(),
             percent_from_compare: false,
             locked: false,
+            magnet_held: false,
             mirrored: false,
             events: vec![],
             events_symbol: String::new(),
@@ -329,7 +332,7 @@ impl Session {
         if bubbles != self.prefs.events || hidden != self.prefs.hidden {
             self.recompute();
         }
-        self.chart.magnet = self.prefs.magnet;
+        self.chart.magnet = self.prefs.magnet != self.magnet_held;
         self.apply_theme();
         self.apply_time_zone();
         // The extended-hours shading (its color, opacity or the theme's tint) is worked out in recompute.
@@ -1060,7 +1063,8 @@ impl Session {
                 json!({
                     "tool": self.chart.active_tool.map(|t| t.name()),
                     "pending": self.chart.pending.len(),
-                    "magnet": self.chart.magnet,
+                    "magnet": self.prefs.magnet,
+                    "snaps": self.chart.magnet,
                     "locked": self.locked,
                     "lockTip": crate::words::w(if self.locked { "unlockChart" } else { "lockChart" }),
                     "hint": self.chart.active_tool.map(|t| t.tap_hint()),
@@ -1100,11 +1104,17 @@ impl Session {
             // The magnet button (saved: "prefs").
             "magnet" => {
                 if let Some(on) = v["on"].as_bool() {
-                    self.chart.magnet = on;
                     self.prefs.magnet = on;
+                    self.chart.magnet = on != self.magnet_held;
                     return json!({"magnet": on, "prefs": {"draw.magnet": on}});
                 }
-                json!({"magnet": self.chart.magnet})
+                json!({"magnet": self.prefs.magnet})
+            }
+            // The key that turns it the other way while it is down.
+            "magnetHeld" => {
+                self.magnet_held = v["on"] == true;
+                self.chart.magnet = self.prefs.magnet != self.magnet_held;
+                json!({"snaps": self.chart.magnet})
             }
             // What covers the chart (its legend, the drawing tools), [[x, y, width, height]]: drawing labels keep clear.
             "keepouts" => {
@@ -2189,7 +2199,7 @@ impl Session {
         self.chart.style = Default::default();
         self.interval = defaults::INTERVAL;
         self.prefs = crate::prefs::Prefs::default();
-        self.chart.magnet = self.prefs.magnet;
+        self.chart.magnet = self.prefs.magnet != self.magnet_held;
         self.locked = false;
         self.chart.options = crate::chart::ChartOptions { auto_scale: true, ..Default::default() };
         self.chart.price_scale = None;

@@ -107,7 +107,7 @@ impl Chart {
                     self.render_drawing(ops, &d, f, plot, true, &mut boxes);
                 }
                 _ => {
-                    let accent = self.accent.unwrap_or_else(|| self.tc(palette::BLUE));
+                    let accent = self.tc(palette::BLUE);
                     for p in &self.pending {
                         let (x, y) = self.drawing_xy(*p, f);
                         ops.push(Op::Fill { path: vec![Seg::Ellipse(Rect { x: x - 5.0, y: y - 5.0, w: 10.0, h: 10.0 })], color: accent });

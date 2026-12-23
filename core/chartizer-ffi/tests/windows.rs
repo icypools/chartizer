@@ -58,6 +58,30 @@ fn windows_are_the_cores() {
     until("the first chart loads", || loaded(a));
     let news = call(&json!({"fn": "wait", "ms": 2000}));
     assert!(news["charts"].as_array().unwrap().contains(&json!(a)), "{news}");
+    // (Nothing was changed yet: a fresh install shows what is shipped.)
+    let fresh = call(&json!({"fn": "firstRun", "window": main}));
+    assert_eq!(fresh["ok"], true, "{fresh}");
+    // The Swift apps' draw list, and none for a chart that is gone.
+    let mut n = 0;
+    let list = chartizer_ffi::cz_chart_draw(a, 800.0, 500.0);
+    assert!(!chartizer_ffi::cz_drawlist_nums(list, &mut n).is_null() && n > 100);
+    chartizer_ffi::cz_drawlist_free(list);
+    assert!(chartizer_ffi::cz_chart_draw(9_999, 800.0, 500.0).is_null());
+    // The key held turns the magnet the other way, without changing the setting.
+    assert_eq!(command(a, json!({"cmd": "magnetHeld", "on": true})), json!({"snaps": true}));
+    let d = command(a, json!({"cmd": "drawState"}));
+    assert_eq!((&d["magnet"], &d["snaps"]), (&json!(false), &json!(true)));
+    assert_eq!(command(a, json!({"cmd": "magnetHeld", "on": false})), json!({"snaps": false}));
+    // The list's columns: as shipped, dragged within their limits, back, and narrower in a narrow list.
+    let columns = |v: Value| {
+        let mut v = v;
+        v["fn"] = json!("watchlistColumns");
+        call(&v)["widths"].clone()
+    };
+    assert_eq!(columns(json!({"width": 280})), json!([130.0, 84.0, 66.0]));
+    assert_eq!(columns(json!({"width": 280, "column": 1, "to": 20})), json!([178.0, 36.0, 66.0]));
+    assert_eq!(columns(json!({"width": 280, "column": 1, "to": null})), json!([130.0, 84.0, 66.0]));
+    assert_eq!(columns(json!({"width": 180})), json!([73.0, 57.0, 50.0]));
     // (Its window's "loading" reads otherwise too.)
     assert!(news["windows"].as_array().unwrap().contains(&json!(main)), "{news}");
     assert!(bars(a) > 100);

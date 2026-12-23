@@ -107,6 +107,11 @@ fn stamp(t: f64, intraday: bool) -> String {
     d.format(if intraday { "%m-%d %H:%M" } else { "%Y-%m-%d" }).to_string()
 }
 
+/// A bar's time to the minute, in UTC.
+pub fn minute(t: f64) -> String {
+    Utc.timestamp_opt(t.floor() as i64, 0).single().map_or(String::new(), |d| d.format("%Y-%m-%d %H:%M").to_string())
+}
+
 /// Swift's `max(by:)`: the first of the largest.
 fn first_max<T: Copy>(v: &[T], less: impl Fn(&T, &T) -> bool) -> Option<T> {
     let mut it = v.iter();

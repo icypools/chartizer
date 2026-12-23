@@ -1,12 +1,13 @@
 //! The person's files (`chartizer_core::docs`) behind the calls: a call that is about a file reads it here and what it
 //! changes is saved here, so an app neither holds a file nor passes one.
 //!
-//! - `{"fn":"open","dir","cacheDir"?,"ownNames"?,"demo"?,"syncPlace"?,"readsPlace"?}`: once, before anything else. The
+//! - `{"fn":"open","dir","cacheDir"?,"ownNames"?,"demo"?,"syncPlace"?,"readsPlace"?,"clock12"?}`: once, before anything else. The
 //!   folder with the files (`ownNames`: the Mac's and iPhone's names for two of them), and what follows from what they
 //!   hold: the feed picks, the brokers' order, the themes and portfolios the charts draw from; the settings sync begins.
 //!   `demo`: generated bars and prices, no network. `syncPlace`: the shared folder until another is picked. `readsPlace`:
-//!   only the app can read shared places. The answer's "restore" {"place","names"} are files here that didn't read and
-//!   that place has: the app gives each back with `restore` {"name","text"?}.
+//!   only the app can read shared places. `clock12`: the device writes times on a 12-hour clock. The answer's "restore"
+//!   {"place","names"} are files here that didn't read and that place has: the app gives each back with `restore`
+//!   {"name","text"?}.
 //!   Debug hooks (CI's captures): CHARTIZER_PREFS (an object of prefs.json's keys) and CHARTIZER_THEME_DEMO (a sample
 //!   theme of one's own, picked) stand in the files for this run without being written; CHARTIZER_WATCHLIST_OPS ([edit, …]) is
 //!   saved.
@@ -168,6 +169,7 @@ fn open(v: &Value) -> Value {
         chartizer_data::net::set_cache_dir(c);
     }
     crate::DEMO.store(v["demo"] == true, std::sync::atomic::Ordering::Relaxed);
+    chartizer_core::chart::CLOCK12.store(v["clock12"] == true, std::sync::atomic::Ordering::Relaxed);
     docs::open(Path::new(dir), v["ownNames"] == true);
     // The lists a first start shows are kept from then on (their ids too).
     docs::edit(Doc::Watchlists, |t| (t.is_empty().then(|| chartizer_core::watchlist::WatchlistFile::stored(t).to_json()), ()));

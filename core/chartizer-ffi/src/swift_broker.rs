@@ -26,6 +26,7 @@ pub extern "C" fn cz_broker_set_http(cb: Option<HttpCallback>) {
     if let Ok(mut h) = HTTP.lock() {
         *h = cb;
     }
+    install_hub_transport();
 }
 
 /// Requests through the shell's callback.

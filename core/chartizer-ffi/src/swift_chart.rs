@@ -149,6 +149,20 @@ pub fn encode(ops: &[Op]) -> DrawList {
     DrawList { nums: n, text: t }
 }
 
+/// A chart's draw list at a size, its newest price from the stream; free it with `cz_drawlist_free`. Null: it is gone.
+#[no_mangle]
+pub extern "C" fn cz_chart_draw(h: usize, width: f64, height: f64) -> *mut DrawList {
+    std::panic::catch_unwind(|| {
+        crate::charts::with(h, |c| {
+            crate::live_quote(c);
+            encode(&c.render(width, height))
+        })
+    })
+    .ok()
+    .flatten()
+    .map_or(std::ptr::null_mut(), |d| Box::into_raw(Box::new(d)))
+}
+
 /// The session's draw list at its mirrored size; free it with `cz_drawlist_free`.
 #[no_mangle]
 pub extern "C" fn cz_mirror_render(h: usize) -> *mut DrawList {
