@@ -17,6 +17,7 @@ import ImageIO
 
     private struct Entry {
         weak var owner: AnyObject?
+        let chart: String
         let render: Render
     }
     private var entries: [ObjectIdentifier: Entry] = [:]
@@ -62,21 +63,21 @@ import ImageIO
 
     private static func median(_ v: [Double]) -> Double { v.isEmpty ? .nan : v.sorted()[v.count / 2] }
 
-    func set(_ owner: AnyObject, _ render: @escaping Render) {
-        entries[ObjectIdentifier(owner)] = Entry(owner: owner, render: render)
+    func set(_ owner: AnyObject, chart: String, _ render: @escaping Render) {
+        entries[ObjectIdentifier(owner)] = Entry(owner: owner, chart: chart, render: render)
     }
 
     func remove(_ owner: AnyObject) {
         entries[ObjectIdentifier(owner)] = nil
     }
 
-    /// Every chart's canvas, in reading order.
-    func images(scale: CGFloat) -> [(image: CGImage, frame: CGRect)] {
+    /// The canvases of these charts (one window's, by ChartView's `chartID`), in reading order.
+    func images(scale: CGFloat, charts: [String]) -> [(image: CGImage, frame: CGRect)] {
         entries = entries.filter { $0.value.owner != nil }
         offscreen = true
         defer { offscreen = false }
         var out: [(image: CGImage, frame: CGRect, bench: String?)] = []
-        for e in entries.values {
+        for e in entries.values where charts.contains(e.chart) {
             var bench: String?
             if Self.benchRuns > 0 {
                 offscreenTimes = []

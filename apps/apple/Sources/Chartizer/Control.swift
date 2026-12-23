@@ -214,7 +214,7 @@ enum AppCommands {
     // Otherwise the window's layer tree, which also holds the chart's canvas (cacheDisplay leaves it blank).
     // A sheet attached to the window, else another window of the app in front of it (the portfolio panel).
     let w = main.attachedSheet
-        ?? NSApp.orderedWindows.first { $0 !== main && $0.contentView != nil && ($0.isSheet || ($0.frame.width > 600 && $0.frame.height > 400)) }
+        ?? NSApp.orderedWindows.first { $0 !== main && WindowTracker.id(of: $0) == nil && $0.contentView != nil && ($0.isSheet || ($0.frame.width > 600 && $0.frame.height > 400)) }
         ?? main
     // A sheet: render its layer tree (content and title bar), which keeps materials and layer-drawn text
     // that cacheDisplay drops; works while the screen is locked, unlike a window-server capture.
@@ -229,7 +229,8 @@ enum AppCommands {
     layer.render(in: ctx)
     // The chart canvases don't show in the layer tree: drawn offscreen and painted where they sit (main window only).
     if w === main {
-        for c in ChartCaptures.shared.images(scale: scale) {
+        let id = WindowTracker.id(of: main), charts = ControlServer.shared.store?.chartWindows.first { $0.id == id }?.cellIDs ?? []
+        for c in ChartCaptures.shared.images(scale: scale, charts: charts.map(\.uuidString)) {
             ctx.draw(c.image, in: CGRect(x: c.frame.minX, y: size.height - c.frame.maxY, width: c.frame.width, height: c.frame.height))
         }
     }

@@ -667,7 +667,7 @@ struct ChartView: View {
     /// Lets window captures draw this chart's canvas offscreen (ChartCaptures): the same `draw`, at the view's size.
     private func registerCapture(_ size: CGSize) {
         let view = self
-        ChartCaptures.shared.set(ref) { (scale: CGFloat) -> (image: CGImage, frame: CGRect)? in
+        ChartCaptures.shared.set(ref, chart: chartID) { (scale: CGFloat) -> (image: CGImage, frame: CGRect)? in
             let canvas = Canvas(rendersAsynchronously: false) { ctx, _ in ChartCaptures.shared.timed { view.draw(ctx, size: size) } }
                 .frame(width: size.width, height: size.height)
                 .background(paper)
