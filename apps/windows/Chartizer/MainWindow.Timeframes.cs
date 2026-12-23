@@ -191,7 +191,7 @@ public sealed partial class MainWindow
                 {
                     Text = (folded ? "\u25B8  " : "\u25BE  ") + (string?)g?["heading"],
                     Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
-                    Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
+                    Foreground = Res("TextFillColorSecondaryBrush"),
                 },
                 HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left,
                 Background = transparent, BorderThickness = new Thickness(0), Padding = new Thickness(10, 3, 10, 3), Margin = new Thickness(0, 0, 0, 2),
@@ -216,7 +216,7 @@ public sealed partial class MainWindow
                     // The current timeframe: a checkmark (MenuChoice on the Mac).
                     Content = new TextBlock { Text = (current ? "\u2713  " : "     ") + Text(iv, "long"), FontWeight = current ? FontWeights.SemiBold : FontWeights.Normal },
                     HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left,
-                    Background = current ? (Brush)Application.Current.Resources["SubtleFillColorSecondaryBrush"] : transparent,
+                    Background = current ? Res("SubtleFillColorSecondaryBrush") : transparent,
                     BorderThickness = new Thickness(0), Padding = new Thickness(10, 5, 10, 5),
                 };
                 pick.Click += (_, _) => { fly.Hide(); PickInterval(name); };
@@ -225,7 +225,7 @@ public sealed partial class MainWindow
                     Content = new FontIcon { Glyph = starred ? "" : "", FontSize = 13 },
                     Background = transparent, BorderThickness = new Thickness(0), Padding = new Thickness(8, 5, 8, 5), VerticalAlignment = VerticalAlignment.Stretch,
                 };
-                if (starred) star.Foreground = (Brush)Application.Current.Resources["AccentTextFillColorPrimaryBrush"];
+                if (starred) star.Foreground = Res("AccentTextFillColorPrimaryBrush");
                 ToolTipService.SetToolTip(star, Text(iv, "starTip"));
                 AutomationNameOf(star, Text(iv, "starTip"));
                 star.Click += (_, _) => { Cmd(new { cmd = "toggleFavorite", interval = name }); fly.Content = TimeframePanel(fly); };
@@ -263,7 +263,7 @@ public sealed partial class MainWindow
         var error = new TextBlock
         {
             Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"], TextWrapping = TextWrapping.Wrap, MaxWidth = 520,
-            Foreground = (Brush)Application.Current.Resources["SystemFillColorCriticalBrush"], Visibility = Visibility.Collapsed,
+            Foreground = Res("SystemFillColorCriticalBrush"), Visibility = Visibility.Collapsed,
         };
         void Add()
         {
@@ -277,7 +277,7 @@ public sealed partial class MainWindow
         addRow.Children.Add(new TextBlock
         {
             Text = W("addTimeframe"), VerticalAlignment = VerticalAlignment.Center, Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
-            Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
+            Foreground = Res("TextFillColorSecondaryBrush"),
         });
         addRow.Children.Add(count);
         addRow.Children.Add(unit);

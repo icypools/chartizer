@@ -323,13 +323,13 @@ public sealed partial class MainWindow
         if (flashHold != null) Call(new { fn = "streamFlash", symbol = flashHold, up = true });
     }
 
-    /// <summary>CHARTIZER_POPUP: the menus by the button they hang on, the pages by the core's name; "row:&lt;n&gt;" is that
-    /// row's menu.</summary>
+    /// <summary>CHARTIZER_POPUP: the menus by the button they hang on, the pages by the core's name, an indicator's settings by
+    /// its id; "row:&lt;n&gt;" is that row's menu, "none" only fills the screen.</summary>
     private void OpenDebugPopup()
     {
         switch (Debug("POPUP"))
         {
-            case null: break;
+            case null or "none": break;
             case "lists": ListMenu().ShowAt(ListButton); break;
             case "add": AddButton.Flyout?.ShowAt(AddButton); break;
             case "grid": GridFlyout().ShowAt(GridButton); break;

@@ -27,7 +27,55 @@ public sealed partial class MainWindow
 
     private static SolidColorBrush HexBrush(string? hex) => new(ParseColor(hex));
 
-    private static Brush Res(string key) => (Brush)Application.Current.Resources[key];
+    /// <summary>One of the system's brushes, the same object each time: its colors follow the light or dark the app shows
+    /// (`Recolor`). The app's resources, looked up from code, stay with the theme it started in.</summary>
+    private static Brush Res(string key)
+    {
+        if (!brushes.TryGetValue(key, out var b))
+            Recolor(brushes[key] = b = Shade(key) is AcrylicBrush ? new AcrylicBrush() : new SolidColorBrush(), key);
+        return b;
+    }
+
+    private static readonly Dictionary<string, Brush> brushes = new();
+
+    /// <summary>What the windows show, and every dialog with them (LightDismiss.cs): a dialog is outside the windows'
+    /// content and would stay with the theme the app started in.</summary>
+    internal static ElementTheme Look { get; private set; } = ElementTheme.Light;
+
+    private static void Recolor(bool dark)
+    {
+        Look = dark ? ElementTheme.Dark : ElementTheme.Light;
+        foreach (var (key, b) in brushes) Recolor(b, key);
+    }
+
+    private static void Recolor(Brush b, string key)
+    {
+        switch (b, Shade(key))
+        {
+            case (SolidColorBrush to, Windows.UI.Color color):
+                to.Color = color;
+                break;
+            case (SolidColorBrush to, SolidColorBrush from):
+                (to.Color, to.Opacity) = (from.Color, from.Opacity);
+                break;
+            case (AcrylicBrush to, AcrylicBrush from):
+                (to.TintColor, to.TintOpacity, to.TintLuminosityOpacity, to.FallbackColor) = (from.TintColor, from.TintOpacity, from.TintLuminosityOpacity, from.FallbackColor);
+                break;
+        }
+    }
+
+    /// <summary>The color of a system brush, or the brush where it has none of its own. (Never the brush first: made for a
+    /// lookup from code, it takes the color of the theme the app started in, and the system's own controls then get that
+    /// same brush. High contrast has its colors in the brushes only.)</summary>
+    private static object? Shade(string key)
+    {
+        var contrast = new Windows.UI.ViewManagement.AccessibilitySettings().HighContrast;
+        var theme = contrast ? "HighContrast" : Look == ElementTheme.Dark ? "Default" : "Light";
+        foreach (var k in contrast ? new[] { key } : new[] { key[..^"Brush".Length], key })
+            foreach (var d in Application.Current.Resources.MergedDictionaries)
+                if (d.ThemeDictionaries.TryGetValue(theme, out var t) && ((ResourceDictionary)t).TryGetValue(k, out var found)) return found;
+        return null;
+    }
 
     private static Brush Secondary => Res("TextFillColorSecondaryBrush");
 

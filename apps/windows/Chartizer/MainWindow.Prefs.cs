@@ -34,12 +34,14 @@ public sealed partial class MainWindow
     /// a theme being edited.</summary>
     private void ApplyAppearance()
     {
-        Root.RequestedTheme = On(Call(new { fn = "themeNow" }), "dark") ? ElementTheme.Dark : ElementTheme.Light;
+        Recolor(On(Call(new { fn = "themeNow" }), "dark"));
+        Root.RequestedTheme = Look;
+        foreach (var d in OpenDialogs()) d.RequestedTheme = Look;
         ApplyWindowTheme();
     }
 
-    /// <summary>The app's theme at start (App.xaml.cs): the backdrop, the window frame and every brush read from the app's
-    /// resources follow the app's theme, which can only be set before the first window, not the element theme set above.</summary>
+    /// <summary>The app's theme at start (App.xaml.cs): the backdrop and the window frame follow it, and it can only be set
+    /// before the first window.</summary>
     internal static ApplicationTheme? SavedAppTheme() =>
         Text(Call(new { fn = "themeNow" }), "appearance") switch { "dark" => ApplicationTheme.Dark, "light" => ApplicationTheme.Light, _ => null };
 
@@ -53,7 +55,7 @@ public sealed partial class MainWindow
     {
         var dark = IsDark;
         var appDark = Application.Current.RequestedTheme == ApplicationTheme.Dark;
-        Root.Background = dark == appDark ? null : new SolidColorBrush(dark ? Windows.UI.Color.FromArgb(255, 32, 32, 32) : Windows.UI.Color.FromArgb(255, 243, 243, 243));
+        Root.Background = dark == appDark ? null : Res("SolidBackgroundFillColorBaseBrush");
         try
         {
             var on = dark ? 1 : 0;

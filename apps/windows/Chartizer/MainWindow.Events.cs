@@ -47,25 +47,23 @@ public sealed partial class MainWindow
 
     private static StackPanel EventCardBody(JsonNode v)
     {
-        var res = Application.Current.Resources;
-        var secondary = (Brush)res["TextFillColorSecondaryBrush"];
         var panel = new StackPanel { Spacing = 6, Width = 260 };
-        var title = new TextBlock { Style = (Style)res["SubtitleTextBlockStyle"] };
+        var title = new TextBlock { Style = (Style)Application.Current.Resources["SubtitleTextBlockStyle"] };
         title.Inlines.Add(new Run { Text = (string?)v["title"] ?? "", Foreground = HexBrush((string?)v["color"]) });
-        if ((string?)v["side"] is { } side) title.Inlines.Add(new Run { Text = "  " + side, Foreground = secondary });
+        if ((string?)v["side"] is { } side) title.Inlines.Add(new Run { Text = "  " + side, Foreground = Secondary });
         panel.Children.Add(title);
         if ((string?)v["subtitle"] is { } sub) panel.Children.Add(Caption(sub));
         foreach (var s in v["sections"] as JsonArray ?? new JsonArray())
         {
             panel.Children.Add(new MenuFlyoutSeparator());
-            if ((string?)s?["heading"] is { } h) panel.Children.Add(new TextBlock { Text = h, Style = (Style)res["BodyStrongTextBlockStyle"] });
+            if ((string?)s?["heading"] is { } h) panel.Children.Add(new TextBlock { Text = h, Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"] });
             var rows = new Grid { ColumnSpacing = 16, RowSpacing = 4 };
             rows.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             rows.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             foreach (var r in s?["rows"] as JsonArray ?? new JsonArray())
             {
                 rows.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-                var name = new TextBlock { Text = (string?)r?[0] ?? "", Foreground = secondary };
+                var name = new TextBlock { Text = (string?)r?[0] ?? "", Foreground = Secondary };
                 var value = new TextBlock { Text = (string?)r?[1] ?? "", HorizontalAlignment = HorizontalAlignment.Right };
                 if ((string?)r?[2] is { } c) value.Foreground = HexBrush(c);
                 Grid.SetRow(name, rows.RowDefinitions.Count - 1);

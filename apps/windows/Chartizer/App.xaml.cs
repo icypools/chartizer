@@ -19,8 +19,8 @@ public partial class App : Application
         MainWindow.InitDataSources();
         if (MainWindow.Debug("DARK") != null)
             RequestedTheme = ApplicationTheme.Dark;
-        // Settings > Appearance set to Light or Dark: the whole app in that theme from the start (backdrop, frame, the
-        // brushes read from the app's resources), not only the window's content (MainWindow.ApplyWindowTheme).
+        // Settings > Appearance set to Light or Dark: the whole app in that theme from the start (backdrop, frame), not only
+        // the window's content (MainWindow.ApplyWindowTheme).
         else if (MainWindow.SavedAppTheme() is ApplicationTheme t)
             RequestedTheme = t;
     }

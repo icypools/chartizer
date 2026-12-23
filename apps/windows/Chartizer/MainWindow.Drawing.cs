@@ -120,8 +120,8 @@ public sealed partial class MainWindow
         {
             CornerRadius = new CornerRadius(8), Margin = new Thickness(8, 0, 0, 0),
             HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center,
-            Background = (Brush)Application.Current.Resources["AcrylicInAppFillColorDefaultBrush"],
-            BorderBrush = (Brush)Application.Current.Resources["CardStrokeColorDefaultBrush"], BorderThickness = new Thickness(1),
+            Background = Res("AcrylicInAppFillColorDefaultBrush"),
+            BorderBrush = Res("CardStrokeColorDefaultBrush"), BorderThickness = new Thickness(1),
         };
         ChartGrid.Children.Add(host);
         // The chart's labels keep clear of it (PaintGrid).

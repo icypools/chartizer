@@ -22,7 +22,7 @@ Both sign in the account `dev` by themselves. The SSH hosts are in the Mac's `~/
   `link` ahead of MSVC's and the core fails to link). The checks need the desktop session, which SSH doesn't have:
   `powershell -File scripts\windows-checks\run-interactive.ps1 [app|shots|all]`.
 - The Linux checks keep their settings in a scratch folder, the Windows checks in the `dev` account's
-  `%APPDATA%\Chartizer` (removed again).
+  `%APPDATA%\Chartizer`, whose own files are put aside meanwhile.
 - Without an open UTM window, Windows draws app windows blank in desktop captures. The app's own pictures are fine, and
   each desktop capture has a `.txt` beside it with what the windows hold.
 

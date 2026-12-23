@@ -42,8 +42,8 @@ public sealed partial class MainWindow
             Child = sourceRow, Padding = new Thickness(10, 2, 10, 3), CornerRadius = new CornerRadius(10), BorderThickness = new Thickness(1),
             HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom,
             Visibility = Visibility.Collapsed,
-            Background = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["AcrylicInAppFillColorDefaultBrush"],
-            BorderBrush = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["CardStrokeColorDefaultBrush"],
+            Background = Res("AcrylicInAppFillColorDefaultBrush"),
+            BorderBrush = Res("CardStrokeColorDefaultBrush"),
         };
         ChartGrid.Children.Add(sourceBadge);
     }

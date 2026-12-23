@@ -88,6 +88,10 @@ public sealed partial class MainWindow : Window
         first ??= this;
         OpenWindows.Add(this);
         InitializeComponent();
+        // The open list's tab, in the accent color.
+        foreach (var (part, brush) in new[] { ("BackgroundSelected", "AccentFillColorDefaultBrush"), ("BackgroundSelectedPointerOver", "AccentFillColorSecondaryBrush"),
+                                              ("BackgroundSelectedPressed", "AccentFillColorTertiaryBrush"), ("ForegroundSelected", "TextOnAccentFillColorPrimaryBrush") })
+            ListStrip.Resources["ListViewItem" + part] = Res(brush);
         view = Here(new { fn = "windowOpen" })!;
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(TitleBar);
@@ -320,11 +324,9 @@ public sealed partial class MainWindow : Window
                 ChartPainter.Paint(ds, target, list);
             await target.SaveAsync(Path.ChangeExtension(path, ".chart.png"));
         }
-        // The whole window. Mica isn't part of a XAML capture, so the capture gets the solid color Mica falls back to.
+        // The whole window.
         try
         {
-            Root.Background = (Brush)Application.Current.Resources["SolidBackgroundFillColorBaseBrush"];
-            await Task.Delay(300);
             await File.WriteAllBytesAsync(path, await Png(Root));
         }
         catch (Exception ex)

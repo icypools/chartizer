@@ -463,7 +463,7 @@ public sealed partial class MainWindow
         {
             Width = 9;
             Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
-            Children.Add(new Border { Width = 1, Background = (Brush)Application.Current.Resources["DividerStrokeColorDefaultBrush"] });
+            Children.Add(new Border { Width = 1, Background = Res("DividerStrokeColorDefaultBrush") });
             ProtectedCursor = Microsoft.UI.Input.InputSystemCursor.Create(Microsoft.UI.Input.InputSystemCursorShape.SizeWestEast);
         }
     }
@@ -509,7 +509,7 @@ public sealed partial class MainWindow
             NewRow();
             var line = new Grid { Margin = new Thickness(0, 2, 0, 2) };
             line.Children.Add(new Border { Height = 1, Background = HexBrush((string)c["accent"]!), VerticalAlignment = VerticalAlignment.Center });
-            line.Children.Add(new Border { Background = (Brush)Application.Current.Resources["SolidBackgroundFillColorBaseBrush"], HorizontalAlignment = HorizontalAlignment.Center, Padding = new Thickness(8, 0, 8, 0), Child = new TextBlock { Text = (string)c["spotText"]!, FontSize = 11, Foreground = HexBrush((string)c["accent"]!) } });
+            line.Children.Add(new Border { Background = Res("SolidBackgroundFillColorBaseBrush"), HorizontalAlignment = HorizontalAlignment.Center, Padding = new Thickness(8, 0, 8, 0), Child = new TextBlock { Text = (string)c["spotText"]!, FontSize = 11, Foreground = HexBrush((string)c["accent"]!) } });
             Add(line, r, 0, 2 * n + 1);
             r++;
         }
@@ -548,7 +548,7 @@ public sealed partial class MainWindow
                 Add(panel, r, side == "call" ? 0 : n + 1, n);
             }
             var atm = (bool)row["atm"]!;
-            var strikeText = new TextBlock { Text = (string)row["strikeText"]!, FontWeight = FontWeights.SemiBold, FontSize = 12, Margin = new Thickness(0, 3, 0, 3), HorizontalAlignment = HorizontalAlignment.Center, Foreground = atm ? HexBrush((string)c["accent"]!) : (Brush)Application.Current.Resources["TextFillColorPrimaryBrush"] };
+            var strikeText = new TextBlock { Text = (string)row["strikeText"]!, FontWeight = FontWeights.SemiBold, FontSize = 12, Margin = new Thickness(0, 3, 0, 3), HorizontalAlignment = HorizontalAlignment.Center, Foreground = atm ? HexBrush((string)c["accent"]!) : Res("TextFillColorPrimaryBrush") };
             if (atm) money = strikeText;
             Add(strikeText, r, n);
             r++;

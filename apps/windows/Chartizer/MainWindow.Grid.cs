@@ -88,7 +88,7 @@ public sealed partial class MainWindow
             if (marks[i] is not JsonObject m) continue;
             var cell = i;
             void Back() => Does(new { op = "interval", cell });
-            var accent = (Brush)Application.Current.Resources["AccentTextFillColorPrimaryBrush"];
+            var accent = Res("AccentTextFillColorPrimaryBrush");
             var b = new Button
             {
                 Content = new StackPanel
@@ -98,7 +98,7 @@ public sealed partial class MainWindow
                 },
                 Padding = new Thickness(7, 1, 7, 2), MinWidth = 0, MinHeight = 0, CornerRadius = new CornerRadius(10),
                 HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom,
-                Background = (Brush)Application.Current.Resources["AcrylicInAppFillColorDefaultBrush"],
+                Background = Res("AcrylicInAppFillColorDefaultBrush"),
             };
             ToolTipService.SetToolTip(b, (string?)m["tooltip"]);
             AutomationNameOf(b, (string?)m["item"] ?? "");
@@ -292,7 +292,7 @@ public sealed partial class MainWindow
         };
         var (nr, nc) = (Side("rows"), Side("cols"));
         var apply = new Button { Content = (string?)cu?["apply"], VerticalAlignment = VerticalAlignment.Bottom };
-        var many = new TextBlock { Text = (string?)cu?["tooMany"] ?? "", Visibility = Visibility.Collapsed, Foreground = (Brush)Application.Current.Resources["SystemFillColorCriticalBrush"] };
+        var many = new TextBlock { Text = (string?)cu?["tooMany"] ?? "", Visibility = Visibility.Collapsed, Foreground = Res("SystemFillColorCriticalBrush") };
         int Count(NumberBox b) => double.IsNaN(b.Value) ? 1 : (int)b.Value;
         JsonNode? Own() => Call(new { fn = "gridCustom", rows = Count(nr), cols = Count(nc) })?["preset"];
         void Fits() { apply.IsEnabled = Own() != null; many.Visibility = apply.IsEnabled ? Visibility.Collapsed : Visibility.Visible; }
@@ -344,7 +344,7 @@ public sealed partial class MainWindow
         var f = Call(new JsonObject { ["fn"] = "gridFrames", ["preset"] = preset.DeepClone(), ["w"] = 27, ["h"] = 19, ["gap"] = 2 })?.AsArray() ?? new JsonArray();
         foreach (var r in f)
         {
-            var rect = new Rectangle { Width = (double)r![2]! - 1, Height = (double)r[3]! - 1, Stroke = (Brush)Application.Current.Resources["TextFillColorPrimaryBrush"], StrokeThickness = 1.2 };
+            var rect = new Rectangle { Width = (double)r![2]! - 1, Height = (double)r[3]! - 1, Stroke = Res("TextFillColorPrimaryBrush"), StrokeThickness = 1.2 };
             Microsoft.UI.Xaml.Controls.Canvas.SetLeft(rect, (double)r[0]! + 0.5);
             Microsoft.UI.Xaml.Controls.Canvas.SetTop(rect, (double)r[1]! + 0.5);
             c.Children.Add(rect);

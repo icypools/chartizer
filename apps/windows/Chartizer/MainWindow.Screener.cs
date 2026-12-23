@@ -124,8 +124,8 @@ public sealed partial class MainWindow
                     ToolTipService.SetToolTip(row, Text(s, "summary"));
                     var (id, menu) = (Text(s, "id"), s!["menu"]);
                     MenuOn(row, () => CoreMenu(menu, item => RunItem(item, list, id)));
-                    list.Items.Add(row);
-                    if (On(s, "selected")) list.SelectedItem = row;
+                    list.Items.Add(new ListViewItem { Content = row });
+                    if (On(s, "selected")) list.SelectedIndex = list.Items.Count - 1;
                 }
             }
         }
@@ -311,6 +311,8 @@ public sealed partial class MainWindow
         dlg.Closed += (_, _) =>
         {
             syncing = true;
+            // (A selected row, and all it refers to, would stay in memory for good.)
+            list.Items.Clear();
             Here(new { fn = "screenerDo", op = "close" });
         };
         await dlg.ShowAsync();

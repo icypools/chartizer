@@ -175,6 +175,9 @@ keep linux/src/settings.rs static OPENED
 keep linux/src/windows.rs static LAST
 keep windows/Chartizer/MainWindow.Settings.cs openAverages
 
+# The system's colors as its own brush objects, one for each, so that a light/dark switch reaches everything drawn with them.
+keep windows/Chartizer/MainWindow.Widgets.cs Brush> brushes
+
 # Pictures decoded into the system's own image type (the core keeps the files and says which one).
 keep apple/Sources/ChartizerCore/Logos.swift decoded:
 file apple/Sources/ChartizerCore/Logos.swift PlatformImage(contentsOfFile

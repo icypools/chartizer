@@ -120,8 +120,8 @@ public sealed partial class MainWindow
             capsule = new Border
             {
                 Child = buttons, CornerRadius = new CornerRadius(9), Padding = new Thickness(3, 0, 3, 0), BorderThickness = new Thickness(1), Height = 18,
-                Background = (Brush)Application.Current.Resources["AcrylicInAppFillColorDefaultBrush"],
-                BorderBrush = (Brush)Application.Current.Resources["CardStrokeColorDefaultBrush"], Visibility = Visibility.Collapsed,
+                Background = Res("AcrylicInAppFillColorDefaultBrush"),
+                BorderBrush = Res("CardStrokeColorDefaultBrush"), Visibility = Visibility.Collapsed,
             };
             SetColumn(capsule, 1);
             Children.Add(text);
@@ -148,7 +148,7 @@ public sealed partial class MainWindow
 
         private void Look()
         {
-            Background = over && Key != "" ? (Brush)Application.Current.Resources["SubtleFillColorSecondaryBrush"] : new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+            Background = over && Key != "" ? Res("SubtleFillColorSecondaryBrush") : new SolidColorBrush(Microsoft.UI.Colors.Transparent);
             capsule.Visibility = Key != "" && (over || hidden) && buttons.Children.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         }
 
@@ -163,7 +163,7 @@ public sealed partial class MainWindow
             hidden = (bool?)r?["hidden"] == true;
             // An event's line lets the pointer through to the chart.
             IsHitTestVisible = Key != "";
-            BorderBrush = (bool?)r?["selected"] == true ? (Brush)Application.Current.Resources["AccentFillColorDefaultBrush"] : new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+            BorderBrush = (bool?)r?["selected"] == true ? Res("AccentFillColorDefaultBrush") : new SolidColorBrush(Microsoft.UI.Colors.Transparent);
             text.Opacity = hidden ? 0.4 : 1;
             text.Inlines.Clear();
             var title = (string?)r?["title"] ?? "";

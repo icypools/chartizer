@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.Graphics.Imaging;
 using Windows.Storage.Streams;
@@ -73,15 +74,25 @@ public sealed partial class MainWindow
         }
     }
 
-    /// <summary>What an element shows, as a PNG.</summary>
+    /// <summary>What an element shows, as a PNG, over the solid color the window's backdrop falls back to: a XAML capture
+    /// leaves the backdrop out.</summary>
     private static async Task<byte[]> Png(UIElement of)
     {
         var rtb = new RenderTargetBitmap();
         await rtb.RenderAsync(of);
-        var pixels = await rtb.GetPixelsAsync();
+        var pixels = (await rtb.GetPixelsAsync()).ToArray();
+        var back = ((SolidColorBrush)Res("SolidBackgroundFillColorBaseBrush")).Color;
+        for (var i = 0; i < pixels.Length; i += 4)
+        {
+            var through = 255 - pixels[i + 3];
+            pixels[i] += (byte)(back.B * through / 255);
+            pixels[i + 1] += (byte)(back.G * through / 255);
+            pixels[i + 2] += (byte)(back.R * through / 255);
+            pixels[i + 3] = 255;
+        }
         using var stream = new InMemoryRandomAccessStream();
         var enc = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, stream);
-        enc.SetPixelData(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied, (uint)rtb.PixelWidth, (uint)rtb.PixelHeight, 96, 96, pixels.ToArray());
+        enc.SetPixelData(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied, (uint)rtb.PixelWidth, (uint)rtb.PixelHeight, 96, 96, pixels);
         await enc.FlushAsync();
         stream.Seek(0);
         var bytes = new byte[stream.Size];

@@ -6,14 +6,17 @@ using Microsoft.UI.Xaml.Media;
 namespace Chartizer;
 
 /// <summary>A click on the dimmed window around a dialog closes it, as a click outside the Mac's popovers and sheets
-/// does (Esc already closes every ContentDialog). Set on every ContentDialog by the implicit style in App.xaml; a
-/// question or a name prompt (`Asks`) stays until it is answered, as the Mac's alerts do.</summary>
+/// does (Esc already closes every ContentDialog), and it opens in the light or dark the windows show. Set on every
+/// ContentDialog by the implicit style in App.xaml; a question or a name prompt (`Asks`) stays until it is answered, as the
+/// Mac's alerts do.</summary>
 public static class LightDismiss
 {
     public static readonly DependencyProperty EnabledProperty = DependencyProperty.RegisterAttached(
         "Enabled", typeof(bool), typeof(LightDismiss), new PropertyMetadata(false, (d, e) =>
         {
-            if (d is ContentDialog dlg && e.NewValue is true) dlg.Opened += Hook;
+            if (d is not ContentDialog dlg || e.NewValue is not true) return;
+            dlg.RequestedTheme = MainWindow.Look;
+            dlg.Opened += Hook;
         }));
 
     public static bool GetEnabled(DependencyObject d) => (bool)d.GetValue(EnabledProperty);

@@ -292,6 +292,8 @@ public sealed partial class MainWindow
         dlg.Closed += (_, _) =>
         {
             syncing = true;
+            // (A selected row, and all it refers to, would stay in memory for good.)
+            list.Items.Clear();
             Here(new { fn = "portfolioDo", op = "close" });
         };
         await dlg.ShowAsync();
