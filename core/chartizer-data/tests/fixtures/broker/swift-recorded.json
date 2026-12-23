@@ -3829,12 +3829,7 @@
       "now" : 1797195524.63587,
       "requests" : [
         {
-          "headers" : [
-            [
-              "User-Agent",
-              "Chartizer"
-            ]
-          ],
+          "headers" : [],
           "method" : "POST",
           "url" : "https:\/\/localhost:5000\/v1\/api\/tickle"
         },
@@ -3843,10 +3838,6 @@
             [
               "Accept",
               "application\/json"
-            ],
-            [
-              "User-Agent",
-              "Chartizer"
             ]
           ],
           "method" : "GET",
@@ -3857,10 +3848,6 @@
             [
               "Accept",
               "application\/json"
-            ],
-            [
-              "User-Agent",
-              "Chartizer"
             ]
           ],
           "method" : "GET",
@@ -3871,10 +3858,6 @@
             [
               "Accept",
               "application\/json"
-            ],
-            [
-              "User-Agent",
-              "Chartizer"
             ]
           ],
           "method" : "GET",
@@ -3885,10 +3868,6 @@
             [
               "Accept",
               "application\/json"
-            ],
-            [
-              "User-Agent",
-              "Chartizer"
             ]
           ],
           "method" : "GET",
@@ -3899,10 +3878,6 @@
             [
               "Accept",
               "application\/json"
-            ],
-            [
-              "User-Agent",
-              "Chartizer"
             ]
           ],
           "method" : "GET",
@@ -3963,10 +3938,6 @@
             [
               "Accept",
               "application\/json"
-            ],
-            [
-              "User-Agent",
-              "Chartizer"
             ]
           ],
           "method" : "GET",
@@ -3977,10 +3948,6 @@
             [
               "Accept",
               "application\/json"
-            ],
-            [
-              "User-Agent",
-              "Chartizer"
             ]
           ],
           "method" : "GET",
@@ -4051,10 +4018,6 @@
             [
               "Accept",
               "application\/json"
-            ],
-            [
-              "User-Agent",
-              "Chartizer"
             ]
           ],
           "method" : "GET",
@@ -4065,10 +4028,6 @@
             [
               "Accept",
               "application\/json"
-            ],
-            [
-              "User-Agent",
-              "Chartizer"
             ]
           ],
           "method" : "GET",
@@ -4139,10 +4098,6 @@
             [
               "Accept",
               "application\/json"
-            ],
-            [
-              "User-Agent",
-              "Chartizer"
             ]
           ],
           "method" : "GET",
@@ -4153,10 +4108,6 @@
             [
               "Accept",
               "application\/json"
-            ],
-            [
-              "User-Agent",
-              "Chartizer"
             ]
           ],
           "method" : "GET",
@@ -4227,10 +4178,6 @@
             [
               "Accept",
               "application\/json"
-            ],
-            [
-              "User-Agent",
-              "Chartizer"
             ]
           ],
           "method" : "GET",
@@ -4241,10 +4188,6 @@
             [
               "Accept",
               "application\/json"
-            ],
-            [
-              "User-Agent",
-              "Chartizer"
             ]
           ],
           "method" : "GET",
@@ -4315,10 +4258,6 @@
             [
               "Accept",
               "application\/json"
-            ],
-            [
-              "User-Agent",
-              "Chartizer"
             ]
           ],
           "method" : "GET",
@@ -4329,10 +4268,6 @@
             [
               "Accept",
               "application\/json"
-            ],
-            [
-              "User-Agent",
-              "Chartizer"
             ]
           ],
           "method" : "GET",
@@ -4403,10 +4338,6 @@
             [
               "Accept",
               "application\/json"
-            ],
-            [
-              "User-Agent",
-              "Chartizer"
             ]
           ],
           "method" : "GET",
@@ -4417,10 +4348,6 @@
             [
               "Accept",
               "application\/json"
-            ],
-            [
-              "User-Agent",
-              "Chartizer"
             ]
           ],
           "method" : "GET",
@@ -4491,10 +4418,6 @@
             [
               "Accept",
               "application\/json"
-            ],
-            [
-              "User-Agent",
-              "Chartizer"
             ]
           ],
           "method" : "GET",
@@ -4505,10 +4428,6 @@
             [
               "Accept",
               "application\/json"
-            ],
-            [
-              "User-Agent",
-              "Chartizer"
             ]
           ],
           "method" : "GET",
@@ -4579,10 +4498,6 @@
             [
               "Accept",
               "application\/json"
-            ],
-            [
-              "User-Agent",
-              "Chartizer"
             ]
           ],
           "method" : "GET",
@@ -4593,10 +4508,6 @@
             [
               "Accept",
               "application\/json"
-            ],
-            [
-              "User-Agent",
-              "Chartizer"
             ]
           ],
           "method" : "GET",
@@ -6176,10 +6087,6 @@
             [
               "Accept",
               "application\/json"
-            ],
-            [
-              "User-Agent",
-              "Chartizer"
             ]
           ],
           "method" : "GET",
@@ -6215,10 +6122,6 @@
             [
               "Accept",
               "application\/json"
-            ],
-            [
-              "User-Agent",
-              "Chartizer"
             ]
           ],
           "method" : "GET",
@@ -6253,10 +6156,6 @@
             [
               "Accept",
               "application\/json"
-            ],
-            [
-              "User-Agent",
-              "Chartizer"
             ]
           ],
           "method" : "GET",

@@ -1,5 +1,4 @@
-//! Rendering, placing and hit-testing drawings (ChartView.swift's `drawDrawings`, `render`, `outline`, `hitTest`).
-//! A child module of `chart`, so it shares the chart's private helpers.
+//! Rendering, placing and hit-testing drawings. A child module of `chart`, so it shares the chart's private helpers.
 
 use super::*;
 use crate::drawings::{elapsed, index_of, snap_price, time_at_index, ChartPoint, Drawing, DrawingTool, Outline};

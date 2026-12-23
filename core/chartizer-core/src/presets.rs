@@ -1,5 +1,5 @@
-//! Ready-made strategies built around the money of a chain, in groups (Options.swift `StrategyPreset`: the Strategies
-//! menu and `list_strategy_presets`). Generated from the Swift table; keep the two in step.
+//! Ready-made strategies built around the money of a chain, in groups (the Strategies
+//! menu and `list_strategy_presets`).
 
 use crate::options::LegKind::{self, *};
 

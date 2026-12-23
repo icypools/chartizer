@@ -72,7 +72,8 @@ fn removing_the_volume_frees_its_band_and_adding_it_back_takes_it_again() {
     assert!(!items.contains(&"volume".into()), "{items:?}");
     // Nothing to hit there.
     let plot = s.chart.plot_rect(1000.0, 700.0);
-    assert_ne!(s.command(&json!({"cmd": "click", "x": plot.x + plot.w / 2.0, "y": plot.max_y() - 1.0}))["series"], "volume");
+    s.command(&json!({"cmd": "click", "x": plot.x + plot.w / 2.0, "y": plot.max_y() - 1.0}));
+    assert_ne!(s.chart.selected_series.as_deref(), Some("volume"));
     // Back from the picker (by name or short name): the band again.
     let r = s.command(&json!({"cmd": "addStudy", "kind": "Volume"}));
     assert_eq!((r["id"].as_str(), r["added"].as_bool()), (Some("volume"), Some(true)));
@@ -93,8 +94,7 @@ fn removing_the_averages_removes_their_row_and_adding_them_back_gives_the_set() 
     let first = s.averages[0].id.clone();
     s.prefs.set_hidden(&format!("ma:{first}"), true);
     s.command(&json!({"cmd": "selectSeries", "key": format!("ma:{first}")}));
-    let r = s.command(&json!({"cmd": "removeSeries", "key": "ma"}));
-    assert_eq!((r["removed"].as_bool(), r["prefs"].as_bool()), (Some(true), Some(true)));
+    assert!(s.remove_series("ma"));
     assert!(s.averages.is_empty() && s.chart.averages.is_empty() && !s.has_builtin("ma"));
     assert!(s.chart.selected_series.is_none());
     // Its hidden state goes with it, as with any indicator removed.
@@ -189,7 +189,7 @@ fn a_volume_hidden_before_stays_on_and_hidden() {
     let (y_hidden, _) = lowest_y(&mut s);
     assert!(y_hidden > y_shown + 50.0);
     // Removed (Remove on its row): the same look, no longer hidden.
-    s.command(&json!({"cmd": "removeSeries", "key": "volume"}));
+    s.remove_series("volume");
     assert!(!s.volume && !s.prefs.is_hidden("volume"));
     assert_eq!(lowest_y(&mut s).0, y_hidden);
 }

@@ -42,10 +42,10 @@ fn an_app_asks_and_edits_without_passing_a_file() {
     // Every chart has the one set of preferences: a change on one is saved, and the other has it when it is next asked or drawn.
     let (mut a, mut b) = (chartizer_core::session::Session::default(), chartizer_core::session::Session::default());
     a.command(&json!({"cmd": "magnet", "on": true}));
-    a.command(&json!({"cmd": "setHidden", "key": "volume", "hidden": true}));
+    a.command(&json!({"cmd": "runMenu", "id": "toggleHidden", "key": "volume"}));
     assert_eq!((&file("prefs.json")["draw.magnet"], &file("prefs.json")["chart.hidden"]), (&json!(true), &json!(["volume"])));
     b.command(&json!({"cmd": "studies"}));
-    a.command(&json!({"cmd": "setHidden", "key": "ma", "hidden": true}));
+    a.command(&json!({"cmd": "runMenu", "id": "toggleHidden", "key": "ma"}));
     a.command(&json!({"cmd": "toggleFavorite", "interval": "3m"}));
     b.render(400.0, 300.0);
     assert!(b.prefs.magnet && b.prefs.favorite_intervals.contains(&"3m".to_string()));

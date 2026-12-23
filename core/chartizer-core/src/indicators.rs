@@ -1,5 +1,5 @@
-//! The indicator library (Indicators.swift, IndicatorStyle.swift): overlays drawn on the price chart and oscillators
-//! drawn in panes below it. `Study::compute` returns the same lines, levels, ranges and fills as the Swift app.
+//! The indicator library: overlays drawn on the price chart and oscillators
+//! drawn in panes below it. `Study::compute` returns an indicator's lines, levels, ranges and fills.
 //! VWAP is computed by `vwap.rs`; the volume profiles (`volume_profile.rs`) are built and drawn by the chart, so here
 //! they return an empty output.
 
@@ -17,7 +17,7 @@ macro_rules! kinds {
         pub enum StudyKind { $($v),* }
         impl StudyKind {
             pub const ALL: &'static [StudyKind] = &[$(StudyKind::$v),*];
-            /// The saved name (Swift raw value).
+            /// The saved name.
             pub fn name(self) -> &'static str { match self { $(StudyKind::$v => $name),* } }
             /// Short name for the legend.
             pub fn short(self) -> &'static str { match self { $(StudyKind::$v => $short),* } }
@@ -139,7 +139,7 @@ pub enum PriceSource {
 impl PriceSource {
     pub const ALL: [PriceSource; 7] = [Self::Close, Self::Open, Self::High, Self::Low, Self::Hl2, Self::Hlc3, Self::Ohlc4];
 
-    /// Swift's raw value.
+    /// The saved name.
     pub fn name(self) -> &'static str {
         match self {
             Self::Close => "close",
@@ -325,7 +325,7 @@ pub struct StudyOutput {
     pub fills: Vec<(usize, usize, String)>,
 }
 
-/// The parts of an indicator's style that change what it computes (IndicatorStyle.swift, `StudyStyle`).
+/// The parts of an indicator's style that change what it computes.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct StudyStyle {
     pub source: Option<PriceSource>,
@@ -339,7 +339,7 @@ pub struct StudyStyle {
     pub level_fill: Option<bool>,
 }
 
-/// IndicatorStyle.swift `LineStyle`: what a person changed on one output line.
+/// What a person changed on one output line.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct LineOverride {
     pub color: Option<String>,

@@ -1,4 +1,4 @@
-//! Crypto venues (CryptoVenues.swift): which exchange serves a crypto symbol, from each exchange's own list of
+//! Crypto venues: which exchange serves a crypto symbol, from each exchange's own list of
 //! markets. Coinbase → Kraken → Binance → OKX → Hyperliquid: a symbol with an exchange prefix (KRAKEN:KASUSD) goes to that exchange
 //! when it lists the pair; otherwise the first exchange that has it wins, USD first, then USDT and USDC. Perpetuals
 //! carry a ".P" suffix (HYPERLIQUID:HYPEUSD.P, OKX:BTCUSDT.P), Hyperliquid's first. The lists come from the exchanges' public APIs (chartizer-data); this is the

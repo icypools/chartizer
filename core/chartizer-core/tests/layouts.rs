@@ -109,9 +109,9 @@ fn shared_crosshair_time() {
     b.set_bars(demo_bars(300, 2, Interval::D1));
     a.render(800.0, 500.0);
     b.render(600.0, 400.0);
-    assert_eq!(a.command(&json!({"cmd": "hoverTime"}))["time"], serde_json::Value::Null);
+    assert_eq!(a.chart.hover_time(800.0, 500.0), None);
     a.chart.hover = Some((400.0, 200.0));
-    let t = a.command(&json!({"cmd": "hoverTime"}))["time"].as_f64().unwrap();
+    let t = a.chart.hover_time(800.0, 500.0).unwrap();
     assert!(a.chart.bars.iter().any(|b| b.time == t));
     // The other chart draws a vertical line at the same time, and only when it has no crosshair of its own.
     b.chart.sync_time = Some(t);

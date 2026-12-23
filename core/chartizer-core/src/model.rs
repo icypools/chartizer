@@ -1,9 +1,7 @@
-//! Market data types (Models.swift).
+//! Market data types.
 
-/// One OHLCV bar. `time` is seconds since 1970 (UTC), as Swift's `Date.timeIntervalSince1970`.
-/// `repr(C)`: the Swift apps hand their `[Bar]` storage (six doubles a bar) to the direct calls as it is.
+/// One OHLCV bar. `time` is seconds since 1970 (UTC).
 #[derive(Clone, Copy, Debug, PartialEq)]
-#[repr(C)]
 pub struct Bar {
     pub time: f64,
     pub open: f64,
@@ -13,7 +11,7 @@ pub struct Bar {
     pub volume: f64,
 }
 
-/// Chart timeframes (Models.swift, `Interval`). The names are what the toolbar shows and what settings save.
+/// Chart timeframes. The names are what the toolbar shows and what settings save.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Interval {
     M1, M2, M3, M5, M10, M15, M30, M45,

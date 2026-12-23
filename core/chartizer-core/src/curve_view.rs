@@ -5,7 +5,7 @@
 use crate::chart::{Anchor, Face, Weight, Op, Rect, Rgba, Seg};
 use crate::fin_view::{axis_scale, GREEN, RED};
 use crate::format::{fmt, printf_f};
-use crate::ta::{max2, swift_max, swift_min};
+use crate::ta::{max2, max_of, min_of};
 use crate::futures::{CurveSpec, CurveStructure};
 use serde_json::{json, Value};
 
@@ -173,7 +173,7 @@ pub fn model(cs: &[CurveContract], shown: &[Overlay], now: f64) -> Model {
     for o in shown {
         vals.extend((0..cs.len()).filter_map(|i| at(i, *o)));
     }
-    let (top, bottom) = if vals.is_empty() { (1.0, 0.0) } else { (swift_max(&vals), swift_min(&vals)) };
+    let (top, bottom) = if vals.is_empty() { (1.0, 0.0) } else { (max_of(&vals), min_of(&vals)) };
     let span = max2(top - bottom, top * 0.002);
     let (lo, hi, ticks) = axis_scale(bottom - span * 0.08, top + span * 0.08, 5);
     let cell = |text: String, color: Option<&'static str>| Cell { text, color };

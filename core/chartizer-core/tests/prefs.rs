@@ -29,7 +29,7 @@ fn prefs_apply_clamp_and_merge() {
     assert_eq!(p.appearance, "dark");
     assert_eq!(p.light_theme, "paper");
     assert!(!p.extended_hours);
-    let merged: serde_json::Value = serde_json::from_str(&p.merge_into(r#"{"crypto.feeds":{"BTC":"kraken"},"chart.rightMargin":3}"#)).unwrap();
+    let merged: serde_json::Value = serde_json::from_str(&chartizer_core::prefs::edit(r#"{"crypto.feeds":{"BTC":"kraken"},"chart.rightMargin":3}"#, &p.to_json())).unwrap();
     assert_eq!(merged["crypto.feeds"]["BTC"], "kraken");
     assert_eq!(merged["chart.rightMargin"], 50);
 }

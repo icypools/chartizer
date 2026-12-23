@@ -1,4 +1,4 @@
-//! Net dollar volume (NetVolume.swift): volume turned into dollars (volume × typical price) so different assets add
+//! Net dollar volume: volume turned into dollars (volume × typical price) so different assets add
 //! up; signed by side for portfolios; a coin's volume summed across venues with a wash-trade filter.
 
 use crate::expr::bucket;
@@ -67,28 +67,9 @@ pub fn convert(dv: &Series, fx: &[Bar], interval: Interval, tz: Tz) -> Series {
         .collect()
 }
 
-/// Swift's `sorted()` of doubles: below 64 elements an insertion sort with `<` (so a NaN stays where it was, as in
-/// Swift), otherwise a stable sort (the same order without NaNs).
-pub fn swift_sorted(a: &[f64]) -> Vec<f64> {
-    let mut s = a.to_vec();
-    if s.len() < 64 {
-        for i in 1..s.len() {
-            let x = s[i];
-            let mut j = i;
-            while j > 0 && x < s[j - 1] {
-                s[j] = s[j - 1];
-                j -= 1;
-            }
-            s[j] = x;
-        }
-    } else {
-        s.sort_by(|x, y| x.partial_cmp(y).unwrap_or(std::cmp::Ordering::Equal));
-    }
-    s
-}
-
 pub fn median(a: &[f64]) -> f64 {
-    let s = swift_sorted(a);
+    let mut s = a.to_vec();
+    s.sort_by(f64::total_cmp);
     if s.is_empty() {
         return 0.0;
     }
@@ -276,7 +257,7 @@ pub fn output(opts: &NetVolumeOptions, color: &str, data: Option<&NetVolumeData>
     StudyOutput { lines, levels: vec![0.0], ..Default::default() }
 }
 
-// MARK: - The Mac and iPhone's steps (NetVolumeService: Swift fetches, these do the rest)
+// MARK: - Legs and venues
 
 /// A leg: a portfolio holding with its side and the FX pair into the base currency, or the symbol itself.
 #[derive(Clone, Debug, PartialEq)]

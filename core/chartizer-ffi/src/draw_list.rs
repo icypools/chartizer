@@ -1,5 +1,5 @@
 //! A chart's draw list for the Mac and iPhone: one buffer of numbers and one of UTF-8 text (DrawList in
-//! ChartDrawList.swift reads them), no JSON per frame. And how the platform measures text, for every app.
+//! apps/apple's ChartDrawList reads them), no JSON per frame. And how the platform measures text, for every app.
 
 use chartizer_core::chart::{Face, Op, Rgba, Seg, Weight};
 use std::ffi::{c_char, CStr};

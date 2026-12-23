@@ -1,4 +1,4 @@
-//! Portfolios as symbols (Portfolio.swift). A portfolio is a starting composition (holdings with weights, long or short)
+//! Portfolios as symbols. A portfolio is a starting composition (holdings with weights, long or short)
 //! bought at a start date with a starting value; "PF:NAME" charts what it's worth from then on, "PFGEO:NAME" the
 //! weighted geometric-mean index of the same holdings.
 //!
@@ -143,8 +143,7 @@ impl Portfolio {
         if self.holdings.is_empty() {
             p.push("Add at least one holding.");
         }
-        // Swift's CharacterSet.whitespaces: tab and the space separators, not newlines.
-        if self.holdings.iter().any(|h| crate::watchlist::swift_trim(&h.symbol).is_empty()) {
+        if self.holdings.iter().any(|h| h.symbol.trim().is_empty()) {
             p.push("Every holding needs a symbol.");
         }
         if self.holdings.iter().any(|h| Self::is_portfolio(&h.symbol) || Expr::parse(&h.symbol).is_some()) {
@@ -164,16 +163,15 @@ impl Portfolio {
 }
 
 /// Tidied as the editor's Save does: base upper-case (USD when empty), symbols trimmed and upper-cased, an empty
-/// currency is none. Trims Swift's CharacterSet.whitespaces (tab and space separators, not newlines).
+/// currency is none.
 pub fn normalize(p: &mut Portfolio) {
-    let trim = crate::watchlist::swift_trim;
-    p.base = trim(&p.base).to_uppercase();
+    p.base = p.base.trim().to_uppercase();
     if p.base.is_empty() {
         p.base = "USD".into();
     }
     for h in &mut p.holdings {
-        h.symbol = trim(&h.symbol).to_uppercase();
-        h.currency = h.currency.as_deref().map(|c| trim(c).to_string()).filter(|c| !c.is_empty());
+        h.symbol = h.symbol.trim().to_uppercase();
+        h.currency = h.currency.as_deref().map(|c| c.trim().to_string()).filter(|c| !c.is_empty());
     }
 }
 

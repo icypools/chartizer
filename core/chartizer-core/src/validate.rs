@@ -1,4 +1,4 @@
-//! The bar-data check (Validate.swift's DataValidation, `CHARTIZER_VALIDATE=1`): for each feed and timeframe, the bar
+//! The bar-data check: for each feed and timeframe, the bar
 //! count and span, the typical spacing against the expected one, flat bars (open = high = low = close), candles whose
 //! high / low don't contain open and close, duplicate or out-of-order times, spikes (one bar far off whose neighbours
 //! agree), and the largest jump in robust standard deviations of the bar-to-bar change (a seam between sources shows

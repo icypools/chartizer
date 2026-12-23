@@ -51,9 +51,8 @@ fn favorite_timeframes_are_saved_in_picker_order() {
     assert_eq!(t["groups"][0]["intervals"][3]["name"], "5m");
     assert_eq!(t["groups"][0]["intervals"][3]["starred"], true);
     assert_eq!(t["current"], "D");
-    let t = s.command(&json!({"cmd": "toggleFavorite", "interval": "45m"}));
-    assert!(t["prefs"]["tf.favorites"].as_array().unwrap().contains(&json!("45m")), "what to save");
-    assert_eq!(s.command(&json!({"cmd": "toggleTimeframeGroup", "title": "Nothing"}))["prefs"], json!(null));
+    s.command(&json!({"cmd": "toggleFavorite", "interval": "45m"}));
+    assert!(s.prefs.favorite_intervals.contains(&"45m".to_string()));
     assert!(s.command(&json!({"cmd": "addTimeframe", "count": "0", "unit": "m"}))["error"].is_string());
     // Reset to defaults brings the shipped stars back.
     s.reset_to_defaults();
@@ -66,8 +65,7 @@ fn scale_switches_axis_stretch_and_saving() {
     let r = s.command(&json!({"cmd": "scale"}));
     assert_eq!(r["autoScale"], true);
     assert_eq!(r["inverted"], false);
-    let r = s.command(&json!({"cmd": "setScale", "inverted": true}));
-    assert_eq!(r["inverted"], true);
+    s.command(&json!({"cmd": "setScale", "inverted": true}));
     assert!(s.chart.options.inverted);
     // Auto off freezes the range shown.
     let plot = s.chart.plot_rect(1000.0, 700.0);
@@ -79,11 +77,11 @@ fn scale_switches_axis_stretch_and_saving() {
     // Dragging the price axis: down squeezes (a taller range), auto goes off.
     assert_eq!(s.command(&json!({"cmd": "pointerDown", "x": 100.0, "y": 200.0}))["on"], "plot");
     assert_eq!(s.command(&json!({"cmd": "pointerDown", "x": plot.max_x() + 10.0, "y": 200.0}))["on"], "scale");
-    let r = s.command(&json!({"cmd": "pointerMove", "x": plot.max_x() + 10.0, "y": 350.0}));
-    assert_eq!(r["auto"], false);
+    s.command(&json!({"cmd": "pointerMove", "x": plot.max_x() + 10.0, "y": 350.0}));
+    assert!(!s.chart.options.auto_scale);
     let (lo, hi) = s.chart.manual_range.unwrap();
     assert!(((hi - lo) / (fitted.1 - fitted.0) - std::f64::consts::E).abs() < 1e-9);
-    assert_eq!(s.command(&json!({"cmd": "pointerUp"}))["save"], true);
+    s.command(&json!({"cmd": "pointerUp"}));
     // The same chart reloaded keeps the stretch; another symbol fits again.
     s.set_bars(demo_bars(400, 8, Interval::D1));
     assert!(s.chart.manual_range.is_some());
@@ -94,10 +92,7 @@ fn scale_switches_axis_stretch_and_saving() {
     s.command(&json!({"cmd": "setScale", "autoScale": false}));
     s.command(&json!({"cmd": "setScale", "log": true}));
     assert!(s.chart.options.auto_scale && s.chart.options.log);
-    // ETH: saved in prefs, reload on intraday charts only.
-    let r = s.command(&json!({"cmd": "setScale", "eth": false}));
-    assert_eq!(r["prefs"], json!({"chart.eth": false}));
-    assert_eq!(r["reload"], false);
+    s.command(&json!({"cmd": "setScale", "eth": false}));
     assert!(!s.prefs.extended_hours);
     // Saved with the chart in the Mac's settings.json keys, and read back.
     let saved = s.settings_json();
@@ -284,11 +279,12 @@ fn series_hits_removal_and_visual_order() {
     // The first average's line at that bar.
     let ma = s.chart.averages.iter().position(|a| a.values.len() == s.chart.bars.len() && !a.values[i].is_nan()).unwrap();
     let y = f.y(s.chart.averages[ma].values[i], None);
-    let key = s.command(&json!({"cmd":"click","x":x,"y":y}))["series"].as_str().map(String::from).unwrap();
+    s.command(&json!({"cmd":"click","x":x,"y":y}));
+    let key = s.chart.selected_series.clone().unwrap();
     assert!(key.starts_with("ma:") || key.starts_with("st:"), "{key}");
     // The volume: the bottom of the plot under a bar.
-    let vol = s.command(&json!({"cmd":"click","x":x,"y":plot.max_y() - 1.0}));
-    assert_eq!(vol["series"], "volume", "{vol}");
+    s.command(&json!({"cmd":"click","x":x,"y":plot.max_y() - 1.0}));
+    assert_eq!(s.chart.selected_series.as_deref(), Some("volume"));
     // Off the plot: nothing.
     assert!(s.command(&json!({"cmd":"click","x":plot.max_x() + 5.0,"y":y}))["on"] == "none");
     // Visual order: front to back with the moves each item can make.
@@ -298,22 +294,21 @@ fn series_hits_removal_and_visual_order() {
     assert_eq!(items.last().unwrap()["key"], "volume");
     assert_eq!(items[0]["moves"]["front"], false);
     assert_eq!(l["custom"], false);
-    let r = s.command(&json!({"cmd":"moveLayer","key":"volume","move":"front"}));
-    assert_eq!(r["ok"], true);
+    assert!(s.move_layer("volume", "front"));
     assert_eq!(s.command(&json!({"cmd":"layers"}))["items"][0]["key"], "volume");
-    assert_eq!(s.command(&json!({"cmd":"click","x":x,"y":plot.max_y() - 1.0}))["series"], "volume");
-    assert_eq!(s.command(&json!({"cmd":"moveLayer","key":"volume","move":"front"}))["ok"], false);
-    s.command(&json!({"cmd":"moveLayer","reset":true}));
+    s.command(&json!({"cmd":"click","x":x,"y":plot.max_y() - 1.0}));
+    assert_eq!(s.chart.selected_series.as_deref(), Some("volume"));
+    assert!(!s.move_layer("volume", "front"));
+    s.set_layers(vec![]);
     assert_eq!(s.command(&json!({"cmd":"layers"}))["custom"], false);
     // Remove: the volume indicator comes off the chart (not a pref), an average removed.
-    let r = s.command(&json!({"cmd":"removeSeries","key":"volume"}));
-    assert_eq!((r["removed"].as_bool(), r["prefs"].as_bool()), (Some(true), Some(false)));
+    assert!(s.remove_series("volume"));
     assert!(!s.volume && !s.prefs.is_hidden("volume"));
-    assert_eq!(s.command(&json!({"cmd":"removeSeries","key":"volume"}))["removed"], false);
+    assert!(!s.remove_series("volume"));
     let n = s.averages.len();
     s.command(&json!({"cmd":"selectSeries","key":key}));
     assert_eq!(s.chart.selected_series.as_deref(), Some(key.as_str()));
-    assert_eq!(s.command(&json!({"cmd":"removeSeries","key":key}))["removed"], true);
+    assert!(s.remove_series(&key));
     assert!(s.chart.selected_series.is_none());
     assert!(s.averages.len() < n || s.studies.is_empty());
 }

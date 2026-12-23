@@ -5,7 +5,7 @@
 //! Row kinds: number, percent, stepper, choice {options}, toggle {value, detail?}, toggles {items: [{id, title, long,
 //! value}]} (small boxes on one line, or one switch row each, labelled `long`), line, levels, date {value, min, max: seconds,
 //! on the device's clock what the chart's shows; time: ask for the time too}, note (a line in place of rows), heading and caption (small text). Two marks on a row:
-//! "redraw": other rows come or go with its value, so a shell that keeps its controls draws the page again; "loads":
+//! "redraw": other rows come or go with its value, so an app that keeps its controls draws the page again; "loads":
 //! the edit may need other data (finer bars, venue sums). The page "waits" while that is on its way: read it again then. "pointer": for apps with a mouse only.
 
 use crate::{crypto::Venue, records::StudyRecord, volume_profile, Interval};

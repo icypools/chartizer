@@ -1,4 +1,4 @@
-//! Hyperliquid (CryptoVenues.swift's Hyperliquid parts): its markets (spot pairs, perpetuals and the HIP-3 stock-index
+//! Hyperliquid: its markets (spot pairs, perpetuals and the HIP-3 stock-index
 //! perpetuals IndexCFD uses), candles, and the market contexts (price, the price 24 hours ago, funding, open interest)
 //! behind quotes and perpetual stats. Everything is a POST to https://api.hyperliquid.xyz/info.
 
@@ -25,7 +25,7 @@ fn swift_int(v: &Value) -> Option<i64> {
     }
 }
 
-use crate::net::swift_bool;
+use crate::net::bool_like;
 
 /// The market list: spot pairs from `spotMeta` ("@107" is HYPE/USDC; wrapped coins such as UBTC count as BTC; where a
 /// wrapped and a native token make the same pair the first, oldest, wins), perpetuals from `meta` (USDC-margined,
@@ -67,7 +67,7 @@ pub fn parse_markets(spot_meta: Option<&Value>, meta: Option<&Value>) -> HashMap
     }
     if let Some(uni) = meta.and_then(|v| v.get("universe")).and_then(net::objects) {
         for u in uni {
-            if u.get("isDelisted").and_then(swift_bool) == Some(true) {
+            if u.get("isDelisted").and_then(bool_like) == Some(true) {
                 continue;
             }
             if let Some(n) = u.get("name").and_then(Value::as_str) {
@@ -111,7 +111,7 @@ pub fn candle_request(coin: &str, interval: Interval, now_ms: i64) -> Value {
 /// A candleSnapshot answer's bars (None when it isn't a list of candles).
 pub fn parse_candles(v: &Value) -> Option<Vec<Bar>> {
     let rows = net::objects(v)?;
-    let n = |k: &serde_json::Map<String, Value>, f: &str| k.get(f).and_then(net::swift_num);
+    let n = |k: &serde_json::Map<String, Value>, f: &str| k.get(f).and_then(net::num);
     Some(
         rows.iter()
             .filter_map(|k| {
@@ -185,7 +185,7 @@ pub fn context(p: &Pair) -> Option<Map<String, Value>> {
 
 /// The quote from a context: the mid price (else the mark) and the price 24 hours ago (Hyperliquid's daily change).
 pub fn quote_from(c: &Map<String, Value>) -> Option<Quote> {
-    let n = |k: &str| c.get(k).and_then(net::swift_num);
+    let n = |k: &str| c.get(k).and_then(net::num);
     let last = n("midPx").or_else(|| n("markPx"))?;
     Some(Quote { price: last, previous_close: n("prevDayPx").unwrap_or(last), ..Default::default() })
 }
@@ -193,7 +193,7 @@ pub fn quote_from(c: &Map<String, Value>) -> Option<Quote> {
 /// The quote of a market that trades only a few times an hour (`symbols::hip3_mark_quoted`): the mark price (else
 /// the oracle's, else the mid) and the price 24 hours ago.
 pub fn mark_quote_from(c: &Map<String, Value>) -> Option<Quote> {
-    let n = |k: &str| c.get(k).and_then(net::swift_num);
+    let n = |k: &str| c.get(k).and_then(net::num);
     let last = n("markPx").or_else(|| n("oraclePx")).or_else(|| n("midPx"))?;
     Some(Quote { price: last, previous_close: n("prevDayPx").unwrap_or(last), ..Default::default() })
 }
@@ -205,7 +205,7 @@ pub fn quote(p: &Pair) -> Result<Quote, DataError> {
 
 /// A perpetual's funding (hourly), open interest in dollars and mark price, from its context.
 pub fn stats_from(c: &Map<String, Value>) -> Value {
-    let n = |k: &str| c.get(k).and_then(net::swift_num);
+    let n = |k: &str| c.get(k).and_then(net::num);
     let oi = n("openInterest").unwrap_or(0.0) * n("markPx").unwrap_or(0.0);
     json!({"funding_rate": n("funding").unwrap_or(0.0), "funding_period": "1h", "open_interest_usd": oi, "mark": n("markPx").unwrap_or(0.0)})
 }

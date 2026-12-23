@@ -1,4 +1,4 @@
-//! The chart as a draw list (ChartView.swift): price series in every chart type, volume, moving averages, compare
+//! The chart as a draw list: price series in every chart type, volume, moving averages, compare
 //! lines, overlay indicators, indicator panes with their own scales, price and time axes, the last-price tag and the
 //! crosshair. Each platform paints the list with its own 2D API (Core Graphics, Cairo, Direct2D, Android Canvas).
 //!
@@ -1300,7 +1300,7 @@ fn line_path_xy(x0: f64, x1: f64, y: f64) -> Vec<Seg> {
     vec![Seg::Move(x0, y), Seg::Line(x1, y)]
 }
 
-/// A moving average's values on the bars (IndicatorStyle.swift `MovingAverage.values`).
+/// A moving average's values on the bars.
 pub fn moving_average(bars: &[Bar], kind: crate::indicators::MaKind, length: usize, source: crate::indicators::PriceSource, offset: i64) -> Vec<f64> {
     // Volumes only for the one kind that reads them; no copy when nothing shifts.
     let volume: Vec<f64> = if kind == crate::indicators::MaKind::Vwma { bars.iter().map(|b| b.volume).collect() } else { vec![] };

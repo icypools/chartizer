@@ -1,8 +1,6 @@
-//! Symbol rules (Models.swift, `SymbolMap`): exchange-prefixed symbols ("NASDAQ:AAPL", "COINBASE:BTCUSD") to what
+//! Symbol rules: exchange-prefixed symbols ("NASDAQ:AAPL", "COINBASE:BTCUSD") to what
 //! each data source expects. Also the US session of a bar time (`USSession`), the crypto market-cap series names
-//! (CryptoCap.swift, `CapSeries.of`) and the CFD index names (IndexCFD.swift, the parts that need no settings).
-//! Strings are handled per Unicode scalar where Swift counts Characters; the two agree unless combining marks are
-//! involved.
+//! (`cap_series`) and the CFD index names.
 
 use crate::expr::Expr;
 use crate::futures::{self, FuturesInfo, Now};
@@ -10,9 +8,9 @@ use crate::portfolio::GEO_PREFIX;
 use chrono::{TimeZone, Timelike, Utc};
 use chrono_tz::America::New_York;
 
-// MARK: - String helpers with Swift's semantics
+// MARK: - String helpers
 
-/// `split(separator: ":")`: empty pieces dropped.
+/// The pieces between `c`, empty ones dropped.
 pub(crate) fn split<'a>(s: &'a str, c: char) -> Vec<&'a str> {
     s.split(c).filter(|p| !p.is_empty()).collect()
 }
@@ -383,7 +381,7 @@ pub fn has_extended_session(raw: &str, now: Now) -> bool {
     share(raw, now).is_some_and(|y| !y.contains('.'))
 }
 
-/// Crypto market-cap series (CryptoCap.swift): "CRYPTOCAP:TOTAL", "CRYPTOCAP:BTC.D", or the bare dominance / TOTAL names.
+/// Crypto market-cap series: "CRYPTOCAP:TOTAL", "CRYPTOCAP:BTC.D", or the bare dominance / TOTAL names.
 pub fn cap_series(raw: &str) -> Option<&'static str> {
     const ALL: [&str; 13] = ["TOTAL", "TOTAL2", "TOTAL3", "OTHERS", "BTC.D", "ETH.D", "USDT.D", "USDC.D", "OTHERS.D", "BTC", "ETH", "USDT", "USDC"];
     let up = raw.to_uppercase();
@@ -405,7 +403,7 @@ pub enum UsSession {
     Overnight,
 }
 
-/// The live quote of the chart's symbol, as far as the chart needs it (chartizer_data's Quote; Quote in Models.swift):
+/// The live quote of the chart's symbol, as far as the chart needs it:
 /// the regular price and when it traded, the extended-hours price and when it traded, and the session of the
 /// source's newest price ("pre", "regular", "post", "overnight", "closed"), each as the source says.
 #[derive(Clone, Debug, Default, PartialEq)]

@@ -90,7 +90,7 @@ pub fn finish_kind(b: BrokerId) -> &'static str {
     }
 }
 
-/// The broker ended the sign-in (its answer refused the token): kept in the credential (the shell saves it, so a
+/// The broker ended the sign-in (its answer refused the token): kept in the credential (the app saves it, so a
 /// restart knows), the prompt armed again (once per end), no more requests, and its records dropped so the source label
 /// says what serves now (Yahoo). Only a connected broker's sign-in can end; nothing happens otherwise.
 pub(super) fn ended(b: BrokerId) {

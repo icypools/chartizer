@@ -1,4 +1,4 @@
-//! Which logo a ticker gets (Logos.swift's `LogoResolver`): a company logo or coin icon fetched from the web (cached by
+//! Which logo a ticker gets: a company logo or coin icon fetched from the web (cached by
 //! chartizer-data logos.rs), a flag for bonds, rates and country indices, an icon on a tinted circle for commodities and
 //! volatility, a metal's symbol for metals, else the ticker's first letter. A formula shows its first two legs. Every
 //! shell draws the kind with its own toolkit; `icon` names the picture ("oil", "grain" …) and `sf` the SF Symbol the

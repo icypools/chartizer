@@ -1,5 +1,5 @@
-//! Visual order of what's drawn on the price chart, back to front (the Mac's Layers.swift, which is now a wrapper of
-//! this). Keys: "volume", "price", "ma" (the moving averages), "st:<study id>" (an overlay indicator), "cmp:<symbol>"
+//! Visual order of what's drawn on the price chart, back to front.
+//! Keys: "volume", "price", "ma" (the moving averages), "st:<study id>" (an overlay indicator), "cmp:<symbol>"
 //! (a compare), "drawings". Only keys the user has moved are stored (prefs.json "chart.layers"); anything else takes
 //! its shipped place (`rank`). Indicator panes hold one indicator each, so order only matters on the price chart.
 

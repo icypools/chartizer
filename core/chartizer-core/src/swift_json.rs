@@ -1,15 +1,12 @@
-//! The JSON text Apple's Foundation writes, byte for byte, so files saved by the core are the files the Mac and iOS
-//! apps always wrote (other platforms, older builds and the sync folder read them):
+//! The JSON text of the person's files, byte for byte as Apple's Foundation writes it: the form they have had since the
+//! first version, so a file read and saved again stays the same (older versions and the sync folder compare them):
 //!
 //! - `encoder`: `JSONEncoder` with `.prettyPrinted` (and `.sortedKeys` when `sorted`): two-space indents,
 //!   `"key" : value`, `/` escaped, empty arrays and objects with a blank line inside, numbers as Swift's `description`
 //!   (shortest digits; exponent form below 1e-4 or above 2^53), keys sorted as Swift's `String <` (by scalar).
-//! - `serialization`: `JSONSerialization` with `.prettyPrinted, .sortedKeys` (CloudSync's merges and exports): the
+//! - `serialization`: `JSONSerialization` with `.prettyPrinted, .sortedKeys` (prefs.json, sync's merges and exports): the
 //!   same layout, but doubles as `%.17g` and keys sorted the way Foundation sorts them there (`localizedStandardCompare`
 //!   style: punctuation, then digit runs by value, then letters without case, lower case first on a tie).
-//!
-//! `JSONEncoder` without `.sortedKeys` writes keys in Swift's per-process hash order (a different order each launch),
-//! so for those files (watchlists.json) any order is the Swift app's: they are written sorted.
 
 use serde_json::{Number, Value};
 use std::cmp::Ordering;
@@ -30,8 +27,7 @@ pub fn encoder(v: &Value, sorted: bool) -> String {
     s
 }
 
-/// `JSONEncoder` without `.prettyPrinted`, keys sorted (`.sortedKeys`; without it Swift's order is per-process hash order,
-/// so any order is the Swift app's).
+/// `JSONEncoder` without `.prettyPrinted`, keys sorted.
 pub fn encoder_compact(v: &Value) -> String {
     let mut s = String::new();
     write_compact(&mut s, v);

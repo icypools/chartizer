@@ -1,5 +1,5 @@
 //! The Portfolios window's state and rules on every platform: the portfolio being edited (its numbers as typed), new
-//! ones from a watchlist or a sector basket, saving, duplicating, deleting, and what charting one does. A shell sends
+//! ones from a watchlist or a sector basket, saving, duplicating, deleting, and what charting one does. The app sends
 //! what was done (`act`), saves the file the answer names, draws `view`, and runs what `work` gives in the background
 //! when the answer says "load" (chartizer-ffi: `portfolioDo`, `portfolioRun`).
 
@@ -11,7 +11,7 @@ use crate::words::{named, w};
 use serde_json::{json, Map, Value};
 use std::collections::HashSet;
 
-/// What the shell's data layer knows, for the desk to show and to ask for the rest.
+/// What the data layer knows, for the desk to show and to ask for the rest.
 pub trait Known {
     /// The currency a symbol's quotes say it trades in.
     fn currency(&self, symbol: &str) -> Option<String>;
@@ -134,7 +134,7 @@ impl PortfolioDesk {
         true
     }
 
-    /// One step: `op` and what it needs, with what the shell has read again: "file" (portfolios.json's text) and
+    /// One step: `op` and what it needs, with the files as they are: "file" (portfolios.json's text) and
     /// "lists" (watchlists.json's). The answer: "file" (its new text, to save), "chart" (what to chart:
     /// `Session::chart_portfolio`), "listEdit" (a watchlist edit to make), "confirm" {title, message, button, op} (the
     /// question before that step).
@@ -421,8 +421,8 @@ mod tests {
 
     fn open() -> PortfolioDesk {
         let mut d = PortfolioDesk::default();
-        let lists = json!([{"id": LIST, "name": "Tech", "symbols": ["###Chips", "NVDA", "AMD", "NVDA"]}, {"id": "A1B2C3D4-0000-4000-8000-00000000000B", "name": "Empty", "symbols": []}]);
-        d.act(&json!({"op": "open", "file": "", "lists": lists, "selected": LIST}));
+        let lists = json!({"version": 2, "selectedListID": LIST, "watchlists": [{"id": LIST, "name": "Tech", "symbols": ["###Chips", "NVDA", "AMD", "NVDA"]}, {"id": "A1B2C3D4-0000-4000-8000-00000000000B", "name": "Empty", "symbols": []}]}).to_string();
+        d.act(&json!({"op": "open", "file": "", "lists": lists}));
         d
     }
 

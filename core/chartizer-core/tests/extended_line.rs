@@ -176,9 +176,9 @@ fn theme_colors_and_the_debug_hook() {
     let classic = serde_json::to_value(chartizer_core::theme::named("classic")).unwrap();
     assert!(classic.get("extended").is_none(), "not written: theme answers and custom themes keep their shape");
     let mut m = session(Interval::D1);
-    m.command(&json!({"cmd": "readPrefs", "text": r#"{"lightTheme": "classic"}"#}));
+    m.apply_prefs(&chartizer_core::prefs::whole(r#"{"lightTheme": "classic"}"#));
     assert_eq!(m.chart.theme.extended_color(), "#FF9800");
-    m.command(&json!({"cmd": "readPrefs", "text": "{}"}));
+    m.apply_prefs(&chartizer_core::prefs::whole("{}"));
     assert_eq!(m.chart.theme.id, "paper");
 }
 

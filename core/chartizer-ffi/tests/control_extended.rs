@@ -31,7 +31,6 @@ fn read_and_toggle_with_undo() {
     let r = go(&mut s, "set_setting", json!({"section": "chart", "key": "extended_price_line", "value": false}), st.clone());
     assert_eq!(r["ok"], true, "{r}");
     assert_eq!(r["mutates"], true);
-    assert_eq!(r["changes"]["prefs"], true);
     assert!(!s.prefs.ext_price_line);
     assert_eq!(go(&mut s, "get_state", json!({}), st.clone())["result"]["extended_price"]["shown"], json!(false));
     assert_eq!(go(&mut s, "undo", json!({}), st.clone())["ok"], true);

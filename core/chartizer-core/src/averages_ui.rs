@@ -1,7 +1,7 @@
 //! The moving averages' editor as every app shows it (the Mac's MovingAverageEditor is the reference): the words, a
 //! row per average with its values and ranges, and the rules for an edit (lengths 1–2000, offsets ±500, widths
 //! 0.5–6 pt, a value back at its default dropped) and for adding one (the next unused palette color, an EMA twice the
-//! longest length). The shells draw the rows with their own controls and send each change back.
+//! longest length). The apps draw the rows with their own controls and send each change back.
 
 use crate::indicators::{MaKind, PriceSource};
 use crate::records::MovingAverage;

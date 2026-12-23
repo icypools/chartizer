@@ -1,4 +1,4 @@
-//! Plain names for symbols (SymbolNames.swift): futures with their contract month decoded ("Corn · Dec 2026"), the
+//! Plain names for symbols: futures with their contract month decoded ("Corn · Dec 2026"), the
 //! built-in instruments, aliases of continuous futures and broker index names, and names Yahoo sends with quotes,
 //! remembered for the session. What the watchlists, the legend and search show under or beside a ticker.
 

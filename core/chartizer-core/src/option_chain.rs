@@ -140,13 +140,13 @@ pub enum OptionVenue {
 
 impl OptionVenue {
     pub fn of(raw: &str, now: Now) -> OptionVenue {
-        // The Swift app also asks its crypto directory; bare BTC / ETH stand in for it here.
+        // Bare BTC / ETH stand in for the crypto directory.
         let s = raw.to_uppercase();
         let bare = s.trim();
         Self::with_directory(raw, now, ["BTC", "ETH"].contains(&bare).then_some(bare), true)
     }
 
-    /// `of` with the base the Swift app's crypto directory gives for `raw` (it comes first, as there); `last`: the
+    /// `of` with the base the crypto directory gives for `raw` (it comes first, as there); `last`: the
     /// directory's answer is the last resort instead (`of`'s stand-in).
     pub fn with_directory(raw: &str, now: Now, directory: Option<&str>, last: bool) -> OptionVenue {
         let s = raw.to_uppercase();
@@ -307,9 +307,8 @@ pub fn parse_yahoo(v: &Value, symbol: &str, rate: f64, now: f64) -> Result<Optio
     })
 }
 
-/// "BTC-26DEC26-100000-C": expiry (08:00 UTC), strike and right, read as the Swift app reads it: the parts between
-/// dashes (empty ones skipped), the day as `DateFormatter("dMMMyy")` takes it, the strike as `Double(String)`, and any
-/// right but "C" a put.
+/// "BTC-26DEC26-100000-C": expiry (08:00 UTC), strike and right: the parts between
+/// dashes (empty ones skipped), any right but "C" a put.
 pub fn parse_deribit_name(n: &str) -> Option<(f64, f64, OptionRight)> {
     let p: Vec<&str> = n.split('-').filter(|x| !x.is_empty()).collect();
     if p.len() != 4 {

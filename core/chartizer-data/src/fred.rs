@@ -11,7 +11,7 @@
 //!
 //! FRED's official API (api.stlouisfed.org, series/observations) works everywhere but needs each person's own free
 //! API key, set in Settings and kept only in the OS's secure store (Keychain, libsecret, Credential Manager, Android
-//! Keystore); the shell hands it in with `set_key` and it is kept in memory only, never written, logged or shown
+//! Keystore); the app hands it in with `set_key` and it is kept in memory only, never written, logged or shown
 //! (an error that would carry the request's address has the key taken out). One rule for every platform: where the
 //! public download works (the Mac and iPhone, through URLSession) it is tried first, and FRED's API serves when it
 //! fails and a key is set; elsewhere the API serves whenever a key is set, and without one a FRED series answers
@@ -46,7 +46,7 @@ pub fn needs_key() -> bool {
     !public_download() && key().is_none()
 }
 
-/// The person's FRED API key, as the shell read it from the secure store or Settings set it (None or empty forgets
+/// The person's FRED API key, as the app read it from the secure store or Settings set it (None or empty forgets
 /// it). Series fetched before are fetched again.
 pub fn set_key(k: Option<&str>) {
     let k = k.map(str::trim).filter(|k| !k.is_empty()).map(String::from);
@@ -144,7 +144,7 @@ pub fn parse_api(body: &[u8]) -> Result<Vec<Bar>, DataError> {
         .iter()
         .filter_map(|o| {
             let t = net::ny_day(o["date"].as_str()?)?;
-            let x = net::swift_double(o["value"].as_str()?)?;
+            let x = net::number(o["value"].as_str()?)?;
             Some(Bar { time: t, open: x, high: x, low: x, close: x, volume: 0.0 })
         })
         .collect())
@@ -192,7 +192,7 @@ pub fn parse(csv: &[u8]) -> Vec<Bar> {
         if cols.len() < 2 {
             continue;
         }
-        let (Some(t), Some(v)) = (net::ny_day(cols[0]), net::swift_double(cols[1])) else { continue };
+        let (Some(t), Some(v)) = (net::ny_day(cols[0]), net::number(cols[1])) else { continue };
         out.push(Bar { time: t, open: v, high: v, low: v, close: v, volume: 0.0 });
     }
     out

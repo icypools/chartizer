@@ -1,9 +1,9 @@
-//! Volume profiles (VolumeProfile.swift): volume traded at each price over a stretch of time. Each bar's volume is
+//! Volume profiles: volume traded at each price over a stretch of time. Each bar's volume is
 //! spread evenly over its high–low range, split up / down by its candle.
 
 use crate::calendar::period_start;
 use crate::model::Interval;
-use crate::ta::{max2, min2, swift_max, swift_min};
+use crate::ta::{max2, min2, max_of, min_of};
 use crate::Bar;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -76,8 +76,8 @@ pub fn build(bars: &[Bar], rows: i64, value_area: f64, from: Option<f64>, to: Op
     if bs.is_empty() {
         return None;
     }
-    let lo = swift_min(&bs.iter().map(|b| b.low).collect::<Vec<_>>());
-    let hi = swift_max(&bs.iter().map(|b| b.high).collect::<Vec<_>>());
+    let lo = min_of(&bs.iter().map(|b| b.low).collect::<Vec<_>>());
+    let hi = max_of(&bs.iter().map(|b| b.high).collect::<Vec<_>>());
     if !(hi > lo) || rows <= 0 {
         return None;
     }

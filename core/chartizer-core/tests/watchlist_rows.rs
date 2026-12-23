@@ -35,7 +35,6 @@ fn names_of_one_future_share_a_row() {
     assert_eq!(old.watchlists[0].symbols, rows(&["GC1!", "ZC1!"]));
     assert!(old.to_json().contains("\"version\" : 2"), "{}", old.to_json());
     assert_eq!(chartizer_core::watchlist::WatchlistFile::parse(&file(2)).unwrap().watchlists[0].symbols, rows(&["GOLD", "CORN", "GC1!"]));
-    assert_eq!(chartizer_core::watchlist::parse_swift(&file(1)).unwrap().0[0].symbols, rows(&["GC1!", "ZC1!"]));
     let mut w = Watchlist { id: "x".into(), name: "L".into(), symbols: rows(&["CL1!"]) };
     w.add("USOIL", None);
     w.add("SILVER", None);

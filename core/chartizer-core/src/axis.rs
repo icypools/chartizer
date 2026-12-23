@@ -1,4 +1,4 @@
-//! The chart's axes and crosshair (ChartView.swift): which prices get a label on the price axis, which bars get a
+//! The chart's axes and crosshair: which prices get a label on the price axis, which bars get a
 //! label on the time axis (and at what level: year, month, day or hour), where the crosshair falls and whether it
 //! shows a price tag, and where another grid chart's crosshair time falls. The platforms format and draw the texts.
 

@@ -1,5 +1,4 @@
-//! Number formatting as the app shows it (ChartView.swift: `fmt`, `compact`, `pct`, `fmtChange`, `niceStep`, pane
-//! labels). Prices use the US English convention (1,234.56).
+//! Numbers as the apps show them. Prices use the US English convention (1,234.56).
 
 /// C `printf("%.<d>f")`: exact binary value, ties to even; "nan" / "inf".
 pub fn printf_f(v: f64, d: usize, plus: bool) -> String {

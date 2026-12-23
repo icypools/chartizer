@@ -22,9 +22,6 @@ import org.json.JSONArray
 // What a tap selected on the chart gets a bar with its menu and Remove; the price chart's visual order can be changed
 // (Visual Order and Arrange All, front to back). The items are the core's (menus.rs, menu_run.rs).
 
-/** The name the legend gives it: "8 MAs", "VWAP Session", "Compare MSFT", "Volume", an indicator's name. */
-fun ChartModel.seriesTitle(key: String): String = ask("seriesTitle", "key" to key)?.optString("title") ?: key
-
 /** A legend line's menu (menus.rs `legend`). */
 fun ChartModel.legendMenu(key: String): JSONArray =
     ask("legendMenu", "key" to key)?.optJSONArray("items") ?: JSONArray()
@@ -47,11 +44,10 @@ fun ChartModel.runMenu(id: String, key: String = ""): String? =
 @Composable
 fun SelectionBar(model: ChartModel, modifier: Modifier = Modifier, onSettings: (String) -> Unit) {
     val key = model.selectedSeries ?: return
-    val title = remember(key, model.version) { model.seriesTitle(key) }
     var more by remember { mutableStateOf(false) }
     Surface(modifier, shape = MaterialTheme.shapes.extraLarge, tonalElevation = 4.dp, shadowElevation = 3.dp) {
         Row(Modifier.padding(horizontal = 12.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(title, fontWeight = FontWeight.Medium, maxLines = 1, modifier = Modifier.widthIn(max = 160.dp))
+            Text(model.selection.text("title"), fontWeight = FontWeight.Medium, maxLines = 1, modifier = Modifier.widthIn(max = 160.dp))
             TextButton(onClick = { model.runMenu("remove:$key") }) {
                 Icon(Icons.Filled.Delete, null)
                 Spacer(Modifier.width(4.dp))

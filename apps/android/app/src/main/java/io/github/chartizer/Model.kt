@@ -103,7 +103,8 @@ class ChartModel(private val ctx: Context, extra: (String) -> String?) {
     val studies by toldList("studies")
     val builtins by toldList("builtins")
     /** The line, volume, profile or pane selected by a tap ("ma:<id>", "st:<id>", "cmp:<symbol>", "volume"; Layers.kt). */
-    val selectedSeries: String? by told("selection") { json(it)?.text("series")?.ifEmpty { null } }
+    val selection by told("selection")
+    val selectedSeries get() = selection.text("series").ifEmpty { null }
 
     /** Each chart's source label with the line under it (`chartSource`), and the active one's name and price. */
     val sources: List<JSONObject> by derivedStateOf { heard; charts.map { core("chartSource", "chart" to it.optLong("chart")) } }

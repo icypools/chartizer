@@ -27,15 +27,18 @@ fn place_select_drag_delete() {
     let mut s = session();
     let n0 = s.render(1000.0, 700.0).len();
     s.command(&json!({"cmd":"setTool","tool":"Trend line"}));
-    assert_eq!(s.command(&json!({"cmd":"click","x":300,"y":300}))["pending"], 1);
-    let r = s.command(&json!({"cmd":"click","x":600,"y":200}));
-    assert_eq!(r["placed"], true);
-    let id = r["selected"].as_str().unwrap().to_string();
+    s.command(&json!({"cmd":"click","x":300,"y":300}));
+    assert_eq!(s.chart.pending.len(), 1);
+    s.command(&json!({"cmd":"click","x":600,"y":200}));
+    let id = s.chart.selected.clone();
+    assert_eq!(id.as_deref(), drawings(&mut s)[0]["id"].as_str());
     assert!(s.render(1000.0, 700.0).len() > n0);
     assert_eq!(s.command(&json!({"cmd":"drawState"}))["tool"], serde_json::Value::Null);
     // Deselect by tapping empty space, select by tapping the line's middle.
-    assert_eq!(s.command(&json!({"cmd":"click","x":900,"y":600}))["selected"], serde_json::Value::Null);
-    assert_eq!(s.command(&json!({"cmd":"click","x":450,"y":250}))["selected"], id.as_str());
+    s.command(&json!({"cmd":"click","x":900,"y":600}));
+    assert_eq!(s.chart.selected, None);
+    s.command(&json!({"cmd":"click","x":450,"y":250}));
+    assert_eq!(s.chart.selected, id);
     // Drag the second handle.
     let before = drawings(&mut s)[0]["b"]["price"].as_f64().unwrap();
     assert_eq!(s.command(&json!({"cmd":"pointerDown","x":600,"y":200}))["on"], "drawing");
@@ -52,11 +55,12 @@ fn place_select_drag_delete() {
     let da = d1["a"]["price"].as_f64().unwrap() - d0["a"]["price"].as_f64().unwrap();
     let db = d1["b"]["price"].as_f64().unwrap() - d0["b"]["price"].as_f64().unwrap();
     assert!(da < 0.0 && (da - db).abs() < 1e-9);
-    // Not on the drawing: the shell pans.
+    // Not on the drawing: the chart moves.
     assert_eq!(s.command(&json!({"cmd":"pointerDown","x":900,"y":650}))["on"], "plot");
     s.command(&json!({"cmd":"setDrawingColor","color":"#FF9800"}));
     assert_eq!(drawings(&mut s)[0]["colorHex"], "#FF9800");
-    assert_eq!(s.command(&json!({"cmd":"deleteSelected"}))["removed"], true);
+    s.command(&json!({"cmd":"deleteSelected"}));
+    assert_eq!(drawings(&mut s), json!([]));
 }
 
 /// Lock chart in place: no tool, no drag of a drawing or the price axis; saved with the chart's settings.

@@ -1,12 +1,11 @@
-//! Saved option strategies: strategies.json (Options.swift `StrategiesFile`, Store.saveStrategy / deleteStrategy) in the
-//! Swift app's shape, so the file syncs between every platform: a JSON array of strategies as Swift's `JSONEncoder`
-//! writes them (`.prettyPrinted`, `.sortedKeys`, `.iso8601` dates, upper-case UUIDs):
+//! Saved option strategies: strategies.json, a JSON array
+//! of strategies (ISO 8601 dates, upper-case UUIDs):
 //! `[{"created","id","legs":[{"expiry","id","iv","kind","price","quantity","strike"}],"model","multiplier","name","rate",
 //! "symbol","view"?:{"hi","lo","pnlHi"?,"pnlLo"?},"yield"}]`.
 
 use crate::options::{LegKind, OptionLeg, OptionModel, OptionStrategy, PayoffView};
 use crate::swift_json;
-use crate::watchlist::swift_uuid;
+use crate::watchlist::uuid;
 use chrono::{DateTime, Utc};
 use serde_json::{json, Map, Value};
 
@@ -38,7 +37,7 @@ pub struct SavedStrategy {
     pub created: i64,
 }
 
-/// A date as Swift's `.iso8601` strategy reads it (internet date-time, "Z" or an offset; fractional seconds are read
+/// A date in ISO 8601 (internet date-time, "Z" or an offset; fractional seconds are read
 /// and dropped, as the file keeps whole seconds).
 pub fn parse_iso(s: &str) -> Option<i64> {
     let b = s.as_bytes();
@@ -48,7 +47,7 @@ pub fn parse_iso(s: &str) -> Option<i64> {
     DateTime::parse_from_rfc3339(s).ok().map(|d| d.timestamp())
 }
 
-/// Swift's `.iso8601` output: UTC, whole seconds.
+/// ISO 8601: UTC, whole seconds.
 pub fn iso(t: i64) -> String {
     DateTime::<Utc>::from_timestamp(t, 0).map(|d| d.format("%Y-%m-%dT%H:%M:%SZ").to_string()).unwrap_or_default()
 }
@@ -80,7 +79,7 @@ impl SavedLeg {
         let o = v.as_object()?;
         let kind = string(o, "kind").filter(|k| matches!(k.as_str(), "C" | "P" | "U"))?;
         Some(SavedLeg {
-            id: swift_uuid(o.get("id")?.as_str()?)?,
+            id: uuid(o.get("id")?.as_str()?)?,
             kind,
             quantity: int(o, "quantity")?,
             strike: dbl(o, "strike")?,
@@ -97,7 +96,7 @@ impl SavedLeg {
 }
 
 impl SavedStrategy {
-    /// One strategy as Swift's decoder reads it: every key required but `view`; None when Swift would fail.
+    /// One strategy: every key required but `view`.
     pub fn from_json(v: &Value) -> Option<SavedStrategy> {
         let o = v.as_object()?;
         let view = match o.get("view") {
@@ -108,7 +107,7 @@ impl SavedStrategy {
             }
         };
         Some(SavedStrategy {
-            id: swift_uuid(o.get("id")?.as_str()?)?,
+            id: uuid(o.get("id")?.as_str()?)?,
             view,
             name: string(o, "name")?,
             symbol: string(o, "symbol")?,
@@ -138,7 +137,7 @@ impl SavedStrategy {
     }
 }
 
-/// strategies.json as `StrategiesFile.load` reads it: None (no strategies) when Swift's decoder would fail.
+/// strategies.json: None (no strategies) when one doesn't read.
 pub fn parse(text: &str) -> Option<Vec<SavedStrategy>> {
     let v: Value = serde_json::from_str(text).ok()?;
     v.as_array()?.iter().map(SavedStrategy::from_json).collect()
@@ -154,7 +153,7 @@ pub fn menu_json(text: &str) -> Value {
     }).collect())
 }
 
-/// strategies.json's text, as the Swift app wrote it.
+/// strategies.json's text.
 pub fn to_text(list: &[SavedStrategy]) -> String {
     swift_json::encoder(&Value::Array(list.iter().map(SavedStrategy::to_value).collect()), true)
 }
@@ -192,7 +191,7 @@ pub fn to_strategy(s: &SavedStrategy) -> OptionStrategy {
     }
 }
 
-/// Store.saveStrategy: saved under `name` (replacing the one with that name and symbol, keeping its id; else added
+/// Saved under `name` (replacing the one with that name and symbol, keeping its id; else added
 /// with `new_id`). Returns the strategy as saved.
 pub fn save_as(list: &mut Vec<SavedStrategy>, mut s: SavedStrategy, name: &str, created: i64, new_id: &str) -> SavedStrategy {
     s.name = name.to_string();
@@ -210,7 +209,7 @@ pub fn save_as(list: &mut Vec<SavedStrategy>, mut s: SavedStrategy, name: &str, 
     s
 }
 
-/// Store.deleteStrategy.
+/// Without the strategy of that id.
 pub fn delete(list: &mut Vec<SavedStrategy>, id: &str) {
     let id = id.to_uppercase();
     list.retain(|x| x.id != id);

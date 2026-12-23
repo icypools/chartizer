@@ -43,8 +43,7 @@ pub fn note_use(tokens: &Tokens, token: &str, now: f64) {
     tokens.set(&last_use_key(token), &(now as i64).to_string(), 86400.0, now);
 }
 
-/// Set by a market request when the credential's "lastUse" should be saved again (more than 5 minutes old, as the
-/// Mac saves it): the shell stores the credential with this value (`swift_broker`'s "saveLastUse").
+/// Set by a market request when the credential's "lastUse" should be saved again (more than 5 minutes old).
 pub const SAVE_LAST_USE: &str = "etrade:saveLastUse";
 
 fn signed(ctx: &Ctx, path: &str, query: &[(&str, String)]) -> Result<Req, BrokerError> {
@@ -65,7 +64,7 @@ fn signed(ctx: &Ctx, path: &str, query: &[(&str, String)]) -> Result<Req, Broker
 /// Renewed after this long without a request (E*TRADE inactivates the token after two hours).
 pub const RENEW_IDLE: f64 = 90.0 * 60.0;
 
-/// The token's last use: the credential's (saved by the shell, as the Mac keeps it in the Keychain) or a later one
+/// The token's last use: the credential's (saved in the secure store) or a later one
 /// noted in memory (0 when none).
 pub fn last_use(ctx: &Ctx) -> f64 {
     let Some(token) = ctx.creds.get("token") else { return 0.0 };
@@ -79,7 +78,7 @@ pub fn renew_due(last_use: f64, now: f64) -> bool {
     now - last_use >= RENEW_IDLE
 }
 
-/// Notes a use now, and asks the shell to save it in the credential when the saved one is over 5 minutes old.
+/// Notes a use now, and asks the app to save it in the credential when the saved one is over 5 minutes old.
 fn used(ctx: &Ctx, last: f64) {
     if ctx.now - last > 5.0 * 60.0 {
         if let Some(token) = ctx.creds.get("token") {

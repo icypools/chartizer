@@ -1,5 +1,4 @@
-//! When to ask for a symbol's quote again (every platform: the Mac and iPhone's Store.refreshQuotes through `paceDue`,
-//! the other shells' quote poller in stream.rs).
+//! When to ask for a symbol's quote again (the quote poller in stream.rs).
 //!
 //! As often as before (`FRONT` while the app is in front, `BACK` behind it) while the symbol's market is open, by the
 //! source's own trading periods (Yahoo's `currentTradingPeriod` / `tradingPeriods`, noted with each quote): no table of
@@ -112,9 +111,9 @@ pub fn hours(symbol: &str) -> Option<Hours> {
     table().lock().ok().and_then(|t| t.get(symbol).and_then(|e| e.hours.clone()))
 }
 
-/// Whether a symbol's market is open now by its source's periods (unknown counts as open): the shells reload an
-/// intraday chart's bars each minute only then.
-pub fn is_open(symbol: &str, now: f64) -> bool {
+/// Whether a symbol's market is open now by its source's periods (unknown counts as open): an intraday
+/// chart's bars are asked for again each minute only then.
+fn is_open(symbol: &str, now: f64) -> bool {
     let leaves = leaves(symbol);
     let Ok(t) = table().lock() else { return true };
     leaves.iter().any(|s| t.get(s).and_then(|e| e.hours.as_ref()).is_none_or(|h| h.periods.is_empty() || h.open_at(now)))
@@ -294,11 +293,11 @@ pub fn reset_asks() {
 /// regular periods always; pre- and post-market too with `ext` (a symbol with an extended session that Yahoo says has
 /// pre/post-market data).
 pub fn yahoo_hours(meta: &serde_json::Map<String, serde_json::Value>, ext: bool) -> Hours {
-    use crate::net::swift_num;
+    use crate::net::num;
     let ext = ext && meta.get("hasPrePostMarketData").and_then(serde_json::Value::as_bool) != Some(false);
     let mut h = Hours::default();
     let add = |k: &str, p: &serde_json::Value, h: &mut Hours| {
-        if let (Some(a), Some(b)) = (swift_num(&p["start"]), swift_num(&p["end"])) {
+        if let (Some(a), Some(b)) = (num(&p["start"]), num(&p["end"])) {
             if b > a && !h.periods.contains(&(a, b)) {
                 h.periods.push((a, b));
                 if k == "regular" {

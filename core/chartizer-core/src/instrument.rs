@@ -1,4 +1,4 @@
-//! What a symbol is, whatever source it comes from (Instrument.swift). Chartizer's own symbols (AAPL, TSX:SHOP, ZC1!,
+//! What a symbol is, whatever source it comes from. Chartizer's own symbols (AAPL, TSX:SHOP, ZC1!,
 //! ZCZ6, EURUSD, COINBASE:BTCUSD, BINANCE:BTCUSDT.P, FRED:SOFR, AAPL261218C00200000) parse into an `Instrument` by
 //! rules; each data source has a `SymbolTranslator` that turns an Instrument into that source's symbol and back.
 

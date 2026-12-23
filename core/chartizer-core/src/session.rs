@@ -1,5 +1,5 @@
-//! One chart as the apps show it (Store.swift's chart state): symbol, timeframe, the shipped moving averages, the
-//! user's indicators, and the OHLC legend. Shared by the Linux, Windows and Android shells so they behave alike.
+//! One chart as the apps show it: symbol, timeframe, the shipped moving averages, the
+//! user's indicators, and the OHLC legend.
 
 use crate::chart::{moving_average, Chart, Pane, SeriesLine};
 use crate::indicators::{MaKind, PriceSource, StudyKind};
@@ -18,7 +18,7 @@ mod pointer;
 #[path = "menu_run.rs"]
 mod menu_run;
 
-/// Defaults.swift: symbol, timeframe, themes and the moving averages.
+/// The shipped symbol, timeframe, themes and the moving averages.
 pub mod defaults {
     use super::*;
     pub const SYMBOL: &str = "SPY";
@@ -116,7 +116,7 @@ pub struct Session {
     pub chart: Chart,
     /// The turn of the person's preferences (docs.rs `prefs_turn`) this chart has.
     prefs_turn: (u64, u64),
-    /// Each study's output as computed in the last recompute (before styling), by study id: what a shell's legend reads
+    /// Each study's output as computed in the last recompute (before styling), by study id: what the legend reads
     /// (hidden studies and net volume aren't computed here).
     pub study_outputs: Vec<(String, crate::indicators::StudyOutput)>,
     /// The hidden indicators' lines as they'd be drawn, by key ("st:<id>"), for their legend rows.
@@ -150,11 +150,11 @@ pub struct Session {
     /// This chart's own saved candle width as it last read or wrote it (None: none): another one there is somebody
     /// else's zoom (an agent's).
     pub(super) read_width: Option<f64>,
-    /// Drawings by symbol (Store.drawings); the chart holds the current symbol's.
+    /// Drawings by symbol; the chart holds the current symbol's.
     pub drawings: std::collections::BTreeMap<String, Vec<Drawing>>,
     drawings_symbol: String,
     drag: Option<DrawingDrag>,
-    /// Symbols (or formulas) drawn against the chart (Store.compareSymbols), and their bars at `compare_interval`.
+    /// Symbols (or formulas) drawn against the chart, and their bars at `compare_interval`.
     pub compare_symbols: Vec<String>,
     pub compare_bars: std::collections::HashMap<String, Vec<Bar>>,
     compare_interval: Option<Interval>,
@@ -167,7 +167,7 @@ pub struct Session {
     pub locked: bool,
     /// The key that turns the magnet the other way is down (⌘ on the Mac).
     pub magnet_held: bool,
-    /// Earnings and dividends of `events_symbol` (Store.events), and its next earnings date.
+    /// Earnings and dividends of `events_symbol`, and its next earnings date.
     pub events: Vec<crate::events::ChartEvent>,
     pub events_symbol: String,
     /// The Settings window's choices (appearance, themes, time zone, right margin, extended hours, …).
@@ -205,7 +205,7 @@ pub struct Session {
     pub quote_pinned: bool,
 }
 
-/// Compare line colors, in order (ChartView.swift compareColors).
+/// Compare line colors, in order.
 pub const COMPARE_COLORS: [&str; 6] = crate::theme::palette::COMPARES;
 
 /// A drawing being dragged: one of its points (a handle) or all of them (the body).
@@ -311,7 +311,7 @@ impl Session {
         self.chart.tz = crate::timezones::zone(setting, &self.symbol);
     }
 
-    /// Applies a prefs object (the keys present); the shells save `prefs_json` to prefs.json.
+    /// Applies a prefs object (the keys present).
     pub fn apply_prefs(&mut self, v: &Value) {
         let margin = self.prefs.right_margin;
         let shading = self.chart.ext_session;
@@ -478,15 +478,14 @@ impl Session {
 
     /// A click or tap at (x, y): places a point of the tool being drawn, else selects the drawing there (or clears
     /// the selection). `touch` widens the hit area.
-    fn tap(&mut self, x: f64, y: f64, touch: bool) -> Value {
+    fn tap(&mut self, x: f64, y: f64, touch: bool) -> bool {
         self.sync_drawings();
-        let Some(f) = self.frame() else { return json!({"consumed": false}) };
+        let Some(f) = self.frame() else { return false };
         if let Some(tool) = self.chart.active_tool {
-            if !f.plot.contains(x, y) {
-                return json!({"consumed": false});
+            if f.plot.contains(x, y) {
+                let p = self.chart.chart_point(x, y, &f);
+                self.chart.pending.push(p);
             }
-            let p = self.chart.chart_point(x, y, &f);
-            self.chart.pending.push(p);
             if self.chart.pending.len() >= tool.clicks() {
                 let d = Drawing::placed(tool, &self.chart.pending);
                 self.chart.selected = Some(d.id.clone());
@@ -494,13 +493,12 @@ impl Session {
                 self.chart.pending.clear();
                 self.chart.active_tool = None;
                 self.store_drawings();
-                return json!({"consumed": true, "placed": true, "selected": self.chart.selected});
             }
-            return json!({"consumed": true, "pending": self.chart.pending.len()});
+            return false;
         }
         let hit = self.chart.hit_drawing(x, y, &f, if touch { 28.0 } else { 10.0 });
         self.chart.selected = hit.map(|i| self.chart.drawings[i].id.clone());
-        json!({"consumed": hit.is_some(), "selected": self.chart.selected})
+        hit.is_some()
     }
 
     /// Starts dragging a handle of the selected drawing, or its body; false when (x, y) is on neither, so the
@@ -580,12 +578,28 @@ impl Session {
     }
 
     /// The person's scroll is over: the empty bars left past the newest candle become the right margin, which every
-    /// chart opens with. `{"prefs": {"chart.rightMargin": n}}` for the shell to save, or `{}` when nothing changed (the
-    /// newest candle is off screen, or the margin is the same).
-    pub fn keep_margin(&mut self) -> Value {
-        let Some(m) = crate::viewport::margin_left(self.chart.right_offset).filter(|m| *m != self.prefs.right_margin) else { return json!({}) };
+    /// chart opens with. The new one; None when nothing changed (the newest candle is off screen, or the margin is the same).
+    pub fn keep_margin(&mut self) -> Option<i64> {
+        let m = crate::viewport::margin_left(self.chart.right_offset).filter(|m| *m != self.prefs.right_margin)?;
         self.prefs.right_margin = m;
-        json!({"prefs": {"chart.rightMargin": m}})
+        Some(m)
+    }
+
+    /// The dates in view.
+    fn view_times(&self) -> Option<(f64, f64)> {
+        let times: Vec<f64> = self.chart.bars.iter().map(|b| b.time).collect();
+        crate::viewport::view_times(&times, self.chart.visible_count, self.chart.right_offset)
+    }
+
+    /// Shows these dates, another chart's in view.
+    fn show_times(&mut self, (from, to): (f64, f64)) {
+        let times: Vec<f64> = self.chart.bars.iter().map(|b| b.time).collect();
+        let pw = self.chart.plot_rect(self.size.0, self.size.1).w;
+        if let Some((count, offset)) = crate::viewport::view_for_times(&times, from, to, self.chart.visible_count, self.chart.right_offset, pw) {
+            if (count, offset) != (self.chart.visible_count, self.chart.right_offset) {
+                self.view_set(count, offset);
+            }
+        }
     }
 
     pub fn reset_view(&mut self) {
@@ -593,7 +607,7 @@ impl Session {
         if self.chart.zoomed && pw > 1.0 && self.chart.visible_count > 0.0 {
             self.unsaved_width = Some(pw / self.chart.visible_count);
         } else if self.chart.visible_count != self.default_count {
-            // The width it was given (a saved zoom) stays with the chart until the shell hands it over again.
+            // The width it was given (a saved zoom) stays with the chart until it is handed over again.
             self.pending_width = self.pending_width.or_else(|| self.candle_width());
         }
         self.default_count = pointer::default_count(pw, pointer::PHONE, self.chart.bars.len());
@@ -640,7 +654,7 @@ impl Session {
         StudyRecord::from_json(&serde_json::from_str(t).ok()?)
     }
 
-    /// A new indicator of a kind: the saved default if there is one (Store.newStudy), else as shipped; a fresh id.
+    /// A new indicator of a kind: the saved default if there is one, else as shipped; a fresh id.
     pub fn new_study(&self, kind: StudyKind) -> StudyRecord {
         let mut r = StudyRecord::new(kind, new_id());
         if let Some(d) = self.study_default(kind) {
@@ -657,25 +671,18 @@ impl Session {
         r
     }
 
-    /// The saved defaults as prefs.json keeps them: the map, or null when there are none (the key is then removed).
-    fn study_defaults_value(&self) -> Value {
-        if self.prefs.indicator_defaults.is_empty() { Value::Null } else { Value::Object(self.prefs.indicator_defaults.clone()) }
-    }
-
     /// "Save as my default": indicator `id`'s settings become the default for new indicators of its kind (without its
-    /// id, pane height and side, or a VWAP's date anchor). The answer's `defaults` goes to prefs.json "indicator.defaults".
-    pub fn save_study_default(&mut self, id: &str) -> Value {
-        let Some(r) = self.studies.iter().find(|s| s.id == id) else { return json!({"error": "no such indicator"}) };
-        let kind = r.study.kind;
+    /// id, pane height and side, or a VWAP's date anchor).
+    pub fn save_study_default(&mut self, id: &str) {
+        let Some(r) = self.studies.iter().find(|s| s.id == id) else { return };
         let t = crate::ui_state::indicator_template(&r.to_json(), &new_id());
-        self.prefs.indicator_defaults.insert(kind.name().to_string(), json!(t));
-        json!({"kind": kind.name(), "saved": true, "defaults": self.study_defaults_value()})
+        self.prefs.indicator_defaults.insert(r.study.kind.name().to_string(), json!(t));
     }
 
     /// The indicator's Reset menu: "mine" puts back the saved default (else the shipped settings), "shipped" the shipped
-    /// settings and forgets the saved default. The answer's `defaults` goes to prefs.json "indicator.defaults".
-    pub fn reset_study(&mut self, id: &str, to: &str) -> Value {
-        let Some(kind) = self.studies.iter().find(|s| s.id == id).map(|s| s.study.kind) else { return json!({"error": "no such indicator"}) };
+    /// settings and forgets the saved default.
+    pub fn reset_study(&mut self, id: &str, to: &str) {
+        let Some(kind) = self.studies.iter().find(|s| s.id == id).map(|s| s.study.kind) else { return };
         if to == "shipped" {
             self.prefs.indicator_defaults.remove(kind.name());
         }
@@ -689,7 +696,6 @@ impl Session {
             }
         }
         self.recompute();
-        json!({"kind": kind.name(), "saved": self.study_default(kind).is_some(), "defaults": self.study_defaults_value()})
     }
 
     /// Whether a built-in indicator ("ma", "volume") is on the chart.
@@ -818,7 +824,7 @@ impl Session {
         Value::Array(self.studies.iter().map(|s| s.describe(bars, intraday)).collect())
     }
 
-    /// Moving averages, in the Swift app's shape.
+    /// Moving averages, as saved.
     pub fn averages_json(&self) -> Value {
         Value::Array(self.averages.iter().map(MovingAverage::to_json).collect())
     }
@@ -869,12 +875,11 @@ impl Session {
     }
 
     /// The editor's commands: averagesPage, averagesEdit {id, field, value} (field "shown" hides or shows the line),
-    /// averageAdd, averageRemove {id}, saveAveragesDefault, resetAverages {to: mine|shipped}. A save or a reset to the
-    /// shipped set answers `prefs` with "indicator.movingAverages" for the shell to write (null removes the key).
+    /// averageAdd, averageRemove {id}, saveAveragesDefault, resetAverages {to: mine|shipped}.
     fn averages_command(&mut self, c: &str, v: &Value) -> Value {
         let id = v["id"].as_str().unwrap_or_default();
-        let mut prefs = Value::Null;
         match c {
+            "averagesPage" => return self.averages_page(),
             "averagesEdit" if v["field"] == "shown" => {
                 self.prefs.set_hidden(&format!("ma:{id}"), v["value"] == false);
                 self.recompute();
@@ -894,15 +899,10 @@ impl Session {
                 self.prefs.set_hidden(&format!("ma:{id}"), false);
                 self.recompute();
             }
-            "saveAveragesDefault" => {
-                let t = crate::averages_ui::saved_text(&self.averages);
-                self.prefs.averages_default = Some(t.clone());
-                prefs = json!({"indicator.movingAverages": t});
-            }
+            "saveAveragesDefault" => self.prefs.averages_default = Some(crate::averages_ui::saved_text(&self.averages)),
             "resetAverages" => {
                 if v["to"] == "shipped" {
                     self.prefs.averages_default = None;
-                    prefs = json!({"indicator.movingAverages": null});
                 }
                 match self.saved_averages() {
                     Some(a) if v["to"] == "mine" => self.set_averages(&a),
@@ -911,20 +911,15 @@ impl Session {
             }
             _ => {}
         }
-        let mut p = self.averages_page();
-        if !prefs.is_null() {
-            p["prefs"] = prefs;
-        }
-        p
+        json!({})
     }
 
-    /// One command from a shell, as JSON `{"cmd": …, …}`; returns the JSON answer (`{"error": …}` when unknown).
+    /// One command from an app, as JSON `{"cmd": …, …}`; returns the JSON answer (`{"error": …}` when unknown).
     /// Commands: studies, addStudy {kind, averages?}, removeStudy {id}, studyPage {id},
     /// studyEdit {id, row, value, field?},
     /// saveStudyDefault {id}, resetStudy {id, to: mine|shipped},
     /// builtins, averagesPage, averagesEdit {id, field, value}, averageAdd,
-    /// averageRemove {id}, saveAveragesDefault, resetAverages {to?: mine|shipped}, settings, applySettings {settings},
-    /// hoverTime. The built-in indicators go through addStudy (kind "Volume", "Moving Averages" or
+    /// averageRemove {id}, saveAveragesDefault, resetAverages {to?: mine|shipped}. The built-in indicators go through addStudy (kind "Volume", "Moving Averages" or
     /// their short names; `averages`: the person's saved set for the averages) and removeStudy (id "volume", "ma").
     pub fn command(&mut self, v: &Value) -> Value {
         self.take_prefs();
@@ -994,58 +989,28 @@ impl Session {
                     None => json!({"error": "no such indicator"}),
                 }
             }
-            "saveStudyDefault" => self.save_study_default(id),
-            "resetStudy" => self.reset_study(id, v["to"].as_str().unwrap_or("mine")),
+            "saveStudyDefault" => {
+                self.save_study_default(id);
+                json!({})
+            }
+            "resetStudy" => {
+                self.reset_study(id, v["to"].as_str().unwrap_or("mine"));
+                json!({})
+            }
             "averagesPage" | "averagesEdit" | "averageAdd" | "averageRemove" | "saveAveragesDefault" | "resetAverages" => self.averages_command(c, v),
-            // Grid crosshair sync: the time under this chart's crosshair (at its last rendered size), and another
-            // chart's time to show as a vertical line here (null clears it).
-            "hoverTime" => {
-                if v.get("x").is_some() {
-                    self.chart.hover = v["x"].as_f64().zip(v["y"].as_f64());
-                }
-                json!({"time": self.chart.hover_time(self.size.0, self.size.1)})
-            }
-            // Where the floating source label's bottom sits above the chart's bottom edge at the last drawn size: on
-            // the price chart, above indicator panes and the time axis (Chart::source_label_bottom).
-            "sourceLabelBottom" => json!({"bottom": self.chart.source_label_bottom(self.size.0, self.size.1)}),
-            // The price chart's rectangle at the last drawn size (below any indicator pane moved above it): where the
-            // shells put the legend.
-            "plotRect" => {
-                let r = self.chart.plot_rect(self.size.0, self.size.1);
-                json!({"x": r.x, "y": r.y, "w": r.w, "h": r.h})
-            }
-            // "parts": the chart's in a view {w, h}, for a shell that lays its own views over them: the price chart's
-            // rectangle, the indicator panes' tops and heights, the axes, and where the source label sits.
+            // The chart's parts at a size {w, h} (without them: as last drawn), for the views laid over it: the price
+            // chart's rectangle, the axes, the zone corner, and where the source label sits (above the panes and the time axis).
             "parts" => {
-                self.size = (at("w"), at("h"));
-                self.fit_zoom();
+                if v["w"].is_number() {
+                    self.size = (at("w"), at("h"));
+                    self.fit_zoom();
+                }
                 let (r, h) = (self.chart.plot_rect(self.size.0, self.size.1), self.size.1);
                 json!({
                     "plot": [r.x, r.y, r.w, r.h], "axis": crate::chart::AXIS_WIDTH, "timeAxis": self.chart.time_axis_height(),
                     "sourceLabelBottom": self.chart.source_label_bottom(self.size.0, h),
                     "corner": self.zone_corner(),
                 })
-            }
-            // Time-range sync: the range in view, and showing another chart's range (viewport.rs).
-            "viewTimes" => {
-                let times: Vec<f64> = self.chart.bars.iter().map(|b| b.time).collect();
-                match crate::viewport::view_times(&times, self.chart.visible_count, self.chart.right_offset) {
-                    Some((s, e)) => json!({"start": s, "end": e}),
-                    None => json!({}),
-                }
-            }
-            "showTimes" => {
-                let times: Vec<f64> = self.chart.bars.iter().map(|b| b.time).collect();
-                let pw = self.chart.plot_rect(self.size.0, self.size.1).w;
-                let (s, e) = (v["start"].as_f64().unwrap_or(f64::NAN), v["end"].as_f64().unwrap_or(f64::NAN));
-                let moved = match crate::viewport::view_for_times(&times, s, e, self.chart.visible_count, self.chart.right_offset, pw) {
-                    Some((c, o)) if !s.is_nan() && !e.is_nan() && (c, o) != (self.chart.visible_count, self.chart.right_offset) => {
-                        self.view_set(c, o);
-                        true
-                    }
-                    _ => false,
-                };
-                json!({"moved": moved})
             }
             "tools" => json!(DrawingTool::ALL
                 .iter()
@@ -1095,14 +1060,13 @@ impl Session {
                 (self.chart.selected, self.chart.selected_series) = (None, None);
                 json!({})
             }
-            // The magnet button (saved: "prefs").
+            // The magnet button.
             "magnet" => {
                 if let Some(on) = v["on"].as_bool() {
                     self.prefs.magnet = on;
                     self.chart.magnet = on != self.magnet_held;
-                    return json!({"magnet": on, "prefs": {"draw.magnet": on}});
                 }
-                json!({"magnet": self.prefs.magnet})
+                json!({})
             }
             // The key that turns it the other way while it is down.
             "magnetHeld" => {
@@ -1118,7 +1082,7 @@ impl Session {
             }
             // What the pointer does (pointer.rs), in the chart's coordinates: "pointerDown" {x, y, touch}, "pointerMove"
             // {x, y}, "pointerUp", "pinch" {x, y, magnification}, "pinchEnd", "wheel" {dx, dy, precise}, "click" {x, y,
-            // touch, card, editable}, "doubleClick" {x, y}, "resetView"; all answer `done`'s JSON. "cursorAt" {x, y} →
+            // touch, card, editable}, "doubleClick" {x, y}; all answer `done`'s JSON. "cursorAt" {x, y} →
             // {"cursor": "resize" | "hand" | null}.
             "pointerDown" => self.pointer_down(at("x"), at("y"), v["touch"] == true),
             "pointerMove" => self.pointer_move(at("x"), at("y")),
@@ -1128,21 +1092,19 @@ impl Session {
             "wheel" => self.wheel(v["dx"].as_f64().unwrap_or(0.0), v["dy"].as_f64().unwrap_or(0.0), v["precise"] == true),
             "click" => self.click(at("x"), at("y"), v["touch"] == true, &v["card"], v["editable"] != false),
             "doubleClick" => self.double_click(at("x"), at("y")),
-            "resetView" => self.home(),
             "cursorAt" => json!({"cursor": self.cursor_at(at("x"), at("y"))}),
-            // Delete: the selected line, volume, profile, compare or pane, else the drawing → {"removed", "prefs"} as
-            // "removeSeries".
+            // Delete: the selected line, volume, profile, compare or pane, else the drawing.
             "deleteSelected" => {
                 if let Some(k) = self.chart.selected_series.take() {
-                    return self.command(&json!({"cmd": "removeSeries", "key": k}));
+                    self.remove_series(&k);
+                    return json!({});
                 }
                 self.sync_drawings();
-                let sel = self.chart.selected.take();
-                if let Some(sel) = &sel {
-                    self.chart.drawings.retain(|d| d.id != *sel);
+                if let Some(sel) = self.chart.selected.take() {
+                    self.chart.drawings.retain(|d| d.id != sel);
                     self.store_drawings();
                 }
-                json!({"removed": sel.is_some(), "prefs": false})
+                json!({})
             }
             "clearDrawings" => {
                 self.sync_drawings();
@@ -1193,12 +1155,6 @@ impl Session {
                 if let Some(z) = v["prefs"]["chart.timeZone"].as_str() {
                     self.prefs.time_zone_recents = crate::timezones::note_recent(&self.prefs.time_zone_recents, z);
                 }
-                self.prefs_view()
-            }
-            // prefs.json's text as it is now (at start, after a sync, a reset or an agent's edit): what it doesn't have
-            // goes back to the default.
-            "readPrefs" => {
-                self.apply_prefs(&crate::prefs::whole(v["text"].as_str().unwrap_or("")));
                 self.prefs_view()
             }
             // Everything in the Settings window back to the shipped defaults.
@@ -1274,26 +1230,14 @@ impl Session {
                 json!({"load": to.filter(|s| *s != symbol || changed.contains(&s.as_str())), "compares": self.compare_symbols != compares,
                        "now": {"symbol": self.symbol, "compares": self.compare_symbols, "netVolume": self.studies.iter().any(|s| s.study.kind == StudyKind::NetVolume)}})
             }
-            "clearCompares" => {
-                for s in self.compare_symbols.clone() {
-                    self.remove_compare(&s);
-                }
-                self.compares_json()
-            }
-            "settings" => self.settings_json(),
             "layout" => self.capture_layout(v["name"].as_str().unwrap_or(""), v["includeSymbol"].as_bool().unwrap_or(false)),
-            "applyLayout" => {
-                self.apply_layout(&v["layout"]);
-                json!({"symbol": self.symbol, "interval": self.interval.name()})
-            }
-            "applySettings" => {
-                self.apply_settings(v.get("settings").unwrap_or(&Value::Null));
-                self.settings_json()
-            }
             // Scale switches and the price axis stretch.
             "scale" => self.scale_json(v["platform"].as_str().unwrap_or("")),
-            "setScale" => self.set_scale_options(v),
-            // Timeframes: picker groups, stars (prefs.json "tf.favorites": save prefs after a change).
+            "setScale" => {
+                self.set_scale_options(v);
+                json!({})
+            }
+            // Timeframes: picker groups and stars.
             "timeframes" => self.timeframes_json(),
             // The legend's indicator rows at the crosshair (legend_rows.rs).
             "legendRows" => self.legend_command(v),
@@ -1301,23 +1245,12 @@ impl Session {
             "legendLines" => self.legend_lines(v),
             // The chart in words, for a screen reader (read again as the bars or the crosshair change).
             "spoken" => json!({"text": self.spoken()}),
-            // What to fetch beside the bars ("fetchExtras", then "takeExtras"), or {} when nothing is needed.
-            "extrasRequest" => self.extras_request().map(|r| r.to_json()).unwrap_or(json!({})),
             // How far in a legend line starts, clear of the drawing tools (legend::inset): {"tools": {x, y, w, h} | null,
             // "x", "base", "top", "height"} → {"left"}.
             "legendInset" => {
                 let n = |v: &Value| v.as_f64().unwrap_or(0.0);
                 let tools = crate::chart::Rect::from_json(&v["tools"]);
                 json!({"left": crate::legend::inset(tools, n(&v["x"]), n(&v["base"]), n(&v["top"]), n(&v["height"]))})
-            }
-            // Hides or shows something on the chart: {key, hidden} ("ma:<id>" is one average; no "hidden": the other
-            // way) → {"hidden", "prefs": {"chart.hidden": [keys]}} to save.
-            "setHidden" => {
-                let key = v["key"].as_str().unwrap_or("").to_string();
-                let hidden = v["hidden"].as_bool().unwrap_or(!self.prefs.is_hidden(&key));
-                self.prefs.set_hidden(&key, hidden);
-                self.recompute();
-                json!({"hidden": hidden, "prefs": {"chart.hidden": self.prefs.hidden}})
             }
             // A picker edit: {interval} or {title}, or a timeframe of the person's own ({count: as typed or a number, unit: one
             // of `units`' suffixes}).
@@ -1328,10 +1261,8 @@ impl Session {
             // "candleWidth" → {"width": n | null}; "setCandleWidth" {width} zooms to it at the next render, when the
             // plot's width is known (call it after new bars).
             // A chart's series:
-            // "selectSeries" {key | null} draws it stronger (and unselects the drawing); "removeSeries" {key} removes
-            // it ("volume" and "ma": the built-in indicators) → {"removed", "prefs"}: prefs changed (save them); "layers" → {"items":
-            // front to back [{key, title, moves: {front, forward, backward, back}}], "custom"}; "moveLayer" {key, move}
-            // or {reset: true} → {"ok", "prefs"}.
+            // "selectSeries" {key | null} draws it stronger (and unselects the drawing); "layers" → {"items":
+            // front to back [{key, title, moves: {front, forward, backward, back}}], "custom"}.
             "selectSeries" => {
                 self.chart.selected_series = v["key"].as_str().map(String::from);
                 if self.chart.selected_series.is_some() {
@@ -1343,36 +1274,6 @@ impl Session {
             "selection" => {
                 let series = self.chart.selected_series.clone();
                 json!({"drawing": self.chart.selected, "series": series, "title": series.map(|k| self.series_title(&k))})
-            }
-            "removeSeries" => {
-                let k = v["key"].as_str().unwrap_or("").to_string();
-                let mut prefs = false;
-                let removed = if let Some(id) = k.strip_prefix("st:") {
-                    let had = self.studies.iter().any(|r| r.id == id);
-                    prefs = self.prefs.is_hidden(&k);
-                    self.remove_study(id);
-                    had
-                } else if let Some(id) = k.strip_prefix("ma:") {
-                    let n = self.averages.len();
-                    self.averages.retain(|m| m.id != id);
-                    prefs = self.prefs.is_hidden(&k);
-                    self.prefs.hidden.retain(|h| *h != k);
-                    self.recompute();
-                    n != self.averages.len()
-                } else if let Some(sym) = k.strip_prefix("cmp:") {
-                    let had = self.compare_symbols.iter().any(|c| c == sym);
-                    self.remove_compare(sym);
-                    had
-                } else if k == "volume" || k == "ma" {
-                    prefs = self.prefs.is_hidden(&k) || (k == "ma" && self.prefs.hidden.iter().any(|h| h.starts_with("ma:")));
-                    self.set_builtin(&k, false, None)
-                } else {
-                    false
-                };
-                if removed && self.chart.selected_series.as_deref() == Some(k.as_str()) {
-                    self.chart.selected_series = None;
-                }
-                json!({"removed": removed, "prefs": prefs})
             }
             // The chart's menu (menus::chart) for a right-click at {x, y}, or without them at the crosshair (the
             // phones' long-press): what's under the point from this session; "editable": false for a preview cell.
@@ -1444,31 +1345,8 @@ impl Session {
                     .collect();
                 json!({"items": items, "custom": !self.prefs.layers.is_empty()})
             }
-            // What a selected line is called ("8 MAs", an average's own label, "Volume", an indicator, a compared symbol).
-            "seriesTitle" => {
-                let k = v["key"].as_str().unwrap_or("");
-                json!({"title": if k.starts_with("cmp:") { crate::symbols::display(&k[4..]) } else { self.series_title(k) }})
-            }
-            "moveLayer" => {
-                use crate::layers as lay;
-                let present = self.layers_present();
-                let next = if v["reset"] == true {
-                    Some(vec![])
-                } else {
-                    lay::moved(&self.prefs.layers, v["key"].as_str().unwrap_or(""), v["move"].as_str().unwrap_or(""), &present, &self.layer_studies()).map(|o| lay::stored(o, &present))
-                };
-                let ok = next.is_some();
-                if let Some(o) = next {
-                    self.prefs.layers = o;
-                    self.chart.layers = self.resolved_layers();
-                }
-                json!({"ok": ok, "layers": self.prefs.layers})
-            }
             // With `chart` (its place in the grid) and `zoom` (the saved zooms, ui_state.rs `zoom_noted`): what to save
             // now, null when nothing changed; and the way back.
-            "keepMargin" => {
-                self.keep_margin()
-            }
             "candleWidth" => {
                 let w = self.candle_width();
                 let noted = chart_key(&v["chart"]).and_then(|k| self.note_view(&v["zoom"], &k));
@@ -1508,8 +1386,7 @@ impl Session {
                 self.reset_colors();
                 self.chart_style_json()
             }
-            // A row's change on the style page ({row, value}; style_ui.rs): done to this chart → {"text"} (a slider's new
-            // value) and the "prefs" to save, when it is one.
+            // A row's change on the style page ({row, value}; style_ui.rs) → {"text"} (a slider's new value).
             "styleEdit" => {
                 let e = crate::style_ui::edit(v["row"].as_str().unwrap_or(""), &v["value"]);
                 let reset = e["reset"] == true;
@@ -1519,17 +1396,13 @@ impl Session {
                 if e["prefs"].is_object() {
                     self.command(&json!({"cmd": "applyPrefs", "prefs": e["prefs"]}));
                 }
-                json!({"text": e["text"], "prefs": e["prefs"]})
-            }
-            "setChartStyle" => {
-                self.set_chart_style(v["style"].as_object(), v["reset"].as_bool().unwrap_or(false), false);
-                self.chart_style_json()
+                json!({"text": e["text"]})
             }
             other => json!({"error": format!("unknown command {other}")}),
         }
     }
 
-    /// This chart's setup as a Swift ChartLayout (Store.captureLayout), with a fresh id; symbol and compares only
+    /// This chart's setup as a saved layout, with a fresh id; symbol and compares only
     /// when `include_symbol`.
     pub fn capture_layout(&self, name: &str, include_symbol: bool) -> Value {
         let o = self.chart.options;
@@ -1561,8 +1434,7 @@ impl Session {
         l
     }
 
-    /// Applies a saved ChartLayout's setup (Store.applyLayout); the shell reloads bars when the symbol or timeframe
-    /// changed. The grid part and extended hours (every chart's) are `window::Window`'s.
+    /// Applies a saved layout's setup. The grid part and extended hours (every chart's) are `window::Window`'s.
     pub fn apply_layout(&mut self, l: &Value) {
         if let Some(i) = l["interval"].as_str().and_then(Interval::from_name) {
             self.interval = i;
@@ -1603,7 +1475,7 @@ impl Session {
         self.recompute();
     }
 
-    /// What the shells save: `{"studies": […], "movingAverages": […], "volume": bool, …}` in the Swift app's shapes
+    /// What is saved of a chart: `{"studies": […], "movingAverages": […], "volume": bool, …}`
     /// (`sync::overlay` leaves "volume" out of the file while it is on, as the Mac does).
     pub fn settings_json(&self) -> Value {
         let mut drawings = self.drawings.clone();
@@ -2155,9 +2027,8 @@ impl Session {
         })
     }
 
-    /// Changes the switches present (`log`, `percent`, `inverted`, `autoScale`, `eth`); the answer adds `prefs` (ETH
-    /// changed: save prefs.json) and `reload` (fetch the bars again: ETH changed on an intraday chart).
-    pub fn set_scale_options(&mut self, v: &Value) -> Value {
+    /// Changes the switches present (`log`, `percent`, `inverted`, `autoScale`, `eth`: one setting for every chart).
+    pub fn set_scale_options(&mut self, v: &Value) {
         let o = self.chart.options;
         let b = |k: &str| v.get(k).and_then(Value::as_bool);
         self.set_scale(b("log").unwrap_or(o.log), b("percent").unwrap_or(o.percent));
@@ -2167,19 +2038,9 @@ impl Session {
         if let Some(a) = b("autoScale") {
             self.set_auto_scale(a);
         }
-        let (mut prefs, mut reload) = (Value::Null, false);
-        if let Some(e) = b("eth") {
-            if e != self.prefs.extended_hours {
-                prefs = json!({"chart.eth": e});
-                self.apply_prefs(&prefs);
-                reload = self.interval.is_intraday();
-            }
+        if let Some(e) = b("eth").filter(|e| *e != self.prefs.extended_hours) {
+            self.apply_prefs(&json!({"chart.eth": e}));
         }
-        let mut r = self.scale_json(v["platform"].as_str().unwrap_or(""));
-        // What the app saves and gives its other charts: extended hours are one setting for all.
-        r["prefs"] = prefs;
-        r["reload"] = json!(reload);
-        r
     }
 
     /// "Reset to Defaults": indicators, averages, volume, compares, chart style, timeframe, scale and preferences as
@@ -2218,30 +2079,21 @@ impl Session {
         self.chart.options.auto_scale = on;
     }
 
-    /// A picker edit: the picker again, with the `prefs` to save when it changed something, a new timeframe's name
-    /// (`added`) or why it isn't one (`error`).
+    /// A picker edit: `error` says why something typed is no timeframe.
     fn edit_timeframes(&mut self, cmd: &str, v: &Value) -> Value {
         let name = v["interval"].as_str().unwrap_or("");
-        let mut added = None;
-        let done = match cmd {
-            "toggleFavorite" => Ok(self.prefs.toggle_favorite(name)),
-            "removeTimeframe" => Ok(self.prefs.remove_custom_interval(name)),
-            "toggleTimeframeGroup" => Ok(self.prefs.toggle_tf_group(v["title"].as_str().unwrap_or(""))),
+        match cmd {
+            "toggleFavorite" => _ = self.prefs.toggle_favorite(name),
+            "removeTimeframe" => _ = self.prefs.remove_custom_interval(name),
+            "toggleTimeframeGroup" => _ = self.prefs.toggle_tf_group(v["title"].as_str().unwrap_or("")),
             _ => {
                 let count = v["count"].as_str().map(|s| s.trim().to_string()).unwrap_or_else(|| v["count"].to_string());
-                self.prefs.add_custom_interval(&(count + v["unit"].as_str().unwrap_or(""))).map(|n| added = Some(n)).map(|_| true)
+                if let Err(e) = self.prefs.add_custom_interval(&(count + v["unit"].as_str().unwrap_or(""))) {
+                    return json!({"error": e});
+                }
             }
-        };
-        let mut r = self.timeframes_json();
-        match done {
-            Ok(true) => r["prefs"] = json!({"tf.favorites": r["favorites"], "tf.custom": r["custom"], "tf.collapsed": r["collapsed"]}),
-            Ok(false) => {}
-            Err(e) => r["error"] = json!(e),
         }
-        if let Some(n) = added {
-            r["added"] = json!(n);
-        }
-        r
+        json!({})
     }
 
     /// The timeframe picker: groups with each timeframe's long name and star, the starred ones (chips) and the current.
@@ -2396,7 +2248,7 @@ impl Session {
     }
 
     /// The zoom as the width of a bar in points (the plot's width over the bars across), which the Mac saves per chart
-    /// and keeps across timeframes (Store.zoomWidth); None before bars.
+    /// and keeps across timeframes; None before bars.
     pub fn candle_width(&self) -> Option<f64> {
         let pw = self.chart.plot_rect(self.size.0, self.size.1).w;
         (pw > 1.0 && self.chart.visible_count > 0.0 && !self.chart.bars.is_empty()).then(|| pw / self.chart.visible_count)
@@ -2599,7 +2451,7 @@ pub fn json_num(out: &mut String, v: f64) {
     }
 }
 
-/// `ops_json` read back (for Rust shells that get a draw list through `cz_call`'s JSON). Unknown entries are skipped.
+/// `ops_json` read back (a draw list that came through `cz_call`'s JSON). Unknown entries are skipped.
 pub fn ops_from_str(s: &str) -> Vec<crate::chart::Op> {
     use crate::chart::{Anchor, Face, Op, Rect, Rgba, Seg, Weight};
     let Ok(Value::Array(a)) = serde_json::from_str::<Value>(s) else {
@@ -2725,11 +2577,8 @@ pub fn sync_grid(charts: &mut [&mut Session], active: usize, crosshair: bool, ti
         s.chart.sync_time = if Some(i) == src { None } else { t };
     }
     if time && active < charts.len() {
-        let r = charts[active].command(&json!({"cmd": "viewTimes"}));
-        if r["start"].is_f64() {
-            for (_, s) in charts.iter_mut().enumerate().filter(|(i, _)| *i != active) {
-                s.command(&json!({"cmd": "showTimes", "start": r["start"], "end": r["end"]}));
-            }
+        if let Some(r) = charts[active].view_times() {
+            charts.iter_mut().enumerate().filter(|(i, _)| *i != active).for_each(|(_, s)| s.show_times(r));
         }
     }
     t

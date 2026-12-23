@@ -82,7 +82,7 @@ pub fn parse_page(html: &[u8]) -> HashMap<String, f64> {
                 if let Some(monday) = monday(&label.replace("- ", "-")) {
                     for (k, c) in cells.iter().enumerate() {
                         let v = c.trim_matches([' ', '\t']);
-                        if let Some(x) = net::swift_double(v) {
+                        if let Some(x) = net::number(v) {
                             out.insert((monday + chrono::Duration::days(k as i64)).format("%Y-%m-%d").to_string(), x);
                         }
                     }

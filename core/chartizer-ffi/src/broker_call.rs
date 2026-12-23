@@ -1,5 +1,5 @@
 //! Settings > Data Sources, for every app: brokerage accounts as read-only market-data sources
-//! (`chartizer_data::broker`) and the FRED key. The shell keeps each secret (an opaque string under an account name) in
+//! (`chartizer_data::broker`) and the FRED key. The app keeps each secret (an opaque string under an account name) in
 //! the OS's secure store only (Keychain, libsecret, Credential Manager, Android Keystore) and passes them in at start;
 //! nothing here writes a secret to disk or logs it, and the MCP control layer has no function that reads one.
 //!
@@ -299,7 +299,7 @@ mod tests {
     }
 
     /// Connecting and signing in through the hub, against the Swift flows' recorded requests and results
-    /// (fixtures/broker/swift-recorded.json, "signIns"): what the shell saves comes from these answers. The hub takes
+    /// (fixtures/broker/swift-recorded.json, "signIns"): what the app keeps in its secure store comes from these answers. The hub takes
     /// the time itself, so the saved times are only checked to be there.
     #[test]
     fn sign_in_steps_match_the_recorded_swift_flows() {

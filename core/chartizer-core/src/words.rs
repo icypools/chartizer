@@ -373,7 +373,7 @@ pub fn agent_note(command: &str) -> Value {
     json!({"text": named("changedByAgent", &command.replace('_', " ")), "seconds": 6})
 }
 
-/// Every text with the platform's keys in place, for the shells that ask once and keep them.
+/// Every text with the platform's keys in place, for the apps, which ask once.
 pub fn all(platform: &str) -> Value {
     Value::Object(TABLE.iter().map(|(k, t)| (k.to_string(), Value::String(keyed(t, platform)))).collect::<Map<_, _>>())
 }

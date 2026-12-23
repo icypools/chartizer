@@ -232,7 +232,6 @@ impl Financials {
     }
 }
 
-/// The first of the periods with the greatest end (as Swift's `max(by:)`).
 /// `Financials::quarter_reported_on` over a list of quarters.
 pub fn quarter_reported_on(quarterly: &[FinPeriod], date: f64) -> Option<&FinPeriod> {
     latest(quarterly.iter().filter(|p| !p.is_estimate && p.end < date && date - p.end <= 100.0 * DAY))
@@ -252,9 +251,8 @@ fn ymd(t: f64) -> (i32, u32) {
     (d.year(), d.month())
 }
 
-/// "yyyy-MM-dd" (UTC) to unix seconds, as the Swift app's `DateFormatter` read it: surrounding spaces, one-digit
-/// months and days, extra leading zeros and "/" separators are fine; a day the month doesn't have is not. (Years
-/// before the Gregorian calendar, which that formatter counts in the Julian one, never come from these services.)
+/// "yyyy-MM-dd" (UTC) to unix seconds: surrounding spaces, one-digit
+/// months and days, extra leading zeros and "/" separators are fine; a day the month doesn't have is not.
 pub fn parse_ymd(s: &str) -> Option<f64> {
     let t = s.trim_matches(|c: char| c == ' ' || c == '\t' || c == '\n' || c == '\r');
     let mut parts = t.split(['-', '/']);
@@ -291,82 +289,22 @@ pub fn fiscal_year_label(end: f64) -> String {
 
 // MARK: JSON helpers
 
-/// A number (a boolean is 1 or 0), or a string `swift_double` reads.
+/// A number (a boolean is 1 or 0), or text that is one.
 pub fn num(v: &Value) -> Option<f64> {
     match v {
         Value::Number(n) => n.as_f64(),
-        Value::String(s) => swift_double(s),
+        Value::String(s) => number(s),
         Value::Bool(b) => Some(if *b { 1.0 } else { 0.0 }),
         _ => None,
     }
 }
 
-/// Swift's `Double(String)`: a decimal, a hexadecimal float ("0x1p3") or an "inf" / "infinity" / "nan" spelling,
-/// with an optional sign and nothing around it.
-pub fn swift_double(s: &str) -> Option<f64> {
-    if s.is_empty() || s.starts_with(|c: char| c.is_whitespace()) || s.ends_with(|c: char| c.is_whitespace()) {
-        return None;
-    }
-    let (neg, rest) = match s.as_bytes()[0] {
-        b'-' => (true, &s[1..]),
-        b'+' => (false, &s[1..]),
-        _ => (false, s),
-    };
-    if rest.len() > 2 && (rest.starts_with("0x") || rest.starts_with("0X")) {
-        let v = hex_float(&rest[2..])?;
-        return Some(if neg { -v } else { v });
-    }
-    if rest.starts_with(['+', '-']) {
-        return None;
-    }
-    s.parse::<f64>().ok()
+/// A number as text, with nothing around it.
+pub fn number(s: &str) -> Option<f64> {
+    s.parse().ok().filter(|x: &f64| x.is_finite())
 }
 
-/// The digits of a hexadecimal float after "0x": hex digits, an optional point and more, an optional "p" exponent.
-fn hex_float(s: &str) -> Option<f64> {
-    let (mant, exp) = match s.find(['p', 'P']) {
-        Some(i) => (&s[..i], s[i + 1..].parse::<i32>().ok()?),
-        None => (s, 0),
-    };
-    let (int, frac) = mant.split_once('.').unwrap_or((mant, ""));
-    if int.is_empty() && frac.is_empty() {
-        return None;
-    }
-    let mut m: u64 = 0;
-    let mut e = exp;
-    let mut sticky = false;
-    let mut digits = 0;
-    for (i, c) in int.chars().chain(frac.chars()).enumerate() {
-        let d = c.to_digit(16)? as u64;
-        let in_frac = i >= int.len();
-        if m == 0 && d == 0 {
-            if in_frac {
-                e -= 4;
-            }
-            continue;
-        }
-        if digits < 15 {
-            m = m * 16 + d;
-            digits += 1;
-            if in_frac {
-                e -= 4;
-            }
-        } else {
-            sticky |= d != 0;
-            if !in_frac {
-                e += 4;
-            }
-        }
-    }
-    if sticky {
-        m = m << 1 | 1;
-        e -= 1;
-    }
-    Some(m as f64 * 2f64.powi(e))
-}
-
-/// An array whose elements are all objects (Swift's `as? [[String: Any]]`, which gives nothing when one isn't).
-/// An array whose elements are all objects (Swift's `as? [[String: Any]]`), else empty.
+/// An array whose elements are all objects, else empty.
 pub fn objects(v: &Value) -> &[Value] {
     match v.as_array() {
         Some(a) if a.iter().all(Value::is_object) => a,
@@ -374,8 +312,8 @@ pub fn objects(v: &Value) -> &[Value] {
     }
 }
 
-/// Swift's `as? Bool` on what `JSONSerialization` read: true, false, or a number that is exactly 1 or 0.
-fn bool_like(v: &Value) -> Option<bool> {
+/// True, false, or a number that is exactly 1 or 0.
+pub fn bool_like(v: &Value) -> Option<bool> {
     match v {
         Value::Bool(b) => Some(*b),
         Value::Number(n) => match n.as_f64() {
@@ -544,7 +482,7 @@ pub fn parse_nasdaq(o: &Value) -> Vec<Forecast> {
     out
 }
 
-/// "Dec 2025" → 2025-12-31 00:00 UTC. Read as the Swift app's "MMM yyyy" `DateFormatter` did: any case, full month
+/// "Dec 2025" → 2025-12-31 00:00 UTC. Read in any case, full month
 /// names too, spaces around and between ("Sept" and "Dec2025" are not read).
 fn month_end(label: &str) -> Option<f64> {
     const NAMES: [&str; 12] = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
@@ -837,7 +775,7 @@ pub fn add_forecasts(f: &mut Financials, list: &[Forecast]) {
     }
 }
 
-/// The steps after fetching, in the Swift order: SEC series replace Yahoo's timeseries where present, the statements
+/// The steps after fetching: SEC series replace Yahoo's timeseries where present, the statements
 /// keep every series, then merge, release revenue and forecasts. `None` when there is nothing at all.
 pub fn assemble(summary: Option<Financials>, mut ts: Series, sec: Series, forecasts: &[Forecast]) -> Option<Financials> {
     let mut f = summary.unwrap_or_default();

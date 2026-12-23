@@ -14,11 +14,11 @@ pub fn parse_page(body: &[u8]) -> (Vec<Bar>, Option<f64>) {
     let bars = rows
         .iter()
         .filter_map(|r| {
-            let x: Vec<f64> = r.iter().filter_map(net::swift_num).collect();
+            let x: Vec<f64> = r.iter().filter_map(net::num).collect();
             (x.len() >= 5).then(|| Bar { time: x[0] / 1000.0, open: x[1], high: x[2], low: x[3], close: x[4], volume: 0.0 })
         })
         .collect();
-    (bars, net::swift_num(&res["continuation"]))
+    (bars, net::num(&res["continuation"]))
 }
 
 fn candles(cur: &str, resolution: &str, seconds: f64) -> Result<Vec<Bar>, DataError> {

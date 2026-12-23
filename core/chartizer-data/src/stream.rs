@@ -1,17 +1,14 @@
 //! Live quotes on every platform: crypto trades over each exchange's free public
-//! websocket (Coinbase, Kraken, Binance's public data mirror, OKX), one connection per venue carrying every pair the
-//! shell asked for; everything else polled (every 5 s while the app is active, 30 s in the background), and streamed
-//! pairs re-polled every 5 minutes for their 00:00 UTC baseline or when they go quiet for a minute. Prices pass the
-//! Mac's bad-tick guard. Each price change marks a tick flash (green up, red down, at most 4 per second per symbol)
-//! that the shell reads with `poll` and shows as a background flash on the row.
+//! websocket (Coinbase, Kraken, Binance's public data mirror, OKX), one connection per venue carrying every pair on
+//! screen; everything else polled (every 5 s while the app is active, 30 s in the background), and streamed
+//! pairs re-polled every 5 minutes for their 00:00 UTC baseline or when they go quiet for a minute. Prices pass a
+//! bad-tick guard. Each price change marks a tick flash (green up, red down, at most 4 per second per symbol), shown behind the row.
 //!
 //! Each venue has a thread with one socket (socket.rs) at most; `Link` holds every rule (what to subscribe, pings,
 //! silence, reconnecting).
 //!
-//! The shells call `set_symbols` with what they show (watchlist, chart, compares, grid) and whether the window is
-//! visible, then `wait` on a background thread: it returns `poll`'s answer as soon as something changed (a price, a
-//! flash), so nothing runs while nothing changes (`{"fn":"streamSet"}` / `{"fn":"streamWait"}` / `{"fn":"streamPoll"}`
-//! through `cz_call`). Non-crypto symbols are asked for at the pace pace.rs gives (as often as before while their market
+//! `set_symbols` says what is on screen (watchlist, chart, compares, grid) and whether a window is visible (chartizer-ffi's
+//! windows.rs); `wait` returns as soon as something changed (a price, a flash), so nothing runs while nothing changes. Non-crypto symbols are asked for at the pace pace.rs gives (as often as before while their market
 //! is open, at the next session while it's closed); a hidden window asks for nothing and streams nothing.
 
 use crate::socket::{Heard, Socket};
@@ -194,10 +191,10 @@ pub struct Trade {
     pub time: Option<f64>,
 }
 
-/// The trades in one websocket message, read as CryptoStream.swift read them (JSONSerialization, numbers from strings
+/// The trades in one websocket message (numbers from strings
 /// or numbers, ISO times with fractional seconds, millisecond times); trades without a positive price are dropped.
 pub fn parse_trades(v: Venue, text: &str) -> Vec<Trade> {
-    use crate::net::{iso8601_ms, objects, swift_num};
+    use crate::net::{iso8601_ms, objects, num};
     if text == "pong" {
         return vec![];
     }
@@ -209,10 +206,10 @@ pub fn parse_trades(v: Venue, text: &str) -> Vec<Trade> {
             out.push(Trade { id: id.to_string(), price: p, size: sz.unwrap_or(0.0), time: t });
         }
     };
-    let n = |r: &serde_json::Map<String, Value>, k: &str| r.get(k).and_then(swift_num);
+    let n = |r: &serde_json::Map<String, Value>, k: &str| r.get(k).and_then(num);
     let s = |r: &serde_json::Map<String, Value>, k: &str| r.get(k).and_then(Value::as_str).map(str::to_string);
     let iso = |r: &serde_json::Map<String, Value>, k: &str| r.get(k).and_then(Value::as_str).and_then(iso8601_ms);
-    let ms = |r: &serde_json::Map<String, Value>, k: &str| r.get(k).and_then(swift_num).map(|t| t / 1000.0);
+    let ms = |r: &serde_json::Map<String, Value>, k: &str| r.get(k).and_then(num).map(|t| t / 1000.0);
     let rows = |k: &str| o.get(k).and_then(objects).unwrap_or_default();
     match v {
         Venue::Coinbase => {
@@ -251,19 +248,18 @@ pub fn parse_trades(v: Venue, text: &str) -> Vec<Trade> {
     out
 }
 
-/// The bad-tick guard (Store.acceptPrice): a price more than 20 % (crypto) or 12 % (everything else) away from the
+/// The bad-tick guard: a price more than 20 % (crypto) or 12 % (everything else) away from the
 /// reference (the chart's last close, or the last accepted price) is held back until three in a row agree with each
-/// other within 2 %. `held`: the prices held back so far for this symbol, updated. Returns whether to take the price
-/// and whether it was out of line (the shell logs that and reloads the chart's bars).
-pub fn tick_guard(p: f64, reference: Option<f64>, crypto: bool, held: &mut Vec<f64>) -> (bool, bool) {
+/// other within 2 %. `held`: the prices held back so far for this symbol, updated. Returns whether to take the price.
+pub fn tick_guard(p: f64, reference: Option<f64>, crypto: bool, held: &mut Vec<f64>) -> bool {
     if !p.is_finite() || p <= 0.0 {
-        return (false, false);
+        return false;
     }
-    let Some(r) = reference.filter(|r| *r > 0.0) else { return (true, false) };
+    let Some(r) = reference.filter(|r| *r > 0.0) else { return true };
     let limit = if crypto { 0.20 } else { 0.12 };
     if (p / r - 1.0).abs() <= limit {
         held.clear();
-        return (true, false);
+        return true;
     }
     if held.first().is_some_and(|f| (p / f - 1.0).abs() > 0.02) {
         held.clear();
@@ -271,9 +267,9 @@ pub fn tick_guard(p: f64, reference: Option<f64>, crypto: bool, held: &mut Vec<f
     held.push(p);
     if held.len() >= 3 {
         held.clear();
-        return (true, true);
+        return true;
     }
-    (false, true)
+    false
 }
 
 /// Quotes, the bad-tick guard and pending flashes (no network; the threads below feed it).
@@ -293,13 +289,13 @@ impl Board {
         Board { flash_enabled: true, ..Default::default() }
     }
 
-    /// Store.acceptPrice: a price more than 20 % (crypto) or 12 % away from the last accepted one is held back until
+    /// A price more than 20 % (crypto) or 12 % away from the last accepted one is held back until
     /// three in a row agree with each other.
     pub fn accept(&mut self, symbol: &str, p: f64) -> bool {
         let reference = self.quotes.get(symbol).map(|q| q.price);
         let crypto = chartizer_core::symbols::crypto_product(symbol).is_some();
         let mut held = self.suspect.remove(symbol).unwrap_or_default();
-        let (ok, _) = tick_guard(p, reference, crypto, &mut held);
+        let ok = tick_guard(p, reference, crypto, &mut held);
         if !held.is_empty() {
             self.suspect.insert(symbol.to_string(), held);
         }
@@ -517,7 +513,7 @@ pub fn close_window(window: &str) {
 }
 
 /// A chart is loading `symbol`: a price it doesn't have yet is asked for now and on its own, so it waits neither for the
-/// shell's next list nor for the others the poller is asking for. Not when nothing is kept live (a demo, no window shown).
+/// next list nor for the others the poller is asking for. Not when nothing is kept live (a demo, no window shown).
 pub fn ahead(symbol: &str) {
     let on = *started().lock().unwrap_or_else(|e| e.into_inner());
     let Ok(mut s) = shared().lock() else { return };
@@ -622,7 +618,7 @@ pub fn rows() -> Vec<String> {
 }
 
 /// The latest quote of `symbol` the stream holds (None before its first one): what a chart's extended-hours price
-/// line reads on the shells that keep their quotes here.
+/// line reads.
 pub fn quote(symbol: &str) -> Option<Quote> {
     shared().lock().ok()?.board.quotes.get(symbol.trim()).cloned()
 }
@@ -670,7 +666,7 @@ pub fn force_flash(symbol: &str, up: bool) {
     }
 }
 
-/// What changed for the shell: every quote known for the symbols asked for (`{"SYM":[price, previousClose]}`), the
+/// What changed: every quote known for the symbols asked for (`{"SYM":[price, previousClose]}`), the
 /// flashes since the last poll (`{"SYM":"up"|"down"}`; none older than `FLASH_AGE`, from while the app was away), and the flash look.
 pub fn poll() -> Value {
     let Ok(mut s) = shared().lock() else { return json!({}) };
@@ -679,7 +675,7 @@ pub fn poll() -> Value {
 
 /// `poll`'s answer once something changed since the last answer (at once if it already has), or after `timeout`
 /// with nothing new (the same answer, without flashes). Trades that come faster are answered together, `BATCH` apart,
-/// so a busy pair doesn't redraw a chart for each. The shells call it in a loop off their UI thread.
+/// so a busy pair doesn't redraw a chart for each.
 pub fn wait(timeout: Duration) -> Value {
     const BATCH: Duration = Duration::from_millis(333);
     let Ok(g) = shared().lock() else { return json!({}) };

@@ -1,12 +1,12 @@
-//! Futures symbols (SymbolNames.swift, FuturesCurve.swift): the table of roots with their names and exchanges, contract
+//! Futures symbols: the table of roots with their names and exchanges, contract
 //! codes (ZC1!, ZCZ6, ZCZ26, ZC=F), the Yahoo ticker of the Nth nearest contract, contract multipliers, the curve
-//! specs with their listed months, and the curve shape. The Swift code reads the clock; here it is passed in as `Now`.
+//! specs with their listed months, and the curve shape. The clock is passed in as `Now`.
 
 use crate::symbols::{self, count, drop_first, drop_last, prefix, split, trim_ws};
 use chrono::{Datelike, NaiveDate, TimeZone, Utc};
 use chrono_tz::Tz;
 
-/// The clock and the device's zone, as the Swift code reads them (`Date()`, `Calendar.current`).
+/// The clock and the device's zone, passed in.
 #[derive(Clone, Copy, Debug)]
 pub struct Now {
     /// Seconds since 1970.
@@ -510,7 +510,7 @@ pub fn contract_choices(raw: &str, now: Now) -> Vec<ContractChoice> {
     out
 }
 
-/// `contract_choices` as JSON for the shells and AI control: `{"symbol","root","name","choices":[{"symbol","label",
+/// `contract_choices` as JSON for AI control: `{"symbol","root","name","choices":[{"symbol","label",
 /// "detail"?,"continuous","current"}]}`; `choices` empty where there is nothing to switch to.
 pub fn contract_choices_json(raw: &str, now: Now) -> serde_json::Value {
     let choices = contract_choices(raw, now);

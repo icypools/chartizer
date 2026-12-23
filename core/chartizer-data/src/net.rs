@@ -1,7 +1,5 @@
-//! Plain HTTP GETs and POSTs for the feeds ported from the Swift app (FRED, CNBC, Deribit, CoinMarketCap / CoinGecko /
-//! DefiLlama, EIA, Hyperliquid), each with the headers the Swift code sends, and a cache folder the shell picks
-//! (`set_cache_dir`: the Mac and iOS apps pass Platform.cacheDir, so a hidden test copy never writes into the
-//! installed app's caches).
+//! Every HTTP request of the core: one transport (the app's own on Apple, ureq elsewhere) with reused connections, and
+//! the cache folder (`set_cache_dir`: a test copy has its own).
 
 use crate::DataError;
 use serde_json::Value;
@@ -27,7 +25,7 @@ fn transport() -> &'static std::sync::RwLock<Option<Transport>> {
     T.get_or_init(|| std::sync::RwLock::new(None))
 }
 
-/// Sends the requests through the shell's own HTTP stack instead of ureq: the Mac and iOS apps pass URLSession
+/// Sends the requests through the app's own HTTP stack instead of ureq: the Mac and iPhone apps pass URLSession
 /// (chartizer-ffi's `cz_set_http`), which some sites need (FRED drops connections whose TLS handshake isn't a
 /// browser's or Apple's), and which follows the system's proxy, VPN and cellular settings.
 pub fn set_transport(t: Option<Transport>) {
@@ -167,13 +165,13 @@ fn own_send(_: &str, _: bool, _: &Request) -> Result<(u16, Vec<u8>), String> {
     Err("no HTTP transport set".into())
 }
 
-/// The header that names a request's session for the shell's transport, and the one that asks for a fresh session
-/// first. URLSession keeps each named session's cookies in its own in-memory jar; the shell removes these headers.
+/// The header that names a request's session for the app's transport, and the one that asks for a fresh session
+/// first. URLSession keeps each named session's cookies in its own in-memory jar; the app removes these headers.
 pub const SESSION_HEADER: &str = "X-Chartizer-Session";
 pub const SESSION_RESET_HEADER: &str = "X-Chartizer-Session-Reset";
 
 /// A request in a named session that keeps its cookies (Yahoo's anonymous crumb session): `reset` starts a new one
-/// (fresh cookies) first. Through the shell's transport the session travels as `SESSION_HEADER`.
+/// (fresh cookies) first. Through the app's transport the session travels as `SESSION_HEADER`.
 pub fn send_in(session: &str, reset: bool, r: &Request) -> Result<(u16, Vec<u8>), DataError> {
     logged(r, || {
         let g = transport().read().unwrap_or_else(|e| e.into_inner());
@@ -194,7 +192,7 @@ pub fn send_in(session: &str, reset: bool, r: &Request) -> Result<(u16, Vec<u8>)
     .map_err(DataError::Network)
 }
 
-/// Sends a request (through the shell's transport when one is set) and answers its status and body.
+/// Sends a request (through the app's transport when one is set) and answers its status and body.
 pub fn send(r: &Request) -> Result<(u16, Vec<u8>), DataError> {
     send_in("", false, r)
 }
@@ -271,7 +269,7 @@ pub fn set_cache_dir(dir: &str) {
     }
 }
 
-/// The cache folder: the one the shell set, else the user's cache folder's "chartizer".
+/// The cache folder: the one `set_cache_dir` gave, else the user's cache folder's "chartizer".
 pub fn cache_dir() -> Option<PathBuf> {
     if let Some(d) = dir_override().lock().ok().and_then(|c| c.clone()) {
         return Some(d);
@@ -301,32 +299,19 @@ pub fn ny_day(s: &str) -> Option<f64> {
     chrono_tz::America::New_York.from_local_datetime(&local).earliest().map(|t| t.timestamp() as f64)
 }
 
-pub use chartizer_core::financials::{num as swift_num, swift_double};
+pub use chartizer_core::financials::{bool_like, num, number};
 
-/// Swift's `as? Bool` on a JSONSerialization value: booleans, and the numbers 0 and 1.
-pub fn swift_bool(v: &Value) -> Option<bool> {
-    match v {
-        Value::Bool(b) => Some(*b),
-        Value::Number(n) => match n.as_f64() {
-            Some(x) if x == 1.0 => Some(true),
-            Some(x) if x == 0.0 => Some(false),
-            _ => None,
-        },
-        _ => None,
-    }
-}
-
-/// `as? [[Any]]`: an array whose every element is an array (else nothing).
+/// An array whose every element is an array (else nothing).
 pub fn arrays(v: &Value) -> Option<Vec<&Vec<Value>>> {
     v.as_array()?.iter().map(|x| x.as_array()).collect()
 }
 
-/// Swift's `split(separator:)`: the pieces between separators, empty ones left out.
-pub fn swift_split(s: &str, sep: char) -> Vec<&str> {
+/// The pieces between separators, empty ones left out.
+pub fn pieces(s: &str, sep: char) -> Vec<&str> {
     s.split(sep).filter(|x| !x.is_empty()).collect()
 }
 
-/// `as? [[String: Any]]`: an array whose every element is an object (else nothing).
+/// An array whose every element is an object (else nothing).
 pub fn objects(v: &Value) -> Option<Vec<&serde_json::Map<String, Value>>> {
     v.as_array()?.iter().map(|x| x.as_object()).collect()
 }

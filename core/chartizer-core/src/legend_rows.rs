@@ -427,13 +427,13 @@ mod tests {
         // Below the price chart, alone: it can go up only.
         assert_eq!(ids(rsi), ["toggleHidden".to_string(), "paneUp".into(), "settings".into(), format!("remove:{key}")]);
         // Hidden, it keeps its row and the first button shows it again.
-        let r = s.command(&serde_json::json!({"cmd": "setHidden", "key": key}));
-        assert_eq!(r["hidden"], true);
-        assert_eq!(r["prefs"]["chart.hidden"][0], key.as_str());
+        s.run_menu("toggleHidden", &key);
+        assert!(s.prefs.is_hidden(&key));
         let v = s.legend_rows();
         assert_eq!(v["panes"][0]["hidden"], true);
         assert_eq!(v["panes"][0]["buttons"][0]["tip"], "Show");
         assert_eq!(v["panes"][0]["values"], rsi["values"], "greyed, not gone");
-        assert_eq!(s.command(&serde_json::json!({"cmd": "setHidden", "key": key, "hidden": false}))["hidden"], false);
+        s.run_menu("toggleHidden", &key);
+        assert!(!s.prefs.is_hidden(&key));
     }
 }

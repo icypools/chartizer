@@ -1,13 +1,8 @@
 //! The chart under a mouse or a finger, the same in every app: what a press takes hold of (the edge between panes, a
 //! pane's or the chart's price axis, a drawing, the chart), what moving it does, what a click, a double click, a wheel
-//! and a pinch do. The shells send points in the chart's own coordinates and act on the answer (`Session::done`):
+//! and a pinch do. The apps send points in the chart's own coordinates; the answer (`done`):
 //!
-//! `{"on", "moved"}` and, when true, `save` (the chart's settings changed), `zoom` (its candle width or price scale:
-//! save it with `candleWidth`), `margin` (a scroll: `keepMargin` once it settles), `placed` (a drawing was finished),
-//! `closeCard` (the open event card goes); `event` (the bubble clicked, for its card), `drawing` (the one changed or
-//! placed), `pane` (`{"id", "height" | "scale"}` an indicator pane was given), and always `selected` (a drawing's id),
-//! `series` (the selected series' key), `tool`, `pending` (a drawing's points placed so far), `auto` (the price scale fits
-//! itself).
+//! `{"on", "moved"}`, `event` (the bubble clicked, for its card) and `closeCard` (the open event card goes).
 
 use super::Session;
 use crate::viewport as vp;
@@ -126,26 +121,12 @@ impl Session {
     }
 
     /// The answer every gesture gives (above).
-    fn done(&self, on: &str, more: Value) -> Value {
-        let mut r = json!({
-            "on": on, "moved": false, "selected": self.chart.selected, "series": self.chart.selected_series,
-            "tool": self.chart.active_tool.map(|t| t.name()), "auto": self.chart.options.auto_scale,
-            "pending": self.chart.pending.len(),
-        });
+    fn done(on: &str, more: Value) -> Value {
+        let mut r = json!({"on": on, "moved": false});
         if let (Some(o), Value::Object(m)) = (r.as_object_mut(), more) {
             o.extend(m);
         }
         r
-    }
-
-    fn selected_json(&self) -> Value {
-        self.chart.selected.as_ref().and_then(|id| self.chart.drawings.iter().find(|d| d.id == *id)).map(|d| d.to_json()).unwrap_or(Value::Null)
-    }
-
-    /// The study of pane `k` after a gesture changed it, for a shell that keeps the studies itself.
-    fn pane_json(&self, k: usize) -> Value {
-        let Some(r) = self.pane_study(k).map(|i| &self.studies[i]) else { return Value::Null };
-        json!({"id": r.id, "height": r.pane_height, "scale": r.extra.get("paneScale")})
     }
 
     fn pane_study(&self, k: usize) -> Option<usize> {
@@ -192,7 +173,7 @@ impl Session {
         self.press = None;
         let plot = self.panes_now().0;
         let frame = self.chart.frame(plot).filter(|_| !self.locked && self.chart.active_tool.is_none());
-        let Some(f) = frame else { return self.done("none", Value::Null) };
+        let Some(f) = frame else { return Self::done("none", Value::Null) };
         let on = if let Some(k) = self.pane_edge_at(y, touch) {
             On::Edge(k, self.panes_now().1[k])
         } else if let Some(k) = self.pane_axis_at(x, y) {
@@ -204,14 +185,14 @@ impl Session {
         } else if x < plot.max_x() {
             On::Plot
         } else {
-            return self.done("none", Value::Null);
+            return Self::done("none", Value::Null);
         };
         self.press = Some(Press { on, at: (x, y), moved: false, offset: self.chart.right_offset, range: (f.lo, f.hi), priced: false });
-        self.done(name(on), Value::Null)
+        Self::done(name(on), Value::Null)
     }
 
     pub fn pointer_move(&mut self, x: f64, y: f64) -> Value {
-        let Some(mut p) = self.press.take() else { return self.done("none", Value::Null) };
+        let Some(mut p) = self.press.take() else { return Self::done("none", Value::Null) };
         let (tx, ty) = (x - p.at.0, y - p.at.1);
         p.moved |= tx.abs() + ty.abs() > SLOP;
         // Two fingers on an axis pinch it; one drags it.
@@ -239,49 +220,42 @@ impl Session {
                 }
             }
         }
-        let r = self.done(name(p.on), json!({"moved": p.moved, "drawing": if p.moved && p.on == On::Drawing { self.selected_json() } else { Value::Null }}));
+        let r = Self::done(name(p.on), json!({"moved": p.moved}));
         self.press = Some(p);
         r
     }
 
     /// The press is over (also when the system takes it away).
     pub fn pointer_up(&mut self) -> Value {
-        let Some(p) = self.press.take() else { return self.done("none", Value::Null) };
+        let Some(p) = self.press.take() else { return Self::done("none", Value::Null) };
         self.drag_end();
         let (resized, stretched) = (self.chart.pane_drag.take(), self.chart.pane_stretch.take());
-        let mut more = json!({"moved": p.moved});
         match p.on {
             On::Edge(k, _) => {
                 if let (Some((_, h)), Some(i)) = (resized, self.pane_study(k)) {
                     self.studies[i].pane_height = Some(h);
                     self.recompute();
                 }
-                more["pane"] = self.pane_json(k);
             }
             On::PaneAxis(k, _) => {
                 if let Some((_, v)) = stretched {
                     self.set_pane_scale(k, Some(v));
                 }
-                more["pane"] = self.pane_json(k);
             }
-            On::Drawing => more["drawing"] = self.selected_json(),
-            On::Scale => {}
-            On::Plot => more["margin"] = json!(p.moved),
+            On::Drawing | On::Scale | On::Plot => {}
         }
-        more["zoom"] = json!(p.priced);
-        more["save"] = json!(p.moved && (p.on != On::Plot || p.priced));
-        self.done(name(p.on), more)
+        Self::done(name(p.on), json!({"moved": p.moved}))
     }
 
     /// A pinch that began at (x, y), `magnification` since then: over the chart it zooms, over a price axis it
     /// stretches those prices.
     pub fn pinch_to(&mut self, x: f64, y: f64, magnification: f64) -> Value {
         if self.locked || magnification.is_nan() || magnification <= 0.0 {
-            return self.done("none", Value::Null);
+            return Self::done("none", Value::Null);
         }
         if self.pinch.is_none() {
             let plot = self.panes_now().0;
-            let Some(f) = self.chart.frame(plot) else { return self.done("none", Value::Null) };
+            let Some(f) = self.chart.frame(plot) else { return Self::done("none", Value::Null) };
             self.pinch = Some(match self.pane_axis_at(x, y) {
                 Some(k) => Pinch::Pane(k, self.pane_scale(k)),
                 None if self.on_scale(x, y) => Pinch::Scale((f.lo, f.hi)),
@@ -304,7 +278,7 @@ impl Session {
             }
             None => "none",
         };
-        self.done(on, json!({"moved": true}))
+        Self::done(on, json!({"moved": true}))
     }
 
     pub fn pinch_end(&mut self) -> Value {
@@ -314,11 +288,11 @@ impl Session {
                 if let Some((_, v)) = stretched {
                     self.set_pane_scale(k, Some(v));
                 }
-                self.done("paneAxis", json!({"moved": true, "save": true, "pane": self.pane_json(k)}))
+                Self::done("paneAxis", json!({"moved": true}))
             }
-            Some(Pinch::Scale(_)) => self.done("scale", json!({"moved": true, "save": true, "zoom": true})),
-            Some(Pinch::Plot(_)) => self.done("plot", json!({"moved": true, "zoom": true})),
-            None => self.done("none", Value::Null),
+            Some(Pinch::Scale(_)) => Self::done("scale", json!({"moved": true})),
+            Some(Pinch::Plot(_)) => Self::done("plot", json!({"moved": true})),
+            None => Self::done("none", Value::Null),
         }
     }
 
@@ -326,7 +300,7 @@ impl Session {
     /// trackpad's points; otherwise notches of a wheel.
     pub fn wheel(&mut self, dx: f64, dy: f64, precise: bool) -> Value {
         if self.locked || self.chart.bars.is_empty() || (dx == 0.0 && dy == 0.0) {
-            return self.done("none", Value::Null);
+            return Self::done("none", Value::Null);
         }
         let pw = self.plot_width();
         let (n, c) = (self.chart.bars.len(), &mut self.chart);
@@ -337,7 +311,7 @@ impl Session {
             c.visible_count = vp::scroll_zoom(c.visible_count, if precise { dy } else { dy.clamp(-5.0, 5.0) }, precise, pw, n);
             c.zoomed = true;
         }
-        self.done("plot", json!({"moved": true, "zoom": !sideways, "margin": sideways}))
+        Self::done("plot", json!({"moved": true}))
     }
 
     /// A click or tap: an indicator pane selects its indicator; on the price chart an event bubble opens its card
@@ -350,43 +324,44 @@ impl Session {
         if let Some(key) = self.pane_at(x, y).filter(|_| !tool) {
             self.chart.selected = None;
             self.chart.selected_series = editable.then_some(key);
-            return self.done("pane", json!({"closeCard": card.is_object()}));
+            return Self::done("pane", json!({"closeCard": card.is_object()}));
         }
         if !self.panes_now().0.contains(x, y) {
-            return self.done("none", Value::Null);
+            return Self::done("none", Value::Null);
         }
         if let Some(m) = self.chart.marker_at(x, y, w, h, touch).map(|m| m.to_json()).filter(|_| !tool) {
             let same = card["kind"] == m["kind"] && card["time"] == m["time"];
-            return self.done("event", if same { json!({"closeCard": true}) } else { json!({"event": m}) });
+            return Self::done("event", if same { json!({"closeCard": true}) } else { json!({"event": m}) });
         }
         if card.is_object() {
-            return self.done("card", json!({"closeCard": true}));
+            return Self::done("card", json!({"closeCard": true}));
         }
         if tool {
             // The point the preview showed: a click can report a spot a little off the pointer's last one.
             let (x, y) = crate::drawings::click_location((x, y), self.chart.hover.filter(|_| !touch));
-            let placed = !self.locked && self.tap(x, y, touch)["placed"] == true;
-            let drawing = if placed { self.selected_json() } else { Value::Null };
-            return self.done("point", json!({"placed": placed, "save": placed, "drawing": drawing}));
+            if !self.locked {
+                self.tap(x, y, touch);
+            }
+            return Self::done("point", Value::Null);
         }
-        let hit = self.tap(x, y, touch)["consumed"] == true;
+        let hit = self.tap(x, y, touch);
         self.chart.selected_series = if hit || !editable { None } else { self.chart.series_at(x, y, w, h) };
-        self.done(if hit { "drawing" } else if self.chart.selected_series.is_some() { "series" } else { "none" }, Value::Null)
+        Self::done(if hit { "drawing" } else if self.chart.selected_series.is_some() { "series" } else { "none" }, Value::Null)
     }
 
     /// A double click: a price axis fits its prices again (the chart's or a pane's), the chart goes back to how it
     /// opens. Nothing on a locked chart, or while a tool is picked (two quick clicks are two points).
     pub fn double_click(&mut self, x: f64, y: f64) -> Value {
         if self.locked || self.chart.active_tool.is_some() {
-            return self.done("none", Value::Null);
+            return Self::done("none", Value::Null);
         }
         if let Some(k) = self.pane_axis_at(x, y) {
             self.set_pane_scale(k, None);
-            return self.done("paneAxis", json!({"save": true, "pane": self.pane_json(k)}));
+            return Self::done("paneAxis", Value::Null);
         }
         if self.on_scale(x, y) {
             self.set_auto_scale(true);
-            return self.done("scale", json!({"save": true, "zoom": true}));
+            return Self::done("scale", Value::Null);
         }
         self.home()
     }
@@ -397,7 +372,7 @@ impl Session {
         self.reset_view();
         self.chart.zoomed = true;
         self.set_auto_scale(true);
-        self.done("plot", json!({"save": true, "zoom": true}))
+        Self::done("plot", Value::Null)
     }
 
     fn set_range(&mut self, r: (f64, f64)) {

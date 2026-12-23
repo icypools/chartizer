@@ -5,7 +5,7 @@
 //! tries again a day later. A logo no source has is remembered as a miss for `RECHECK` too.
 //!
 //! Files in `<cache>/logos`: `<name>.png` (the shell's 36 px image), `<name>.meta` (`{"checked", "hash", "url"}`),
-//! `<name>.miss`. The shell downsamples (ImageIO); the core fetches, decides and keeps the files.
+//! `<name>.miss`. The app decodes them; the core fetches, decides and keeps the files.
 
 use crate::{cache, net};
 use std::collections::HashSet;
@@ -114,7 +114,7 @@ fn http_date(t: f64) -> String {
     chrono::Utc.timestamp_opt(t as i64, 0).single().map(|d| d.format("%a, %d %b %Y %H:%M:%S GMT").to_string()).unwrap_or_default()
 }
 
-/// Fetches a logo from `urls`, beginning at `start` (the shell asks again from the next one when an image doesn't
+/// Fetches a logo from `urls`, beginning at `start` (the app asks again from the next one when an image doesn't
 /// decode). `check`: a background re-check of a cached logo (conditional, compared with the stored hash).
 pub fn fetch(key: &str, urls: &[String], start: usize, check: bool, now: f64) -> Fetch {
     let meta = read_meta(key).unwrap_or_default();

@@ -54,8 +54,6 @@ fn info(t: &CustomTheme) -> Value {
 
 fn picks(ctx: &mut Ctx, p: Value) -> Result<(), String> {
     ctx.s()?.apply_prefs(&p);
-    ctx.prefs_changed();
-    ctx.chart_changed();
     Ok(())
 }
 
@@ -139,7 +137,6 @@ fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
             }
             if a.bool("reset_colors") == Some(true) {
                 ctx.s()?.reset_colors();
-                ctx.chart_changed();
             }
             return Ok(appearance(ctx.s()?));
         }

@@ -81,7 +81,7 @@ fun DrawScope.drawCharts(model: ChartModel, accent: androidx.compose.ui.graphics
         // The active chart has its legend and source label as views (LegendRows, SourceLabel).
         if (i != model.active) {
             drawCellLegend(nc, model, chart, f, density)
-            val bottom = chartAsk(chart, "sourceLabelBottom")?.optDouble("bottom")?.toFloat() ?: 0f
+            val bottom = chartAsk(chart, "parts")?.optDouble("sourceLabelBottom")?.toFloat() ?: 0f
             model.sources.getOrNull(i)?.text("label")?.ifEmpty { null }?.let { drawCellSource(nc, it, f[2], f[3], bottom, density, model.dark) }
         }
         nc.restore()
@@ -103,8 +103,8 @@ fun OwnTimeframes(model: ChartModel) {
         val f = model.frames.getOrNull(k) ?: continue
         val chart = model.charts.getOrNull(k)?.optLong("chart") ?: continue
         val (axis, bottom) = remember(model.version, model.frames) {
-            val plot = chartAsk(chart, "plotRect")
-            f[2] - (plot?.let { it.optDouble("x") + it.optDouble("w") }?.toFloat() ?: f[2]) to (chartAsk(chart, "sourceLabelBottom")?.optDouble("bottom")?.toFloat() ?: 0f)
+            val parts = chartAsk(chart, "parts")
+            (parts?.optDouble("axis")?.toFloat() ?: 0f) to (parts?.optDouble("sourceLabelBottom")?.toFloat() ?: 0f)
         }
         var menu by remember { mutableStateOf(false) }
         Box(Modifier.offset(f[0].dp, f[1].dp).size(f[2].dp, f[3].dp).padding(end = (axis + 6).coerceAtLeast(0f).dp, bottom = bottom.coerceAtLeast(0f).dp), contentAlignment = Alignment.BottomEnd) {

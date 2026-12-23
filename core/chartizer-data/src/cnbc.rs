@@ -16,7 +16,7 @@ pub fn parse_bars(body: &[u8]) -> Vec<Bar> {
     let rows = net::objects(&v["barData"]["priceBars"]).unwrap_or_default();
     rows.iter()
         .filter_map(|r| {
-            let n = |k: &str| r.get(k).and_then(net::swift_num);
+            let n = |k: &str| r.get(k).and_then(net::num);
             let (t, o, h, l, c) = (n("tradeTimeinMills")?, n("open")?, n("high")?, n("low")?, n("close")?);
             Some(Bar { time: t / 1000.0, open: o, high: max2(max2(h, o), c), low: min2(min2(l, o), c), close: c, volume: 0.0 })
         })
@@ -35,8 +35,8 @@ pub fn parse_quotes(body: &[u8], pairs: &[(String, String)]) -> HashMap<String, 
     let pct = |v: Option<&Value>| -> Option<f64> {
         let v = v?;
         match v {
-            Value::String(s) => net::swift_double(&s.replace(['%', ','], "")),
-            _ => net::swift_num(v),
+            Value::String(s) => net::number(&s.replace(['%', ','], "")),
+            _ => net::num(v),
         }
     };
     let mut by_sym: HashMap<String, Quote> = HashMap::new();

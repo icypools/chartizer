@@ -47,7 +47,6 @@ fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
             let l = find(&f, &a.need("name")?)?;
             f.apply(&json!({"op": "select", "id": l["id"]}));
             ctx.changes.insert("applyLayout".into(), l.clone());
-            ctx.chart_changed();
             l["name"].clone()
         }
         "save_layout" => {

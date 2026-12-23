@@ -1,9 +1,7 @@
-//! The saved portfolios (Portfolio.swift `PortfoliosFile`, Store's portfolio helpers, PortfolioView.swift): portfolios.json
-//! in the Swift app's shape, so the file syncs between every platform, plus the editor's edits and what it shows.
+//! The saved portfolios (portfolios.json), the editor's edits and what it shows.
 //!
-//! The file is a JSON array of portfolios as Swift's `JSONEncoder` writes them (`.prettyPrinted`, `.sortedKeys`,
-//! `.iso8601` dates, upper-case UUID strings): `[{"base","dividends","holdings":[{"currency"?,"id","short","symbol",
-//! "weight"}],"id","name","rebalance","start","startValue"}]`. `to_json` writes it byte for byte as Swift does.
+//! The file is a JSON array of portfolios (ISO 8601 dates, upper-case UUIDs): `[{"base","dividends","holdings":[{"currency"?,"id","short","symbol",
+//! "weight"}],"id","name","rebalance","start","startValue"}]`.
 
 use crate::portfolio::{self, Holding, Portfolio, PortfolioResult, Rebalance, CURRENCIES, DEFAULT_START_VALUE};
 use crate::watchlist;
@@ -38,7 +36,7 @@ pub struct SavedPortfolio {
     pub base: String,
 }
 
-/// One year before `now`, as the Swift default (`Calendar.date(byAdding: .year, value: -1)`), in UTC.
+/// One year before `now`, in UTC.
 pub fn a_year_before(now: f64) -> f64 {
     use chrono::Datelike;
     let d = Utc.timestamp_opt(now.floor() as i64, 0).single().unwrap_or_default();
@@ -130,7 +128,7 @@ impl SavedPortfolio {
         self.engine().new_holding_weight()
     }
 
-    /// Parses one portfolio in the Swift shape. Missing keys get the Swift defaults (and fresh ids).
+    /// Parses one portfolio. Missing keys get the shipped defaults (and fresh ids).
     pub fn from_json(v: &Value) -> Option<SavedPortfolio> {
         let o = v.as_object()?;
         let holdings: Vec<SavedHolding> = o
@@ -166,7 +164,7 @@ impl SavedPortfolio {
         })
     }
 
-    /// In the Swift shape (every key Swift's decoder needs; `currency` only when set).
+    /// As saved (every key; `currency` only when set).
     pub fn to_value(&self) -> Value {
         let holdings: Vec<Value> = self
             .holdings
@@ -215,7 +213,7 @@ pub fn parse_date(v: &Value) -> Option<f64> {
     Some(utc_day_start(d))
 }
 
-/// Midnight UTC of a calendar day: how every shell and AI control save a portfolio's start ("Bought on").
+/// Midnight UTC of a calendar day: how the editor and AI control save a portfolio's start ("Bought on").
 pub fn utc_day_start(d: NaiveDate) -> f64 {
     Utc.from_utc_datetime(&d.and_hms_opt(0, 0, 0).unwrap_or_default()).timestamp() as f64
 }
@@ -248,7 +246,7 @@ fn is_old_sample(name: &str, h: &[SavedHolding]) -> bool {
 }
 
 impl PortfoliosFile {
-    /// Parses the file; an empty, missing or unreadable one is no portfolios (as Swift's `load`).
+    /// Parses the file; an empty, missing or unreadable one is no portfolios.
     pub fn parse(json: &str) -> PortfoliosFile {
         let v: Value = serde_json::from_str(json).unwrap_or(Value::Null);
         // Also accept `{"portfolios":[…]}`.
@@ -260,12 +258,12 @@ impl PortfoliosFile {
         Value::Array(self.portfolios.iter().map(SavedPortfolio::to_value).collect())
     }
 
-    /// As Swift's encoder writes it (pretty-printed, sorted keys), so a file round-trips unchanged.
+    /// The file's text; one that was read comes back unchanged.
     pub fn to_json(&self) -> String {
         swift_json(&self.to_value())
     }
 
-    /// By chart symbol ("PF:NAME", "PFGEO:NAME"), name or id (Store.portfolio).
+    /// By chart symbol ("PF:NAME", "PFGEO:NAME"), name or id.
     pub fn find(&self, symbol_or_name: &str) -> Option<&SavedPortfolio> {
         self.position(symbol_or_name).map(|i| &self.portfolios[i])
     }
@@ -394,7 +392,7 @@ pub fn started_note(started: f64, rebalances: usize) -> String {
     format!("Started {d}{reb} (as of the last chart of it).")
 }
 
-/// The editor's content for portfolio `p` (PortfolioView.swift).
+/// The editor's content for portfolio `p`.
 ///
 /// `result`: its latest computed daily series, when it belongs to `p` as saved (shows "now": drifted weights, P&L,
 /// value). `currency(symbol)`: the currency a holding's quotes say it trades in, when known. `gains`: each saved
@@ -511,8 +509,6 @@ pub fn view(
         })).collect::<Vec<_>>(),
     })
 }
-
-// MARK: - Swift's JSONEncoder output (.prettyPrinted, .sortedKeys)
 
 /// `v` as Swift's `JSONEncoder` with `.prettyPrinted` and `.sortedKeys` writes it (crate::swift_json).
 pub fn swift_json(v: &Value) -> String {

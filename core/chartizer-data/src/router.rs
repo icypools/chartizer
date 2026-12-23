@@ -471,8 +471,7 @@ pub fn quotes(symbols0: &[String], r: Route, tz: chrono_tz::Tz) -> HashMap<Strin
     out
 }
 
-/// What the portfolio engine reads, through the router (as the Mac's PortfolioEngine read it through RoutedProvider's
-/// leaves): each holding's routed bars, its currency (as set by the shell or noted from Yahoo's answers, else from a
+/// What the portfolio engine reads, through the router: each holding's routed bars, its currency (noted from Yahoo's answers, else from a
 /// quote; crypto: the pair's quote currency, the dollar stablecoins as USD) and its Yahoo dividends.
 pub struct RouteLeaf {
     pub route: Route,

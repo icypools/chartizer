@@ -1,11 +1,14 @@
-//! Watchlists (Watchlists.swift, Models.swift `Watchlist`): watchlists.json in the same format on every platform, so
-//! files can be synced or imported between devices. "###NAME" rows are section headers.
+//! Watchlists: watchlists.json, in the same format on every platform, so files can be synced or imported between
+//! devices, and every edit of it. "###NAME" rows are section headers; a section holds every ticker below its header
+//! until the next one.
 
+use crate::swift_json;
+use serde_json::{json, Value};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Watchlist {
-    /// An upper-case UUID, as Swift writes them.
+    /// An upper-case UUID.
     pub id: String,
     pub name: String,
     pub symbols: Vec<String>,
@@ -96,7 +99,7 @@ pub fn new_id() -> String {
     uuid_from(b)
 }
 
-/// A random (version 4) UUID in Swift's upper-case form, from `bytes` of randomness.
+/// A random (version 4) UUID in upper case, from `bytes` of randomness.
 pub fn uuid_from(bytes: [u8; 16]) -> String {
     let mut b = bytes;
     b[6] = (b[6] & 0x0F) | 0x40;
@@ -134,14 +137,18 @@ impl WatchlistFile {
         f.version = FILE_VERSION;
         if f.watchlists.is_empty() { None } else { Some(f) }
     }
-    /// As the Mac app writes it (Swift's `JSONEncoder`, `.prettyPrinted`, properties in declaration order).
+    /// The file's text, keys sorted, so it stays the same from one save to the next.
     pub fn to_json(&self) -> String {
-        file_text(&self.watchlists, self.selected_list_id.as_deref())
+        let lists: Vec<Value> = self.watchlists.iter().map(|w| json!({"id": w.id, "name": w.name, "symbols": w.symbols})).collect();
+        let mut top = json!({"version": FILE_VERSION, "watchlists": lists});
+        if let Some(s) = &self.selected_list_id {
+            top["selectedListID"] = json!(s);
+        }
+        swift_json::encoder(&top, true)
     }
 }
 
-// MARK: - Editing (WatchlistEdit.swift and Store's list editing). Sections are "###NAME" rows; a section holds every
-// ticker below its header until the next header.
+// MARK: - Editing
 
 /// The continuous future two names of one instrument share (USOIL and CL1! are both "CL=F"; GOLD and GC1!), or the
 /// stock index (SPX, SPX500 and US500 are all the S&P 500), or None for a symbol that isn't a name of one. Such names read the same contract from the same sources, so a list shows
@@ -257,17 +264,6 @@ impl Watchlist {
         self.add(symbol, section);
     }
 
-    /// Moves the row at `from` so it lands at `to` (an index in the list after removal, as SwiftUI's move does
-    /// with `to` counted before removal: `to` may be `len`).
-    pub fn move_row(&mut self, from: usize, to: usize) {
-        if from >= self.symbols.len() || to > self.symbols.len() {
-            return;
-        }
-        let s = self.symbols.remove(from);
-        let at = if to > from { to - 1 } else { to };
-        self.symbols.insert(at.min(self.symbols.len()), s);
-    }
-
     /// A new section at the end, or right above the row `before`.
     pub fn add_section(&mut self, name: &str, before: Option<&str>) {
         let h = header(name);
@@ -321,159 +317,143 @@ impl WatchlistFile {
         &self.watchlists[self.current_index()]
     }
 
-    /// Applies one edit, given as JSON (the shells' common format):
+    /// Applies one edit, given as JSON:
     /// `{"op":"add","symbol":"AAPL","section":"STOCKS"?,"list":id?}`, `remove`, `replace` (`symbol`, `with`: the
     /// row's symbol changed in place) and the other row edits (`Watchlist::edit`), `newList` (`name`, `id`; an id in use selects that list), `renameList` (`id`, `name`),
     /// `deleteList` (`id`), `moveList` (`id`, `by`), `select` (`id`), `addMatches` (`add_matches`). Edits to the Portfolios list are ignored.
     /// Returns whether anything changed.
-    pub fn apply(&mut self, op: &serde_json::Value) -> bool {
+    pub fn apply(&mut self, op: &Value) -> bool {
         let before = self.clone();
-        edit_lists(&mut self.watchlists, &mut self.selected_list_id, op);
+        if !self.edit_lists(op) {
+            let at = self.index_of(op["list"].as_str()).unwrap_or(self.current_index());
+            if let Some(w) = self.watchlists.get_mut(at).filter(|w| !w.is_portfolios()) {
+                w.edit(op);
+            }
+        }
         *self != before
     }
-}
 
-fn index_of(lists: &[Watchlist], id: Option<&str>) -> Option<usize> {
-    let id = id?;
-    lists.iter().position(|w| w.id.eq_ignore_ascii_case(id))
-}
-
-fn edit_lists(lists: &mut Vec<Watchlist>, selected: &mut Option<String>, op: &Value) {
-    if !list_edit(lists, selected, op) {
-        let at = index_of(lists, op["list"].as_str()).or(index_of(lists, selected.as_deref())).unwrap_or(0);
-        if let Some(w) = lists.get_mut(at).filter(|w| !w.is_portfolios()) {
-            w.edit(op);
-        }
+    fn index_of(&self, id: Option<&str>) -> Option<usize> {
+        let id = id?;
+        self.watchlists.iter().position(|w| w.id.eq_ignore_ascii_case(id))
     }
-}
 
-/// The edits of the lists themselves (not of one list's rows), the same for every app: `newList` (`addList`; `name`,
-/// `id`: an id in use selects that list), `renameList` (`id`, `name`), `deleteList` (`id`), `moveList` (`id`, `by`),
-/// `select` (`id`), `addMatches` (`add_matches`), `syncPortfolios` (`symbols`: `sync_portfolios`; `renames`, `[[from, to]]`, first). False for any other.
-fn list_edit(lists: &mut Vec<Watchlist>, selected: &mut Option<String>, op: &Value) -> bool {
-    let st = |k: &str| op.get(k).and_then(Value::as_str);
-    let at = index_of(lists, st("id"));
-    match st("op").unwrap_or("") {
-        "addMatches" => {
-            if let Some((at, _)) = add_matches(lists, op) {
-                *selected = Some(lists[at].id.clone());
-            }
-        }
-        // An id already used (the same edit applied twice, e.g. replayed on a file that kept the first) selects that
-        // list: two lists with one id showed twice in the tabs and couldn't be told apart.
-        "newList" | "addList" => {
-            if let Some(id) = st("id").map(|i| swift_uuid(i).unwrap_or(i.into())) {
-                if at.is_none() {
-                    let name = Some(swift_trim(st("name").unwrap_or(""))).filter(|n| !n.is_empty()).unwrap_or("New List");
-                    lists.push(Watchlist { id: id.clone(), name: name.into(), symbols: vec![] });
-                }
-                *selected = Some(id);
-            }
-        }
-        "renameList" => {
-            let name = swift_trim(st("name").unwrap_or(""));
-            if let Some(w) = at.map(|i| &mut lists[i]).filter(|w| !w.is_portfolios() && !name.is_empty()) {
-                w.name = name.into();
-            }
-        }
-        "deleteList" => {
-            if let Some(i) = at.filter(|i| lists.len() > 1 && !lists[*i].is_portfolios()) {
-                lists.remove(i);
-                if index_of(lists, selected.as_deref()).is_none() {
-                    *selected = lists.first().map(|w| w.id.clone());
+    /// The edits of the lists themselves (not of one list's rows): `newList` (`name`, `id`: an id in use selects that list), `renameList` (`id`, `name`), `deleteList` (`id`), `moveList` (`id`, `by`),
+    /// `select` (`id`), `addMatches` (`add_matches`), `syncPortfolios` (`symbols`: `sync_portfolios`; `renames`, `[[from, to]]`, first). False for any other.
+    fn edit_lists(&mut self, op: &Value) -> bool {
+        let st = |k: &str| op.get(k).and_then(Value::as_str);
+        let at = self.index_of(st("id"));
+        match st("op").unwrap_or("") {
+            "addMatches" => {
+                if let Some((at, _)) = self.add_matches(op) {
+                    self.selected_list_id = Some(self.watchlists[at].id.clone());
                 }
             }
-        }
-        "moveList" => {
-            let j = at.map(|i| i as i64 + op["by"].as_i64().unwrap_or(0));
-            if let (Some(i), Some(j)) = (at, j.filter(|j| *j >= 0 && (*j as usize) < lists.len())) {
-                let l = lists.remove(i);
-                lists.insert(j as usize, l);
-            }
-        }
-        "select" => {
-            if let Some(i) = at {
-                *selected = Some(lists[i].id.clone());
-            }
-        }
-        "syncPortfolios" => {
-            let symbols = crate::texts(&op["symbols"]);
-            for r in op["renames"].as_array().into_iter().flatten() {
-                if let (Some(from), Some(to)) = (r[0].as_str(), r[1].as_str()) {
-                    lists.iter_mut().flat_map(|w| &mut w.symbols).filter(|s| *s == from).for_each(|s| *s = to.into());
+            // An id already used (the same edit applied twice, e.g. replayed on a file that kept the first) selects that
+            // list: two lists with one id showed twice in the tabs and couldn't be told apart.
+            "newList" => {
+                if let Some(id) = st("id").map(|i| uuid(i).unwrap_or(i.into())) {
+                    if at.is_none() {
+                        let name = Some(st("name").unwrap_or("").trim()).filter(|n| !n.is_empty()).unwrap_or("New List");
+                        self.watchlists.push(Watchlist { id: id.clone(), name: name.into(), symbols: vec![] });
+                    }
+                    self.selected_list_id = Some(id);
                 }
             }
-            sync_portfolios(lists, selected, symbols);
-        }
-        _ => return false,
-    }
-    true
-}
-
-/// Keeps the "Portfolios" list equal to the saved portfolios' `symbols`: there once one exists, gone when none is left
-/// (unless it is the only list).
-pub fn sync_portfolios(lists: &mut Vec<Watchlist>, selected: &mut Option<String>, symbols: Vec<String>) {
-    match lists.iter().position(Watchlist::is_portfolios) {
-        Some(i) if symbols.is_empty() => {
-            if lists.len() > 1 {
-                lists.remove(i);
-                if selected.as_deref() == Some(PORTFOLIOS_ID) {
-                    *selected = lists.first().map(|w| w.id.clone());
+            "renameList" => {
+                let name = st("name").unwrap_or("").trim();
+                if let Some(w) = at.map(|i| &mut self.watchlists[i]).filter(|w| !w.is_portfolios() && !name.is_empty()) {
+                    w.name = name.into();
                 }
             }
+            "deleteList" => {
+                if let Some(i) = at.filter(|i| self.watchlists.len() > 1 && !self.watchlists[*i].is_portfolios()) {
+                    self.watchlists.remove(i);
+                    if self.index_of(self.selected_list_id.as_deref()).is_none() {
+                        self.selected_list_id = self.watchlists.first().map(|w| w.id.clone());
+                    }
+                }
+            }
+            "moveList" => {
+                let j = at.map(|i| i as i64 + op["by"].as_i64().unwrap_or(0));
+                if let (Some(i), Some(j)) = (at, j.filter(|j| *j >= 0 && (*j as usize) < self.watchlists.len())) {
+                    let l = self.watchlists.remove(i);
+                    self.watchlists.insert(j as usize, l);
+                }
+            }
+            "select" => {
+                if let Some(i) = at {
+                    self.selected_list_id = Some(self.watchlists[i].id.clone());
+                }
+            }
+            "syncPortfolios" => {
+                let symbols = crate::texts(&op["symbols"]);
+                for r in op["renames"].as_array().into_iter().flatten() {
+                    if let (Some(from), Some(to)) = (r[0].as_str(), r[1].as_str()) {
+                        self.watchlists.iter_mut().flat_map(|w| &mut w.symbols).filter(|s| *s == from).for_each(|s| *s = to.into());
+                    }
+                }
+                self.sync_portfolios(symbols);
+            }
+            _ => return false,
         }
-        Some(i) => (lists[i].symbols, lists[i].name) = (symbols, "Portfolios".into()),
-        None if !symbols.is_empty() => lists.push(Watchlist { id: PORTFOLIOS_ID.into(), name: "Portfolios".into(), symbols }),
-        None => {}
+        true
     }
-}
 
-/// The screener's "Add to Watchlist", the `addMatches` edit: `{"symbols":[…],"list":id}` puts them at the end of that
-/// list, `{"symbols","name","id"}` in a new one named after the screen ("Name 2" when the name is taken). A symbol the
-/// list has already is skipped. Returns the list and how many were added.
-pub fn add_matches(lists: &mut Vec<Watchlist>, op: &Value) -> Option<(usize, usize)> {
-    let st = |k: &str| op.get(k).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty());
-    let symbols: Vec<&str> = op.get("symbols")?.as_array()?.iter().filter_map(Value::as_str).collect();
-    let at = match st("list") {
-        Some(id) => lists.iter().position(|w| w.id.eq_ignore_ascii_case(id) && !w.is_portfolios())?,
-        None => {
-            let id = swift_uuid(st("id")?)?;
-            let base = st("name").unwrap_or(crate::screener::word("listName"));
-            let taken = |n: &str| lists.iter().any(|w| w.name.to_lowercase() == n.to_lowercase());
-            let name = std::iter::once(base.to_string()).chain((2..).map(|k| format!("{base} {k}"))).find(|n| !taken(n))?;
-            lists.push(Watchlist { id, name, symbols: vec![] });
-            lists.len() - 1
+    /// Keeps the "Portfolios" list equal to the saved portfolios' `symbols`: there once one exists, gone when none is left
+    /// (unless it is the only list).
+    fn sync_portfolios(&mut self, symbols: Vec<String>) {
+        match self.watchlists.iter().position(Watchlist::is_portfolios) {
+            Some(i) if symbols.is_empty() => {
+                if self.watchlists.len() > 1 {
+                    self.watchlists.remove(i);
+                    if self.selected_list_id.as_deref() == Some(PORTFOLIOS_ID) {
+                        self.selected_list_id = self.watchlists.first().map(|w| w.id.clone());
+                    }
+                }
+            }
+            Some(i) => (self.watchlists[i].symbols, self.watchlists[i].name) = (symbols, "Portfolios".into()),
+            None if !symbols.is_empty() => self.watchlists.push(Watchlist { id: PORTFOLIOS_ID.into(), name: "Portfolios".into(), symbols }),
+            None => {}
         }
-    };
-    let had = lists[at].symbols.len();
-    for s in symbols {
-        lists[at].add(&normalize(s), None);
     }
-    Some((at, lists[at].symbols.len() - had))
+
+    /// The screener's "Add to Watchlist", the `addMatches` edit: `{"symbols":[…],"list":id}` puts them at the end of that
+    /// list, `{"symbols","name","id"}` in a new one named after the screen ("Name 2" when the name is taken). A symbol the
+    /// list has already is skipped. Returns the list and how many were added.
+    fn add_matches(&mut self, op: &Value) -> Option<(usize, usize)> {
+        let st = |k: &str| op.get(k).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty());
+        let symbols: Vec<&str> = op.get("symbols")?.as_array()?.iter().filter_map(Value::as_str).collect();
+        let at = match st("list") {
+            Some(id) => self.watchlists.iter().position(|w| w.id.eq_ignore_ascii_case(id) && !w.is_portfolios())?,
+            None => {
+                let id = uuid(st("id")?)?;
+                let base = st("name").unwrap_or(crate::screener::word("listName"));
+                let taken = |n: &str| self.watchlists.iter().any(|w| w.name.to_lowercase() == n.to_lowercase());
+                let name = std::iter::once(base.to_string()).chain((2..).map(|k| format!("{base} {k}"))).find(|n| !taken(n))?;
+                self.watchlists.push(Watchlist { id, name, symbols: vec![] });
+                self.watchlists.len() - 1
+            }
+        };
+        let had = self.watchlists[at].symbols.len();
+        for s in symbols {
+            self.watchlists[at].add(&normalize(s), None);
+        }
+        Some((at, self.watchlists[at].symbols.len() - had))
+    }
 }
 
 /// What the screener says once `op` (`add_matches`) is applied to these lists: "Added 12 to Tech".
 pub fn matches_text(lists: &[Watchlist], op: &Value) -> String {
-    let mut lists = lists.to_vec();
-    match add_matches(&mut lists, op) {
-        Some((at, n)) => crate::screener::word(if n == 0 { "allThere" } else { "added" }).replace("{name}", &lists[at].name).replace("{n}", &n.to_string()),
+    let mut f = WatchlistFile { version: FILE_VERSION, watchlists: lists.to_vec(), selected_list_id: None };
+    match f.add_matches(op) {
+        Some((at, n)) => crate::screener::word(if n == 0 { "allThere" } else { "added" }).replace("{name}", &f.watchlists[at].name).replace("{n}", &n.to_string()),
         None => String::new(),
     }
 }
 
-/// A shell's lists, `[{"id","name","symbols"}…]`.
-pub fn lists_from(lists: &Value) -> Vec<Watchlist> {
-    lists.as_array().into_iter().flatten().filter_map(list_from).collect()
-}
-
-// MARK: - The Swift app's file and edits, exactly (LocalWatchlists, Watchlist's section edits, Store's list editing)
-
-use crate::swift_json;
-use serde_json::{json, Value};
-
-/// A UUID as Swift's `UUID(uuidString:)` reads it (hex digits of either case, hyphens at 8, 13, 18 and 23), in the
-/// upper-case form Swift writes; None when Swift wouldn't read it.
-pub fn swift_uuid(s: &str) -> Option<String> {
+/// A UUID (hex digits of either case, hyphens at 8, 13, 18 and 23) in upper case; None when it isn't one.
+pub fn uuid(s: &str) -> Option<String> {
     let b = s.as_bytes();
     if b.len() != 36 {
         return None;
@@ -487,69 +467,9 @@ pub fn swift_uuid(s: &str) -> Option<String> {
     Some(s.to_ascii_uppercase())
 }
 
-/// Swift's `CharacterSet.whitespaces`: tab and the space separators (Zs).
-pub fn is_swift_space(c: char) -> bool {
-    matches!(c, '\t' | ' ' | '\u{A0}' | '\u{1680}' | '\u{2000}'..='\u{200A}' | '\u{202F}' | '\u{205F}' | '\u{3000}')
-}
-
-/// `trimmingCharacters(in: .whitespaces)`.
-pub fn swift_trim(s: &str) -> &str {
-    s.trim_matches(is_swift_space)
-}
-
-fn list_json(w: &Watchlist) -> Value {
-    json!({"id": w.id, "name": w.name, "symbols": w.symbols})
-}
-
-fn list_from(v: &Value) -> Option<Watchlist> {
-    Some(Watchlist {
-        id: swift_uuid(v.get("id")?.as_str()?)?,
-        name: v.get("name")?.as_str()?.to_string(),
-        symbols: one_row_each(v.get("symbols")?.as_array()?.iter().map(|s| s.as_str().map(String::from)).collect::<Option<Vec<_>>>()?),
-    })
-}
-
-/// Swift's `JSONDecoder` reading an `Int` (whole numbers, also written with a fraction or an exponent).
-fn swift_int(v: &Value) -> bool {
-    v.as_i64().is_some() || v.as_u64().is_some() || v.as_f64().is_some_and(|f| f.fract() == 0.0 && f.abs() < 9.2e18)
-}
-
-/// `LocalWatchlists.load`: the lists and the selected list's id, or None when the file can't be read as Swift's
-/// decoder reads it (every key required, ids valid UUIDs) or holds no list.
-pub fn parse_swift(text: &str) -> Option<(Vec<Watchlist>, Option<String>)> {
-    let v: Value = serde_json::from_str(text).ok()?;
-    let o = v.as_object()?;
-    if !swift_int(o.get("version")?) {
-        return None;
-    }
-    let mut lists = o.get("watchlists")?.as_array()?.iter().map(list_from).collect::<Option<Vec<_>>>()?;
-    if o["version"].as_f64().unwrap_or(0.0) < FILE_VERSION as f64 {
-        for w in &mut lists {
-            w.symbols = one_row_each(std::mem::take(&mut w.symbols).into_iter().map(from_version_1).collect());
-        }
-    }
-    let selected = match o.get("selectedListID") {
-        None | Some(Value::Null) => None,
-        Some(Value::String(s)) => Some(swift_uuid(s)?),
-        Some(_) => return None,
-    };
-    if lists.is_empty() { None } else { Some((lists, selected)) }
-}
-
-/// `LocalWatchlists.save`'s text (`FILE_VERSION`, the lists, the selected id when there is one). Swift's `JSONEncoder`
-/// without `.sortedKeys` wrote the keys in its per-process hash order, so any order is what the Swift app writes;
-/// this writes them sorted, as with `.sortedKeys`, so the file stays the same from one save to the next.
-pub fn file_text(lists: &[Watchlist], selected: Option<&str>) -> String {
-    let mut top = json!({"version": FILE_VERSION, "watchlists": lists.iter().map(list_json).collect::<Vec<_>>()});
-    if let Some(s) = selected {
-        top["selectedListID"] = json!(s);
-    }
-    swift_json::encoder(&top, true)
-}
-
 impl Watchlist {
-    /// SwiftUI's `move(fromOffsets:toOffset:)` on the rows.
-    pub fn move_offsets(&mut self, from: &[usize], to: usize) {
+    /// Rows dragged together: `from` their places, `to` (may be the row count) counted before they leave.
+    fn move_rows(&mut self, from: &[usize], to: usize) {
         let mut idx: Vec<usize> = from.iter().copied().filter(|i| *i < self.symbols.len()).collect();
         idx.sort();
         idx.dedup();
@@ -565,13 +485,12 @@ impl Watchlist {
     }
 
     /// One edit of the list's rows: `add` (`symbol`, `section`?), `remove` (`symbol`), `replace` (`symbol`, `with`: the
-    /// row's symbol changed in place), `move` (`from`, `to`: rows; or as `moveToSection`), `moveRows`, `moveToSection` (`symbol`,
+    /// row's symbol changed in place), `move` (`from`: a row or several, `to`), `moveToSection` (`symbol`,
     /// `section`?), `moveStep` (`symbol`, `by`), `addSection` (`name`, `before`?), `renameSection` (`old`, `name`), `removeSection` (`name`),
     /// `deleteSection` (`name`: with its tickers).
     pub fn edit(&mut self, op: &Value) {
         let st = |k: &str| op.get(k).and_then(Value::as_str).unwrap_or("");
         let section = op.get("section").and_then(Value::as_str);
-        let row = |k: &str| op.get(k).and_then(Value::as_u64).map(|x| x as usize);
         match st("op") {
             "add" => self.add_after(&normalize(st("symbol")), section, op["after"].as_str()),
             "remove" => self.remove(st("symbol")),
@@ -587,55 +506,23 @@ impl Watchlist {
                     _ => self.symbols[i + 1..].iter().position(is).map(|k| i + k + 2),
                 };
                 if let Some(t) = to {
-                    self.move_row(i, t)
+                    self.move_rows(&[i], t)
                 }
             }
-            "move" if op.get("from").is_some() => {
-                if let (Some(f), Some(t)) = (row("from"), row("to")) {
-                    self.move_row(f, t)
+            "move" => {
+                let row = |v: &Value| v.as_u64().map(|x| x as usize);
+                let from: Vec<usize> = op["from"].as_array().map_or_else(|| row(&op["from"]).into_iter().collect(), |a| a.iter().filter_map(row).collect());
+                if let Some(to) = row(&op["to"]) {
+                    self.move_rows(&from, to);
                 }
             }
-            // Rows dragged together, as SwiftUI's lists report it: `from` offsets, `to` counted before they leave.
-            "moveRows" => {
-                let from: Vec<usize> = op["from"].as_array().into_iter().flatten().filter_map(|x| x.as_u64().map(|x| x as usize)).collect();
-                self.move_offsets(&from, op["to"].as_u64().unwrap_or(0) as usize);
-            }
-            "move" | "moveToSection" => self.move_to_section(st("symbol"), section),
+            "moveToSection" => self.move_to_section(st("symbol"), section),
             "addSection" => self.add_section(st("name"), op.get("before").and_then(Value::as_str)),
             "renameSection" => self.rename_section(st("old"), st("name")),
             "removeSection" => self.remove_section(st("name")),
             "deleteSection" => self.delete_section_and_tickers(st("name")),
             _ => {}
         }
-    }
-}
-
-/// The lists and the selection the Swift Store holds (`watchlists`, `selectedListID`).
-#[derive(Clone, Debug, PartialEq)]
-pub struct Lists {
-    pub lists: Vec<Watchlist>,
-    pub selected: Option<String>,
-}
-
-impl Lists {
-    pub fn from_json(v: &Value) -> Option<Lists> {
-        let lists = v.get("lists")?.as_array()?.iter().map(list_from).collect::<Option<Vec<_>>>()?;
-        let selected = v.get("selected").and_then(Value::as_str).and_then(swift_uuid);
-        Some(Lists { lists, selected })
-    }
-
-    pub fn to_json(&self) -> Value {
-        json!({"lists": self.lists.iter().map(list_json).collect::<Vec<_>>(), "selected": self.selected})
-    }
-
-    /// Store.currentList: the selected list, else the first.
-    pub fn current(&self) -> Option<usize> {
-        self.selected.as_ref().and_then(|id| self.lists.iter().position(|w| &w.id == id)).or(if self.lists.is_empty() { None } else { Some(0) })
-    }
-
-    /// One edit, as `WatchlistFile::apply` takes it.
-    pub fn apply(&mut self, op: &Value) {
-        edit_lists(&mut self.lists, &mut self.selected, op)
     }
 }
 
@@ -662,19 +549,19 @@ mod tests {
     #[test]
     fn screener_matches() {
         let id = "11111111-2222-3333-4444-555555555555";
-        let mut l = Lists { lists: defaults(id.into()), selected: Some(id.into()) };
-        l.lists[0].name = "Tech".into();
-        let have = l.lists[0].symbols.iter().find(|s| !is_header(s)).unwrap().clone();
+        let mut l = WatchlistFile { version: FILE_VERSION, watchlists: defaults(id.into()), selected_list_id: Some(id.into()) };
+        l.watchlists[0].name = "Tech".into();
+        let have = l.watchlists[0].symbols.iter().find(|s| !is_header(s)).unwrap().clone();
         let op = json!({"op": "addMatches", "symbols": [have, "ZZZA", "ZZZB"], "list": id});
-        assert_eq!(matches_text(&l.lists, &op), "Added 2 to Tech");
+        assert_eq!(matches_text(&l.watchlists, &op), "Added 2 to Tech");
         l.apply(&op);
-        assert!(l.lists[0].symbols.ends_with(&["ZZZA".into(), "ZZZB".into()]));
-        assert_eq!(matches_text(&l.lists, &op), "All of them are in Tech already");
+        assert!(l.watchlists[0].symbols.ends_with(&["ZZZA".into(), "ZZZB".into()]));
+        assert_eq!(matches_text(&l.watchlists, &op), "All of them are in Tech already");
         // A new list, named after the screen: the name is taken.
         let new = "99999999-2222-3333-4444-555555555555";
         let op = json!({"op": "addMatches", "symbols": ["ZZZA"], "name": " tech ", "id": new});
-        assert_eq!(matches_text(&l.lists, &op), "Added 1 to tech 2");
+        assert_eq!(matches_text(&l.watchlists, &op), "Added 1 to tech 2");
         l.apply(&op);
-        assert_eq!((l.lists.last().unwrap().name.as_str(), l.selected.as_deref()), ("tech 2", Some(new)));
+        assert_eq!((l.watchlists.last().unwrap().name.as_str(), l.selected_list_id.as_deref()), ("tech 2", Some(new)));
     }
 }

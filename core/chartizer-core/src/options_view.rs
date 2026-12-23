@@ -1,4 +1,4 @@
-//! What the Options window shows (OptionsView.swift), ready for any shell: the chain table for one expiry (calls |
+//! What the Options window shows: the chain table for one expiry (calls |
 //! strike | puts, ITM shading, the spot line, the ATM row), the strategy presets and a strategy built from one around
 //! the money, and the payoff chart (P&L at expiry and on a date, profit / loss areas, breakevens, spot) as a draw
 //! list with its stats. `demo` generates a realistic chain for offline screenshots.
@@ -18,7 +18,7 @@ pub const ACCENT: &str = "#2962FF";
 pub const ITM_TINT: &str = "#FFF5D1";
 pub const ITM_TINT_DARK: &str = "#3A3420";
 
-/// Chain columns (each side), in Swift's order: key, title.
+/// Chain columns (each side): key, title.
 pub const COLUMNS: &[(&str, &str)] = &[
     ("bid", "Bid"),
     ("ask", "Ask"),
@@ -45,7 +45,7 @@ pub const DEFAULT_TWO_SIDED_ONLY: bool = true;
 pub const DEFAULT_DAYS: f64 = 30.0;
 pub const DEFAULT_IV: f64 = 0.3;
 
-/// Store.niceStep: 1 / 2 / 2.5 / 5 × 10ⁿ, at least `x`.
+/// 1 / 2 / 2.5 / 5 × 10ⁿ, at least `x`.
 pub fn nice_step(x: f64) -> f64 {
     // Swift's `guard x > 0`: infinity gives infinity.
     if x.is_nan() || x <= 0.0 {
@@ -398,7 +398,7 @@ fn q_of(s: &OptionStrategy) -> f64 {
     if s.model == OptionModel::Black76 { s.rate } else { s.yield_ }
 }
 
-/// Adds a leg from the chain (Store.addOptionLeg): buy at the ask, sell at the bid; merges with a leg on the same
+/// Adds a leg from the chain: buy at the ask, sell at the bid; merges with a leg on the same
 /// contract.
 pub fn add_option_leg(s: &mut OptionStrategy, c: &OptionContract, quantity: i64, default_iv: f64) {
     let kind = if c.right == OptionRight::Call { LegKind::Call } else { LegKind::Put };
@@ -412,7 +412,7 @@ pub fn add_option_leg(s: &mut OptionStrategy, c: &OptionContract, quantity: i64,
     }
 }
 
-/// A leg priced by the model unless the chain lists that contract (Store.addTheoreticalLeg). "Same expiry" is the
+/// A leg priced by the model unless the chain lists that contract. "Same expiry" is the
 /// same New York day (the exchange's), on every platform.
 #[allow(clippy::too_many_arguments)]
 pub fn add_theoretical_leg(s: &mut OptionStrategy, chain: Option<&OptionChain>, kind: LegKind, quantity: i64, strike: f64, expiry: f64, iv: Option<f64>, spot: f64, default_iv: f64, now: f64) {
@@ -432,7 +432,7 @@ pub fn add_theoretical_leg(s: &mut OptionStrategy, chain: Option<&OptionChain>, 
     s.legs.push(OptionLeg { kind, quantity, strike, expiry, price: px, iv: v });
 }
 
-/// Builds a preset around the money of `chain` (Store.applyPreset). `next`: the chain of `later_expiry` for
+/// Builds a preset around the money of `chain`. `next`: the chain of `later_expiry` for
 /// calendars and diagonals (else those legs are priced 28 days later by the model). `width`: strike steps per offset;
 /// at 1, short strikes are picked by delta when the chain has greeks.
 pub fn build_preset(p: &Preset, chain: &OptionChain, next: Option<&OptionChain>, width: i64, now: f64) -> OptionStrategy {
@@ -539,7 +539,7 @@ fn order_strikes(p: &Preset, strikes: &[f64], ks: &mut [f64]) {
     }
 }
 
-/// Annualized volatility of the last 30 daily closes (positive ones), over 1% (Store.realizedVol: the volatility
+/// Annualized volatility of the last 30 daily closes (positive ones), over 1% (the volatility
 /// futures legs start from).
 pub fn realized_vol(closes: &[f64]) -> Option<f64> {
     let c: Vec<f64> = closes[closes.len().saturating_sub(31)..].iter().copied().filter(|x| *x > 0.0).collect();
@@ -735,7 +735,7 @@ pub fn pnl_range_of(at_expiry: &[f64], at_date: &[f64], view: Option<&PayoffView
         return (l, h);
     }
     let ys: Vec<f64> = at_expiry.iter().chain(at_date.iter()).copied().collect();
-    let (mn, mx) = if ys.is_empty() { (-1.0, 1.0) } else { (crate::ta::swift_min(&ys), crate::ta::swift_max(&ys)) };
+    let (mn, mx) = if ys.is_empty() { (-1.0, 1.0) } else { (crate::ta::min_of(&ys), crate::ta::max_of(&ys)) };
     let (lo0, hi0) = (min2(mn, 0.0), max2(mx, 0.0));
     let pad = max2((hi0 - lo0) * 0.08, 1.0);
     (lo0 - pad, hi0 + pad)

@@ -1,11 +1,10 @@
-//! Settings the person changes in the Settings window (Defaults.swift, Store.swift), each with its shipped default.
-//! Saved as flat keys in prefs.json with the Mac's names ("chart.timeZone", "chart.eth", …), and the appearance and
-//! themes as in the Mac's settings.json ("appearance", "lightTheme", "darkTheme").
+//! Settings the person changes in the Settings window, each with its shipped default.
+//! Saved as flat keys in prefs.json ("chart.timeZone", "chart.eth", …), and the appearance and
+//! themes as in settings.json ("appearance", "lightTheme", "darkTheme").
 //!
-//! - `shipped()`: every shipped default of the apps (Defaults.swift reads them from here).
-//! - `KEYS`, `read`, `resolved`: every prefs.json key and how the Mac and iOS apps read it (Foundation's casts on
-//!   what `JSONSerialization` parsed, then the shipped default), so a shell gets each key's value in one call.
-//! - `parse_file`, `file_text`: prefs.json's text, byte for byte what the Swift app's `JSONSerialization` wrote.
+//! - `shipped()`: every shipped default of the apps.
+//! - `KEYS`, `read`, `resolved`: every prefs.json key and how it is read (a value of another type is the shipped default).
+//! - `parse_file`, `file_text`: prefs.json's text.
 
 use serde_json::{json, Map, Value};
 
@@ -61,7 +60,7 @@ pub mod defaults {
     pub const SHOW_WATCHLIST: bool = true;
 }
 
-/// Every shipped default of the Mac and iOS apps (Defaults.swift's names), one source for all of them.
+/// Every shipped default.
 pub fn shipped() -> Value {
     use defaults::*;
     let mas: Vec<Value> = crate::session::defaults::MOVING_AVERAGES
@@ -128,8 +127,7 @@ pub fn shipped() -> Value {
     out
 }
 
-/// How the Swift app reads a prefs.json key: Foundation's cast of what `JSONSerialization` parsed (`as? Bool`, `as? Int`,
-/// …), then the shipped default when the cast fails.
+/// How a prefs.json key is read: as its type, the shipped default when it isn't one.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Kind {
     /// `as? Bool`: true / false, or a number that is exactly 0 or 1.
@@ -401,7 +399,7 @@ pub fn parse_file(text: &str) -> Option<Map<String, Value>> {
     }
 }
 
-/// prefs.json's text: `JSONSerialization` with `.prettyPrinted, .sortedKeys`, as the Swift app wrote it.
+/// prefs.json's text.
 pub fn file_text(map: &Map<String, Value>) -> String {
     crate::swift_json::serialization(&Value::Object(map.clone()))
 }
@@ -448,13 +446,11 @@ pub struct Prefs {
     /// the Mac does).
     pub layers: Vec<String>,
     /// "indicator.defaults": the person's saved default per indicator kind ("Save as my default"), kind name → the
-    /// study's template as JSON text (ui_state::indicator_template). New indicators of that kind start from it. Read
-    /// here but not in `to_json`: the shells write the key themselves with the map `saveStudyDefault` / `resetStudy`
-    /// answer (removed when empty, as the Mac does), so a stale copy never overwrites another device's or AI
-    /// control's save.
+    /// study's template as JSON text (ui_state::indicator_template). New indicators of that kind start from it. In
+    /// `saved`, not in `to_json`.
     pub indicator_defaults: Map<String, Value>,
-    /// "indicator.movingAverages": the person's saved moving-average set (the Mac's JSONEncoder text), used by "To My
-    /// Default" and when "Moving Averages" is added. Read here but not in `to_json`, as `indicator_defaults`.
+    /// "indicator.movingAverages": the person's saved moving-average set (JSON text), used by "To My
+    /// Default" and when "Moving Averages" is added. In `saved`, as `indicator_defaults`.
     pub averages_default: Option<String>,
 }
 
@@ -580,7 +576,7 @@ impl Prefs {
         self.hidden.iter().any(|k| k == key)
     }
 
-    /// Shows or hides a series (Store.toggleHidden).
+    /// Shows or hides a series.
     pub fn set_hidden(&mut self, key: &str, hidden: bool) {
         self.hidden.retain(|k| k != key);
         if hidden {
@@ -588,7 +584,7 @@ impl Prefs {
         }
     }
 
-    /// Stars or unstars a timeframe (Store.toggleFavorite); the list stays in the picker's order.
+    /// Stars or unstars a timeframe; the list stays in the picker's order.
     pub fn toggle_favorite(&mut self, name: &str) -> bool {
         let Some(iv) = crate::Interval::from_name(name) else { return false };
         let mut set: Vec<String> = self.favorite_intervals.clone();
@@ -717,11 +713,6 @@ impl Prefs {
         v["indicator.defaults"] = or_null(self.indicator_defaults.is_empty(), json!(self.indicator_defaults));
         v["indicator.movingAverages"] = json!(self.averages_default);
         v
-    }
-
-    /// prefs.json's text with these values written over it (keys this app doesn't know are kept, for sync).
-    pub fn merge_into(&self, file: &str) -> String {
-        edit(file, &self.to_json())
     }
 
     /// The theme to draw with when the system is (or isn't) dark.

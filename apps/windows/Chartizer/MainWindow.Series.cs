@@ -46,7 +46,6 @@ public sealed partial class MainWindow
     {
         var r = Cmd(new { cmd = "runMenu", id, key });
         if ((string?)r?["open"] is { } page) { OpenChartSettings(page == "ma" ? 1 : 0, page); return; }
-        if (r?["view"] is JsonObject view) { AfterPointer(view); return; }
         Canvas.Invalidate();
     }
 

@@ -1,4 +1,4 @@
-//! Symbol search (Store.swift searchSymbols): built-in instruments, the watchlists, then Yahoo's search, with
+//! Symbol search: built-in instruments, the watchlists, then Yahoo's search, with
 //! exchange names and country flags (ExchangeName). The network part lives in chartizer-data.
 
 use crate::futures::{FuturesInfo, Now};
@@ -472,7 +472,7 @@ pub fn is_continuous_future(q: &str) -> bool {
     (1..=4).contains(&root.len()) && root.chars().all(|c| c.is_ascii_alphanumeric())
 }
 
-/// Crypto search hits, one per exchange that lists the coin (Store.search): "BTC / US Dollar" on
+/// Crypto search hits, one per exchange that lists the coin: "BTC / US Dollar" on
 /// "🌐 Kraken", perpetuals as "perp".
 pub fn crypto_hits(pairs: &[crate::crypto::Pair]) -> Vec<SearchHit> {
     pairs
@@ -486,64 +486,13 @@ pub fn crypto_hits(pairs: &[crate::crypto::Pair]) -> Vec<SearchHit> {
         .collect()
 }
 
-/// Drops a trailing contract month (",Feb-2027", ", Dec-26") from a futures name, as Swift's
-/// `,\s*[A-Z][a-z]{2}-\d{2,4}$` did on the names `JSONSerialization` read (NSStrings, so ICU's rules: `$` also
-/// matches before one final line terminator, which stays).
+/// Drops a trailing contract month (",Feb-2027", ", Dec-26") from a futures name.
 pub fn strip_contract_month(name: &mut String) {
-    let body_end = name.len() - final_terminator(name).len();
-    let c: Vec<(usize, char)> = name[..body_end].char_indices().collect();
-    let digits = c.iter().rev().take_while(|(_, ch)| decimal_digit(*ch)).count().min(5);
-    if !(2..=4).contains(&digits) || c.len() < digits + 4 {
-        return;
+    let Some((front, last)) = name.rsplit_once(',') else { return };
+    let m = last.trim_start().as_bytes();
+    if (6..=8).contains(&m.len()) && m[0].is_ascii_uppercase() && m[1..3].iter().all(u8::is_ascii_lowercase) && m[3] == b'-' && m[4..].iter().all(u8::is_ascii_digit) {
+        name.truncate(front.len());
     }
-    let m = c.len() - digits;
-    let (u, l1, l2, dash) = (c[m - 4].1, c[m - 3].1, c[m - 2].1, c[m - 1].1);
-    if dash != '-' || !u.is_ascii_uppercase() || !l1.is_ascii_lowercase() || !l2.is_ascii_lowercase() {
-        return;
-    }
-    let mut i = m - 4;
-    while i > 0 && icu_space(c[i - 1].1) {
-        i -= 1;
-    }
-    if i > 0 && c[i - 1].1 == ',' {
-        name.replace_range(c[i - 1].0..body_end, "");
-    }
-}
-
-/// ICU's `\s` (White_Space).
-fn icu_space(c: char) -> bool {
-    c.is_whitespace()
-}
-
-/// The line terminator at the end of `s` that ICU's `$` may stand before ("\r\n", "\n", "\r", …), or "".
-fn final_terminator(s: &str) -> &str {
-    if s.ends_with("\r\n") {
-        return &s[s.len() - 2..];
-    }
-    match s.chars().last() {
-        Some(c @ ('\n' | '\u{b}' | '\u{c}' | '\r' | '\u{85}' | '\u{2028}' | '\u{2029}')) => &s[s.len() - c.len_utf8()..],
-        _ => "",
-    }
-}
-
-/// ICU's `\d` (Unicode decimal digits, Nd): each script's run of ten.
-fn decimal_digit(c: char) -> bool {
-    const ZEROS: &[u32] = &[
-        0x30, 0x660, 0x6F0, 0x7C0, 0x966, 0x9E6, 0xA66, 0xAE6, 0xB66, 0xBE6, 0xC66, 0xCE6, 0xD66, 0xDE6, 0xE50, 0xED0, 0xF20, 0x1040, 0x1090,
-        0x17E0, 0x1810, 0x1946, 0x19D0, 0x1A80, 0x1A90, 0x1B50, 0x1BB0, 0x1C40, 0x1C50, 0xA620, 0xA8D0, 0xA900, 0xA9D0, 0xA9F0, 0xAA50,
-        0xABF0, 0xFF10, 0x104A0, 0x10D30, 0x11066, 0x110F0, 0x11136, 0x111D0, 0x112F0, 0x11450, 0x114D0, 0x11650, 0x116C0, 0x11730,
-        0x118E0, 0x11950, 0x11C50, 0x11D50, 0x11DA0, 0x16A60, 0x16AC0, 0x16B50, 0x1E140, 0x1E2F0, 0x1E950, 0x1FBF0,
-    ];
-    let u = c as u32;
-    ZEROS.iter().any(|z| (*z..z + 10).contains(&u)) || (0x1D7CE..=0x1D7FF).contains(&u)
-}
-
-// MARK: - The Mac and iOS search, step by step (Store.swift searchSymbols)
-
-/// Swift's `trimmingCharacters(in: .whitespaces)`: tabs and space separators (Zs) at both ends; newlines stay.
-pub fn trim_spaces(s: &str) -> &str {
-    let sp = |c: char| matches!(c, '\t' | ' ' | '\u{A0}' | '\u{1680}' | '\u{2000}'..='\u{200A}' | '\u{202F}' | '\u{205F}' | '\u{3000}');
-    s.trim_matches(sp)
 }
 
 /// Whether `text` has `q` at the start of a word.
@@ -553,7 +502,7 @@ pub fn starts_word(text: &str, q: &str) -> bool {
 
 /// Whether a hit is the very symbol typed: "AAPL", "CL1!", "BRK.B" for BRK-B; not COINBASE:BTCUSD for "BTC".
 pub fn is_typed(h: &SearchHit, q: &str) -> bool {
-    let q = trim_spaces(q).to_lowercase();
+    let q = q.trim().to_lowercase();
     let sym = h.symbol.to_lowercase();
     sym == q || sym == q.replace('.', "-") || symbols::display(&h.symbol).to_lowercase() == q
 }
@@ -563,7 +512,7 @@ pub fn is_typed(h: &SearchHit, q: &str) -> bool {
 /// hit matches (symbol starts with the query, a word of the name starts with it, anything else). The sort is stable,
 /// so the sources' own order (Yahoo's relevance, FRED's popularity) breaks ties.
 pub fn rank(hits: &mut [SearchHit], q: &str) {
-    let lq = trim_spaces(q).to_lowercase();
+    let lq = q.trim().to_lowercase();
     if lq.is_empty() {
         return;
     }

@@ -366,7 +366,7 @@ fn note(id: &str) {
     }) else { return };
     history(id, true);
     let mut zoom = Value::Null;
-    let mut margin = Value::Null;
+    let mut margin = None;
     for (c, cell) in views {
         let now = if zoom.is_null() { zooms() } else { zoom.clone() };
         with(c, |s| {
@@ -374,14 +374,11 @@ fn note(id: &str) {
             if z["zoom"].is_object() {
                 zoom = z["zoom"].clone();
             }
-            let p = s.keep_margin();
-            if p["prefs"].is_object() {
-                margin = p["prefs"].clone();
-            }
+            margin = s.keep_margin().or(margin);
         });
     }
-    if margin.is_object() {
-        docs_call::set_prefs(&margin);
+    if let Some(m) = margin {
+        docs_call::set_prefs(&json!({"chart.rightMargin": m}));
         history(id, false);
     }
     // The first window's chart is the one a start opens with, and the one other devices get.
@@ -442,11 +439,10 @@ pub(crate) fn chart_state(id: &str) -> Option<(usize, Value)> {
 // MARK: Charts
 
 /// Commands that only read.
-const READS: [&str; 42] = [
-    "averagesPage", "builtins", "candleWidth", "chartMenu", "chartType", "choices", "compares", "cursorAt", "drawState", "eventSpots", "extrasRequest", "failedLoad",
-    "hoverTime", "icons", "indicatorPicker", "keepouts", "layers", "layout", "legendInset", "legendLines", "legendMenu", "legendRows", "magnetHeld", "parts", "plotRect", "prefs",
-    "readPrefs", "scale", "selection", "seriesSpot", "seriesTitle", "setCandleWidth", "settings", "showTimes", "sourceLabelBottom", "spoken", "studies", "studyPage",
-    "stylePage", "timeframes", "tools", "viewTimes",
+const READS: [&str; 33] = [
+    "averagesPage", "builtins", "candleWidth", "chartMenu", "chartType", "choices", "compares", "cursorAt", "drawState", "eventSpots", "failedLoad", "icons",
+    "indicatorPicker", "keepouts", "layers", "layout", "legendInset", "legendLines", "legendMenu", "legendRows", "magnetHeld", "parts", "prefs", "scale", "selection",
+    "seriesSpot", "setCandleWidth", "spoken", "studies", "studyPage", "stylePage", "timeframes", "tools",
 ];
 
 /// A command on a chart (`Session::command`), and what follows from it in its window.

@@ -1,4 +1,4 @@
-//! Spread and ratio symbols like "AAPL/COST", "(NVDA+AMD)/2" or "SPY*2-QQQ" (Expression.swift): + - * / parentheses,
+//! Spread and ratio symbols like "AAPL/COST", "(NVDA+AMD)/2" or "SPY*2-QQQ": + - * / parentheses,
 //! numbers and any number of tickers.
 
 use crate::model::Interval;

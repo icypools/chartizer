@@ -1,6 +1,5 @@
-//! Indicators and moving averages as the apps save them, in the Swift app's Codable shapes (Study, MovingAverage), so
-//! settings files and synced layouts read the same on every platform. Fields this port doesn't use yet are kept
-//! as they were (`extra`), so a round trip through another platform loses nothing.
+//! Indicators and moving averages as saved in settings files and layouts. Fields not known here are kept as they
+//! were (`extra`), so a round trip through another version loses nothing.
 
 use crate::indicators::{LineOverride, MaKind, PriceSource, Study, StudyKind, StudyStyle};
 use serde_json::{json, Map, Value};
@@ -346,7 +345,7 @@ impl StudyRecord {
         self.study.style = Some(st);
         self.study.validate();
         // Volume profiles: the fixed period ("" or null: automatic) and the drawing options; net dollar volume: its
-        // options. Kept in the Swift shape (Study.period, .vp, .nv); objects merge into what is saved.
+        // options. Objects merge into what is saved.
         if kind == StudyKind::VpFixed {
             match v.get("period") {
                 Some(Value::String(p)) if crate::volume_profile::PERIODS.iter().any(|i| i.name() == p) => {
@@ -358,7 +357,7 @@ impl StudyRecord {
                 _ => {}
             }
         }
-        // The Swift app reads every option of an object that is there, so the first edit saves them all.
+        // The first edit saves every option (older versions read an object whole).
         let merge = |extra: &mut Map<String, Value>, key: &str, all: Value, patch: Option<&Value>| {
             if let Some(o) = patch.and_then(Value::as_object) {
                 let mut cur = all.as_object().cloned().unwrap_or_default();
@@ -378,7 +377,7 @@ impl StudyRecord {
             merge(&mut self.extra, "nv", all, v.get("nv"));
         }
         // VWAP (VWAPSettings): "vwap": {"anchor"?: "D" | "W" | "M" | "3M" | "6M" | "12M" | "visible" | "t:<seconds>" |
-        // null (auto), "bands"?: [±1σ, ±2σ, ±3σ shown], "fill"?: the inner band shaded}, kept as the Swift Study.vw.
+        // null (auto), "bands"?: [±1σ, ±2σ, ±3σ shown], "fill"?: the inner band shaded}.
         if kind == StudyKind::Vwap {
             if let Some(p) = v.get("vwap").and_then(Value::as_object) {
                 let mut o = self.study.vwap_options();
@@ -510,7 +509,7 @@ fn style_to_json(st: &StudyStyle, o: &mut Map<String, Value>) {
     }
 }
 
-/// A moving average on the price chart (Models.swift `MovingAverage`).
+/// A moving average on the price chart.
 #[derive(Clone, Debug, PartialEq)]
 pub struct MovingAverage {
     pub id: String,
@@ -558,7 +557,7 @@ impl MovingAverage {
         Value::Object(o)
     }
 
-    /// The shipped set (Defaults.swift), with ids made by `id(i)`.
+    /// The shipped set, with ids made by `id(i)`.
     pub fn defaults(id: impl Fn(usize) -> String) -> Vec<MovingAverage> {
         crate::session::defaults::MOVING_AVERAGES
             .iter()

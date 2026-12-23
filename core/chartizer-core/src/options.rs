@@ -1,10 +1,10 @@
-//! Option pricing and multi-leg strategies (Options.swift): Black-Scholes-Merton with a dividend yield, Black-76 on a
+//! Option pricing and multi-leg strategies: Black-Scholes-Merton with a dividend yield, Black-76 on a
 //! forward (the same formula with spot = F and yield = rate), a bisection IV solver, and strategy payoff analysis.
 //! Times are seconds since 1970.
 
-use crate::ta::{max2, min2, swift_max, swift_min};
+use crate::ta::{max2, min2, max_of, min_of};
 
-// On Apple platforms the system C library's erfc, the one Swift calls, so results match the Swift apps bit for bit.
+// On Apple platforms the system C library's erfc, so results match the recorded ones bit for bit.
 // Elsewhere a portable one (musl's, via the libm crate), so Linux, Windows and Android agree with each other.
 #[cfg(target_vendor = "apple")]
 fn erfc(x: f64) -> f64 {
@@ -285,7 +285,7 @@ impl OptionStrategy {
 
     pub fn first_expiry(&self) -> Option<f64> {
         let e: Vec<f64> = self.legs.iter().filter(|l| l.kind != LegKind::Underlying).map(|l| l.expiry).collect();
-        if e.is_empty() { None } else { Some(swift_min(&e)) }
+        if e.is_empty() { None } else { Some(min_of(&e)) }
     }
 
     /// Value of the position per unit at underlying `s` on `date` (legs past expiry at intrinsic value).
@@ -326,8 +326,8 @@ impl OptionStrategy {
     pub fn analyze(&self, spot: f64, date: f64, iv_shift: f64, range: Option<(f64, f64)>, points: usize) -> StrategyAnalysis {
         let exp = self.first_expiry().unwrap_or(date + 30.0 * 86400.0);
         let strikes: Vec<f64> = self.legs.iter().filter(|l| l.kind != LegKind::Underlying).map(|l| l.strike).collect();
-        let lo0 = min2(if strikes.is_empty() { spot } else { swift_min(&strikes) }, spot);
-        let hi0 = max2(if strikes.is_empty() { spot } else { swift_max(&strikes) }, spot);
+        let lo0 = min2(if strikes.is_empty() { spot } else { min_of(&strikes) }, spot);
+        let hi0 = max2(if strikes.is_empty() { spot } else { max_of(&strikes) }, spot);
         let pad = max2((hi0 - lo0) * 0.6, spot * 0.15);
         let (rl, ru) = range.unwrap_or((max2(lo0 - pad, 0.0), hi0 + pad));
         let xs: Vec<f64> = (0..points).map(|i| rl + (ru - rl) * i as f64 / (points - 1) as f64).collect();
@@ -341,8 +341,8 @@ impl OptionStrategy {
         let vals: Vec<f64> = wide.iter().map(|x| self.pnl(*x, exp, iv_shift)).collect();
         let n = wide.len();
         let slope_hi = (vals[n - 1] - vals[n - 2]) / (wide[n - 1] - wide[n - 2]);
-        let max_p = if slope_hi > 1e-6 { None } else { Some(swift_max(&vals)) };
-        let max_l = if slope_hi < -1e-6 { None } else { Some(swift_min(&vals)) };
+        let max_p = if slope_hi > 1e-6 { None } else { Some(max_of(&vals)) };
+        let max_l = if slope_hi < -1e-6 { None } else { Some(min_of(&vals)) };
 
         // Breakevens: where the expiry curve crosses zero.
         let mut be = vec![];

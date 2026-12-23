@@ -1,4 +1,4 @@
-//! get_state: the chart, and what only the shell's windows know, sent as `state.shell` (`grid`: the window's grid as
+//! get_state: the chart, and what the window knows, sent as `state.shell` (`grid`: the window's grid as
 //! list_windows shows it, `event_card`, `windows`) with `state.layoutCapture` (the window as a layout would save it).
 
 use super::*;
@@ -17,8 +17,8 @@ pub(super) fn get(ctx: &mut Ctx) -> R {
     let st = ctx.state;
     let order = more::layers(ctx, "get_visual_order", &Args(&json!({})))?;
     let defaults = more::prefs_map(ctx).get("indicator.defaults").and_then(Value::as_object).cloned().unwrap_or_default();
-    let l = lists::load(ctx);
-    let lists = (l.current().map(|i| json!(l.lists[i].name)).unwrap_or(Value::Null), l.lists.iter().map(|w| w.name.clone()).collect::<Vec<_>>());
+    let l = ctx.lists();
+    let lists = (json!(l.current().name), l.watchlists.iter().map(|w| w.name.clone()).collect::<Vec<_>>());
     let (layout, modified, layouts) = layout_info(ctx);
     let options = more::options_state(ctx);
     let s = ctx.s()?;

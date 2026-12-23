@@ -1,5 +1,5 @@
-//! Chart grids and saved layouts (Grid.swift, Layouts.swift): grid presets and cell frames, what the charts of a
-//! grid follow from each other, and layouts.json edits in the Swift app's shapes.
+//! Chart grids and saved layouts: grid presets and cell frames, what the charts of a grid follow from each other, and
+//! layouts.json's edits.
 
 use serde_json::{json, Value};
 
@@ -131,7 +131,7 @@ pub enum GridDivider {
     Inner(usize, usize),
 }
 
-/// The smallest share either side of a divider keeps (Grid.swift: 8%).
+/// The smallest share either side of a divider keeps.
 pub const MIN_SHARE: f64 = 0.08;
 
 fn even_vec(n: usize) -> Vec<f64> {
@@ -249,7 +249,7 @@ impl GridPreset {
         })
     }
 
-    /// Moves a divider by `delta` points along its axis (Store.setShares with ChartGridView.moved).
+    /// Moves a divider by `delta` points along its axis.
     pub fn drag_divider(&self, s: &GridShares, d: GridDivider, delta: f64, w: f64, h: f64, gap: f64) -> GridShares {
         let mut s = s.fit(self);
         let (major, minor) = if self.columns { (w, h) } else { (h, w) };
@@ -436,7 +436,7 @@ pub fn without_symbols(l: &mut Value) {
     }
 }
 
-/// ChartLayout.sameSetup (`a` against `b`, both in Swift's shape): the same chart setup, ignoring ids, names and the
+/// The same chart setup (`a` against `b`, as saved), ignoring ids, names and the
 /// grid; hidden series as a set; no layers equal to none; `a` without a symbol (or compares) matches any.
 pub fn same_setup(a: &Value, b: &Value) -> bool {
     let sans_ids = |v: &Value| -> Value {

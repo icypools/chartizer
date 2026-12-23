@@ -162,7 +162,7 @@ fn pass_ended(saves: u64) {
     }
 }
 
-/// `syncWait` (see the top). `ask`: only the app can look at the place, this often.
+/// Until there is something to say or to sync. `ask`: only the app can look at the place, this often.
 fn wait(settle: Duration, every: Duration, look: Duration, place: Option<&Path>, ask: Option<Duration>) -> Value {
     let mut seen = userfile::events();
     loop {

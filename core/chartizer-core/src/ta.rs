@@ -1,4 +1,4 @@
-//! Technical-analysis primitives (Indicators.swift, `enum TA`). NaN marks "no value"; the averages restart after a gap.
+//! Technical-analysis primitives. NaN marks "no value"; the averages restart after a gap.
 
 use crate::Bar;
 
@@ -112,7 +112,7 @@ pub fn min2(x: f64, y: f64) -> f64 {
 }
 
 /// Swift's `Sequence.max()`: keeps the first element unless a later one compares greater (so NaN behaves the same).
-pub fn swift_max(w: &[f64]) -> f64 {
+pub fn max_of(w: &[f64]) -> f64 {
     let mut r = w[0];
     for &e in &w[1..] {
         if r < e {
@@ -122,7 +122,7 @@ pub fn swift_max(w: &[f64]) -> f64 {
     r
 }
 
-pub fn swift_min(w: &[f64]) -> f64 {
+pub fn min_of(w: &[f64]) -> f64 {
     let mut r = w[0];
     for &e in &w[1..] {
         if e < r {
@@ -144,11 +144,11 @@ fn rolling(x: &[f64], n: usize, f: fn(&[f64]) -> f64) -> Vec<f64> {
 }
 
 pub fn highest(x: &[f64], n: usize) -> Vec<f64> {
-    rolling(x, n, swift_max)
+    rolling(x, n, max_of)
 }
 
 pub fn lowest(x: &[f64], n: usize) -> Vec<f64> {
-    rolling(x, n, swift_min)
+    rolling(x, n, min_of)
 }
 
 pub fn true_range(b: &[Bar]) -> Vec<f64> {

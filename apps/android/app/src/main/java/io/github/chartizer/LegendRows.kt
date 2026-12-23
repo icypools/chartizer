@@ -76,19 +76,19 @@ fun LegendRows(model: ChartModel, onSettings: (String) -> Unit) {
     var drawn by remember { mutableIntStateOf(0) }
     LaunchedEffect(model.version) { withFrameNanos { }; withFrameNanos { }; drawn = model.version }
     val v = remember(model.version, drawn, model.active) { model.ask("legendRows") } ?: return
-    val plot = remember(model.version, drawn, model.active) { model.ask("plotRect") } ?: return
+    val plot = remember(model.version, drawn, model.active) { model.ask("parts")?.optJSONArray("plot") } ?: return
     val f = model.frames.getOrNull(model.active)
     val (x, y) = (f?.get(0) ?: 0f) to (f?.get(1) ?: 0f)
     // How far in `lines` rows at `top` start, clear of the drawing tools, and how wide they are up to the price axis.
     fun left(top: Float, lines: Int) = model.ask("legendInset", "tools" to model.toolsJson(), "x" to x.toDouble(), "base" to 4.0, "top" to top.toDouble(), "height" to lines * 22.0)
         ?.optDouble("left")?.toFloat() ?: 0f
-    fun width(left: Float) = Modifier.widthIn(max = (plot.optDouble("w").toFloat() - left - 4f).coerceAtLeast(60f).dp)
+    fun width(left: Float) = Modifier.widthIn(max = (plot.optDouble(2).toFloat() - left - 4f).coerceAtLeast(60f).dp)
     val rows = v.optJSONArray("rows").objects()
     val fold = v.optJSONObject("fold") ?: JSONObject()
     val folded = fold.optBoolean("folded")
     val compares = v.optJSONArray("compares").objects()
     val events = v.optJSONArray("events") ?: JSONArray()
-    val top = y + plot.optDouble("y").toFloat() + 2f
+    val top = y + plot.optDouble(1).toFloat() + 2f
     val start = left(top, 1 + (if (folded) 0 else rows.size) + (if (rows.isEmpty()) 0 else 1) + compares.size + events.length())
     val most = width(start)
     val density = LocalDensity.current.density

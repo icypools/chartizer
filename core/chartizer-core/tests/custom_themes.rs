@@ -191,7 +191,7 @@ fn settings_round_trip_with_custom_theme() {
 
     s.command(&json!({"cmd":"applyPrefs","prefs":{"appearance":"dark","lightTheme": t.light.id, "darkTheme": t.dark.id}}));
     assert_eq!(s.chart.theme.background, "#0B0C0D");
-    let saved = s.prefs.merge_into(r#"{"someMacKey": 1}"#);
+    let saved = chartizer_core::prefs::edit(r#"{"someMacKey": 1}"#, &s.prefs.to_json());
     let v: Value = serde_json::from_str(&saved).unwrap();
     assert_eq!(v["darkTheme"], t.dark.id.as_str());
     assert_eq!(v["lightTheme"], t.light.id.as_str());

@@ -1,4 +1,4 @@
-//! The chart's time zone setting (TimeZones.swift ChartTimeZone): "exchange" (the symbol's market), "utc", "local"
+//! The chart's time zone setting: "exchange" (the symbol's market), "utc", "local"
 //! (this device's) or a zone id, with the names the pickers show.
 
 use crate::futures::Now;

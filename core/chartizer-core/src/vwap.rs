@@ -1,4 +1,4 @@
-//! VWAP with an anchor (VWAP.swift): each session / week / month / quarter / year, the bars in view, or a date. Bands at
+//! VWAP with an anchor: each session / week / month / quarter / year, the bars in view, or a date. Bands at
 //! ±k volume-weighted standard deviations.
 
 use crate::calendar::period_start;

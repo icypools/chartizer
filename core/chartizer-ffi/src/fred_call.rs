@@ -1,4 +1,4 @@
-//! Settings > Data sources' FRED API key, for every shell (`chartizer_data::fred`). The shell keeps the key in the OS's
+//! Settings > Data sources' FRED API key, for every app (`chartizer_data::fred`). The app keeps the key in the OS's
 //! secure store only (Keychain, libsecret, Credential Manager, Android Keystore: service "Chartizer", account
 //! "fred.key", like the brokers' "broker.<id>") and hands it in at start and whenever the person sets it. Nothing
 //! here hands the key back, writes it to disk or logs it, and the MCP control layer has no FRED key functions (only

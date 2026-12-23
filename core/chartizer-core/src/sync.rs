@@ -1,4 +1,4 @@
-//! Three-way JSON merge for synced config files (CloudSync.swift): watchlists.json, layouts.json, strategies.json,
+//! Three-way JSON merge for synced config files: watchlists.json, layouts.json, strategies.json,
 //! portfolios.json, themes.json, settings.json, prefs.json. Each device keeps working on its local files; when a file
 //! changed on both sides since the last sync (`base`), objects are merged key by key, arrays of objects with an "id"
 //! item by item, arrays of strings by additions and removals; anything else takes the newer side.
@@ -48,7 +48,7 @@ pub fn equal(a: &Value, b: &Value) -> bool {
 }
 
 /// Merges `local` and `remote` (JSON text) against `base`, the version both started from. `local_only` keys of a
-/// top-level object keep the local value. Written as the Mac's `JSONSerialization` writes it (crate::swift_json).
+/// top-level object keep the local value. Written as prefs.json is (crate::swift_json).
 pub fn merge_json(base: Option<&str>, local: &str, remote: &str, local_newer: bool, local_only: &[&str]) -> serde_json::Result<String> {
     let b: Option<Value> = base.and_then(|s| serde_json::from_str(s).ok());
     let l: Value = serde_json::from_str(local)?;
@@ -271,9 +271,8 @@ pub fn equal_text(a: Option<&str>, b: Option<&str>) -> bool {
     }
 }
 
-/// `equal_text` without the keys that stay on each device. CloudSync.swift compares whole files, so two devices whose
-/// own keys differ (each its selected watchlist) take turns rewriting the folder at every pass; leaving those keys
-/// out stops that, and the folder's files stay the same as the Mac writes them.
+/// `equal_text` without the keys that stay on each device. Compared with them, two devices whose own
+/// keys differ (each its selected watchlist) would take turns rewriting the folder at every pass.
 pub fn same_shared(a: Option<&str>, b: Option<&str>, local_only: &[&str]) -> bool {
     if equal_text(a, b) {
         return true;

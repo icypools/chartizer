@@ -1,4 +1,4 @@
-//! Themes and chart styles (Theme.swift, ChartTypes.swift). The built-in themes are `core/golden/themes.json`.
+//! Themes and chart styles. The built-in themes are `core/golden/themes.json`.
 
 use crate::ta::{max2, min2};
 use crate::Bar;
@@ -151,7 +151,7 @@ impl ChartTheme {
         let h = hex.to_uppercase();
         let cycled = |v: &[String], k: usize| v[k % v.len().max(1)].clone();
         let mut hit: Option<String> = None;
-        // Later entries win, as in the Swift dictionary.
+        // Later entries win, as in a map.
         for (k, base) in palette::SERIES.iter().enumerate() {
             if *base == h && !self.series.is_empty() {
                 hit = Some(cycled(&self.series, k));
@@ -420,20 +420,20 @@ impl PriceScale {
     }
 }
 
-// MARK: - Custom themes (Theme.swift CustomTheme / CustomThemes)
+// MARK: - Custom themes
 
 /// Custom theme ids start with this; their variants are `<id>-light` and `<id>-dark`.
 pub const CUSTOM_PREFIX: &str = "custom-";
 
 /// A theme the person made: a light and a dark variant, started from a built-in or another custom theme. Saved as an
-/// array of these in themes.json (the Swift app's shape: `{"id","name","light":ChartTheme,"dark":ChartTheme}`).
+/// array of these in themes.json (`{"id","name","light":ChartTheme,"dark":ChartTheme}`).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct CustomTheme {
     pub id: String,
     pub name: String,
     pub light: ChartTheme,
     pub dark: ChartTheme,
-    /// The family it was made from, for "Reset colors" (the Swift app doesn't keep it; Paper when missing).
+    /// The family it was made from, for "Reset colors" (Paper when missing).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base: Option<String>,
 }
@@ -471,17 +471,14 @@ pub const COLOR_KEYS: [(&str, &str, &str); 27] = [
 
 /// "#abc", "abc123", " #AABBCC " → "#AABBCC"; None when it isn't a 3- or 6-digit hex color.
 pub fn normalized_hex(s: &str) -> Option<String> {
-    // Swift's CharacterSet.whitespaces (space separators and tab, not newlines) and Character.isHexDigit (fullwidth too).
-    let space = crate::watchlist::is_swift_space;
-    let hex = |c: char| c.is_ascii_hexdigit() || matches!(c, '\u{ff10}'..='\u{ff19}' | '\u{ff21}'..='\u{ff26}' | '\u{ff41}'..='\u{ff46}');
-    let mut h: Vec<char> = s.trim_matches(space).to_uppercase().chars().collect();
+    let mut h: Vec<char> = s.trim().to_uppercase().chars().collect();
     if h.first() == Some(&'#') {
         h.remove(0);
     }
     if h.len() == 3 {
         h = h.iter().flat_map(|&c| [c, c]).collect();
     }
-    (h.len() == 6 && h.iter().all(|&c| hex(c))).then(|| format!("#{}", h.iter().collect::<String>()))
+    (h.len() == 6 && h.iter().all(char::is_ascii_hexdigit)).then(|| format!("#{}", h.iter().collect::<String>()))
 }
 
 impl ChartTheme {
@@ -678,7 +675,7 @@ pub struct CustomThemes {
 }
 
 impl CustomThemes {
-    /// themes.json's text (the Swift app's array). Entries that don't read are skipped.
+    /// themes.json's text. Entries that don't read are skipped.
     pub fn parse(text: &str) -> CustomThemes {
         let arr: Vec<Value> = serde_json::from_str(text).unwrap_or_default();
         let themes = arr
@@ -693,7 +690,7 @@ impl CustomThemes {
         CustomThemes { themes }
     }
 
-    /// The file's text, as the Swift app writes it (pretty, sorted keys).
+    /// The file's text.
     pub fn to_json(&self) -> String {
         serde_json::to_value(&self.themes).and_then(|v| serde_json::to_string_pretty(&v)).unwrap_or_else(|_| "[]".into())
     }
@@ -864,10 +861,10 @@ impl CustomThemes {
     }
 }
 
-/// The custom themes every chart draws from (None until the shell loads themes.json).
+/// The custom themes every chart draws from (None until themes.json is loaded).
 static CUSTOM: std::sync::RwLock<Option<CustomThemes>> = std::sync::RwLock::new(None);
 
-/// The loaded custom themes (empty before the shell loads them).
+/// The loaded custom themes (empty before).
 pub fn custom() -> CustomThemes {
     CUSTOM.read().ok().and_then(|g| g.clone()).unwrap_or_default()
 }
@@ -879,7 +876,7 @@ pub fn set_custom(t: CustomThemes) {
     }
 }
 
-/// Whether the shell has loaded themes.json (until then a missing custom theme isn't dropped from the settings).
+/// Whether themes.json is loaded (until then a missing custom theme isn't dropped from the settings).
 pub fn custom_loaded() -> bool {
     CUSTOM.read().map(|g| g.is_some()).unwrap_or(false)
 }

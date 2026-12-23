@@ -1,6 +1,5 @@
-//! Portfolios as symbols (DataProvider.swift `RoutedProvider.bars` / `quotes` for "PF:" and "PFGEO:", and
-//! `PortfolioEngine.run` / `load` in Portfolio.swift): the shells set the book (the parsed portfolios.json), and
-//! `bars` / `quotes` chart "PF:NAME" like any other symbol.
+//! Portfolios as symbols: `bars` and `quotes` chart "PF:NAME" and "PFGEO:NAME" like any other symbol, from the book
+//! (the parsed portfolios.json).
 //!
 //! The daily series is the reference: weekly and longer are built from it, and an intraday one starts from where the
 //! daily one stood the day before its first bar, so every timeframe shows the same value. Each holding's daily bars
@@ -66,7 +65,7 @@ fn book() -> &'static Mutex<HashMap<String, SavedPortfolio>> {
     B.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-/// Replaces the portfolios that "PF:" symbols chart (the shells call it at launch and after every edit). Series
+/// Replaces the portfolios that "PF:" symbols chart. Series
 /// built for a portfolio as it was before an edit are dropped.
 pub fn set_portfolios(f: &PortfoliosFile) {
     let mut m = HashMap::new();

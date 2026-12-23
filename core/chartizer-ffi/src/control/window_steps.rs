@@ -1,5 +1,4 @@
-//! The agent's undo of window and grid commands, for a shell whose windows the core's own undo steps don't hold
-//! (Linux, Windows; the Mac's snapshots carry its windows). After a command, what it changed in the windows is one
+//! The agent's undo of window and grid commands (the chart's and the files' is control.rs `UNDO`). After a command, what it changed in the windows is one
 //! step: a window it opened closes again, one it closed reopens, a grid goes back. A step remembers where the
 //! core's undo stood just after it, so undo takes the latest of either kind (a command that made both is undone
 //! in both).

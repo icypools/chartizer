@@ -28,12 +28,8 @@ pub fn install(ui: &Rc<Ui>) {
 /// Runs an item of the chart's menu, a legend line's (`key`) or the indicator picker by its id (the core's
 /// menu_run.rs).
 pub fn run(ui: &Rc<Ui>, id: &str, key: &str) {
-    let r = ui.cmd(json!({"cmd": "runMenu", "id": id, "key": key}));
-    if let Some(page) = r["open"].as_str() {
-        return settings::open(ui, page);
-    }
-    if r["view"].is_object() {
-        crate::pointer::after(ui, &r["view"]);
+    if let Some(page) = ui.cmd(json!({"cmd": "runMenu", "id": id, "key": key}))["open"].as_str() {
+        settings::open(ui, page);
     }
 }
 

@@ -1,7 +1,7 @@
-//! Bar series utilities (Models.swift, DataProvider.swift `BarCleaner`): cleaning, resampling, aggregation.
+//! Bar series utilities: cleaning, resampling, aggregation.
 
 use crate::model::Interval;
-use crate::ta::{max2, min2, swift_max, swift_min};
+use crate::ta::{max2, min2, max_of, min_of};
 use crate::Bar;
 use chrono::{Datelike, TimeZone, Utc};
 use chrono_tz::Tz;
@@ -31,8 +31,8 @@ pub fn aggregate(bars: &[Bar], size: usize) -> Vec<Bar> {
         .map(|c| Bar {
             time: c[0].time,
             open: c[0].open,
-            high: swift_max(&c.iter().map(|b| b.high).collect::<Vec<_>>()),
-            low: swift_min(&c.iter().map(|b| b.low).collect::<Vec<_>>()),
+            high: max_of(&c.iter().map(|b| b.high).collect::<Vec<_>>()),
+            low: min_of(&c.iter().map(|b| b.low).collect::<Vec<_>>()),
             close: c[c.len() - 1].close,
             volume: c.iter().fold(0.0, |a, b| a + b.volume),
         })

@@ -88,7 +88,7 @@ extension Store {
     /// Rows dragged in the shown list, where a folded section's are left out: their places in the whole list.
     func moveShownRows(_ from: IndexSet, to: Int) {
         let p = listPanel
-        editList("moveRows", ["from": from.map { p.rows[$0].index }, "to": to < p.rows.count ? p.rows[to].index : p.count])
+        editList("move", ["from": from.map { p.rows[$0].index }, "to": to < p.rows.count ? p.rows[to].index : p.count])
     }
 }
 

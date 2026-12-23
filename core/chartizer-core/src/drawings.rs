@@ -1,11 +1,10 @@
-//! Drawings on the price chart (Models.swift `Drawing`, `DrawingTool`, `ChartPoint`; ChartView.swift's drawing
-//! code): the model in the Swift app's saved shape, placing with clicks or taps, magnet snapping, hit testing and
+//! Drawings on the price chart: the model as saved, placing with clicks or taps, magnet snapping, hit testing and
 //! dragging handles. `chart.rs` renders them.
 
 use crate::model::Bar;
 use serde_json::{json, Value};
 
-/// Swift's default Date encoding counts seconds from 2001-01-01; bars use Unix seconds.
+/// Saved times count seconds from 2001-01-01; bars use Unix seconds.
 pub const SWIFT_EPOCH: f64 = 978_307_200.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -53,7 +52,7 @@ impl DrawingTool {
         }
     }
 
-    /// Swift's raw value.
+    /// The saved name.
     pub fn name(self) -> &'static str {
         match self {
             Self::HorizontalRay => "Horizontal ray",

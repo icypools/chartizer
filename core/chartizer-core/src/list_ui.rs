@@ -6,14 +6,10 @@ use crate::watchlist::{self, is_collapsed, section, Watchlist, WatchlistFile};
 use crate::words::{named, w};
 use serde_json::{json, Value};
 
-/// The lists a call is about: `{"file": watchlists.json's text}` or `{"lists": [{"id","name","symbols"}], "selected"}`.
+/// The lists a call is about, watchlists.json's text: "file", or "lists" beside a file of the call's own.
 pub fn lists_of(v: &Value) -> WatchlistFile {
-    // A window that sends a file of its own (portfolios.json) has the watchlists' text in "lists".
-    v["lists"].as_str().or(v["file"].as_str()).and_then(WatchlistFile::parse).unwrap_or_else(|| WatchlistFile {
-        version: watchlist::FILE_VERSION,
-        watchlists: watchlist::lists_from(&v["lists"]),
-        selected_list_id: v["selected"].as_str().map(String::from),
-    })
+    let none = WatchlistFile { version: watchlist::FILE_VERSION, watchlists: vec![], selected_list_id: None };
+    v["lists"].as_str().or(v["file"].as_str()).and_then(WatchlistFile::parse).unwrap_or(none)
 }
 
 /// The list the panel shows.
@@ -319,10 +315,10 @@ mod tests {
     const C: &str = "CCCCCCCC-2222-4333-8444-555555555555";
 
     fn file() -> WatchlistFile {
-        lists_of(&json!({"selected": B, "lists": [
+        lists_of(&json!({"file": json!({"version": 2, "selectedListID": B, "watchlists": [
             {"id": A, "name": "Tech", "symbols": ["AAPL"]},
             {"id": B, "name": "Mine", "symbols": ["SPY", "###US STOCKS", "MSFT", "NVDA"]},
-            {"id": C, "name": "Deep", "symbols": ["###RATES", "US10Y"]}]}))
+            {"id": C, "name": "Deep", "symbols": ["###RATES", "US10Y"]}]}).to_string()}))
     }
 
     #[test]

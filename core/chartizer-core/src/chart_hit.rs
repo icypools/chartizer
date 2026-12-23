@@ -1,4 +1,4 @@
-//! What a click on the price chart hits (ChartView.swift's `seriesHit` and `onProfile`): front to back in the visual
+//! What a click on the price chart hits: front to back in the visual
 //! order, a moving average ("ma:<id>"), a compare ("cmp:<symbol>"), an overlay indicator or a volume profile
 //! ("st:<id>"), or the volume ("volume"). Lines count within 6 points of a segment near the pointer. A child module
 //! of `chart`.

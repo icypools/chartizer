@@ -1,6 +1,5 @@
 //! The portfolio commands: `state.portfolios` is portfolios.json's text, the edited one comes back as
-//! `changes.portfolios` (the shell saves it, and its watchlists and charts follow: portfolios.rs `follow`), a portfolio to
-//! chart goes on the chart.
+//! `changes.portfolios` (the watchlists and charts follow: portfolios.rs `follow`), a portfolio to chart goes on the chart.
 
 use super::*;
 use chartizer_core::portfolio::{Holding, Rebalance};
@@ -111,8 +110,6 @@ fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
             let out = info(&p);
             if let (Some(true), Some(s)) = (a.bool("chart"), ctx.s.as_deref_mut()) {
                 s.symbol = p.symbol();
-                ctx.chart_changed();
-                ctx.reload();
             }
             f.portfolios.push(p);
             out

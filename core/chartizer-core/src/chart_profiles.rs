@@ -1,12 +1,11 @@
-//! Drawing volume profiles (ChartView.swift's `drawProfiles`, `profileItems`, `drawProfileExtras`,
-//! `drawPriorLevelTags`): rows split up / down, value area, point of control, outline, labels, and for fixed periods the
+//! Drawing volume profiles : rows split up / down, value area, point of control, outline, labels, and for fixed periods the
 //! extended POC / value area lines, open lines, previous period high / low and stats. A child module of `chart`.
 
 use super::*;
 use crate::volume_profile::{self as vp, Profile};
 use serde_json::Value;
 
-/// A profile study's drawing options, in the Swift shape (Study.vp, VPOptions); missing keys take Swift's defaults.
+/// A profile study's drawing options, as saved; missing keys take the shipped defaults.
 #[derive(Clone, Debug, PartialEq)]
 pub struct VpOptions {
     pub left: bool,
@@ -167,7 +166,7 @@ impl Chart {
         out
     }
 
-    /// Whether (x, y) is on one of the profile's rows (ChartView.swift's `onProfile`).
+    /// Whether (x, y) is on one of the profile's rows.
     pub(super) fn on_profile(&self, l: &ProfileLayer, f: &Frame, plot: Rect, x: f64, y: f64) -> bool {
         for (p, x0, x1, w) in self.profile_items(l, f, plot) {
             let mx = max_row(&p);

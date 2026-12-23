@@ -47,32 +47,35 @@ fn new_tools() {
     assert_eq!(go(&mut s, "get_price_scale", json!({}), st.clone())["result"]["auto"], true);
     // Scale toggles (existing set_toggles) and visibility.
     assert_eq!(go(&mut s, "set_toggles", json!({"invert": true}), st.clone())["result"]["invert"], true);
-    let r = go(&mut s, "set_visibility", json!({"key": "volume", "visible": false}), st.clone());
-    assert_eq!(r["changes"]["prefs"], true);
+    go(&mut s, "set_visibility", json!({"key": "volume", "visible": false}), st.clone());
     assert!(!s.chart.show_volume);
     assert_eq!(go(&mut s, "set_visibility", json!({"key": "bogus", "visible": false}), st.clone())["ok"], false);
     // Timeframes: starred through set_preferences, read with get_timeframes.
     let r = go(&mut s, "set_preferences", json!({"favorite_timeframes": ["1h", "D", "2W"], "show_futures_names": false}), st.clone());
     assert_eq!(r["result"]["favorite_timeframes"], json!(["1h", "D", "2W"]), "{r}");
     assert!(!s.prefs.show_futures_names);
-    assert_eq!(go(&mut s, "get_timeframes", json!({}), st.clone())["result"]["favorites"], json!(["1h", "D", "2W"]));
+    // (prefs.json as the app has it by then.)
+    let tf = |s: &mut Session, cmd: &str, args: Value| {
+        let file = chartizer_core::prefs::edit("{}", &s.prefs.to_json());
+        go(s, cmd, args, json!({"prefsFile": file}))
+    };
+    assert_eq!(tf(&mut s, "get_timeframes", json!({}))["result"]["favorites"], json!(["1h", "D", "2W"]));
     // A timeframe of the person's own: added, charted, folded away and removed.
-    let r = go(&mut s, "add_timeframe", json!({"timeframe": "90m"}), st.clone());
+    let r = tf(&mut s, "add_timeframe", json!({"timeframe": "90m"}));
     assert_eq!(r["result"]["custom"], json!(["90m"]), "{r}");
-    assert_eq!(r["changes"]["prefs"], true);
     assert_eq!(s.prefs.custom_intervals, ["90m"]);
-    assert_eq!(go(&mut s, "add_timeframe", json!({"timeframe": "15m"}), st.clone())["ok"], false);
-    assert_eq!(go(&mut s, "add_timeframe", json!({"timeframe": "30s"}), st.clone())["ok"], false);
+    assert_eq!(tf(&mut s, "add_timeframe", json!({"timeframe": "15m"}))["ok"], false);
+    assert_eq!(tf(&mut s, "add_timeframe", json!({"timeframe": "30s"}))["ok"], false);
     let r = go(&mut s, "set_timeframe", json!({"timeframe": "90m"}), st.clone());
     assert_eq!(r["ok"], true, "{r}");
     assert_eq!(s.interval.name(), "90m");
-    let r = go(&mut s, "fold_timeframe_group", json!({"group": "Minutes"}), st.clone());
+    let r = tf(&mut s, "fold_timeframe_group", json!({"group": "Minutes"}));
     assert_eq!(r["result"]["collapsed"], json!(["Minutes"]), "{r}");
     assert_eq!(r["result"]["current"], "90m");
-    let r = go(&mut s, "remove_timeframe", json!({"timeframe": "90m"}), st.clone());
+    let r = tf(&mut s, "remove_timeframe", json!({"timeframe": "90m"}));
     assert_eq!(r["result"]["custom"], json!([]), "{r}");
-    assert_eq!(go(&mut s, "remove_timeframe", json!({"timeframe": "90m"}), st.clone())["ok"], false);
-    assert_eq!(go(&mut s, "fold_timeframe_group", json!({"group": "Minutes", "folded": false}), st.clone())["result"]["collapsed"], json!([]));
+    assert_eq!(tf(&mut s, "remove_timeframe", json!({"timeframe": "90m"}))["ok"], false);
+    assert_eq!(tf(&mut s, "fold_timeframe_group", json!({"group": "Minutes", "folded": false}))["result"]["collapsed"], json!([]));
     assert_eq!(go(&mut s, "set_timeframe", json!({"timeframe": "D"}), st.clone())["ok"], true);
     // Futures names.
     let d = run(None, &json!({"command": "describe_symbol", "args": {"symbol": "ZCZ26"}, "state": st}));
@@ -81,7 +84,6 @@ fn new_tools() {
     // Volume profile with its options; the shell is told to load the finer bars.
     let r = go(&mut s, "add_indicator", json!({"name": "Volume Profile (Fixed Period)", "period": "W", "placement": "left", "prior_levels": true}), st.clone());
     assert_eq!(r["ok"], true, "{r}");
-    assert_eq!(r["changes"]["extras"], true);
     let id = r["result"]["id"].as_str().unwrap().to_string();
     assert_eq!(s.studies[0].vp_options().left, true);
     assert_eq!(s.studies[0].profile_period(Interval::D1), Interval::W1);

@@ -326,7 +326,7 @@ struct ChartView: View {
 
     private func draw(_ ctx: GraphicsContext, size: CGSize) {
         // What drawing labels keep clear of: the legend, and the Mac's floating drawing tools, in this chart's coordinates.
-        let top = CGFloat(chart.command(["cmd": "plotRect"]).number("y")) + 8
+        let top = parts(size).plot.minY + 8
         var keepouts = [CGRect(x: 8 + legendInset(top: top, height: mainLegendHeight), y: top, width: mainLegendWidth, height: mainLegendHeight)]
         if legendClearance != .zero { keepouts.append(legendClearance.offsetBy(dx: -globalOrigin.x, dy: -globalOrigin.y)) }
         if keepouts != ref.keepouts {

@@ -1,5 +1,5 @@
 //! The Screener window's state and rules on every platform: the screen being edited (its bounds as typed), the last
-//! run's matches, saving, renaming and deleting screens. A shell sends what was done (`act`), draws `view`, and runs
+//! run's matches, saving, renaming and deleting screens. The app sends what was done (`act`), draws `view`, and runs
 //! what `wants` in the background when `act` says "load" (chartizer-ffi: `screenerDo`, `screenerRun`).
 
 use crate::screener::{self as sc, Field, Screen, Src, Unit, FIELDS, GROUPS};
@@ -187,8 +187,8 @@ impl ScreenerDesk {
         }
     }
 
-    /// One step: `op` and what it needs, with what the shell has read again: "prefs" (prefs.json's text) and "lists"
-    /// (watchlists.json's). The answer: "prefs" (keys to save), "listEdit" (a watchlist edit for the shell to make),
+    /// One step: `op` and what it needs, with the files as they are: "prefs" (prefs.json's text) and "lists"
+    /// (watchlists.json's). The answer: "prefs" (keys to save), "listEdit" (a watchlist edit to make),
     /// "load" (a run to make), "typing" (the form shows what was set already), and the question a menu's item asks first:
     /// "ask" {title, name, placeholder, op} (the step to make with the "name" typed) or "confirm" {title, message,
     /// button, op}.
@@ -498,7 +498,7 @@ mod tests {
 
     fn desk() -> ScreenerDesk {
         let mut d = ScreenerDesk::default();
-        let lists = json!([{"id": "11111111-1111-4111-8111-111111111111", "name": "Tech", "symbols": ["AAPL", "MSFT"]}]);
+        let lists = json!({"version": 2, "watchlists": [{"id": "11111111-1111-4111-8111-111111111111", "name": "Tech", "symbols": ["AAPL", "MSFT"]}]}).to_string();
         assert_eq!(d.act(&json!({"op": "open", "prefs": "{\"theme\":\"x\"}", "lists": lists}), id)["load"], true);
         d
     }

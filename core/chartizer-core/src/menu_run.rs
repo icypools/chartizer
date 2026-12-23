@@ -5,85 +5,97 @@ use super::*;
 
 impl Session {
     /// Runs item `id` ("layer:<move>:<key>", "remove:<key>", "anchorVwap:<time>", "builtin:<key>", "study:<name>"
-    /// and "type:<name>" carry their argument); `key`: the legend line it belongs to. The answer is what is left to the shell: `open`
-    /// ("ma" or "st:<id>": settings to show), `prefs` (prefs.json keys to save), `save` (the chart's own settings
-    /// changed), `compares` (the compared symbols did), `extras` (finer bars or venue sums are missing) and `view` (the
-    /// pointer's answer, after "resetView").
+    /// and "type:<name>" carry their argument); `key`: the legend line it belongs to. The answer: `{"open": "ma" |
+    /// "st:<id>"}` when it is settings to show, else `{}`.
     pub fn run_menu(&mut self, id: &str, key: &str) -> Value {
         let (head, arg) = id.split_once(':').unwrap_or((id, ""));
         // One average's line stands for the set.
         let key = if key.starts_with("ma:") { "ma" } else { key };
-        let was = (self.prefs.hidden.clone(), self.prefs.layers.clone(), self.prefs.events, self.compare_symbols.clone());
-        let mut out = json!({});
-        let save = match head {
+        match head {
             "settings" => return json!({"open": key}),
             "editMAs" => return json!({"open": "ma"}),
             "edit" if arg == "ma" => return json!({"open": "ma"}),
             "edit" => return json!({"open": format!("st:{arg}")}),
-            "resetView" => return json!({"view": self.home()}),
+            "resetView" => _ = self.home(),
             "layer" => {
                 let (mv, k) = arg.split_once(':').unwrap_or((arg, ""));
-                self.command(&json!({"cmd": "moveLayer", "key": k, "move": mv}));
-                false
+                self.move_layer(k, mv);
             }
-            "layerReset" => {
-                self.command(&json!({"cmd": "moveLayer", "reset": true}));
-                false
+            "layerReset" => self.set_layers(vec![]),
+            "toggleHidden" => self.set_hidden(key, !self.prefs.is_hidden(key)),
+            "remove" => _ = self.remove_series(arg),
+            "deleteDrawing" => _ = self.command(&json!({"cmd": "deleteSelected"})),
+            "clearCompares" => self.compare_symbols.clone().iter().for_each(|s| self.remove_compare(s)),
+            "paneUp" | "paneDown" => {
+                if let Some(k) = key.strip_prefix("st:") {
+                    self.move_pane(Some(k), if head == "paneUp" { -1 } else { 1 });
+                }
             }
-            "toggleHidden" => {
-                self.command(&json!({"cmd": "setHidden", "key": key}));
-                false
-            }
-            "remove" => self.command(&json!({"cmd": "removeSeries", "key": arg}))["removed"] == true,
-            "deleteDrawing" => self.command(&json!({"cmd": "deleteSelected"}))["removed"] == true,
-            "clearCompares" => {
-                self.command(&json!({"cmd": "clearCompares"}));
-                true
-            }
-            "paneUp" | "paneDown" => key.strip_prefix("st:").is_some_and(|k| self.move_pane(Some(k), if head == "paneUp" { -1 } else { 1 })),
-            "priceUp" | "priceDown" => self.move_pane(None, if head == "priceUp" { -1 } else { 1 }),
-            "anchorVwap" => match arg.parse::<i64>() {
-                Ok(t) => {
+            "priceUp" | "priceDown" => _ = self.move_pane(None, if head == "priceUp" { -1 } else { 1 }),
+            "anchorVwap" => {
+                if let Ok(t) = arg.parse::<i64>() {
                     let id = self.add_study(StudyKind::Vwap);
                     self.update_study(&id, &json!({"vwap": {"anchor": format!("t:{t}")}}));
-                    true
                 }
-                Err(_) => false,
-            },
-            "builtin" if arg == "events" => {
-                let on = !self.prefs.events;
-                self.apply_prefs(&json!({"chart.events": on}));
-                false
             }
-            "builtin" => self.set_builtin(arg, !self.has_builtin(arg), None),
-            "type" => {
-                self.command(&json!({"cmd": "setChartStyle", "style": {"type": arg}}));
-                true
+            "builtin" if arg == "events" => self.apply_prefs(&json!({"chart.events": !self.prefs.events})),
+            "builtin" => _ = self.set_builtin(arg, !self.has_builtin(arg), None),
+            "type" => self.set_chart_style(json!({"type": arg}).as_object(), false, false),
+            "invert" => _ = self.command(&json!({"cmd": "setScale", "inverted": !self.chart.options.inverted})),
+            "study" => {
+                if let Some(k) = StudyKind::from_name(arg) {
+                    self.add_study(k);
+                }
             }
-            "invert" => {
-                self.command(&json!({"cmd": "setScale", "inverted": !self.chart.options.inverted}));
-                true
-            }
-            "study" => StudyKind::from_name(arg).map(|k| self.add_study(k)).is_some(),
-            _ => false,
+            _ => {}
+        }
+        json!({})
+    }
+
+    /// Hides or shows something on the chart by its key ("ma:<id>" is one average).
+    pub fn set_hidden(&mut self, key: &str, hidden: bool) {
+        self.prefs.set_hidden(key, hidden);
+        self.recompute();
+    }
+
+    /// Takes a series off the chart by its key ("volume" and "ma": the built-in indicators); false when it isn't there.
+    pub fn remove_series(&mut self, key: &str) -> bool {
+        let removed = if let Some(id) = key.strip_prefix("st:") {
+            let had = self.studies.iter().any(|r| r.id == id);
+            self.remove_study(id);
+            had
+        } else if let Some(id) = key.strip_prefix("ma:") {
+            let n = self.averages.len();
+            self.averages.retain(|m| m.id != id);
+            self.prefs.hidden.retain(|h| h != key);
+            self.recompute();
+            n != self.averages.len()
+        } else if let Some(sym) = key.strip_prefix("cmp:") {
+            let had = self.compare_symbols.iter().any(|c| c == sym);
+            self.remove_compare(sym);
+            had
+        } else {
+            matches!(key, "volume" | "ma") && self.set_builtin(key, false, None)
         };
-        let mut prefs = serde_json::Map::new();
-        if was.0 != self.prefs.hidden {
-            prefs.insert("chart.hidden".into(), json!(self.prefs.hidden));
+        if removed && self.chart.selected_series.as_deref() == Some(key) {
+            self.chart.selected_series = None;
         }
-        if was.1 != self.prefs.layers {
-            prefs.insert("chart.layers".into(), json!(self.prefs.layers));
-        }
-        if was.2 != self.prefs.events {
-            prefs.insert("chart.events".into(), json!(self.prefs.events));
-        }
-        if !prefs.is_empty() {
-            out["prefs"] = Value::Object(prefs);
-        }
-        out["save"] = json!(save);
-        out["compares"] = json!(was.3 != self.compare_symbols);
-        out["extras"] = json!(save && self.extras_request().is_some());
-        out
+        removed
+    }
+
+    /// Moves a series among what is drawn over each other (layers.rs `MOVES`); false when it can't.
+    pub fn move_layer(&mut self, key: &str, mv: &str) -> bool {
+        use crate::layers as lay;
+        let present = self.layers_present();
+        let Some(order) = lay::moved(&self.prefs.layers, key, mv, &present, &self.layer_studies()) else { return false };
+        self.set_layers(lay::stored(order, &present));
+        true
+    }
+
+    /// The order kept (empty: the shipped one).
+    pub fn set_layers(&mut self, order: Vec<String>) {
+        self.prefs.layers = order;
+        self.chart.layers = self.resolved_layers();
     }
 
     /// The panes top to bottom: indicators above the price chart, the price chart (None), then the others.
@@ -144,22 +156,23 @@ mod tests {
         s.studies.iter().map(|r| r.study.kind.short()).collect()
     }
 
-    /// Each item changes the session as a click should, and names what the shell has to save, open or load.
+    /// Each item changes the session as a click should.
     #[test]
     fn menu_items_by_id() {
         let mut s = Session::new(false);
         let bars = demo_bars(300, 1, s.interval);
         s.set_bars(bars);
-        assert_eq!(s.run_menu("study:RSI", "")["save"], true);
+        s.run_menu("study:RSI", "");
         s.run_menu("study:MACD", "");
         assert_eq!(ids(&s), ["RSI", "MACD"]);
         let macd = format!("st:{}", s.studies[1].id);
         // Up past the RSI, then above the price chart, then no further.
-        assert_eq!(s.run_menu("paneUp", &macd)["save"], true);
+        s.run_menu("paneUp", &macd);
         assert_eq!(ids(&s), ["MACD", "RSI"]);
         s.run_menu("paneUp", &macd);
         assert_eq!(s.pane_stack()[1], None);
-        assert_eq!(s.run_menu("paneUp", &macd)["save"], false);
+        s.run_menu("paneUp", &macd);
+        assert_eq!(s.pane_stack()[1], None);
         assert_eq!(s.pane_moves(&macd), Some(json!({"up": false, "down": true})));
         s.run_menu("priceUp", "");
         assert_eq!(s.pane_stack()[0], None);
@@ -167,24 +180,29 @@ mod tests {
         assert_eq!(s.run_menu("settings", &macd)["open"], json!(macd));
         assert_eq!(s.run_menu("settings", "ma:x")["open"], "ma");
         assert_eq!(s.run_menu("editMAs", "")["open"], "ma");
-        let r = s.run_menu("toggleHidden", &macd);
-        assert_eq!((r["prefs"]["chart.hidden"].clone(), r["save"].clone()), (json!([macd]), json!(false)));
+        s.run_menu("toggleHidden", &macd);
+        assert_eq!(s.prefs.hidden, [macd.clone()]);
         // Removed: its hidden state goes too.
-        let r = s.run_menu(&format!("remove:{macd}"), "");
-        assert_eq!((r["prefs"]["chart.hidden"].clone(), r["save"].clone()), (json!([]), json!(true)));
+        s.run_menu(&format!("remove:{macd}"), "");
+        assert!(s.prefs.hidden.is_empty() && ids(&s) == ["RSI"]);
 
-        assert_eq!(s.run_menu("builtin:volume", "")["save"], true);
+        s.run_menu("builtin:volume", "");
         assert!(!s.volume);
-        assert_eq!(s.run_menu("builtin:events", "")["prefs"], json!({"chart.events": !crate::prefs::Prefs::default().events}));
+        s.run_menu("builtin:events", "");
+        assert_eq!(s.prefs.events, !crate::prefs::Prefs::default().events);
         s.run_menu("builtin:ma", "");
         assert!(s.has_builtin("ma"));
-        let r = s.run_menu("layer:back:ma", "");
-        assert_eq!(r["prefs"]["chart.layers"][0], "ma");
-        assert_eq!(s.run_menu("layerReset", "")["prefs"], json!({"chart.layers": []}));
+        s.run_menu("layer:back:ma", "");
+        assert_eq!(s.prefs.layers[0], "ma");
+        s.run_menu("layerReset", "");
+        assert!(s.prefs.layers.is_empty());
 
         s.add_compare("QQQ");
-        assert_eq!(s.run_menu("clearCompares", "")["compares"], true);
-        assert!(s.run_menu("resetView", "")["view"]["zoom"] == true);
+        s.run_menu("clearCompares", "");
+        assert!(s.compare_symbols.is_empty());
+        s.chart.manual_range = Some((1.0, 2.0));
+        s.run_menu("resetView", "");
+        assert_eq!(s.chart.manual_range, None);
         // A second VWAP is another color.
         s.run_menu("anchorVwap:1700000000", "");
         s.run_menu("anchorVwap:1700000000", "");

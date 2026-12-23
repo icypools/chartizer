@@ -24,7 +24,6 @@ use chartizer_core::Interval;
 use serde_json::{json, Map, Value};
 use std::sync::Mutex;
 
-mod cells;
 mod lists;
 mod net_volume;
 mod profile;
@@ -235,7 +234,7 @@ pub fn tools() -> Value {
     Value::Array(registry().iter().map(|c| json!({"name": c.name, "description": c.summary, "inputSchema": c.schema(), "mutates": c.mutates})).collect())
 }
 
-/// `{"known","kind","mutates","windowStep","wants","peek"}` for a command name (shells route by kind). `windowStep`:
+/// `{"known","kind","mutates","windowStep","wants","peek"}` for a command name (agent.rs routes by kind). `windowStep`:
 /// what it changed in the windows is undone as a window step (window_steps.rs); `wants`: the parts of `state` it needs
 /// beyond the usual ones ("layoutCapture" the window as a layout would save it, "shell" what is open, "window" its
 /// snapshot); `peek`: an undo (false) or redo (true) of the person's own edits, to look up with `edit_peek` first.
@@ -254,7 +253,7 @@ pub fn info(name: &str) -> Value {
 }
 
 /// The chart (0-based) a zoom or price-scale command names with `chart`, when it is one of the window's `count` and not
-/// the `active` one: the shell runs it on that chart's own session (a number outside the grid is the core's error).
+/// the `active` one: agent.rs runs it on that chart (a number outside the grid is an error).
 pub fn other_chart(name: &str, args: &Value, active: usize, count: usize) -> Option<usize> {
     if !matches!(name, "get_zoom" | "set_zoom" | "get_price_scale" | "set_price_scale") {
         return None;
@@ -263,7 +262,7 @@ pub fn other_chart(name: &str, args: &Value, active: usize, count: usize) -> Opt
     (k != active && k < count).then_some(k)
 }
 
-/// Where the Linux app listens and the bridge connects (Unix): `$CHARTIZER_SOCKET`, else
+/// Where the app listens and the bridge connects (Unix): `$CHARTIZER_SOCKET`, else
 /// `$XDG_RUNTIME_DIR/chartizer/control.sock`, else `<config dir>/chartizer/control.sock`. On Windows the app serves the
 /// named pipe `\\.\pipe\chartizer-control-<user name>` instead.
 pub fn socket_path() -> std::path::PathBuf {
@@ -346,7 +345,7 @@ fn files_of(state: &Value) -> Value {
     })
 }
 
-/// Forgets the agent's undo history (tests; a shell may call it when the person turns AI control off).
+/// Forgets the agent's undo history (the person turned AI control off).
 pub fn clear_undo() {
     if let Ok(mut u) = UNDO.lock() {
         u.clear();
@@ -377,18 +376,9 @@ impl<'a> Ctx<'a> {
     fn s(&mut self) -> Result<&mut Session, String> {
         self.s.as_deref_mut().ok_or_else(|| "No chart".to_string())
     }
+    /// The view moved (a pan): shown again, though nothing changed that is saved or undone.
     fn chart_changed(&mut self) {
         self.changes.insert("chart".into(), json!(true));
-    }
-    fn prefs_changed(&mut self) {
-        self.changes.insert("prefs".into(), json!(true));
-    }
-    fn reload(&mut self) {
-        self.changes.insert("reload".into(), json!(true));
-    }
-    /// The chart's studies need data beside the bars (volume profiles, net dollar volume): the shell loads it.
-    fn extras(&mut self) {
-        self.changes.insert("extras".into(), json!(true));
     }
     fn symbol(&self, a: &Args) -> String {
         a.str("symbol")
@@ -610,7 +600,7 @@ fn undo(ctx: &mut Ctx) -> Value {
     json!({"ok": true, "result": {"undone": true, "remaining": undo_depth()}, "mutates": false, "changes": ch})
 }
 
-/// VWAP's anchor, bands and band fill from an agent's parameters (Control.swift applyVWAPArgs).
+/// VWAP's anchor, bands and band fill from an agent's parameters .
 fn apply_vwap_args(s: &mut Session, id: &str, a: &Args) -> Result<(), String> {
     let Some(rec) = s.studies.iter_mut().find(|x| x.id == id) else { return Ok(()) };
     if rec.study.kind != StudyKind::Vwap || (a.str("anchor").is_none() && a.0["bands"].is_null() && a.bool("band_fill").is_none()) {
@@ -687,9 +677,6 @@ fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
         }
         None => a,
     };
-    if let Some(r) = cells::run(ctx, name, a) {
-        return r;
-    }
     if let Some(r) = lists::run(ctx, name, a) {
         return r;
     }
@@ -726,16 +713,12 @@ fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
             let sym = a.need("symbol")?.trim().to_uppercase();
             let s = ctx.s()?;
             s.symbol = sym.clone();
-            ctx.chart_changed();
-            ctx.reload();
             Ok(json!("ok"))
         }
         "set_timeframe" => {
             let t = a.need("timeframe")?;
             let i = Interval::typed(&t).ok_or_else(|| format!("Unknown timeframe {t}"))?;
             ctx.s()?.interval = i;
-            ctx.chart_changed();
-            ctx.reload();
             Ok(json!(i.name()))
         }
         "pan_chart" => {
@@ -777,41 +760,26 @@ fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
                     return Err("Give width, reset or right_margin".into());
                 }
             }
-            if prefs {
-                ctx.prefs_changed();
-            }
-            ctx.chart_changed();
             Ok(zoom_json(ctx.s()?))
         }
         "set_chart_type" => {
             let t = a.need("type")?;
             let k = ChartType::ALL.iter().copied().find(|x| x.name().eq_ignore_ascii_case(t.trim())).ok_or_else(|| format!("Unknown chart type {t}"))?;
             ctx.s()?.set_type(k);
-            ctx.chart_changed();
             Ok(json!(k.name()))
         }
         "set_chart_style" => {
             let s = ctx.s()?;
             s.set_chart_style(a.0["style"].as_object(), a.bool("reset") == Some(true), true);
-            let v = serde_json::to_value(&s.chart.style).unwrap_or(Value::Null);
-            ctx.chart_changed();
-            Ok(v)
+            Ok(serde_json::to_value(&s.chart.style).unwrap_or(Value::Null))
         }
         "set_toggles" => {
             let s = ctx.s()?;
-            let r = s.set_scale_options(&json!({"log": a.bool("log"), "percent": a.bool("percent"), "inverted": a.bool("invert"), "autoScale": a.bool("auto"), "eth": a.bool("eth")}));
+            s.set_scale_options(&json!({"log": a.bool("log"), "percent": a.bool("percent"), "inverted": a.bool("invert"), "autoScale": a.bool("auto"), "eth": a.bool("eth")}));
             if let Some(v) = a.bool("locked") {
                 s.locked = v;
             }
-            let t = toggles(s);
-            ctx.chart_changed();
-            if !r["prefs"].is_null() {
-                ctx.prefs_changed();
-            }
-            if r["reload"] == true {
-                ctx.reload();
-            }
-            Ok(t)
+            Ok(toggles(s))
         }
         "add_indicator" if session::builtin_study(&a.need("name")?).is_some() => {
             // The moving-average set (your saved set, else the shipped one) or the volume; one of each per chart.
@@ -821,9 +789,7 @@ fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
                 return Err(format!("{} is already on the chart (id {key})", builtin_name(key)));
             }
             s.set_builtin(key, true, None);
-            let info = builtin_answer(s, key);
-            ctx.chart_changed();
-            Ok(info)
+            Ok(builtin_answer(s, key))
         }
         "add_indicator" => {
             let n = a.need("name")?;
@@ -846,12 +812,7 @@ fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
                 s.update_study(&id, &upd);
             }
             apply_vwap_args(s, &id, a)?;
-            let info = study_answer(s, &id);
-            ctx.chart_changed();
-            if matches!(k, StudyKind::VpFixed | StudyKind::VpVisible | StudyKind::NetVolume) {
-                ctx.extras();
-            }
-            Ok(info)
+            Ok(study_answer(s, &id))
         }
         "update_indicator" if builtin_on_chart(ctx, &a.need("id")?).is_some() => {
             // The volume and the moving-average set: shown or hidden here; the averages themselves with set_moving_averages.
@@ -869,12 +830,7 @@ fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
                 s.prefs.set_hidden(key, !v);
                 s.recompute();
             }
-            let info = builtin_answer(s, key);
-            if a.bool("visible").is_some() {
-                ctx.prefs_changed();
-            }
-            ctx.chart_changed();
-            Ok(info)
+            Ok(builtin_answer(s, key))
         }
         "update_indicator" => {
             let key = a.need("id")?;
@@ -942,21 +898,12 @@ fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
             }
             let info = study_answer(s, &id);
             keep_defaults(ctx)?;
-            if visible.is_some() {
-                ctx.prefs_changed();
-            }
-            ctx.chart_changed();
-            if matches!(kind, StudyKind::VpFixed | StudyKind::VpVisible | StudyKind::NetVolume) {
-                ctx.extras();
-            }
             Ok(info)
         }
         "remove_indicator" => {
             let s = ctx.s()?;
-            let mut prefs = false;
             if a.bool("all") == Some(true) {
                 // Every indicator, the moving averages and the volume too.
-                prefs = !s.prefs.hidden.is_empty();
                 for (k, _, _) in session::BUILTIN_STUDIES {
                     s.set_builtin(k, false, None);
                 }
@@ -971,10 +918,6 @@ fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
                 s.remove_study(&id);
             }
             let left = s.studies.len() + session::BUILTIN_STUDIES.iter().filter(|b| s.has_builtin(b.0)).count();
-            if prefs {
-                ctx.prefs_changed();
-            }
-            ctx.chart_changed();
             Ok(json!({"indicators": left}))
         }
         "set_moving_averages" => {
@@ -996,21 +939,14 @@ fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
             }
             let answer = averages_answer(s);
             keep_defaults(ctx)?;
-            ctx.prefs_changed();
-            ctx.chart_changed();
             Ok(answer)
         }
         "add_compare" => {
             // The symbol without spaces; one already there (or the chart's own) changes nothing.
             let sym = a.need("symbol")?.replace(' ', "");
             let s = ctx.s()?;
-            let added = s.add_compare(&sym);
-            let list = s.compare_symbols.clone();
-            if added {
-                ctx.chart_changed();
-                ctx.reload();
-            }
-            Ok(json!(list))
+            s.add_compare(&sym);
+            Ok(json!(s.compare_symbols.clone()))
         }
         "remove_compare" => {
             let s = ctx.s()?;
@@ -1024,9 +960,7 @@ fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
                     s.remove_compare(&sym);
                 }
             }
-            let list = s.compare_symbols.clone();
-            ctx.chart_changed();
-            Ok(json!(list))
+            Ok(json!(s.compare_symbols.clone()))
         }
         "list_drawings" => {
             let s = ctx.s()?;
@@ -1056,7 +990,6 @@ fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
             s.chart.drawings.push(d);
             let settings = s.settings_json();
             s.apply_settings(&json!({"drawings": settings["drawings"]}));
-            ctx.chart_changed();
             Ok(json!({"id": id}))
         }
         "remove_drawing" => {
@@ -1073,14 +1006,11 @@ fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
                 s.command(&json!({"cmd": "deleteSelected"}));
             }
             let all = a.bool("all") == Some(true);
-            ctx.chart_changed();
             Ok(json!(if all { "cleared" } else { "removed" }))
         }
         "set_magnet_mode" => {
             let on = a.bool("on").unwrap_or(false);
             ctx.s()?.command(&json!({"cmd": "magnet", "on": on}));
-            ctx.chart_changed();
-            ctx.prefs_changed();
             Ok(json!({"magnet_mode": on}))
         }
         "get_time_zone" => {
@@ -1089,16 +1019,12 @@ fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
         "set_time_zone" => {
             if let Some(v) = a.bool("show_local") {
                 ctx.s()?.apply_prefs(&json!({"chart.showLocalTime": v}));
-                ctx.prefs_changed();
             }
             let Some(z) = a.str("zone") else { return Ok(time_zone_info(ctx.s()?)) };
             let z = chartizer_core::timezones::setting(&z).ok_or_else(|| format!("Unknown time zone {}: use exchange, utc, local or an IANA id like Europe/London", z.trim()))?;
             let s = ctx.s()?;
             s.command(&json!({"cmd": "applyPrefs", "prefs": {"chart.timeZone": z}}));
-            let r = time_zone_info(s);
-            ctx.prefs_changed();
-            ctx.chart_changed();
-            Ok(r)
+            Ok(time_zone_info(s))
         }
         "set_preferences" => {
             let mut p = json!({});
@@ -1137,8 +1063,6 @@ fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
             let color = v["chart.extHoursColor"].as_str().unwrap_or("").to_string();
             let out = json!({"flash_ticks": v["flashTicks"], "favorite_timeframes": v["tf.favorites"],
                 "extended_hours_color": if color.is_empty() { "theme".to_string() } else { color }, "extended_hours_opacity": v["chart.extHoursOpacity"], "overnight_opacity": v["chart.overnightOpacity"]});
-            ctx.prefs_changed();
-            ctx.chart_changed();
             Ok(out)
         }
         "reset_to_defaults" => {
@@ -1148,11 +1072,7 @@ fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
             more::set_prefs_text(ctx, text);
             let s = ctx.s()?;
             s.reset_to_defaults();
-            let v = s.prefs.to_json();
-            ctx.prefs_changed();
-            ctx.chart_changed();
-            ctx.reload();
-            Ok(v)
+            Ok(s.prefs.to_json())
         }
         "get_price_scale" | "set_price_scale" | "set_visibility" | "get_volume_profile" => chart_extra(ctx, name, a),
         "list_contracts" => {
@@ -1499,10 +1419,10 @@ mod tests {
     }
     /// Several commands through the control layer on a demo chart, with undo. One test, since the undo history is
     /// shared by the process.
-    /// What every shell answers without the Mac's state: reset_colors, an indicator pane's stretch, the lock, and a
-    /// chart of the grid other than the active one (its own session, undone by the shell with `restore`).
+    /// reset_colors, an indicator pane's stretch, the lock, and a chart of the grid other than the active one (undone
+    /// with `restore`).
     #[test]
-    fn options_every_shell_has() {
+    fn colors_panes_lock_and_another_chart() {
         let _state = crate::test_state();
         clear_undo();
         let mut s = Session::new(false);
@@ -1524,7 +1444,7 @@ mod tests {
         assert_eq!(r["result"]["locked"], true, "{r}");
         assert!(s.locked);
 
-        // Chart 2 while chart 1 is active: refused on the active chart's session, run by the shell on chart 2's.
+        // Chart 2 while chart 1 is active: refused on the active chart, run on chart 2 itself.
         let r = go(&mut s, &state, "set_price_scale", json!({"chart": 2, "stretch": 2.0}));
         assert_eq!(r["error"], "Chart 2 isn't the active chart here: select_chart 2 first");
         let mut other = Session::new(false);
@@ -1540,6 +1460,33 @@ mod tests {
         assert_eq!(other.chart.manual_range, was);
     }
 
+    /// The chart's own axis, as a drag leaves it; an indicator pane's stretch, which a reset keeps.
+    #[test]
+    fn a_chart_of_its_own_and_an_indicators_reset() {
+        let mut s = Session::new(false);
+        s.set_bars(session::demo_bars(300, 1, s.interval));
+        let state = json!({"ownStep": true, "prefsFile": "{}"});
+        let mut go = |c: &str, a: Value| run(Some(&mut s), &json!({"command": c, "args": a, "state": state}));
+        assert_eq!(go("get_price_scale", json!({}))["result"], json!({"auto": true, "stretch": null, "shift": null, "panes": []}));
+        let r = go("set_price_scale", json!({"stretch": 50, "shift": 0.25}));
+        let near = |v: &Value, x: f64| (v.as_f64().unwrap() - x).abs() < 1e-9;
+        assert!(r["result"]["auto"] == false && near(&r["result"]["stretch"], 20.0) && near(&r["result"]["shift"], 0.25), "{r}");
+        go("set_toggles", json!({"auto": true}));
+        // Off again: the range shown stays, no old stretch comes back.
+        let r = go("set_toggles", json!({"auto": false}));
+        assert_eq!(r["result"]["auto"], false);
+        assert!(near(&go("get_price_scale", json!({}))["result"]["stretch"], 1.0));
+        // A reset keeps what belongs to this chart: the pane's stretch and side.
+        let id = go("add_indicator", json!({"name": "RSI", "params": {"Length": 9}}))["result"]["id"].as_str().unwrap().to_string();
+        go("set_price_scale", json!({"indicator": id, "stretch": 2.5}));
+        let panes = go("get_price_scale", json!({}))["result"]["panes"].clone();
+        assert_eq!((&panes[0]["id"], &panes[0]["stretch"]), (&json!(id), &json!(2.5)));
+        let r = go("update_indicator", json!({"id": id, "reset": "shipped"}));
+        assert!(r["error"].is_null() && r["changes"]["prefsFile"].is_null(), "{r}");
+        assert_eq!(s.studies[0].extra["paneScale"], 2.5);
+        assert_eq!(s.studies[0].study.params, chartizer_core::records::StudyRecord::new(chartizer_core::indicators::StudyKind::Rsi, "x".into()).study.params);
+    }
+
     #[test]
     fn round_trip() {
         let _state = crate::test_state();
@@ -1553,7 +1500,6 @@ mod tests {
         let r = go(&mut s, &state, "set_symbol", json!({"symbol": "aapl"}));
         assert_eq!(r["ok"], true, "{r}");
         assert_eq!(r["mutates"], true);
-        assert_eq!(r["changes"]["reload"], true);
         assert_eq!(s.symbol, "AAPL");
         assert_eq!(r["result"], "ok");
         let r = go(&mut s, &state, "add_indicator", json!({"name": "rsi", "params": {"length": 7}, "color": "#112233"}));
@@ -1584,7 +1530,7 @@ mod tests {
         assert_eq!(r["mutates"], false);
         assert_eq!(s.settings_json()["drawings"]["AAPL"].as_array().unwrap().len(), 1, "saved with the chart's settings");
 
-        // Files the shell keeps come back as new text.
+        // The files come back as new text.
         let r = go(&mut s, &state, "watchlist_add", json!({"symbol": "intc", "section": "stocks"}));
         assert_eq!(r["ok"], true, "{r}");
         let new_wl = r["changes"]["watchlists"].as_str().unwrap().to_string();
@@ -1594,7 +1540,7 @@ mod tests {
         state["layoutCapture"]["grid"] = json!({"cells": [{}, {}]});
         let r = go(&mut s, &state, "save_layout", json!({"name": "Agent"}));
         assert_eq!(serde_json::from_str::<Value>(r["changes"]["layouts"].as_str().unwrap()).unwrap()["layouts"][0]["grid"]["cells"].as_array().map(Vec::len), Some(2), "every chart of the grid");
-        // The first layout ever, undone: an empty file the shells can read, not empty text.
+        // The first layout ever, undone: an empty file, not empty text.
         let mut saved = state.clone();
         saved["layouts"] = r["changes"]["layouts"].clone();
         let back = go(&mut s, &saved, "undo", json!({}));
@@ -1614,8 +1560,7 @@ mod tests {
         state["portfolios"] = r["changes"]["portfolios"].clone();
 
         // Settings in the core.
-        let r = go(&mut s, &state, "set_appearance", json!({"mode": "dark"}));
-        assert_eq!(r["changes"]["prefs"], true);
+        go(&mut s, &state, "set_appearance", json!({"mode": "dark"}));
         assert!(s.is_dark());
         let r = go(&mut s, &state, "set_time_zone", json!({"zone": "Europe/London"}));
         assert_eq!(r["result"]["zone"], "Europe/London", "{r}");
@@ -1679,7 +1624,8 @@ mod tests {
 
 fn price_scale_json(s: &Session) -> Value {
     let p = s.price_scale();
-    json!({"auto": s.chart.options.auto_scale, "stretch": p.map(|p| p.stretch), "shift": p.map(|p| p.shift)})
+    let panes: Vec<Value> = s.studies.iter().filter(|r| !r.study.kind.overlay()).map(|r| json!({"id": r.id, "name": r.title(), "stretch": r.pane_scale()})).collect();
+    json!({"auto": s.chart.options.auto_scale, "stretch": p.map(|p| p.stretch), "shift": p.map(|p| p.shift), "panes": panes})
 }
 
 fn chart_extra(ctx: &mut Ctx, name: &str, a: &Args) -> R {
@@ -1687,6 +1633,13 @@ fn chart_extra(ctx: &mut Ctx, name: &str, a: &Args) -> R {
         "get_price_scale" => Ok(price_scale_json(ctx.s()?)),
         "set_price_scale" => {
             let s = ctx.s()?;
+            // An indicator pane's stretch is the study's own.
+            if let Some(key) = a.str("indicator") {
+                let i = s.studies.iter().position(|r| r.id.eq_ignore_ascii_case(&key) && !r.study.kind.overlay()).ok_or_else(|| format!("No indicator pane {key}"))?;
+                s.set_study_scale(i, a.f64("stretch").filter(|_| a.bool("auto") != Some(true)));
+                let stretch = s.studies[i].pane_scale();
+                return Ok(json!({"id": key, "stretch": stretch}));
+            }
             if a.bool("auto") == Some(true) {
                 s.set_auto_scale(true);
             } else if let Some(k) = a.f64("stretch") {
@@ -1698,9 +1651,7 @@ fn chart_extra(ctx: &mut Ctx, name: &str, a: &Args) -> R {
             } else {
                 return Err("Give auto: true, or a stretch".into());
             }
-            let r = price_scale_json(s);
-            ctx.chart_changed();
-            Ok(r)
+            Ok(price_scale_json(s))
         }
         "set_visibility" => {
             let k = a.need("key")?;
@@ -1711,8 +1662,6 @@ fn chart_extra(ctx: &mut Ctx, name: &str, a: &Args) -> R {
             }
             s.prefs.set_hidden(&k, !v);
             s.recompute();
-            ctx.prefs_changed();
-            ctx.chart_changed();
             Ok(json!({"key": k, "visible": v}))
         }
         "get_volume_profile" => profile::get(ctx, a),
@@ -1720,7 +1669,7 @@ fn chart_extra(ctx: &mut Ctx, name: &str, a: &Args) -> R {
     }
 }
 
-/// Name, exchange, kind and (futures) contract month of a symbol (Control.swift describe).
+/// Name, exchange, kind and (futures) contract month of a symbol.
 fn describe(sym: &str) -> Value {
     use chartizer_core::names;
     let now = names::now();
@@ -1777,7 +1726,7 @@ fn sync_cmd(ctx: &mut Ctx, name: &str, a: &Args) -> R {
                 return Err("No sync folder picked yet (Settings > Sync)".into());
             }
             let r = crate::sync_call::call(&json!({"fn": "syncNow"}));
-            // Files another device changed: the shell reads them again.
+            // Files another device changed.
             ctx.changes.insert("sync".into(), json!({"reload": r["reload"].clone()}));
             r
         }

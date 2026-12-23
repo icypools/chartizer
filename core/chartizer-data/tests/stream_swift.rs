@@ -52,7 +52,7 @@ fn tick_guard_as_swift_did() {
         let mut held = vec![];
         let mut row = vec![json!(s)];
         for p in ps {
-            let (ok, _) = chartizer_data::stream::tick_guard(p, reference, s.starts_with("C:"), &mut held);
+            let ok = chartizer_data::stream::tick_guard(p, reference, s.starts_with("C:"), &mut held);
             row.push(json!([ok, held.len()]));
         }
         assert_eq!(Value::Array(row), a[k], "{s}");

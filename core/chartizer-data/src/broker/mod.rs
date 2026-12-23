@@ -4,9 +4,9 @@
 //! position or transfer endpoint is called or even written down in this module (`tests/broker.rs` checks the source;
 //! the one documented exception is IBKR's account list, which its gateway requires before market-data snapshots).
 //!
-//! Secrets: the core never persists a key or token. The shell loads each broker's credential (an opaque JSON string)
+//! Secrets: the core never persists a key or token. The app loads each broker's credential (an opaque JSON string)
 //! from the OS's secure store at start and hands it over (`set_credential`); a connect or sign-in returns the new
-//! credential for the shell to store. Short-lived access tokens and pending sign-ins live in memory only.
+//! credential for the app to store. Short-lived access tokens and pending sign-ins live in memory only.
 //!
 //! Routing: for each capability, the first connected, switched-on broker (in the person's order) that has it and
 //! carries the symbol serves it; when none does, or a request fails, the free feeds do (Yahoo, Coinbase).
@@ -472,7 +472,7 @@ pub fn chart_symbol(s: &str, b: BrokerId, now: Now) -> String {
 // MARK: - Credentials, status, errors
 
 /// Everything a broker needs to sign requests: free-form string values (consumer key and secret, OAuth tokens, an API
-/// token…). Stored by the shell as one secure-store item per broker, as the JSON this serializes to.
+/// token…). Stored by the app as one secure-store item per broker, as the JSON this serializes to.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Creds(pub BTreeMap<String, String>);
 
@@ -867,9 +867,9 @@ struct Hub {
     off: HashSet<BrokerId>,
     served: HashMap<String, HashMap<&'static str, String>>,
     pending: HashMap<BrokerId, Pending>,
-    /// Credentials changed by a request (E*TRADE's last use) for the shell to put back in its secure store.
+    /// Credentials changed by a request (E*TRADE's last use) for the app to put back in its secure store.
     saves: Vec<(BrokerId, Creds)>,
-    /// Brokers a connection switched on since the shell last asked (the Mac and iPhone keep prefs.json themselves).
+    /// Brokers a connection switched on since `take_switched_on` last asked.
     switched_on: Vec<BrokerId>,
     /// Bumped on every change the Settings page or the chart's source label should show.
     version: u64,
@@ -899,7 +899,7 @@ fn with_hub<R>(f: impl FnOnce(&mut Hub) -> R) -> R {
     r
 }
 
-/// Short-lived access tokens, conids and notes, shared by the hub and the shells' broker calls.
+/// Short-lived access tokens, conids and notes, shared by the hub and the apps' broker calls.
 pub fn tokens() -> Arc<Tokens> {
     static T: OnceLock<Arc<Tokens>> = OnceLock::new();
     T.get_or_init(|| Arc::new(Tokens::default())).clone()
@@ -986,7 +986,7 @@ pub fn set_status(b: BrokerId, s: Status) {
     });
 }
 
-/// Puts the credential the shell loaded from the secure store in memory (None or empty: forgets it).
+/// Puts the credential the app loaded from the secure store in memory (None or empty: forgets it).
 pub fn set_credential(b: BrokerId, c: Option<Creds>) {
     with_hub(|h| {
         match c.filter(|c| !c.is_empty()) {
@@ -1006,7 +1006,7 @@ pub fn set_credential(b: BrokerId, c: Option<Creds>) {
     crate::shelf::sources_changed();
 }
 
-/// Forgets the credential, tokens and any sign-in under way. The shell deletes its secure-store item.
+/// Forgets the credential, tokens and any sign-in under way. The app deletes its secure-store item.
 pub fn disconnect(b: BrokerId) {
     set_credential(b, None);
     with_hub(|h| {
@@ -1073,7 +1073,7 @@ pub fn not_connected_text(b: BrokerId) -> String {
     format!("{} isn't connected: connect it in Settings → Data Sources first", b.title())
 }
 
-/// A connection or a finished sign-in switches the broker on (and tells the shell, `take_switched_on`).
+/// A connection or a finished sign-in switches the broker on (`take_switched_on`).
 pub fn switch_on(b: BrokerId) {
     with_hub(|h| {
         h.off.remove(&b);
@@ -1085,7 +1085,7 @@ pub fn switch_on(b: BrokerId) {
     crate::shelf::sources_changed();
 }
 
-/// The brokers a connection switched on since the last call, for a shell that saves prefs.json itself.
+/// The brokers a connection switched on since the last call: prefs.json is to be saved.
 pub fn take_switched_on() -> Vec<BrokerId> {
     with_hub(|h| std::mem::take(&mut h.switched_on))
 }
@@ -1199,8 +1199,8 @@ pub fn note_fallback(symbol: &str, cap: Capability) {
     record(symbol, cap, "Yahoo");
 }
 
-/// After a broker call: a credential value the call wants saved (E*TRADE's last use, kept in the credential as the
-/// Mac keeps it) goes into the hub's copy and the shell's queue (`take_saves`).
+/// After a broker call: a credential value the call wants saved (E*TRADE's last use) goes into
+/// the hub's copy and the app's queue (`take_saves`).
 fn note_saves(b: BrokerId, ctx: &Ctx) {
     let Some(t) = ctx.tokens.get(etrade::SAVE_LAST_USE, ctx.now) else { return };
     ctx.tokens.clear_prefix(etrade::SAVE_LAST_USE);
@@ -1472,7 +1472,7 @@ pub fn route_info(symbol: &str) -> Value {
 
 // MARK: - Connecting
 
-/// The result of a connect or a finished sign-in: the credential for the shell to put in the secure store.
+/// The result of a connect or a finished sign-in: the credential for the app to put in the secure store.
 pub struct Connected {
     pub creds: Creds,
     pub message: String,

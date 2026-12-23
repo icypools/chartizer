@@ -21,10 +21,10 @@ fn edits_keep_the_rest_and_leave_defaults_out() {
 fn a_chart_takes_the_file_as_it_is() {
     let mut s = chartizer_core::session::Session::default();
     let fresh = s.command(&json!({"cmd": "prefs"}));
-    s.command(&json!({"cmd": "readPrefs", "text": r#"{"chart.rightMargin": 12, "chart.eth": true, "tf.favorites": ["D"], "indicator.movingAverages": "9 EMA"}"#}));
+    s.apply_prefs(&chartizer_core::prefs::whole(r#"{"chart.rightMargin": 12, "chart.eth": true, "tf.favorites": ["D"], "indicator.movingAverages": "9 EMA"}"#));
     let r = s.command(&json!({"cmd": "prefs"}));
     assert_eq!((&r["chart.rightMargin"], &r["tf.favorites"]), (&json!(12), &json!(["D"])));
-    s.command(&json!({"cmd": "readPrefs", "text": "{}"}));
+    s.apply_prefs(&chartizer_core::prefs::whole("{}"));
     assert_eq!(s.command(&json!({"cmd": "prefs"})), fresh, "what the file doesn't have is the default again");
 }
 

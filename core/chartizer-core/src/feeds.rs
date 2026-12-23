@@ -1,5 +1,5 @@
-//! How fresh a symbol's feed is (FeedDelay.swift: the "D" / "EOD" badge) and which market a CFD index name shows
-//! (IndexCFD.swift: the choice, the automatic pick and the freshness line). The settings and the brokers' state are
+//! How fresh a symbol's feed is, and which market a CFD index name shows (the choice, the automatic pick and the
+//! freshness line). The settings and the brokers' state are
 //! the caller's: the picked market (prefs.json "index.feeds") and whether a connected broker carries the future.
 
 use crate::expr::Expr;

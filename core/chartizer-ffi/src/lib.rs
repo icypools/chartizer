@@ -1,6 +1,6 @@
-//! C ABI for the shells that aren't written in Rust (Windows: C#, Android: Kotlin). A chart is an opaque handle;
-//! strings cross as UTF-8, and every string returned must be released with `cz_free`. Data calls block: call them
-//! off the UI thread. A chart is an id (`charts`): calls on it wait for each other, one about a chart that is gone does nothing.
+//! What the apps call: a C ABI for Swift, C# and Kotlin, `call` for the Linux app. Strings cross as UTF-8, and every
+//! string returned must be released with `cz_free`. Data calls block: call them off the UI thread. A chart is an id
+//! (`charts`): calls on it wait for each other, one about a chart that is gone does nothing.
 //!
 //! Flags are ints (0 / 1), not C `bool`, so every caller's marshaling (P/Invoke, JNA) agrees on their size.
 //! JSON shapes: the draw list is `session::ops_json`; quotes are `{"SPY":[price, previousClose], …}`.
@@ -207,7 +207,7 @@ fn screener_call(f: &str, v: &serde_json::Value) -> serde_json::Value {
     }
 }
 
-/// `cz_call` for Rust shells (the Linux app): the same functions on a parsed request.
+/// `cz_call` for the Linux app: the same functions on a parsed request.
 pub fn call(v: &serde_json::Value) -> serde_json::Value {
     if let Some(r) = docs_call::call(v).or_else(|| windows::call(v)).or_else(|| agent::call(v)) {
         return r;
@@ -280,9 +280,9 @@ fn answer(v: &serde_json::Value) -> serde_json::Value {
         "optionsDo" | "optionsLoad" | "optionsWords" | "optionsState" => options_call::dispatch(v["fn"].as_str().unwrap_or(""), v).unwrap_or_default(),
         // Settings sync through a picked folder: see `sync_call`.
         f if f.starts_with("sync") => sync_call::call(v),
-        // Settings > Data sources (broker market data; secrets stay in the shell's secure store): see `broker_call`.
+        // Settings > Data sources (broker market data; secrets stay in the system's secure store): see `broker_call`.
         f if f.starts_with("broker") || f == "sourceLabel" => broker_call::call(v),
-        // Settings > Data sources' FRED API key (kept in the shell's secure store): see `fred_call`.
+        // Settings > Data sources' FRED API key (kept in the system's secure store): see `fred_call`.
         f @ ("fredSetKey" | "fredStatus") => fred_call::call(f, v),
         // Custom themes: see `themes_call`.
         f if f.starts_with("theme") => themes_call(v),

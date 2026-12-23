@@ -27,14 +27,13 @@ fn a_drag_scrolls_and_past_a_wobble_moves_the_prices() {
     assert_eq!(s.chart.right_offset, o);
     let r = drag(&mut s, (400.0, 300.0), (400.0 + 20.0 * per, 308.0));
     assert!((s.chart.right_offset - (o + 20.0)).abs() < 1e-9);
-    assert_eq!((r["on"].as_str(), r["margin"].as_bool(), r["save"].as_bool(), s.chart.manual_range), (Some("plot"), Some(true), Some(false), None));
-    let r = drag(&mut s, (400.0, 300.0), (400.0, 340.0));
-    assert_eq!((r["auto"].as_bool(), r["save"].as_bool(), r["zoom"].as_bool()), (Some(false), Some(true), Some(true)));
-    assert!(s.chart.manual_range.is_some());
+    assert_eq!((r["on"].as_str(), r["moved"].as_bool(), s.chart.manual_range), (Some("plot"), Some(true), None));
+    drag(&mut s, (400.0, 300.0), (400.0, 340.0));
+    assert!(s.chart.manual_range.is_some() && !s.chart.options.auto_scale);
     // A double click on the axis fits the prices again, one on the chart goes back to how it opens.
     let x = s.chart.plot_rect(1000.0, 700.0).max_x() + 5.0;
-    assert_eq!(s.command(&json!({"cmd": "doubleClick", "x": x, "y": 300}))["auto"], true);
-    assert!(s.chart.manual_range.is_none());
+    assert_eq!(s.command(&json!({"cmd": "doubleClick", "x": x, "y": 300}))["on"], "scale");
+    assert!(s.chart.manual_range.is_none() && s.chart.options.auto_scale);
     s.command(&json!({"cmd": "wheel", "dy": 40.0, "precise": true}));
     assert!(s.chart.visible_count < 150.0);
     assert_eq!(s.command(&json!({"cmd": "doubleClick", "x": 400, "y": 300}))["on"], "plot");
@@ -49,8 +48,7 @@ fn an_edge_resizes_its_pane() {
     let y = 700.0 - s.chart.time_axis_height() - h;
     assert_eq!(s.command(&json!({"cmd": "cursorAt", "x": 300, "y": y}))["cursor"], "resize");
     let r = drag(&mut s, (300.0, y), (300.0, y - 50.0));
-    assert_eq!((r["on"].as_str(), r["save"].as_bool()), (Some("edge"), Some(true)));
-    assert_eq!(r["pane"]["height"], h + 50.0);
+    assert_eq!(r["on"], "edge");
     assert_eq!(s.studies[0].pane_height, Some(h + 50.0));
     assert!(s.chart.plot_rect(1000.0, 700.0).h < plot.h);
 }
@@ -62,13 +60,14 @@ fn a_pinch_zooms_the_chart_or_stretches_an_axis() {
     s.command(&json!({"cmd": "pinch", "x": 400, "y": 300, "magnification": 1.5}));
     s.command(&json!({"cmd": "pinch", "x": 400, "y": 300, "magnification": 2.0}));
     assert_eq!(s.chart.visible_count, n / 2.0);
-    assert_eq!(s.command(&json!({"cmd": "pinchEnd"}))["zoom"], true);
+    assert_eq!(s.command(&json!({"cmd": "pinchEnd"}))["on"], "plot");
     let x = s.chart.plot_rect(1000.0, 700.0).max_x() + 5.0;
     s.command(&json!({"cmd": "pinch", "x": x, "y": 300, "magnification": 2.0}));
-    assert_eq!(s.command(&json!({"cmd": "pinchEnd"}))["save"], true);
+    assert_eq!(s.command(&json!({"cmd": "pinchEnd"}))["on"], "scale");
     assert!(s.chart.manual_range.is_some() && s.chart.visible_count == n / 2.0);
     s.command(&json!({"cmd": "pinch", "x": x, "y": 640, "magnification": 2.0}));
-    assert_eq!(s.command(&json!({"cmd": "pinchEnd"}))["pane"]["scale"], 0.5);
+    s.command(&json!({"cmd": "pinchEnd"}));
+    assert_eq!(s.studies[0].extra["paneScale"], 0.5);
 }
 
 #[test]
@@ -87,10 +86,11 @@ fn a_locked_chart_stays_put() {
 #[test]
 fn a_click_selects_a_pane_or_a_series() {
     let mut s = session();
-    let key = s.command(&json!({"cmd": "click", "x": 300, "y": 640}))["series"].as_str().unwrap().to_string();
-    assert!(key.starts_with("st:"));
+    s.command(&json!({"cmd": "click", "x": 300, "y": 640}));
+    assert!(s.chart.selected_series.as_ref().unwrap().starts_with("st:"));
     // A grid's other chart on the Mac selects nothing.
-    assert!(s.command(&json!({"cmd": "click", "x": 300, "y": 640, "editable": false}))["series"].is_null());
+    s.command(&json!({"cmd": "click", "x": 300, "y": 640, "editable": false}));
+    assert!(s.chart.selected_series.is_none());
     let card = json!({"kind": "earnings", "time": 1.0});
     let r = s.command(&json!({"cmd": "click", "x": 300, "y": 300, "card": card}));
     assert_eq!((r["on"].as_str(), r["closeCard"].as_bool()), (Some("card"), Some(true)));

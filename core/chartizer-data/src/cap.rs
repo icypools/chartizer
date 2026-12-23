@@ -57,9 +57,9 @@ pub fn parse_cmc(body: &[u8]) -> Vec<G> {
         .filter_map(|q| {
             let t = net::iso8601_ms(q.get("timestamp")?.as_str()?)?;
             let usd = *net::objects(q.get("quote")?)?.first()?;
-            let total = net::swift_num(usd.get("totalMarketCap")?).filter(|x| *x > 0.0)?;
-            let btc_d = net::swift_num(q.get("btcDominance")?).filter(|x| *x > 0.0)?;
-            let eth_d = q.get("ethDominance").and_then(net::swift_num).unwrap_or(0.0);
+            let total = net::num(usd.get("totalMarketCap")?).filter(|x| *x > 0.0)?;
+            let btc_d = net::num(q.get("btcDominance")?).filter(|x| *x > 0.0)?;
+            let eth_d = q.get("ethDominance").and_then(net::num).unwrap_or(0.0);
             Some(G { t, total, btc_d, eth_d })
         })
         .collect()
@@ -78,9 +78,9 @@ pub fn parse_latest(body: &[u8], now: f64) -> Option<Latest> {
     let v = net::json(body)?;
     let o = v["data"].as_object()?;
     let q = *net::objects(o.get("quotes")?)?.first()?;
-    let total = net::swift_num(q.get("totalMarketCap")?)?;
+    let total = net::num(q.get("totalMarketCap")?)?;
     let t = q.get("last_updated").and_then(|x| x.as_str()).and_then(net::iso8601_ms).unwrap_or(now);
-    let n = |m: &serde_json::Map<String, Value>, k: &str| m.get(k).and_then(net::swift_num);
+    let n = |m: &serde_json::Map<String, Value>, k: &str| m.get(k).and_then(net::num);
     Some(Latest {
         g: G { t, total, btc_d: n(o, "btcDominance").unwrap_or(0.0), eth_d: n(o, "ethDominance").unwrap_or(0.0) },
         prev_total: n(q, "totalMarketCapYesterday"),
@@ -97,8 +97,8 @@ pub fn parse_stable(body: &[u8]) -> Vec<P> {
     let pts: Vec<P> = toks
         .iter()
         .filter_map(|t| {
-            let ts = net::swift_num(t.get("date")?)?;
-            let v = net::swift_num(t.get("circulating")?.as_object()?.get("peggedUSD")?).filter(|x| *x > 0.0)?;
+            let ts = net::num(t.get("date")?)?;
+            let v = net::num(t.get("circulating")?.as_object()?.get("peggedUSD")?).filter(|x| *x > 0.0)?;
             Some(P { t: ts, v })
         })
         .collect();
@@ -112,8 +112,8 @@ pub fn parse_gecko(markets: &[u8], global: &[u8]) -> Option<Gecko> {
     let m = net::json(markets);
     let rows = m.as_ref().and_then(net::objects).unwrap_or_default();
     let top: Vec<(String, f64)> =
-        rows.iter().filter_map(|r| Some((r.get("symbol")?.as_str()?.to_uppercase(), net::swift_num(r.get("market_cap")?)?))).collect();
-    let total = net::json(global).and_then(|g| net::swift_num(&g["data"]["total_market_cap"]["usd"])).unwrap_or(0.0);
+        rows.iter().filter_map(|r| Some((r.get("symbol")?.as_str()?.to_uppercase(), net::num(r.get("market_cap")?)?))).collect();
+    let total = net::json(global).and_then(|g| net::num(&g["data"]["total_market_cap"]["usd"])).unwrap_or(0.0);
     (!top.is_empty() && total > 0.0).then_some(Gecko { top, total })
 }
 

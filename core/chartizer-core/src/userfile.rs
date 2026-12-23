@@ -376,8 +376,8 @@ pub fn events() -> u64 {
 }
 
 /// Blocks until a save or a notice comes after `since` (a count `events` or an earlier `wait` gave), or `timeout`
-/// passes, and answers the count then (unchanged: nothing happened). The shells wait on it off their UI thread to show
-/// the notices and to sync a local save, instead of checking every few seconds (`syncWait` over the C ABI).
+/// passes, and answers the count then (unchanged: nothing happened). chartizer-ffi's sync_call.rs waits on it to
+/// show the notices and to sync a local save.
 pub fn wait(since: u64, timeout: std::time::Duration) -> u64 {
     let g = EVENTS.lock().unwrap_or_else(|e| e.into_inner());
     let (g, _) = EVENT.wait_timeout_while(g, timeout, |n| *n == since).unwrap_or_else(|e| e.into_inner());

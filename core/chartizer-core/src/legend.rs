@@ -1,4 +1,4 @@
-//! The chart legend's numbers (ChartView.swift): which bar the legend reads (the one under the pointer, else the
+//! The chart legend's numbers: which bar the legend reads (the one under the pointer, else the
 //! latest), its change from the bar before, and a compare line's value there (in percent mode, as a percent of the
 //! line's first value in view). The platforms format the texts (locale-aware) and lay the legend out.
 

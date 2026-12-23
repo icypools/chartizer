@@ -32,7 +32,8 @@ fn study_settings_and_averages_round_trip() {
     assert_eq!(s.averages.len(), 1, "invalid length dropped");
     assert!(!s.averages[0].id.is_empty());
     assert_eq!(s.chart.averages.len(), 1);
-    assert_eq!(s.command(&json!({"cmd":"resetAverages"}))["rows"].as_array().unwrap().len(), 1);
+    s.command(&json!({"cmd":"resetAverages"}));
+    assert_eq!(s.averages.len(), 1);
     // Unknown fields from other platforms survive.
     let mut u = Session::new(false);
     u.apply_settings(&json!({"studies":[{"id":"X","kind":"Bollinger Bands","params":[20,2],"colorHex":"#2962FF","paneHeight":120,"abovePrice":true,"style":{"lines":{"basis":{"width":2}}}}]}));
@@ -85,7 +86,8 @@ fn study_style_applies_and_round_trips() {
 #[test]
 fn chart_style_commands_and_saved_with_settings() {
     let mut s = Session::new(false);
-    let r = s.command(&json!({"cmd":"setChartStyle","style":{"thickness":0.4,"areaOpacity":0.3,"type":"Area"}}));
+    s.set_chart_style(json!({"thickness":0.4,"areaOpacity":0.3,"type":"Area"}).as_object(), false, false);
+    let r = s.chart_style_json();
     assert_eq!(r["style"]["thickness"], 0.4);
     assert_eq!(r["style"]["type"], "Area");
     assert_eq!(r["defaults"]["baselineLevel"], 0.5);
@@ -98,10 +100,11 @@ fn chart_style_commands_and_saved_with_settings() {
     assert_eq!((b["type"].as_str(), b["tip"].as_str()), (Some("Area"), Some("Chart Type: Area")));
     // A row of the style page: the style's own, or a preference to save.
     let r = s.command(&json!({"cmd":"styleEdit","row":"thickness","value":55.0}));
-    assert_eq!((&r["text"], &r["prefs"], s.chart.style.thickness), (&json!("55%"), &json!(null), 0.55));
-    let r = s.command(&json!({"cmd":"styleEdit","row":"chart.extHoursOpacity","value":12.4}));
-    assert_eq!((&r["prefs"], s.prefs.ext_hours_opacity), (&json!({"chart.extHoursOpacity": 12.0}), 12.0));
-    let back = s.command(&json!({"cmd":"setChartStyle","reset":true}));
+    assert_eq!((&r["text"], s.chart.style.thickness), (&json!("55%"), 0.55));
+    s.command(&json!({"cmd":"styleEdit","row":"chart.extHoursOpacity","value":12.4}));
+    assert_eq!(s.prefs.ext_hours_opacity, 12.0);
+    s.set_chart_style(None, true, false);
+    let back = s.chart_style_json();
     assert_eq!(back["style"]["thickness"], 0.7);
     assert_eq!(back["style"]["type"], "Candles");
 }
@@ -141,7 +144,8 @@ fn indicator_pane_axis_stretch_is_saved_with_the_indicator() {
     let (x, y) = (plot.max_x() + 10.0, plot.max_y() + 30.0);
     assert_eq!(s.command(&json!({"cmd":"pointerDown","x":x,"y":y}))["on"], "paneAxis");
     s.command(&json!({"cmd":"pointerMove","x":x,"y":y + 60.0}));
-    let v = s.command(&json!({"cmd":"pointerUp"}))["pane"]["scale"].as_f64().unwrap();
+    s.command(&json!({"cmd":"pointerUp"}));
+    let v = s.studies[0].extra["paneScale"].as_f64().unwrap();
     assert!(v > 1.3, "down squeezes: {v}");
     let saved = s.settings_json();
     let rec = saved["studies"].as_array().unwrap().iter().find(|r| r["id"] == id.as_str()).unwrap().clone();

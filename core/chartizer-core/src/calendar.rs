@@ -1,4 +1,4 @@
-//! Calendar periods (VolumeProfile.swift, `periodStart`): days start at midnight New York time (00:00 UTC for 24-hour
+//! Calendar periods: days start at midnight New York time (00:00 UTC for 24-hour
 //! markets), weeks on Monday, quarters in January, April, July and October.
 
 use crate::model::Interval;

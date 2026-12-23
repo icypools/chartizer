@@ -62,8 +62,7 @@ impl std::error::Error for DataError {}
 pub struct Quote {
     pub price: f64,
     pub previous_close: f64,
-    /// Pre-market / after-hours / overnight price (stocks) and its label, "pre", "post" or "night" (Quote.ext / extLabel
-    /// in Models.swift): E*TRADE's extended-hours quote, Yahoo's latest pre- or post-market trade, or its overnight
+    /// Pre-market / after-hours / overnight price (stocks) and its label, "pre", "post" or "night": E*TRADE's extended-hours quote, Yahoo's latest pre- or post-market trade, or its overnight
     /// price (overnight.rs).
     pub ext: Option<f64>,
     pub ext_label: Option<&'static str>,
@@ -321,16 +320,16 @@ pub struct QuoteMeta {
 /// (a US stock or ETF, asked for 15-minute bars with pre/post-market) the latest pre- or post-market trade.
 pub fn parse_yahoo_quote(r: &Value, ext: bool) -> Option<(Quote, QuoteMeta)> {
     let meta = r.get("meta")?.as_object()?;
-    let n = |k: &str| meta.get(k).and_then(net::swift_num);
+    let n = |k: &str| meta.get(k).and_then(net::num);
     let s = |k: &str| meta.get(k).and_then(Value::as_str).map(String::from);
     let price = n("regularMarketPrice")?;
     let prev = n("chartPreviousClose").or_else(|| n("previousClose")).unwrap_or(price);
     let mut q = Quote { price, previous_close: prev, time: n("regularMarketTime"), ..Default::default() };
     q.session = q.time.and_then(|t| yahoo_regular_session(meta, t));
     if ext {
-        let last_t = r["timestamp"].as_array().and_then(|a| a.last()).and_then(net::swift_num);
+        let last_t = r["timestamp"].as_array().and_then(|a| a.last()).and_then(net::num);
         let closes = r["indicators"]["quote"].as_array().and_then(|a| net::objects(&Value::Array(a.clone())).and_then(|o| o.first().and_then(|q| q.get("close").cloned())));
-        let last_c = closes.as_ref().and_then(Value::as_array).and_then(|c| c.iter().rev().find_map(net::swift_num));
+        let last_c = closes.as_ref().and_then(Value::as_array).and_then(|c| c.iter().rev().find_map(net::num));
         if let (Some(t), Some(c)) = (last_t, last_c) {
             // The session is Yahoo's own: the trading periods its answer gives for the day, not a table of hours.
             // A bar stamped at a period's end (Yahoo's 20:00 bar holding the after-hours closing print) is that
@@ -357,7 +356,7 @@ fn yahoo_periods(meta: &serde_json::Map<String, Value>) -> Vec<(&'static str, f6
     }
     let mut out = vec![];
     let mut add = |k: &'static str, p: &Value| {
-        if let (Some(a), Some(b)) = (net::swift_num(&p["start"]), net::swift_num(&p["end"])) {
+        if let (Some(a), Some(b)) = (net::num(&p["start"]), net::num(&p["end"])) {
             if b > a {
                 out.push((k, a, b));
             }
@@ -421,7 +420,7 @@ pub fn yahoo_quote_meta(symbol: &str) -> Result<(Quote, QuoteMeta), DataError> {
     let (mut q, m) = parse_yahoo_quote(&r, ext).ok_or_else(|| DataError::BadResponse(format!("No price for {symbol}")))?;
     if has_ext && symbols::in_us_overnight(t.t) {
         // Equal to the regular close it is no overnight trade (Yahoo's value before the first one): the post line stays.
-        if let Some(p) = r["meta"].get("fulldayPrice").and_then(net::swift_num).filter(|p| *p != q.price) {
+        if let Some(p) = r["meta"].get("fulldayPrice").and_then(net::num).filter(|p| *p != q.price) {
             let at = overnight::seen(symbol, p, t.t);
             with_overnight(&mut q, p, at);
         }
@@ -501,7 +500,7 @@ pub mod coinbase {
         let mut out: Vec<Bar> = rows
             .iter()
             .filter_map(|r| {
-                let a: Vec<f64> = r.as_array()?.iter().filter_map(net::swift_num).collect();
+                let a: Vec<f64> = r.as_array()?.iter().filter_map(net::num).collect();
                 (a.len() >= 6).then(|| Bar { time: a[0], open: a[3], high: a[2], low: a[1], close: a[4], volume: a[5] })
             })
             .collect();
@@ -714,16 +713,16 @@ pub fn parse_yahoo_events(r: &Value) -> Vec<chartizer_core::events::ChartEvent> 
     let mut out = vec![];
     if let Some(d) = r["events"]["dividends"].as_object() {
         for v in d.values() {
-            if let Some(t) = net::swift_num(&v["date"]) {
-                out.push(ChartEvent { time: t, kind: EventKind::Dividend, value: net::swift_num(&v["amount"]), estimate: None });
+            if let Some(t) = net::num(&v["date"]) {
+                out.push(ChartEvent { time: t, kind: EventKind::Dividend, value: net::num(&v["amount"]), estimate: None });
             }
         }
     }
     if let Some(d) = r["events"]["earnings"].as_object() {
         for v in d.values() {
-            if let Some(t) = net::swift_num(&v["date"]) {
-                let value = net::swift_num(&v["epsActual"]).or_else(|| net::swift_num(&v["actual"]));
-                let estimate = net::swift_num(&v["epsEstimate"]).or_else(|| net::swift_num(&v["estimate"]));
+            if let Some(t) = net::num(&v["date"]) {
+                let value = net::num(&v["epsActual"]).or_else(|| net::num(&v["actual"]));
+                let estimate = net::num(&v["epsEstimate"]).or_else(|| net::num(&v["estimate"]));
                 out.push(ChartEvent { time: t, kind: EventKind::Earnings, value, estimate });
             }
         }
@@ -1282,7 +1281,7 @@ pub fn forget_options(symbol: &str) {
     CHAINS.retain(|k, _| k.0 != symbol);
 }
 
-/// What a future's strategies are priced from, having no free chain (Store.loadOptionChain): an empty Black-76
+/// What a future's strategies are priced from, having no free chain: an empty Black-76
 /// strategy with its multiplier, its last daily close, and the volatility of its last 30 closes. Blocks.
 pub fn futures_options_base(symbol: &str) -> Result<(chartizer_core::options::OptionStrategy, f64, f64), String> {
     use chartizer_core::options_view as ov;

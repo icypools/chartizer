@@ -1,11 +1,11 @@
 //! settings.json: the first window's chart, its scale switches, compares, drawings, indicators, moving averages, style and
-//! zoom, in the form the Mac and iPhone apps have always written it, so every version and platform can read it. Also the
+//! zoom, in the form every version and platform reads. Also the
 //! rules for what is saved (averages de-duplicated, the zoom, a price scale), the watchlist's width beside the chart, and
 //! the first-run check: a fresh install's state against the shipped defaults.
 
 use serde_json::{json, Map, Value};
 
-/// ChartStyle() as the Swift app encodes it (its shipped defaults).
+/// The shipped chart style, as saved.
 pub fn chart_style_default() -> Value {
     json!({
         "type": "Candles", "upBody": "#FFFFFF", "downBody": "#000000", "upBorder": "#000000", "downBorder": "#000000",
@@ -15,12 +15,12 @@ pub fn chart_style_default() -> Value {
     })
 }
 
-/// settings.json's text for the state as Swift's encoder gives it: `JSONEncoder` with `.prettyPrinted, .sortedKeys`.
+/// settings.json's text for the state.
 pub fn settings_text(state: &Value) -> String {
     crate::swift_json::encoder(state, true)
 }
 
-/// Equal as Swift's synthesized `==` on decoded values: numbers by value, absent optionals equal to each other.
+/// Equal as values: numbers by value, absent optionals equal to each other.
 fn same(a: &Value, b: &Value) -> bool {
     match (a, b) {
         (Value::Number(x), Value::Number(y)) => x.as_f64() == y.as_f64(),
@@ -33,7 +33,7 @@ fn same(a: &Value, b: &Value) -> bool {
     }
 }
 
-/// Store.dedupedAverages: the indices of the moving averages kept, dropping any equal to an earlier one but for its id.
+/// The indices of the moving averages kept, dropping any equal to an earlier one but for its id.
 pub fn deduped_averages(list: &[Value]) -> Vec<usize> {
     let strip = |m: &Value| {
         let mut m = m.clone();
@@ -54,24 +54,16 @@ pub fn deduped_averages(list: &[Value]) -> Vec<usize> {
     keep
 }
 
-/// Swift's `max` and `min` (NaN handling included: `y >= x ? y : x`, `y < x ? y : x`).
-fn smax(x: f64, y: f64) -> f64 {
-    if y >= x { y } else { x }
-}
-fn smin(x: f64, y: f64) -> f64 {
-    if y < x { y } else { x }
-}
-
 /// A fixed price scale as saved: stretch 0.05–20 and shift ±20, to three decimals.
 pub fn price_scale(stretch: f64, shift: f64) -> (f64, f64) {
-    let s = (smin(smax(stretch, 0.05), 20.0) * 1000.0).round() / 1000.0;
-    let c = (smin(smax(shift, -20.0), 20.0) * 1000.0).round() / 1000.0;
+    let s = (stretch.clamp(0.05, 20.0) * 1000.0).round() / 1000.0;
+    let c = (shift.clamp(-20.0, 20.0) * 1000.0).round() / 1000.0;
     (s, c)
 }
 
 /// A chart's zoom as saved: its candle width in points, 0.2–80, to two decimals.
 pub fn zoom_width(w: f64) -> f64 {
-    (smin(smax(w, 0.2), 80.0) * 100.0).round() / 100.0
+    (w.clamp(0.2, 80.0) * 100.0).round() / 100.0
 }
 
 /// The saved zooms (`zoom`: "<chart>|w" for each chart, "*|w" for one without its own) after chart `chart` was zoomed
@@ -169,7 +161,7 @@ fn describe_strings(a: &[String]) -> String {
     format!("[{}]", a.iter().map(|s| debug_string(s)).collect::<Vec<_>>().join(", "))
 }
 
-/// Store.firstRunReport: `state` holds symbol, interval, movingAverages, studies (kinds), volume, watchlists (`[name, symbols…]`
+/// The first run against the shipped defaults: `state` holds symbol, interval, movingAverages, studies (kinds), volume, watchlists (`[name, symbols…]`
 /// each), appearance, lightTheme, darkTheme, chartStyle, the five scale switches, chartTimeZone, showLocalTime,
 /// rightMargin and layerOrder; `default_lists` the first-run watchlists in the same shape.
 pub fn first_run_report(state: &Value, default_lists: &[Vec<String>]) -> Value {
@@ -250,7 +242,7 @@ pub fn overlay_settings(file: &str, new: &Value) -> String {
             m.insert(k.into(), d);
         }
     }
-    // The Volume indicator on: no key, as the Mac writes it (Store.UIState's optional `volume`, saved only when off).
+    // The Volume indicator on: no key (saved only when off).
     if m.get("volume").is_some_and(|v| v.as_bool() != Some(false)) {
         m.remove("volume");
     }

@@ -29,9 +29,9 @@ fn save_then_new_indicators_start_from_it() {
     let id = s.command(&json!({"cmd": "addStudy", "kind": "RSI"}))["id"].as_str().unwrap().to_string();
     assert_eq!(s.command(&json!({"cmd": "studyPage", "id": id}))["defaults"]["mine"].is_string(), false);
     s.update_study(&id, &json!({"params": [21.0], "color": "#112233"}));
-    let r = s.command(&json!({"cmd": "saveStudyDefault", "id": id}));
-    assert_eq!(r["saved"], true);
-    let t = r["defaults"]["RSI"].as_str().expect("the template as JSON text");
+    s.command(&json!({"cmd": "saveStudyDefault", "id": id}));
+    let defaults = s.prefs.saved()["indicator.defaults"].clone();
+    let t = defaults["RSI"].as_str().expect("the template as JSON text");
     let tv: Value = serde_json::from_str(t).unwrap();
     assert_ne!(tv["id"], json!(id), "a template keeps no chart's id");
     assert_eq!(s.command(&json!({"cmd": "studyPage", "id": id}))["defaults"]["mine"].is_string(), true);
@@ -44,7 +44,7 @@ fn save_then_new_indicators_start_from_it() {
 
     // Another session (a grid cell, the next launch) takes it from prefs.json.
     let mut other = session();
-    other.apply_prefs(&json!({"indicator.defaults": r["defaults"]}));
+    other.apply_prefs(&json!({"indicator.defaults": defaults}));
     other.toggle_study(StudyKind::Rsi, true);
     let id3 = other.studies[0].id.clone();
     assert_eq!(values(&other, &id3), vec![21.0]);
@@ -59,22 +59,19 @@ fn reset_to_mine_and_to_shipped() {
     let id = s.command(&json!({"cmd": "addStudy", "kind": "RSI"}))["id"].as_str().unwrap().to_string();
     // No saved default: "mine" is the shipped settings.
     s.update_study(&id, &json!({"params": [30.0]}));
-    let r = s.command(&json!({"cmd": "resetStudy", "id": id, "to": "mine"}));
-    assert_eq!(r["saved"], false);
-    assert_eq!(r["defaults"], Value::Null);
+    s.command(&json!({"cmd": "resetStudy", "id": id, "to": "mine"}));
+    assert_eq!(s.prefs.saved()["indicator.defaults"], Value::Null);
     assert_eq!(values(&s, &id), vec![14.0]);
 
     s.update_study(&id, &json!({"params": [9.0]}));
     s.command(&json!({"cmd": "saveStudyDefault", "id": id}));
     s.update_study(&id, &json!({"params": [50.0]}));
-    let r = s.command(&json!({"cmd": "resetStudy", "id": id, "to": "mine"}));
-    assert_eq!(r["saved"], true);
+    s.command(&json!({"cmd": "resetStudy", "id": id, "to": "mine"}));
     assert_eq!(values(&s, &id), vec![9.0]);
 
     // Shipped: the shipped settings, and the saved default is forgotten (the key goes: null).
-    let r = s.command(&json!({"cmd": "resetStudy", "id": id, "to": "shipped"}));
-    assert_eq!(r["saved"], false);
-    assert_eq!(r["defaults"], Value::Null);
+    s.command(&json!({"cmd": "resetStudy", "id": id, "to": "shipped"}));
+    assert_eq!(s.prefs.saved()["indicator.defaults"], Value::Null);
     assert_eq!(values(&s, &id), vec![14.0]);
     let id2 = s.command(&json!({"cmd": "addStudy", "kind": "RSI"}))["id"].as_str().unwrap().to_string();
     assert_eq!(values(&s, &id2), vec![14.0]);

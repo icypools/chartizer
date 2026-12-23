@@ -1,4 +1,4 @@
-//! CFD index names (NAS100, US500 …) on every platform (IndexCFD.swift): the market picked for each in prefs.json
+//! CFD index names (NAS100, US500 …) on every platform: the market picked for each in prefs.json
 //! ("index.feeds", loaded with the crypto feed picks), else futures when a connected broker carries them, else the
 //! perpetual, else the cash index (chartizer_core::feeds). Bars and quotes of an index name are its market's.
 
@@ -137,7 +137,7 @@ pub fn delay_json(raw: &str) -> Value {
     json!({"kind": kind, "badge": badge, "tooltip": d.tooltip(), "color": color})
 }
 
-/// An index name's sources for the Feed menu and AI control's list_index_feeds (Control.swift's answer): the pick
+/// An index name's sources for the Feed menu and AI control's list_index_feeds: the pick
 /// ("automatic" when none), what automatic means, the market in use and every source with its title and freshness.
 pub fn info(raw: &str) -> Option<Value> {
     let f = symbols::feed_family(raw)?;

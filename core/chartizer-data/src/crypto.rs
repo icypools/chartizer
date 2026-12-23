@@ -1,4 +1,4 @@
-//! Crypto from several exchanges' free public market data, no keys (CryptoVenues.swift, MultiCryptoProvider):
+//! Crypto from several exchanges' free public market data, no keys:
 //! Coinbase, Kraken, Binance (its public data mirror), OKX and Hyperliquid (hyperliquid.rs). Each exchange's list of markets is downloaded once a
 //! day (kept in a cache file) and routes a symbol to the exchange that lists it (`chartizer_core::crypto`). Daily and
 //! longer charts on a spot symbol's default feed are stitched: older bars from whichever exchange has the longest
@@ -8,7 +8,7 @@
 use super::{coinbase, DataError, Quote};
 use crate::day_list::DayList;
 use crate::memo::Memo;
-use crate::net::{arrays, objects, swift_bool, swift_num as num, swift_split};
+use crate::net::{arrays, objects, bool_like, num, pieces};
 use chartizer_core::bars::{clean, resample};
 use chartizer_core::crypto::{feed_for, Directory, Pair, Venue};
 use chartizer_core::{Bar, Interval};
@@ -65,7 +65,7 @@ pub fn parse_coinbase_products(v: &Value) -> HashMap<String, String> {
     let mut m = HashMap::new();
     for p in objects(v).unwrap_or_default() {
         let (Some(id), Some(b), Some(q)) = (str_of(p, "id"), str_of(p, "base_currency"), str_of(p, "quote_currency")) else { continue };
-        if str_of(p, "status") != Some("online") || p.get("trading_disabled").and_then(swift_bool) == Some(true) {
+        if str_of(p, "status") != Some("online") || p.get("trading_disabled").and_then(bool_like) == Some(true) {
             continue;
         }
         m.insert(format!("{b}/{q}"), id.to_string());
@@ -91,7 +91,7 @@ pub fn parse_kraken_pairs(v: &Value) -> HashMap<String, String> {
         if str_of(p, "status").unwrap_or("online") != "online" {
             continue;
         }
-        let parts: Vec<String> = swift_split(ws, '/').into_iter().map(fix).collect();
+        let parts: Vec<String> = pieces(ws, '/').into_iter().map(fix).collect();
         if parts.len() == 2 {
             m.insert(format!("{}/{}", parts[0], parts[1]), key.clone());
         }
@@ -124,7 +124,7 @@ pub fn parse_okx_instruments(spot: &Value, swap: &Value) -> HashMap<String, Stri
             continue;
         }
         let Some(fam) = str_of(s, "instFamily") else { continue };
-        if let [b, q] = swift_split(fam, '-')[..] {
+        if let [b, q] = pieces(fam, '-')[..] {
             m.insert(format!("{b}/{q}.P"), id.to_string());
         }
     }

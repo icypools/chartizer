@@ -20,14 +20,14 @@ fn texts(s: &mut Session) -> Vec<String> {
 fn a_scroll_becomes_the_margin_of_the_next_chart() {
     let mut s = session("SPY");
     s.view_set(f64::NAN, -14.3);
-    assert_eq!(s.command(&json!({"cmd": "keepMargin"})), json!({"prefs": {"chart.rightMargin": 14}}));
-    assert_eq!(s.command(&json!({"cmd": "keepMargin"})), json!({}), "nothing new to save");
+    assert_eq!(s.keep_margin(), Some(14));
+    assert_eq!(s.keep_margin(), None, "nothing new to save");
     s.symbol = "QQQ".into();
     s.set_bars(demo_bars(300, 9, Interval::D1));
     assert_eq!(s.chart.right_offset, -14.0);
     // Scrolled back into the history: the margin stays.
     s.view_set(f64::NAN, 40.0);
-    assert_eq!(s.command(&json!({"cmd": "keepMargin"})), json!({}));
+    assert_eq!(s.keep_margin(), None);
     assert_eq!(s.prefs.right_margin, 14);
 }
 

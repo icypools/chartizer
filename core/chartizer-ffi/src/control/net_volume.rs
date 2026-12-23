@@ -19,7 +19,7 @@ pub(super) fn check_options(a: &Args) -> Result<(), String> {
     Ok(())
 }
 
-/// The "PF:" symbol of a portfolio named by its name or symbol (Store.portfolio), from `state.portfolios`.
+/// The "PF:" symbol of a portfolio named by its name or symbol, from `state.portfolios`.
 pub(super) fn portfolio_symbol(ctx: &Ctx, n: &str) -> Option<String> {
     let f = chartizer_core::portfolios::PortfoliosFile::parse(&ctx.portfolios_text());
     f.find(n).map(|p| p.symbol())

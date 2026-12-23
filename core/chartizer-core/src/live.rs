@@ -1,5 +1,4 @@
-//! The live price on a chart's newest bar, between reloads: one rule for every platform (Store.livePatched on the
-//! Mac and iPhone through `liveStep`, the core session on Linux, Windows and Android).
+//! The live price on a chart's newest bar, between reloads: one rule for every platform.
 //!
 //! A trade never goes into a bar that has ended. On sub-day timeframes a trade inside the newest bar's period moves
 //! that bar; a later one starts a new bar at its own period's clock-aligned start (bars::period_start), so the chart
