@@ -63,6 +63,14 @@ fun syncPlace(ctx: Context, ask: JSONObject) {
 /** What a file picker offers for a JSON file: services name its type differently. */
 val jsonTypes = arrayOf("application/json", "application/octet-stream", "text/plain")
 
+/** A picked file's text. */
+fun Context.readText(file: Uri): String =
+    contentResolver.openInputStream(file)?.use { it.readBytes().toString(Charsets.UTF_8) } ?: throw IOException(w("cantRead", w("theFile")))
+
+/** Replaces a picked file's text. */
+fun Context.writeText(file: Uri, text: String, name: String = w("theFile")) =
+    contentResolver.openOutputStream(file, "wt")?.use { it.write(text.toByteArray(Charsets.UTF_8)) } ?: throw IOException(w("cantWrite", name))
+
 /** What the person picked: a folder (OpenDocumentTree), or the one file with the whole sync in it, `bundle`, for the
  *  cloud apps that only let files be picked. Its files by name, read and written through DocumentsContract. */
 private class PickedPlace(private val ctx: Context, private val picked: Uri, private val bundle: String) {
@@ -89,13 +97,13 @@ private class PickedPlace(private val ctx: Context, private val picked: Uri, pri
         return out
     }
 
-    fun read(doc: Uri): String? = ctx.contentResolver.openInputStream(doc)?.use { it.readBytes().toString(Charsets.UTF_8) }
+    fun read(doc: Uri): String = ctx.readText(doc)
 
     fun write(doc: Uri?, name: String, text: String) {
         // (A .bak isn't JSON to a file app, which would add ".json" to its name.)
         val mime = if (name.endsWith(".json")) "application/json" else "application/octet-stream"
         val target = doc ?: DocumentsContract.createDocument(ctx.contentResolver, DocumentsContract.buildDocumentUriUsingTree(picked, DocumentsContract.getTreeDocumentId(picked)), mime, name) ?: throw IOException(w("cantWrite", name))
-        ctx.contentResolver.openOutputStream(target, "wt")?.use { it.write(text.toByteArray(Charsets.UTF_8)) } ?: throw IOException(w("cantWrite", name))
+        ctx.writeText(target, text, name)
     }
 }
 
@@ -171,15 +179,13 @@ fun SyncSection(model: ChartModel) {
         var fileStatus by settingsFileStatus
         val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
             if (uri != null) fileStatus = runCatching {
-                val text = core("syncExport").optString("text")
-                ctx.contentResolver.openOutputStream(uri, "wt")?.use { it.write(text.toByteArray(Charsets.UTF_8)) } ?: throw IOException(w("cantWrite", w("theFile")))
+                ctx.writeText(uri, core("syncExport").optString("text"))
                 w("sync.exported")
             }.getOrElse { it.message ?: it.toString() }
         }
         val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri != null) fileStatus = runCatching {
-                val text = ctx.contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) } ?: throw IOException(w("cantRead", w("theFile")))
-                val r = core("syncImport", "text" to text)
+                val r = core("syncImport", "text" to ctx.readText(uri))
                 r.text("error").ifEmpty { r.text("text") }
             }.getOrElse { it.message ?: it.toString() }
         }

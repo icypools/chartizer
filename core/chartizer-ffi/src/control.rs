@@ -125,9 +125,8 @@ pub(super) fn color_keys_doc() -> String {
     format!("Color keys: {}, ma1…ma8, series1…series15. Values are hex (#RRGGBB).", keys.join(", "))
 }
 
-/// The `vp` / `period` / `nv` part of an indicator update from an agent's parameters (None when it set none).
-fn profile_nv_update(kind: StudyKind, a: &Args) -> Value {
-    let mut upd = json!({});
+/// The `vp` / `period` / `nv` part of an indicator update from an agent's parameters, into `upd`.
+fn profile_nv_update(kind: StudyKind, a: &Args, upd: &mut Value) {
     if matches!(kind, StudyKind::VpFixed | StudyKind::VpVisible) {
         let mut vp = Map::new();
         if let Some(p) = a.str("placement") {
@@ -164,7 +163,6 @@ fn profile_nv_update(kind: StudyKind, a: &Args) -> Value {
             upd["nv"] = Value::Object(nv);
         }
     }
-    upd
 }
 
 fn nv_options_patch(a: &Args) -> Map<String, Value> {
@@ -755,11 +753,7 @@ fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
             if let Some(c) = a.str("color") {
                 upd["color"] = json!(c);
             }
-            if let Some(o) = profile_nv_update(k, a).as_object() {
-                for (key, v) in o {
-                    upd[key] = v.clone();
-                }
-            }
+            profile_nv_update(k, a, &mut upd);
             if upd.as_object().is_some_and(|o| !o.is_empty()) {
                 s.update_study(&id, &upd);
             }
@@ -836,11 +830,7 @@ fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
             if let Some(b) = a.bool("level_fill") {
                 upd["levelFill"] = json!(b);
             }
-            if let Some(o) = profile_nv_update(kind, a).as_object() {
-                for (key, v) in o {
-                    upd[key] = v.clone();
-                }
-            }
+            profile_nv_update(kind, a, &mut upd);
             if upd.as_object().is_some_and(|o| !o.is_empty()) {
                 s.update_study(&id, &upd);
             }

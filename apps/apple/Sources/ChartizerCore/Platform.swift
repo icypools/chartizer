@@ -359,3 +359,25 @@ struct EdgeFade: View {
         }
     }
 }
+
+#if os(macOS)
+/// A line to drag sideways: the panel right of it is `width` wide and gets the new one.
+struct SplitHandle: View {
+    let width: CGFloat
+    let set: (CGFloat) -> Void
+    @StateVar private var start: CGFloat?
+    var body: some View {
+        Color.clear.frame(width: 1)
+            .padding(.horizontal, 3).contentShape(Rectangle())
+            .hoverCursor(true, vertical: true)
+            .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
+                .onChanged { g in
+                    let from = start ?? width
+                    start = from
+                    set(from - g.translation.width)
+                }
+                .onEnded { _ in start = nil })
+            .padding(.horizontal, -3)
+    }
+}
+#endif

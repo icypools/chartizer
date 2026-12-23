@@ -77,7 +77,7 @@ private fun rememberThemeSteps(): ThemeSteps {
         val text = steps.file?.text("text")
         steps.file = null
         if (uri == null || text == null) return@rememberLauncherForActivityResult
-        val ok = runCatching { ctx.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(text.toByteArray(Charsets.UTF_8)) } }.isSuccess
+        val ok = runCatching { ctx.writeText(uri, text) }.isSuccess
         steps.say(w(if (ok) "themes.exported" else "themes.saveFailed"), !ok)
     }
     LaunchedEffect(steps.file) { steps.file?.let { saver.launch("${it.text("name")}.json") } }
@@ -169,7 +169,7 @@ fun CustomThemesSection(model: ChartModel, editAtStart: Boolean) {
     var newFrom by remember { mutableStateOf(false) }
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
-        val text = runCatching { ctx.contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) } }.getOrNull()
+        val text = runCatching { ctx.readText(uri) }.getOrNull()
         if (text == null) steps.say(w("themes.readFailed"), true) else steps.act("import", "text" to text)
     }
     Column {

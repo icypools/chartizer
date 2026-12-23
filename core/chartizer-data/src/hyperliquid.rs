@@ -95,17 +95,9 @@ pub fn markets() -> HashMap<String, String> {
 /// keeps) of the largest of 1m, 5m, 15m, 1h, 4h that divides an intraday timeframe, daily candles otherwise.
 pub fn candle_request(coin: &str, interval: Interval, now_ms: i64) -> Value {
     let m = interval.base(&[1, 5, 15, 60, 240, 1440]);
-    let name = match m {
-        1 => "1m",
-        5 => "5m",
-        15 => "15m",
-        60 => "1h",
-        240 => "4h",
-        _ => "1d",
-    };
     let end = now_ms + 60_000;
     let start = end - m * 60_000 * 5000;
-    json!({"type": "candleSnapshot", "req": {"coin": coin, "interval": name, "startTime": start, "endTime": end}})
+    json!({"type": "candleSnapshot", "req": {"coin": coin, "interval": crate::crypto::candle_name(m), "startTime": start, "endTime": end}})
 }
 
 /// A candleSnapshot answer's bars (None when it isn't a list of candles).

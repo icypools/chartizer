@@ -276,8 +276,8 @@ fn kraken_bars(p: &Pair, interval: Interval) -> Result<Vec<Bar>, DataError> {
     })
 }
 
-/// Binance's candle name for a base timeframe in minutes.
-pub fn binance_interval(m: i64) -> &'static str {
+/// Binance's and Hyperliquid's candle name for a base timeframe in minutes.
+pub fn candle_name(m: i64) -> &'static str {
     match m {
         1 => "1m",
         5 => "5m",
@@ -295,7 +295,7 @@ fn binance_bars(p: &Pair, interval: Interval, first: bool) -> Result<Vec<Bar>, D
     let mut end: Option<i64> = None;
     let mut out: Vec<Bar> = vec![];
     for k in 0..pages {
-        let mut url = format!("{BINANCE}/klines?symbol={}&interval={}&limit=1000", p.rest, binance_interval(m));
+        let mut url = format!("{BINANCE}/klines?symbol={}&interval={}&limit=1000", p.rest, candle_name(m));
         if let Some(e) = end {
             url.push_str(&format!("&endTime={e}"));
         }

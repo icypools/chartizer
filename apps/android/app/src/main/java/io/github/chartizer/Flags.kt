@@ -50,7 +50,7 @@ fun FlagColorsDialog(model: ChartModel, onDismiss: () -> Unit) {
                     }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Box(Modifier.size(16.dp).background(runCatching { hexColor(hex) }.getOrDefault(Color.Gray), CircleShape))
+                    Box(Modifier.size(16.dp).background(hexColor(hex), CircleShape))
                     OutlinedTextField(hex, { hex = it }, label = { Text(w("newColorHex")) }, singleLine = true, modifier = Modifier.weight(1f))
                     TextButton(onClick = { error = flagEdit("addColor", hex) }) { Text(w("add")) }
                 }

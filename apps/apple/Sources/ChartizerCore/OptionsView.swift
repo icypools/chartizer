@@ -46,9 +46,12 @@ struct OptionsView: View {
                 let width = RustCore.answer("strategyWidth", ["total": g.size.width]).number("width")
                 HStack(spacing: 0) {
                     OptionChainView(o: o).frame(maxWidth: .infinity)
-                    StrategyDivider(width: width) { to in
-                        RustCore.answer("strategyWidth", ["total": g.size.width, "to": to])
-                        Core.shared.turned("prefs")
+                    Divider().overlay {
+                        SplitHandle(width: width) { to in
+                            RustCore.answer("strategyWidth", ["total": g.size.width, "to": to])
+                            Core.shared.turned("prefs")
+                        }
+                        .help(W("options.resizeHint"))
                     }
                     StrategyBuilderView(o: o).frame(width: width)
                 }
@@ -542,30 +545,6 @@ private struct PayoffChart: View {
             #endif
     }
 }
-
-#if os(macOS)
-/// The line between the chain and the strategy builder: drag it to give either more room.
-private struct StrategyDivider: View {
-    let width: Double
-    let set: (Double) -> Void
-    @StateVar private var start: Double?
-    var body: some View {
-        Divider()
-            .overlay {
-                Color.clear.frame(width: 9).contentShape(Rectangle())
-                    .hoverCursor(true, vertical: true)
-                    .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
-                        .onChanged { g in
-                            let from = start ?? width
-                            start = from
-                            set(from - g.translation.width)
-                        }
-                        .onEnded { _ in start = nil })
-            }
-            .help(W("options.resizeHint"))
-    }
-}
-#endif
 
 /// The options chain's icon: a small table with calls | strike | puts, the strike column highlighted. Drawn in the
 /// current foreground style, so it tints like an SF Symbol.

@@ -126,7 +126,7 @@ fn bars_from_each_venue() {
     assert_eq!(Interval::M45.base(&[1, 5, 15, 30, 60, 240, 1440]), 15);
     assert_eq!(Interval::H6.base(&[1, 5, 15, 60, 240, 1440]), 60);
     assert_eq!(Interval::W1.base(&[1, 5, 15, 60, 240, 1440]), 1440);
-    assert_eq!((binance_interval(240), binance_interval(1440)), ("4h", "1d"));
+    assert_eq!((candle_name(240), candle_name(1440)), ("4h", "1d"));
     assert_eq!((okx_interval(60), okx_interval(1440)), ("1H", "1Dutc"));
 }
 

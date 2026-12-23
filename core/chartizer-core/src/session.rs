@@ -1747,7 +1747,11 @@ impl Session {
                 precision,
                 level_fill,
             };
-            let is_above = r.extra.get("abovePrice").and_then(Value::as_bool) == Some(true);
+            let mut put = |p: Pane| {
+                let (list, keys) = if r.extra.get("abovePrice").and_then(Value::as_bool) == Some(true) { (&mut above, &mut above_keys) } else { (&mut panes, &mut pane_keys) };
+                list.push(p);
+                keys.push(format!("st:{}", r.id));
+            };
             let hidden_now = is_hidden(format!("st:{}", r.id));
             let raw = if s.kind == StudyKind::NetVolume {
                 let o = r.net_volume_options();
@@ -1764,14 +1768,7 @@ impl Session {
                 hidden_outputs.push((format!("st:{}", r.id), s.styled(raw).0));
                 // A hidden pane keeps its place, empty.
                 if !s.kind.overlay() {
-                    let p = pane_of(crate::indicators::StudyOutput::default(), None, None);
-                    if is_above {
-                        above.push(p);
-                        above_keys.push(format!("st:{}", r.id));
-                    } else {
-                        panes.push(p);
-                        pane_keys.push(format!("st:{}", r.id));
-                    }
+                    put(pane_of(crate::indicators::StudyOutput::default(), None, None));
                 }
                 continue;
             }
@@ -1780,14 +1777,7 @@ impl Session {
                 overlays.push(out);
                 overlay_keys.push(format!("st:{}", r.id));
             } else {
-                let p = pane_of(out, precision, level_fill);
-                if is_above {
-                    above.push(p);
-                    above_keys.push(format!("st:{}", r.id));
-                } else {
-                    panes.push(p);
-                    pane_keys.push(format!("st:{}", r.id));
-                }
+                put(pane_of(out, precision, level_fill));
             }
         }
         // Top to bottom: those above the price chart, then those below it.
