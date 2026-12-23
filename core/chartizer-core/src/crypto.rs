@@ -224,9 +224,7 @@ impl Directory {
         let mut d = Directory::default();
         for (k, m) in v.as_object().into_iter().flatten() {
             let Some(venue) = Venue::from_code(k) else { continue };
-            // A REST id, or the Mac app's older cache entries `[rest id, websocket id]`.
-            let id = |v: &Value| v.as_str().or_else(|| v.get(0).and_then(Value::as_str)).map(str::to_string);
-            let mm: HashMap<String, String> = m.as_object().into_iter().flatten().filter_map(|(k, v)| id(v).map(|s| (k.clone(), s))).collect();
+            let mm: HashMap<String, String> = m.as_object().into_iter().flatten().filter_map(|(k, v)| v.as_str().map(|s| (k.clone(), s.into()))).collect();
             d.markets.insert(venue, mm);
         }
         d
@@ -240,21 +238,6 @@ pub fn feed_for(feeds: &Value, symbol: &str) -> Option<String> {
 
 /// prefs.json's text with a symbol's feed set (None: back to the default). Other keys are kept.
 pub fn set_feed_in_prefs(file: &str, symbol: &str, feed: Option<&str>) -> String {
-    let mut m: Map<String, Value> = serde_json::from_str(file).ok().and_then(|v: Value| v.as_object().cloned()).unwrap_or_default();
-    let mut feeds = m.get("crypto.feeds").and_then(Value::as_object).cloned().unwrap_or_default();
-    let key = symbol.trim().to_uppercase();
-    match feed.map(str::trim).filter(|f| !f.is_empty()) {
-        Some(f) => {
-            feeds.insert(key, json!(f.to_uppercase()));
-        }
-        None => {
-            feeds.remove(&key);
-        }
-    }
-    if feeds.is_empty() {
-        m.remove("crypto.feeds");
-    } else {
-        m.insert("crypto.feeds".into(), Value::Object(feeds));
-    }
-    serde_json::to_string_pretty(&Value::Object(m)).unwrap_or_default()
+    let feed = feed.map(|f| f.trim().to_uppercase()).filter(|f| !f.is_empty());
+    crate::prefs::set_pick(file, "crypto.feeds", symbol, feed.as_deref())
 }

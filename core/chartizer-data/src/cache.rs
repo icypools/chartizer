@@ -7,6 +7,7 @@
 //! anyway). The cap is checked on writes, never per frame: at most once a minute, or at once after 8 MB were written.
 
 use chartizer_core::lock;
+use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
@@ -59,7 +60,7 @@ pub struct Status {
 }
 
 impl Status {
-    pub fn to_json(&self) -> serde_json::Value {
+    pub fn to_json(&self) -> Value {
         serde_json::json!({"bytes": self.bytes, "files": self.files, "limit": self.limit, "text": self.text()})
     }
 
@@ -166,6 +167,29 @@ pub fn fetched(path: Option<PathBuf>, secs: f64, fetch: impl FnOnce() -> Result<
         }
         Err(e) => read().map(|b| (b, None)).ok_or(e),
     }
+}
+
+/// The file of one symbol (or company …) in a kind's folder.
+pub(crate) fn file(kind: &str, name: &str) -> Option<PathBuf> {
+    let safe = |c: char| if c.is_ascii_alphanumeric() || ".-=^".contains(c) { c } else { '_' };
+    Some(crate::net::cache_dir()?.join(kind).join(format!("{}.json", name.chars().map(safe).collect::<String>())))
+}
+
+/// Writes what the core made of a source's answer, a JSON object, with since when it stands.
+pub(crate) fn keep(path: &Option<PathBuf>, fetched: f64, mut v: Value) {
+    v["fetched"] = fetched.into();
+    if let Some(p) = path {
+        write(p, v.to_string().as_bytes());
+    }
+}
+
+/// `keep`'s file as `read` makes of it, and since when it stands; marked as just used.
+pub(crate) fn kept<T>(path: &Option<PathBuf>, read: impl FnOnce(&Value) -> Option<T>) -> Option<(T, f64)> {
+    let p = path.as_ref()?;
+    let v = crate::net::json(&std::fs::read(p).ok()?)?;
+    let got = (read(&v)?, v["fetched"].as_f64()?);
+    touch(p);
+    Some(got)
 }
 
 /// Marks a cache file as just used (eviction removes the least recently used first).

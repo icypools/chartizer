@@ -4,7 +4,7 @@
 
 use super::http::{json, Req};
 use super::oauth::sorted_query;
-use super::{base_minutes, list, num, pick_expiry, str_of, time_of, BrokerError, Ctx};
+use super::{bar, WORDS, list, num, pick_expiry, str_of, time_of, BrokerError, Ctx};
 use crate::Quote;
 use chartizer_core::option_chain::{self as oc, OptionChain};
 use chartizer_core::options::OptionRight;
@@ -37,7 +37,7 @@ pub fn parse_quotes(v: &Value) -> HashMap<String, Quote> {
 
 pub fn bars(ctx: &Ctx, sym: &str, interval: Interval) -> Result<Vec<Bar>, BrokerError> {
     if interval.is_intraday() {
-        let m = base_minutes(interval, &[1, 5, 15]);
+        let m = interval.base(&[1, 5, 15]);
         let start = ctx.now - if m == 1 { 10.0 } else { 40.0 } * 86400.0;
         let v = get(
             ctx,
@@ -55,14 +55,7 @@ pub fn parse_timesales(v: &Value) -> Vec<Bar> {
     list(&v["series"]["data"])
         .into_iter()
         .filter_map(|d| {
-            Some(Bar {
-                time: num(&d["timestamp"])?,
-                open: num(&d["open"])?,
-                high: num(&d["high"])?,
-                low: num(&d["low"])?,
-                close: num(&d["close"])?,
-                volume: num(&d["volume"]).unwrap_or(0.0),
-            })
+            bar(num(&d["timestamp"])?, d, WORDS)
         })
         .collect()
 }
@@ -72,14 +65,7 @@ pub fn parse_history(v: &Value) -> Vec<Bar> {
     list(&v["history"]["day"])
         .into_iter()
         .filter_map(|d| {
-            Some(Bar {
-                time: ny_midnight(d["date"].as_str()?)?,
-                open: num(&d["open"])?,
-                high: num(&d["high"])?,
-                low: num(&d["low"])?,
-                close: num(&d["close"])?,
-                volume: num(&d["volume"]).unwrap_or(0.0),
-            })
+            bar(ny_midnight(d["date"].as_str()?)?, d, WORDS)
         })
         .collect()
 }

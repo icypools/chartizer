@@ -28,10 +28,14 @@ platform has in [parity.md](parity.md), the features in [features.md](features.m
   the Apple targets needed; unchanged slices are skipped); `./build.sh mac` and the Xcode project run it.
 
 One way for each kind of thing in the core (what is used now; a better one replaces it everywhere at once): kept in
-memory for a while: `Memo` (memo.rs: age, limit, one shared fetch at a time); a chart's bars: shelf.rs, whose
-`sources_changed` is called by whatever changes where prices come from; a feed's file: `cache::fetched` /
-`cache::write`; a request: net.rs `send`, which reuses open connections for 30 s; a live socket: socket.rs; JSON
-written into the person's files: swift_json.rs (the form the first Mac versions wrote).
+memory for a while: `Memo` (memo.rs: age, limit, one shared fetch at a time); a value made on first use: a `LazyLock`
+static; a chart's bars: shelf.rs, whose `sources_changed` is called by whatever changes where prices come from; a feed's
+file: `cache::keep` / `cache::kept`; a request: net.rs `send` (`get_json` for JSON), which reuses open connections for
+30 s; a broker's: http.rs `access` and `token_send`, its bars broker/mod.rs `bar`; a live socket: socket.rs; work beside
+the caller: `pages::run`; a setting: `docs::pref` / `docs::setting` to read it, `docs_call::set_prefs` / `set_settings`
+to set it, its key and what ships in prefs.rs `KEYS`; a time as a date: timezones.rs `at`, `utc`, `ny`; numbers as text:
+format.rs (`NONE` where there is none); colors: `theme::palette`; JSON written into the person's files: swift_json.rs
+(the form the first Mac versions wrote).
 
 ## Areas of the core
 

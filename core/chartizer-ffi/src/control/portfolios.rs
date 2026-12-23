@@ -5,16 +5,7 @@ use super::*;
 use chartizer_core::portfolio::{Holding, Rebalance};
 use chartizer_core::portfolios::{a_year_before, PortfoliosFile, SavedHolding, SavedPortfolio};
 
-const NAMES: [&str; 4] = ["list_portfolios", "create_portfolio", "update_portfolio", "delete_portfolio"];
-
-/// Whether a command is one of these (they need no chart).
-pub(super) fn handles(name: &str) -> bool {
-    NAMES.contains(&name)
-}
-
-pub(super) fn run(ctx: &mut Ctx, name: &str, a: &Args) -> Option<R> {
-    handles(name).then(|| exec(ctx, name, a))
-}
+pub(super) const NAMES: [&str; 4] = ["list_portfolios", "create_portfolio", "update_portfolio", "delete_portfolio"];
 
 /// A portfolio as the commands answer it: the currencies its quotes gave, its last FX rates to the base.
 fn info(p: &SavedPortfolio) -> Value {
@@ -87,7 +78,7 @@ fn apply(a: &Args, p: &mut SavedPortfolio) -> Result<(), String> {
     }
 }
 
-fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
+pub(super) fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
     let mut f = PortfoliosFile::parse(&ctx.portfolios_text());
     let out = match name {
         "list_portfolios" => return Ok(Value::Array(f.portfolios.iter().map(|p| info(p)).collect())),
@@ -103,8 +94,8 @@ fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
             // from_watchlist: the list's symbols, equally weighted (holdings, when given too, replace them).
             if let Some(want) = a.str("from_watchlist") {
                 let lists = ctx.lists();
-                let l = lists.watchlists.iter().find(|l| l.name.eq_ignore_ascii_case(want.trim()) || l.id.eq_ignore_ascii_case(want.trim())).ok_or_else(|| format!("No watchlist {want}"))?;
-                p.holdings = SavedHolding::long(chartizer_core::portfolios::equal_holdings(&l.symbols));
+                let i = lists.find(&want).ok_or_else(|| format!("No watchlist named {want}"))?;
+                p.holdings = SavedHolding::long(chartizer_core::portfolios::equal_holdings(&lists.watchlists[i].symbols));
             }
             apply(a, &mut p)?;
             let out = info(&p);

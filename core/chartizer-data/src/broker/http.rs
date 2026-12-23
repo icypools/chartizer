@@ -162,10 +162,56 @@ impl Transport for Fake {
     }
 }
 
-/// A GET with a broker's short-lived access token; a refused one is dropped and the request made once more with a fresh
-/// one, so only a refused refresh token ends the sign-in.
+/// What a sign-in's code is exchanged for.
+pub struct TokenPair {
+    pub refresh: String,
+    pub access: String,
+    pub expires_in: f64,
+}
+
+impl TokenPair {
+    /// From a token answer; `secs`: how long its access token lasts when it doesn't say.
+    pub(super) fn read(o: &Value, secs: f64) -> Option<TokenPair> {
+        let t = |k: &str| super::str_of(&o[k]).map(String::from);
+        Some(TokenPair { refresh: t("refresh_token")?, access: t("access_token")?, expires_in: super::num(&o["expires_in"]).unwrap_or(secs) })
+    }
+}
+
+/// The short-lived access token kept in memory under `key`, else the one `ask` is answered with (`field`; good for
+/// `secs` when the answer doesn't say). An answer with one of the statuses `ends`, or without a token, ends the
+/// sign-in (`why`), as a 401 does.
+pub(super) fn access(
+    ctx: &super::Ctx,
+    key: &str,
+    field: &str,
+    secs: f64,
+    ends: &[u16],
+    why: &str,
+    ask: impl FnOnce() -> Result<Req, BrokerError>,
+) -> Result<String, BrokerError> {
+    if let Some(t) = ctx.tokens.get(key, ctx.now) {
+        return Ok(t);
+    }
+    let refused = || BrokerError::Auth(why.into());
+    let o = json(ctx.http.as_ref(), &ask()?).map_err(|e| match e {
+        BrokerError::Http(s, _) if ends.contains(&s) => refused(),
+        e => e,
+    })?;
+    let t = super::str_of(&o[field]).ok_or_else(refused)?;
+    ctx.tokens.set_token(key, t, super::num(&o["expires_in"]).unwrap_or(secs), ctx.now);
+    Ok(t.to_string())
+}
+
+/// A GET with a broker's short-lived access token (`token_send`).
 pub(super) fn token_get(ctx: &super::Ctx, key: &str, token: fn(&super::Ctx) -> Result<String, BrokerError>, url: &str) -> Result<Value, BrokerError> {
-    let send = || json(ctx.http.as_ref(), &Req::get(url.to_string()).header("Authorization", format!("Bearer {}", token(ctx)?)).header("Accept", "application/json"));
+    token_send(ctx, key, token, Req::get(url))
+}
+
+/// `r` with a broker's short-lived access token; a refused one is dropped and the request made once more with a fresh
+/// one, so only a refused refresh token ends the sign-in.
+pub(super) fn token_send(ctx: &super::Ctx, key: &str, token: fn(&super::Ctx) -> Result<String, BrokerError>, r: Req) -> Result<Value, BrokerError> {
+    let r = r.header("Accept", "application/json");
+    let send = || json(ctx.http.as_ref(), &r.clone().header("Authorization", format!("Bearer {}", token(ctx)?)));
     let cached = ctx.tokens.get(key, ctx.now).is_some();
     match send() {
         Err(BrokerError::Auth(_)) if cached => {

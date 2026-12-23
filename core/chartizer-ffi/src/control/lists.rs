@@ -4,7 +4,7 @@
 use super::*;
 use chartizer_core::watchlist::{self as wl, WatchlistFile};
 
-const NAMES: [&str; 23] = [
+pub(super) const NAMES: [&str; 23] = [
     "list_watchlists",
     "select_watchlist",
     "create_watchlist",
@@ -29,15 +29,6 @@ const NAMES: [&str; 23] = [
     "remove_timeframe",
     "fold_timeframe_group",
 ];
-
-/// One of these commands (they run without a chart).
-pub(super) fn handles(name: &str) -> bool {
-    NAMES.contains(&name)
-}
-
-pub(super) fn run(ctx: &mut Ctx, name: &str, a: &Args) -> Option<R> {
-    handles(name).then(|| exec(ctx, name, a))
-}
 
 fn save(ctx: &mut Ctx, l: &WatchlistFile) {
     ctx.changes.insert("watchlists".into(), json!(l.to_json()));
@@ -97,7 +88,7 @@ fn flags(ctx: &mut Ctx, name: &str, a: &Args) -> R {
 /// The list a command is about: `list` by name (any case), else the shown one.
 fn index(l: &WatchlistFile, a: &Args) -> Result<usize, String> {
     match a.str("list") {
-        Some(n) => l.watchlists.iter().position(|w| w.name.to_lowercase() == n.to_lowercase()).ok_or_else(|| format!("No watchlist named {n}")),
+        Some(n) => l.find(&n).ok_or_else(|| format!("No watchlist named {n}")),
         None => Ok(l.current_index()),
     }
 }
@@ -133,7 +124,7 @@ fn names(l: &WatchlistFile) -> Value {
     json!(l.watchlists.iter().map(|w| w.name.clone()).collect::<Vec<_>>())
 }
 
-fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
+pub(super) fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
     let mut l = ctx.lists();
     if name == "list_watchlists" {
         return Ok(Value::Array(l.watchlists.iter().map(info).collect()));
@@ -142,7 +133,7 @@ fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
         // "<shown list id>|<SECTION>", as the watchlist's own toggle keeps it.
         let id = l.current().id.clone();
         let (name, want) = (a.need("name")?, a.bool("collapsed").unwrap_or(true));
-        let old = more::pref_strings(&more::prefs_map(ctx), "watchlist.collapsed");
+        let old = chartizer_core::texts(&more::pref(ctx, "watchlist.collapsed"));
         if wl::is_collapsed(&id, &name, &old) != want {
             let cur = wl::set_collapsed(&id, &name, Some(want), &old);
             more::edit_prefs(ctx, |m| more::set_or_remove(m, "watchlist.collapsed", json!(cur)));

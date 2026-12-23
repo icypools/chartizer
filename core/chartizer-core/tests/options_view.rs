@@ -61,7 +61,7 @@ fn chain_json_rows() {
     let cell = &rows[atm]["call"];
     let titles: Vec<&str> = v["columns"].as_array().unwrap().iter().map(|c| c["title"].as_str().unwrap()).collect();
     let at = |t: &str| titles.iter().position(|x| *x == t).unwrap();
-    assert_eq!(titles.len(), ov::DEFAULT_COLUMNS.len());
+    assert_eq!(titles.len(), chartizer_core::prefs::defaults::OPTION_COLUMNS.len());
     assert!(cell["text"][at("IV")].as_str().unwrap().ends_with('%'));
     let (bid, ask) = (at("Bid"), at("Ask"));
     assert_eq!(cell["text"][bid], format!("{:.2}", q.bid.unwrap()));
@@ -205,9 +205,9 @@ fn formatting() {
     assert_eq!(ov::money(Some(12.345)), "$12.35");
     assert_eq!(ov::money(Some(250_000.0)), "$250.0K");
     assert_eq!(ov::money(None), "Unlimited");
-    assert_eq!(ov::nice_step(23.0), 25.0);
-    assert_eq!(ov::nice_step(0.3), 0.5);
-    assert_eq!(oc::label(oc::parse_day("2027-01-08").unwrap()), "Jan 8 '27");
+    assert_eq!(chartizer_core::format::step_over(23.0), 25.0);
+    assert_eq!(chartizer_core::format::step_over(0.3), 0.5);
+    assert_eq!(chartizer_core::events::day_label(oc::parse_day("2027-01-08").unwrap()), "Jan 8 '27");
     assert_eq!(oc::dte(oc::parse_day("2027-01-08").unwrap(), oc::parse_day("2026-12-12").unwrap() - 3600.0 * 10.0), 27);
 }
 

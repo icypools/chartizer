@@ -128,7 +128,7 @@ fn api_key_rule() {
     fred::set_key(Some(""));
     assert!(!fred::has_key());
     mock(403, 200);
-    assert_eq!(fred::bars("FRED:DGS10", D1).unwrap_err().to_string(), "HTTP 403 from mock-download");
+    assert_eq!(fred::bars("FRED:DGS10", D1).unwrap_err().to_string(), "HTTP 403 from FRED");
     assert_eq!(seen.lock().unwrap().len(), 1);
 
     fred::set_public_download(None);

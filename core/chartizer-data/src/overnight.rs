@@ -10,20 +10,17 @@
 use chartizer_core::lock;
 use chartizer_core::Bar;
 use std::collections::HashMap;
-use std::sync::{Mutex, OnceLock};
+use std::sync::{LazyLock, Mutex};
 
 /// How long the prices seen are kept (a night and the day after it).
 const KEEP: f64 = 36.0 * 3600.0;
 
-fn table() -> &'static Mutex<HashMap<String, Vec<(f64, f64)>>> {
-    static T: OnceLock<Mutex<HashMap<String, Vec<(f64, f64)>>>> = OnceLock::new();
-    T.get_or_init(|| Mutex::new(HashMap::new()))
-}
+static TABLE: LazyLock<Mutex<HashMap<String, Vec<(f64, f64)>>>> = LazyLock::new(Default::default);
 
 /// The overnight price `price` of `symbol` seen at `now`: when it was first seen at that price (the time it is taken
 /// to have traded). A new price is kept as a tick for the overnight candles.
 pub fn seen(symbol: &str, price: f64, now: f64) -> f64 {
-    let mut t = lock(table());
+    let mut t = lock(&TABLE);
     let ticks = t.entry(symbol.trim().to_uppercase()).or_default();
     match ticks.last() {
         Some(&(at, p)) if p == price => at,
@@ -39,7 +36,7 @@ pub fn seen(symbol: &str, price: f64, now: f64) -> f64 {
 /// minutes per bar, each at its period's clock start in New York time (bars::period_start, as the chart's own bars).
 /// A bar opens at its first price: no wick back to the close before it.
 pub fn bars(symbol: &str, mins: i64, after: f64) -> Vec<Bar> {
-    let ticks = lock(table()).get(&symbol.trim().to_uppercase()).cloned().unwrap_or_default();
+    let ticks = lock(&TABLE).get(&symbol.trim().to_uppercase()).cloned().unwrap_or_default();
     candles(&ticks, mins, after)
 }
 
@@ -65,5 +62,5 @@ pub fn candles(ticks: &[(f64, f64)], mins: i64, after: f64) -> Vec<Bar> {
 
 /// Forgets every price seen (tests).
 pub fn reset() {
-    lock(table()).clear();
+    lock(&TABLE).clear();
 }

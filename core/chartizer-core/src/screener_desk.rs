@@ -2,7 +2,7 @@
 //! run's matches, saving, renaming and deleting screens. The app sends what was done (`act`), draws `view`, and runs
 //! what `wants` in the background when `act` says "load" (chartizer-ffi: `screenerDo`, `screenerRun`).
 
-use crate::screener::{self as sc, Field, Screen, Src, Unit, FIELDS, GROUPS};
+use crate::screener::{self as sc, Field, Screen, Unit, FIELDS, GROUPS};
 use crate::watchlist::Watchlist;
 use crate::words::w;
 use serde_json::{json, Map, Value};
@@ -91,10 +91,6 @@ pub struct ScreenerDesk {
 
 fn fill(key: &str, name: &str, n: usize, m: usize) -> String {
     w(key).replace("{name}", name).replace("{n}", &n.to_string()).replace("{m}", &m.to_string())
-}
-
-fn sortable(f: &Field) -> bool {
-    f.src != Src::Server && f.unit != Unit::Choice
 }
 
 impl ScreenerDesk {
@@ -212,7 +208,7 @@ impl ScreenerDesk {
             out.insert("typing".into(), json!(true));
         }
         let st = |k: &str| v[k].as_str().unwrap_or("");
-        let first = |s: &Self| s.saved().iter().chain(&sc::builtin()).next().map(Draft::of);
+        let first = |s: &Self| s.saved().iter().chain(sc::builtin()).next().map(Draft::of);
         let i = v["i"].as_u64().map_or(usize::MAX, |i| i as usize);
         match st("op") {
             "open" => {
@@ -377,7 +373,7 @@ impl ScreenerDesk {
         let changed = original.as_ref().is_some_and(|o| *o != d);
         let row = |s: &Screen| json!({"id": s.id, "name": s.name, "summary": s.summary(), "builtin": s.builtin, "menu": crate::menus::saved_item(("run", w("screener.runShort")), false, !s.builtin), "selected": self.draft.is_some() && s.id == d.id});
         let section = |title: &str, l: &[Screen]| json!({"title": w(title), "screens": l.iter().map(row).collect::<Vec<_>>()});
-        let mut sections = vec![section("screener.builtIn", &sc::builtin())];
+        let mut sections = vec![section("screener.builtIn", sc::builtin())];
         if !saved.is_empty() {
             sections.insert(0, section("screener.myScreens", &saved));
         }
@@ -430,11 +426,10 @@ impl ScreenerDesk {
             .filter_map(|x| {
                 let f = sc::field(&x.field)?;
                 let hint = f.hint();
-                let bound = |k: &str| if hint.is_empty() { w(k).to_string() } else { format!("{} ({hint})", w(k)) };
                 let choices: Vec<Value> = f.choices().iter().map(|c| json!({"label": c, "on": x.values.iter().any(|v| v == c)})).collect();
                 Some(json!({
                     "label": f.title(tf), "choice": f.unit == Unit::Choice, "choices": choices, "text": x.values.join(", "),
-                    "min": x.min, "max": x.max, "hint": hint, "minLabel": bound("screener.min"), "maxLabel": bound("screener.max"),
+                    "min": x.min, "max": x.max, "hint": hint,
                 }))
             })
             .collect();
@@ -450,7 +445,7 @@ impl ScreenerDesk {
         let universe = universes.iter().filter_map(|u| u["id"].as_str()).find(|u| u.to_lowercase() == d.universe.to_lowercase()).unwrap_or(&d.universe).to_string();
         json!({
             "universe": universe, "universes": universes, "timeframe": tf, "timeframes": sc::timeframes(),
-            "sort": d.sort, "sorts": FIELDS.iter().filter(|f| sortable(f)).map(named).collect::<Vec<_>>(), "desc": d.desc,
+            "sort": d.sort, "sorts": FIELDS.iter().filter(|f| f.sortable()).map(named).collect::<Vec<_>>(), "desc": d.desc,
             "filters": filters, "addFilter": add,
         })
     }

@@ -184,7 +184,12 @@ fn nv_options_patch(a: &Args) -> Map<String, Value> {
 }
 
 /// Every command the desktop ports serve.
-pub fn registry() -> Vec<Command> {
+pub fn registry() -> &'static [Command] {
+    static ALL: std::sync::LazyLock<Vec<Command>> = std::sync::LazyLock::new(commands);
+    &ALL
+}
+
+fn commands() -> Vec<Command> {
     use Kind::*;
     let types: Vec<&str> = ChartType::ALL.iter().map(|t| t.name()).collect();
     let sym = || opt("symbol", "string", "Defaults to the chart's symbol");
@@ -246,7 +251,7 @@ pub fn info(name: &str) -> Value {
         "undo" | "undo_edit" | "redo_edit" => (&["window"], true),
         _ => (&[], false),
     };
-    match registry().into_iter().find(|c| c.name == name) {
+    match registry().iter().find(|c| c.name == name) {
         Some(c) => json!({"known": true, "kind": c.kind.name(), "mutates": c.mutates, "windowStep": c.mutates && c.kind == Kind::Shell,
                             "wants": wants, "peek": peek}),
         None => json!({"known": name == "list", "kind": if name == "list" { "data" } else { "" }, "mutates": false}),
@@ -390,7 +395,7 @@ impl Args<'_> {
     fn f64(&self, k: &str) -> Option<f64> {
         match &self.0[k] {
             Value::Number(n) => n.as_f64(),
-            Value::String(s) => s.trim().parse().ok(),
+            Value::String(s) => chartizer_core::format::typed_number(s),
             _ => None,
         }
     }
@@ -398,9 +403,9 @@ impl Args<'_> {
         match &self.0[k] {
             Value::Bool(b) => Some(*b),
             Value::Number(n) => n.as_f64().map(|x| x != 0.0),
-            Value::String(s) => match s.as_str() {
-                "true" | "1" | "yes" => Some(true),
-                "false" | "0" | "no" => Some(false),
+            Value::String(s) => match s.trim().to_lowercase().as_str() {
+                "true" | "on" | "yes" | "1" => Some(true),
+                "false" | "off" | "no" | "0" => Some(false),
                 _ => None,
             },
             _ => None,
@@ -500,7 +505,7 @@ fn run_on(s: Option<&mut Session>, req: &Value) -> Value {
     if name == "reset_settings" {
         return reset_settings(s, req);
     }
-    let Some(c) = registry().into_iter().find(|c| c.name == name) else {
+    let Some(c) = registry().iter().find(|c| c.name == name) else {
         return json!({"ok": false, "error": format!("Unknown command {name}")});
     };
     if c.kind == Kind::Shell {
@@ -516,11 +521,8 @@ fn run_on(s: Option<&mut Session>, req: &Value) -> Value {
             Err(e) => json!({"ok": false, "error": e, "mutates": false, "changes": {}}),
         };
     }
-    if let Err(e) = more::check_args(&c, args, &req["state"]) {
+    if let Err(e) = more::check_args(c, args, &req["state"]) {
         return json!({"ok": false, "error": e, "mutates": false, "changes": {}});
-    }
-    if c.kind == Kind::Session && s.is_none() && !lists::handles(&name) && !screens::handles(&name) && !saved_layouts::handles(&name) && !portfolios::handles(&name) {
-        return json!({"ok": false, "error": format!("{name} needs the chart")});
     }
     let mut ctx = Ctx { s, state, changes: Map::new(), demo: state["demo"].as_bool().unwrap_or(false) };
     // (An undo is no step.)
@@ -631,20 +633,16 @@ fn reset_to(a: &Args) -> Option<String> {
 }
 
 fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
-    if let Some(r) = lists::run(ctx, name, a) {
-        return r;
-    }
-    if let Some(r) = screens::run(ctx, name, a) {
-        return r;
-    }
-    if let Some(r) = saved_layouts::run(ctx, name, a) {
-        return r;
-    }
-    if let Some(r) = themes::run(ctx, name, a) {
-        return r;
-    }
-    if let Some(r) = portfolios::run(ctx, name, a) {
-        return r;
+    type Exec = fn(&mut Ctx, &str, &Args) -> R;
+    let files: [(&[&str], Exec); 5] = [
+        (&lists::NAMES, lists::exec),
+        (&screens::NAMES, screens::exec),
+        (&saved_layouts::NAMES, saved_layouts::exec),
+        (&themes::NAMES, themes::exec),
+        (&portfolios::NAMES, portfolios::exec),
+    ];
+    if let Some((_, f)) = files.iter().find(|(names, _)| names.contains(&name)) {
+        return f(ctx, name, a);
     }
     match name {
         "get_state" => state::get(ctx),
@@ -1325,7 +1323,7 @@ mod tests {
         names.dedup();
         assert_eq!(names.len(), n, "names are unique");
         assert!(n >= 60, "{n} commands");
-        for c in &r {
+        for c in r {
             assert!(c.name.chars().all(|ch| ch.is_ascii_lowercase() || ch == '_'), "{}", c.name);
             assert!(!c.summary.is_empty(), "{}", c.name);
             let s = c.schema();
@@ -1354,7 +1352,7 @@ mod tests {
         assert_eq!(info("get_bars")["kind"], "data");
         assert_eq!(info("screenshot")["kind"], "shell");
         // What the person alone controls isn't reachable.
-        for c in &r {
+        for c in r {
             assert!(!c.name.contains("control") && (!c.name.contains("broker") || c.name == "disconnect_broker") && !c.name.contains("key"), "{}", c.name);
         }
     }

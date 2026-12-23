@@ -37,7 +37,7 @@ impl Session {
         self.rows_for(v["editable"].as_bool() != Some(false))
     }
 
-    /// The first line: `{"runs":[[text, color | null, dim]], "narrow"}`. A narrow chart has the prices only (its symbol
+    /// The first line: `{"runs":[[text, color | null, dim]]}`. A narrow chart has the prices only (its symbol
     /// is in the header), a grid's (`cell`) the symbol and timeframe too.
     fn legend_head(&self, i: Option<usize>, cell: bool) -> Value {
         let narrow = self.chart.plot_rect(self.size.0, self.size.1).w < NARROW;
@@ -66,7 +66,7 @@ impl Session {
                 }
             }
         }
-        json!({"runs": runs, "narrow": narrow})
+        json!({"runs": runs})
     }
 
     /// The chart for a screen reader: its symbol, timeframe, the bar under the crosshair (else the last) and the time in view.
@@ -180,7 +180,7 @@ impl Session {
         }
         let i = self.chart.legend_index(self.size.0, self.size.1).unwrap_or(bars.len() - 1);
         let at = |v: &[f64]| v.get(i).copied().filter(|x| x.is_finite());
-        let text = |v: Option<f64>| v.map(|v| fmt(v)).unwrap_or_else(|| "–".into());
+        let text = |v: Option<f64>| v.map(|v| fmt(v)).unwrap_or_else(|| crate::format::NONE.into());
         let themed = |hex: &str| self.chart.theme.resolve(hex);
         let mut rows = vec![];
         let plot_w = self.chart.plot_rect(self.size.0, self.size.1).w;
@@ -205,7 +205,7 @@ impl Session {
         let study_values = |r: &crate::records::StudyRecord, out: Option<&crate::indicators::StudyOutput>, precision: Option<usize>| -> Vec<Value> {
             let overlay = r.study.kind.overlay();
             let say = |x: Option<f64>| match (x, precision) {
-                (None, _) => "–".to_string(),
+                (None, _) => crate::format::NONE.to_string(),
                 (Some(x), Some(p)) => crate::format::pane_label(x, Some(p)),
                 (Some(x), None) if overlay => fmt(x),
                 (Some(x), None) => crate::format::pane_label(x, None),
@@ -239,7 +239,7 @@ impl Session {
             let b = bars[i];
             let color = if b.close >= b.open { &self.chart.theme.up } else { &self.chart.theme.down };
             let title = if crate::symbols::yahoo(&self.symbol, crate::names::now()).ends_with("=F") { "Vol (front-month futures)" } else { "Vol" };
-            let value = if b.volume > 0.0 { compact(b.volume) } else { "—".into() };
+            let value = if b.volume > 0.0 { compact(b.volume) } else { crate::format::NONE.into() };
             rows.push(json!({"key": "volume", "title": title, "hidden": self.prefs.is_hidden("volume"), "values": [{"text": value, "color": color}]}));
         }
         let events: Vec<String> = self
@@ -289,7 +289,7 @@ impl Session {
         let theme = &self.chart.theme;
         [("POC", p.map(|p| p.poc_price()), &theme.poc), ("VAH", p.map(|p| p.vah()), &theme.value_area), ("VAL", p.map(|p| p.val()), &theme.value_area)]
             .into_iter()
-            .map(|(name, x, c)| json!({"text": x.map(|v| fmt(v)).unwrap_or_else(|| "–".into()), "color": theme.resolve(c), "name": name}))
+            .map(|(name, x, c)| json!({"text": x.map(|v| fmt(v)).unwrap_or_else(|| crate::format::NONE.into()), "color": theme.resolve(c), "name": name}))
             .collect()
     }
 
@@ -305,9 +305,9 @@ impl Session {
             let error = if self.compare_bars.contains_key(s) { None } else { self.compare_errors.get(s) };
             let text = match value {
                 Some(v) if self.chart.options.percent => line.and_then(|l| crate::chart::compare_base(l, view.0, view.1)).filter(|b| *b != 0.0)
-                    .map_or("–".to_string(), |b| crate::format::pct((v / b - 1.0) * 100.0)),
+                    .map_or(crate::format::NONE.to_string(), |b| crate::format::pct((v / b - 1.0) * 100.0)),
                 Some(v) => fmt(v),
-                None if self.compare_bars.contains_key(s) => "–".into(),
+                None if self.compare_bars.contains_key(s) => crate::format::NONE.into(),
                 None if error.is_some() => "unavailable".into(),
                 None => crate::words::w("loading").into(),
             };
@@ -323,7 +323,7 @@ const NARROW: f64 = 520.0;
 
 /// The chevron: whether the rows are folded (one setting for every chart), their count while they are, and its tooltip.
 fn fold_words(n: usize) -> Value {
-    let folded = n > 0 && crate::prefs::values(&crate::docs::text(crate::docs::Doc::Prefs), &["chart.legendFolded"])["chart.legendFolded"] == true;
+    let folded = n > 0 && crate::docs::pref("chart.legendFolded") == true;
     json!({"folded": folded, "count": if n == 1 { "1 indicator".to_string() } else { format!("{n} indicators") },
            "show": "Show the indicator rows", "hide": "Hide the indicator rows"})
 }
@@ -370,7 +370,6 @@ mod tests {
         s.render(900.0, 600.0);
         let texts = |v: &serde_json::Value| -> Vec<String> { v["runs"].as_array().unwrap().iter().map(|r| r[0].as_str().unwrap().to_string()).collect() };
         let head = &s.legend_rows()["head"];
-        assert_eq!(head["narrow"], false);
         assert_eq!(texts(head).len(), 10, "title, four prices with their letters, the change");
         let up = s.chart.bars[299].close >= s.chart.bars[298].close;
         assert_eq!(head["runs"][9][1].as_str().unwrap(), if up { &s.chart.theme.up } else { &s.chart.theme.down });

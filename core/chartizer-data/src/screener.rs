@@ -192,8 +192,11 @@ pub fn basket_holdings(id: &str, demo: bool) -> Result<Value, String> {
 }
 
 /// Runs a screen and answers its table (`Screen::table`, plus `matched`: how many passed before the cut to `limit`).
-/// `watchlist`: the symbols of the list a watchlist screen names.
-pub fn run(screen: &Screen, watchlist: Option<&[String]>, limit: usize) -> Result<Value, DataError> {
+/// `watchlist`: the symbols of the list a watchlist screen names; `demo`: the made-up market (`run_demo`).
+pub fn run(screen: &Screen, watchlist: Option<&[String]>, limit: usize, demo: bool) -> Result<Value, DataError> {
+    if demo {
+        return Ok(run_demo(screen, limit));
+    }
     let limit = if limit == 0 { DEFAULT_LIMIT } else { limit.min(MAX_LIMIT) };
     let mut notes: Vec<String> = vec![];
     let mut server_total = None;
@@ -256,7 +259,7 @@ pub fn run(screen: &Screen, watchlist: Option<&[String]>, limit: usize) -> Resul
 }
 
 /// A made-up market for demo mode (CI captures, no network): the same checks, sort and table on fixed rows.
-pub fn run_demo(screen: &Screen, limit: usize) -> Value {
+fn run_demo(screen: &Screen, limit: usize) -> Value {
     // symbol, name, exchange, price, change %, volume, 3-month volume, market cap, P/E, yield, from 52-week high, 1-year change
     const ROWS: [(&str, &str, &str, f64, f64, f64, f64, f64, f64, f64, f64, f64); 12] = [
         ("AAPL", "Apple Inc.", "NMS", 232.4, 1.42, 61e6, 52e6, 3.52e12, 35.1, 0.44, -2.1, 24.0),

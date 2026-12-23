@@ -143,8 +143,8 @@ pub fn event_card(spots: &Value, args: &Value, now: f64) -> Value {
 /// plus each window command's own rules; returns them normalized (integers as integers, a timeframe by its name, a
 /// symbol and a search trimmed and upper-cased, an empty one left out where it is optional). `windows`: how many are open.
 pub fn validate(name: &str, args: &Value, windows: Option<i64>) -> Result<Value, String> {
-    let c = registry().into_iter().find(|c| c.name == name).ok_or_else(|| format!("Unknown command {name}"))?;
-    unknown_args(&c, args)?;
+    let c = registry().iter().find(|c| c.name == name).ok_or_else(|| format!("Unknown command {name}"))?;
+    unknown_args(c, args)?;
     let a = Args(args);
     let mut out = Map::new();
     for p in &c.params {
@@ -262,7 +262,7 @@ pub(super) fn unknown_args(c: &Command, args: &Value) -> Result<(), String> {
 
 /// Whether the charts show extended hours.
 pub(super) fn extended_hours(ctx: &Ctx) -> bool {
-    chartizer_core::prefs::values(&prefs_text(ctx), &["chart.eth"])["chart.eth"] == true
+    pref(ctx, "chart.eth") == true
 }
 
 /// prefs.json's text as this command sees it.
@@ -284,8 +284,9 @@ pub(super) fn edit_prefs(ctx: &mut Ctx, f: impl FnOnce(&mut Map<String, Value>))
     set_prefs_text(ctx, chartizer_core::prefs::file_text(&m));
 }
 
-pub(super) fn pref_strings(m: &Map<String, Value>, k: &str) -> Vec<String> {
-    m.get(k).and_then(Value::as_array).map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default()
+/// A key of prefs.json as this command sees it (its shipped default while it isn't set).
+pub(super) fn pref(ctx: &Ctx, key: &str) -> Value {
+    chartizer_core::prefs::value(&prefs_text(ctx), key)
 }
 
 pub(super) fn set_or_remove(m: &mut Map<String, Value>, k: &str, v: Value) {
@@ -403,7 +404,7 @@ pub(super) fn restore_snap(ctx: &mut Ctx, snap: &Snap) -> Value {
         ch["prefsFile"] = json!(t);
     }
     // The visual order lives in prefs.json: the live chart takes the restored one (removed key: the shipped order).
-    let order = pref_strings(&prefs_map(ctx), "chart.layers");
+    let order = chartizer_core::texts(&pref(ctx, "chart.layers"));
     if let Some(s) = ctx.s.as_deref_mut() {
         if s.prefs.layers != order {
             s.prefs.layers = order;
@@ -827,7 +828,7 @@ fn layer_list(s: &Session, order: &[String]) -> Value {
 }
 
 pub(super) fn layers(ctx: &mut Ctx, name: &str, a: &Args) -> R {
-    let mut order = pref_strings(&prefs_map(ctx), "chart.layers");
+    let mut order = chartizer_core::texts(&pref(ctx, "chart.layers"));
     let s = ctx.s()?;
     if name == "get_visual_order" {
         return Ok(layer_list(s, &order));
@@ -864,17 +865,6 @@ pub(super) fn layers(ctx: &mut Ctx, name: &str, a: &Args) -> R {
 }
 
 // MARK: - Settings
-
-pub(super) fn truthy(a: &Args) -> Result<bool, String> {
-    if let Some(Value::Bool(b)) = a.0.get("value") {
-        return Ok(*b);
-    }
-    match a.str("value").map(|v| v.to_lowercase()).as_deref() {
-        Some("true" | "on" | "yes" | "1") => Ok(true),
-        Some("false" | "off" | "no" | "0") => Ok(false),
-        _ => Err("value: true or false".into()),
-    }
-}
 
 pub(super) fn value_list(a: &Args) -> Vec<String> {
     if let Some(v) = a.0["value"].as_array() {
@@ -979,13 +969,14 @@ fn settings(ctx: &mut Ctx, name: &str, a: &Args) -> R {
     if !e.3 {
         return Err(format!("{key} can only be changed by the person in Settings"));
     }
+    let on = || a.bool("value").ok_or("value: true or false");
     let mut p = json!({});
     match key.as_str() {
-        "flash_ticks" => p["flashTicks"] = json!(truthy(a)?),
-        "show_futures_names" => p["watchlist.futuresNames"] = json!(truthy(a)?),
-        "show_local_time" => p["chart.showLocalTime"] = json!(truthy(a)?),
-        "extended_price_line" => p["chart.extPriceLine"] = json!(truthy(a)?),
-        "event_bubbles" => p["chart.events"] = json!(truthy(a)?),
+        "flash_ticks" => p["flashTicks"] = json!(on()?),
+        "show_futures_names" => p["watchlist.futuresNames"] = json!(on()?),
+        "show_local_time" => p["chart.showLocalTime"] = json!(on()?),
+        "extended_price_line" => p["chart.extPriceLine"] = json!(on()?),
+        "event_bubbles" => p["chart.events"] = json!(on()?),
         "mode" => {
             let v = a.str("value").map(|v| v.to_lowercase()).filter(|v| ["system", "light", "dark"].contains(&v.as_str())).ok_or("value: system, light or dark")?;
             p["appearance"] = json!(v);
@@ -1011,7 +1002,7 @@ fn settings(ctx: &mut Ctx, name: &str, a: &Args) -> R {
             return Ok(settings_values(ctx, Some(sec)));
         }
         "icloud_sync" => {
-            let on = truthy(a)?;
+            let on = on()?;
             crate::sync_call::call(&json!({"fn": "syncSet", "enabled": on}));
             return Ok(settings_values(ctx, Some(sec)));
         }
@@ -1233,7 +1224,7 @@ fn portfolio_series(ctx: &mut Ctx, a: &Args) -> R {
     let res = if ctx.demo {
         chartizer_data::portfolio::series(&p, iv, &DemoLeaf)
     } else {
-        chartizer_data::portfolio::series(&p, iv, &chartizer_data::portfolio::Net { extended: extended_hours(ctx) })
+        chartizer_data::portfolio::series(&p, iv, &chartizer_data::router::RouteLeaf::live(extended_hours(ctx)))
     }
     .map_err(|e| e.to_string())?;
     let count = a.f64("count").unwrap_or(30.0).max(1.0) as usize;
@@ -1495,15 +1486,12 @@ fn builder(ctx: &mut Ctx, name: &str, a: &Args) -> R {
                     m.insert("options.columns".into(), json!(cols));
                 });
             }
-            let m = prefs_map(ctx);
-            let cols = pref_strings(&m, "options.columns");
-            return Ok(json!(if cols.is_empty() { ov::ChainOptions::default().columns } else { cols }));
+            return Ok(pref(ctx, "options.columns"));
         }
         "set_option_strikes" => {
             let d = ov::ChainOptions::default();
-            let m = prefs_map(ctx);
-            let mut count = m.get("options.strikes").and_then(Value::as_i64).unwrap_or(d.strikes as i64);
-            let mut all = m.get("options.allStrikes").and_then(Value::as_bool).unwrap_or(d.all_strikes);
+            let mut count = pref(ctx, "options.strikes").as_i64().unwrap_or(d.strikes as i64);
+            let mut all = pref(ctx, "options.allStrikes") == true;
             if a.bool("reset") == Some(true) {
                 count = d.strikes as i64;
                 all = d.all_strikes;

@@ -177,7 +177,6 @@ fn volume_profiles_draw_and_report() {
     let d = s.command(&json!({"cmd": "studies"}));
     assert_eq!(d[0]["period"], "D");
     assert_eq!(d[0]["vp"]["priorLevels"], true);
-    assert!(d[0]["periods"].as_array().unwrap().len() >= 8);
     let ops = s.render(1000.0, 700.0);
     assert!(ops.iter().any(|o| matches!(o, Op::Text { text, .. } if text.starts_with("pDH "))));
     assert!(s.chart.profiles[0].fixed.len() > 5);

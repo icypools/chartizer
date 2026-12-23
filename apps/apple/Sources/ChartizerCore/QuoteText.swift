@@ -95,7 +95,7 @@ struct RowPrice: View {
     var body: some View {
         VStack(alignment: .trailing, spacing: gap) {
             let t = cell.text
-            Text(t?.price ?? "—").tickFlash(cell.flash)
+            Text(t?.price ?? "").tickFlash(cell.flash)
             if let under = t?.ext { Text(under).foregroundStyle(.secondary).font(small).fixedSize() }
         }
         .monospacedDigit().lineLimit(1)

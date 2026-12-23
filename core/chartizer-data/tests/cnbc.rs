@@ -3,7 +3,7 @@
 //! with a non-object, a single quote object).
 
 mod common;
-use common::{fixture, hex, hexes};
+use common::{fixture, hex, hexes, json};
 use serde_json::Value;
 use std::collections::BTreeMap;
 
@@ -12,7 +12,7 @@ fn reads_as_swift_did() {
     let answers: Value = serde_json::from_slice(&fixture("cnbc", "swift-answers.json")).unwrap();
     for name in ["1d.json", "5m.json", "edge-bars.json", "edge-bars-mixed.json"] {
         let want: Vec<Vec<String>> = serde_json::from_value(answers[name].clone()).unwrap();
-        assert_eq!(hexes(&chartizer_data::cnbc::parse_bars(&fixture("cnbc", name))), want, "{name}");
+        assert_eq!(hexes(&chartizer_data::cnbc::parse_bars(&json("cnbc", name))), want, "{name}");
     }
     let pairs: Vec<(String, String)> = [("US10Y", "US10Y"), ("TVC:US10Y", "US10Y"), ("DE10Y", "DE10Y-DE"), ("US02Y", "US2Y"), ("US05Y", "US5Y"), ("US07Y", "US7Y"), ("US30Y", "US30Y")]
         .iter()
@@ -20,7 +20,7 @@ fn reads_as_swift_did() {
         .collect();
     for name in ["quote.json", "edge-quote.json", "edge-quote-single.json"] {
         let want: BTreeMap<String, Vec<String>> = serde_json::from_value(answers[name].clone()).unwrap();
-        let got: BTreeMap<String, Vec<String>> = chartizer_data::cnbc::parse_quotes(&fixture("cnbc", name), &pairs)
+        let got: BTreeMap<String, Vec<String>> = chartizer_data::cnbc::parse_quotes(&json("cnbc", name), &pairs)
             .into_iter()
             .map(|(k, q)| (k, vec![hex(q.price), hex(q.previous_close)]))
             .collect();

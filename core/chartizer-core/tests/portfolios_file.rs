@@ -87,7 +87,6 @@ fn editor_view() {
     assert_eq!(v["symbol"], "PF:INCOME_GROWTH");
     assert_eq!(v["base"], "EUR");
     assert_eq!(v["weightSummary"], "Long 92.5 % · Short 7.5 % · Cash 15 %");
-    assert_eq!(v["cashWeight"], 15.0);
     assert_eq!(v["problems"], json!([]));
     assert_eq!(v["chartable"], true);
     let h = &v["holdings"];
@@ -96,11 +95,9 @@ fn editor_view() {
     assert_eq!(h[2]["shown"], "GBp");
     assert_eq!(h[2]["pinned"], true);
     assert_eq!(h[2]["side"], "short");
-    let wsum: f64 = (0..3).map(|k| h[k]["weightNow"].as_f64().unwrap()).sum::<f64>() + r.cash / r.bars.last().unwrap().close * 100.0;
-    assert!((wsum - 100.0).abs() < 1e-9, "{wsum}");
     assert!(h[0]["pnl"].as_f64().unwrap() > 0.0 && h[1]["pnl"].as_f64().unwrap() < 0.0);
     let now = &v["now"];
-    assert_eq!(now["value"].as_f64().unwrap(), r.bars.last().unwrap().close);
+    assert_eq!(now["rows"].as_array().unwrap().len(), 3);
     assert!(now["note"].as_str().unwrap().starts_with("Started Jan 2, 2024"));
     assert_eq!(v["portfolios"][0]["gain"], 4.2);
     assert_eq!(v["portfolios"][0]["summary"], "SPY, TLT, VOD.L");

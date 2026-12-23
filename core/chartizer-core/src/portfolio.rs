@@ -13,25 +13,23 @@ use crate::expr::{bucket, Expr};
 use crate::model::Interval;
 use crate::ta::{max2, min2};
 use crate::Bar;
-use chrono::{Datelike, TimeZone, Utc};
+use chrono::Datelike;
 use chrono_tz::Tz;
 use std::collections::HashMap;
+use std::sync::{LazyLock, RwLock};
 
 pub const PREFIX: &str = "PF:";
 pub const GEO_PREFIX: &str = "PFGEO:";
 pub const DEFAULT_START_VALUE: f64 = 10_000.0;
 
-fn names() -> &'static std::sync::RwLock<std::collections::HashMap<String, String>> {
-    static N: std::sync::OnceLock<std::sync::RwLock<std::collections::HashMap<String, String>>> = std::sync::OnceLock::new();
-    N.get_or_init(Default::default)
-}
+static NAMES: LazyLock<RwLock<HashMap<String, String>>> = LazyLock::new(Default::default);
 
 /// The names the user gave the portfolios, by their symbol name ("SIXTY_FORTY" -> "Sixty Forty"): rows and the
 /// chart show a portfolio by its own name, not its symbol (`symbols::display`). Set with the book
 /// (chartizer_data::set_portfolios).
 pub fn set_names<'a>(list: impl IntoIterator<Item = &'a str>) {
     let m = list.into_iter().map(|n| (Portfolio::symbol_name(n), n.to_string())).collect();
-    if let Ok(mut w) = names().write() {
+    if let Ok(mut w) = NAMES.write() {
         *w = m;
     }
 }
@@ -43,7 +41,7 @@ pub fn name_of(symbol: &str) -> Option<(String, bool)> {
         Some(k) => (k, true),
         None => (u.strip_prefix(PREFIX)?, false),
     };
-    names().read().ok()?.get(key).map(|n| (n.clone(), geo))
+    NAMES.read().ok()?.get(key).map(|n| (n.clone(), geo))
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -176,14 +174,14 @@ pub fn normalize(p: &mut Portfolio) {
 }
 
 /// The editor's "Now" figures for one holding: weight at the start ("−40.0 %"), weight now ("38.2 %"), P&L since the
-/// start ("+12.34", "–" when unknown) and whether it's up, as C printf formats them.
+/// start ("+12.34", crate::format::NONE when unknown) and whether it's up, as C printf formats them.
 pub fn editor_row(h: &Holding, weight_now: Option<f64>, pnl: Option<f64>) -> (String, String, String, bool) {
     let start = format!("{}{} %", if h.short { "−" } else { "" }, crate::format::printf_f(h.weight, 1, false));
     let wn = weight_now.unwrap_or(0.0) * 100.0;
     // A short's weight now is negative: the same "−" as its start weight, not a hyphen.
     let now = format!("{}{} %", if wn < 0.0 { "−" } else { "" }, crate::format::printf_f(wn.abs(), 1, false));
     let signed = |v: f64| format!("{}{}", if v >= 0.0 { "+" } else { "−" }, crate::format::printf_f(v.abs(), 2, false));
-    (start, now, pnl.map(signed).unwrap_or_else(|| "–".into()), pnl.unwrap_or(0.0) >= 0.0)
+    (start, now, pnl.map(signed).unwrap_or_else(|| crate::format::NONE.into()), pnl.unwrap_or(0.0) >= 0.0)
 }
 
 /// "12345.67 (+23.46 %)": the value now and the return since the start.
@@ -258,7 +256,7 @@ impl PortfolioResult {
 
 /// The rebalancing period a time falls in (calendar months in `tz`).
 pub fn period(t: f64, r: Rebalance, tz: Tz) -> i64 {
-    let d = Utc.timestamp_opt(t.floor() as i64, 0).unwrap().with_timezone(&tz);
+    let d = crate::timezones::at(t, tz);
     let (y, m) = (d.year() as i64, d.month() as i64);
     match r {
         Rebalance::Never => 0,
@@ -288,7 +286,7 @@ pub fn build(p: &Portfolio, input: &Input, interval: Interval, tz: Tz, resume: O
     let fx: Vec<Option<HashMap<u64, Bar>>> = input.fx.iter().map(|f| f.as_ref().map(|b| by_bucket(b, interval, tz))).collect();
     let from = if interval.is_intraday() { p.start } else { bucket(p.start, interval, tz) };
     let mut times: Vec<f64> = series.iter().flat_map(|s| s.keys().map(|k| f64::from_bits(*k))).filter(|t| *t >= from).collect();
-    times.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    times.sort_by(f64::total_cmp);
     times.dedup();
     let mut last: Vec<Option<Bar>> = vec![None; n];
     let mut last_fx = vec![1.0; n];
@@ -297,7 +295,7 @@ pub fn build(p: &Portfolio, input: &Input, interval: Interval, tz: Tz, resume: O
         let before = |m: &HashMap<u64, Bar>, incl: bool| {
             m.iter()
                 .filter(|(t, _)| if incl { f64::from_bits(**t) <= first_t } else { f64::from_bits(**t) < first_t })
-                .max_by(|a, b| f64::from_bits(*a.0).partial_cmp(&f64::from_bits(*b.0)).unwrap())
+                .max_by(|a, b| f64::from_bits(*a.0).total_cmp(&f64::from_bits(*b.0)))
                 .map(|(_, b)| *b)
         };
         if let Some(b) = before(&series[k], false) {
@@ -331,6 +329,9 @@ pub fn build(p: &Portfolio, input: &Input, interval: Interval, tz: Tz, resume: O
     };
     let sum = |f: &dyn Fn(usize) -> f64| (0..n).fold(0.0, |a, k| a + f(k));
     let prod = |f: &dyn Fn(usize) -> f64| (0..n).fold(1.0, |a, k| a * f(k));
+    // Each holding's payments by the bar they fall in.
+    let dividends: Vec<Vec<(f64, f64)>> =
+        input.dividends.iter().map(|l| l.iter().filter(|_| p.dividends).map(|e| (bucket(e.time, interval, tz), e.value.unwrap_or(0.0))).collect()).collect();
 
     for &t in &times {
         let tb = t.to_bits();
@@ -380,16 +381,11 @@ pub fn build(p: &Portfolio, input: &Input, interval: Interval, tz: Tz, resume: O
             out.started_at = Some(t);
             cur_period = period(t, p.rebalance, tz);
         } else {
-            if p.dividends {
-                if let Some(pt) = prev_t {
-                    for k in 0..n {
-                        let r = if fx[k].is_none() { 1.0 } else { last_fx[k] };
-                        for e in &input.dividends[k] {
-                            let et = bucket(e.time, interval, tz);
-                            if et > pt && et <= t {
-                                cash += sg[k] * shares[k] * e.value.unwrap_or(0.0) * r;
-                            }
-                        }
+            if let Some(pt) = prev_t {
+                for k in 0..n {
+                    let r = if fx[k].is_none() { 1.0 } else { last_fx[k] };
+                    for (_, amount) in dividends[k].iter().filter(|(et, _)| *et > pt && *et <= t) {
+                        cash += sg[k] * shares[k] * amount * r;
                     }
                 }
             }

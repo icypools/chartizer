@@ -8,7 +8,7 @@
 
 use super::http::{json, Req};
 use super::oauth::{encode, query_string};
-use super::{base_minutes, list, num, str_of, time_of, BrokerError, Ctx};
+use super::{bar, WORDS, list, num, str_of, time_of, BrokerError, Ctx};
 use crate::Quote;
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
@@ -142,7 +142,7 @@ pub fn parse_snapshots(v: &Value) -> HashMap<String, Quote> {
 /// Webull's bar size for a timeframe: (timespan, whether it is a day or longer).
 pub fn timespan(interval: Interval) -> (String, bool) {
     match interval.minutes() {
-        Some(_) if interval.is_intraday() => (format!("M{}", base_minutes(interval, &SIZES)), false),
+        Some(_) if interval.is_intraday() => (format!("M{}", interval.base(&SIZES)), false),
         _ => ("D".to_string(), true),
     }
 }
@@ -184,21 +184,12 @@ fn bar_time(v: &Value) -> Option<f64> {
 /// order sent; a daily bar sits at 00:00 New York of its day.
 pub fn parse_bars(v: &Value, daily: bool) -> Vec<Bar> {
     let rows = list(&v["result"]).into_iter().next().map(|r| list(&r["result"])).unwrap_or_default();
-    let mut out: Vec<Bar> = rows
+    let out: Vec<Bar> = rows
         .into_iter()
         .filter_map(|d| {
             let t = bar_time(&d["time"])?;
-            Some(Bar {
-                time: if daily { chartizer_core::model::ny_day_start(t) } else { t },
-                open: num(&d["open"])?,
-                high: num(&d["high"])?,
-                low: num(&d["low"])?,
-                close: num(&d["close"])?,
-                volume: num(&d["volume"]).unwrap_or(0.0),
-            })
+            bar(if daily { chartizer_core::model::ny_day_start(t) } else { t }, d, WORDS)
         })
         .collect();
-    out.sort_by(|a, b| a.time.total_cmp(&b.time));
-    out.dedup_by(|a, b| a.time == b.time);
-    out
+    crate::in_order(out)
 }

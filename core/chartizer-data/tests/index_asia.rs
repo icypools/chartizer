@@ -5,7 +5,7 @@
 mod common;
 use chartizer_core::crypto::{Directory, Pair, Venue};
 use chartizer_data::{cnbc, hyperliquid as hl, index, source};
-use common::fixture;
+use common::{fixture, json};
 use serde_json::Value;
 
 fn v(dir: &str, n: &str) -> Value {
@@ -82,18 +82,18 @@ fn hyperliquid_markets_and_mark_quotes() {
 #[test]
 fn kospi200_cash_from_cnbc() {
     let pairs = vec![("^KS200".to_string(), ".KS200".to_string())];
-    let q = cnbc::parse_quotes(&fixture("cnbc", "ks200-quote.json"), &pairs);
+    let q = cnbc::parse_quotes(&json("cnbc", "ks200-quote.json"), &pairs);
     let q = q["^KS200"];
     assert_eq!((q.price, q.previous_close), (761.68, 765.87));
     // Thousands separators (KOSPI 200 above 1,000).
     let body = br#"{"FormattedQuoteResult":{"FormattedQuote":[{"symbol":".KS200","last":"1,012.50","previous_day_closing":"1,000.25"}]}}"#;
-    let q = cnbc::parse_quotes(body, &pairs)["^KS200"];
+    let q = cnbc::parse_quotes(&chartizer_data::net::json(body).unwrap(), &pairs)["^KS200"];
     assert_eq!((q.price, q.previous_close), (1012.5, 1000.25));
-    let b = cnbc::parse_bars(&fixture("cnbc", "ks200-1d.json"));
+    let b = cnbc::parse_bars(&json("cnbc", "ks200-1d.json"));
     assert_eq!(b.len(), 30);
     assert!(b.windows(2).all(|w| w[1].time > w[0].time) && b.iter().all(|b| b.close > 500.0 && b.close < 2000.0));
     // The day under way (Seoul's 16 December), which CNBC's daily bars leave out until the close, from its hourly bars.
-    let h = cnbc::parse_bars(&fixture("cnbc", "ks200-1h.json"));
+    let h = cnbc::parse_bars(&json("cnbc", "ks200-1h.json"));
     assert!(h.iter().all(|b| b.time % 3600.0 == 0.0), "on the hour");
     let d = cnbc::with_day_under_way(&b, &h, chrono_tz::Asia::Seoul);
     assert_eq!(&d[..30], &b[..], "the daily bars as CNBC gives them");

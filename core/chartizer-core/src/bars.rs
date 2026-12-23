@@ -3,7 +3,8 @@
 use crate::model::Interval;
 use crate::ta::{max2, min2, max_of, min_of};
 use crate::Bar;
-use chrono::{Datelike, TimeZone, Utc};
+use crate::timezones::at;
+use chrono::Datelike;
 use chrono_tz::Tz;
 
 /// Bars from a series of snapshots (a value at each time, no ranges): each sample becomes a bar that opens at the
@@ -39,13 +40,8 @@ pub fn aggregate(bars: &[Bar], size: usize) -> Vec<Bar> {
         .collect()
 }
 
-fn local(t: f64, tz: Tz) -> chrono::DateTime<Tz> {
-    let secs = t.floor() as i64;
-    Utc.timestamp_opt(secs, ((t - t.floor()) * 1e9) as u32).unwrap().with_timezone(&tz)
-}
-
 fn start_of_day(t: f64, tz: Tz) -> f64 {
-    let d = local(t, tz).date_naive();
+    let d = at(t, tz).date_naive();
     crate::model::day_start(d, &tz) as f64
 }
 
@@ -57,7 +53,7 @@ fn start_of_day(t: f64, tz: Tz) -> f64 {
 pub fn period_start(t: f64, mins: i64, tz: Tz) -> f64 {
     use chrono::Offset;
     let step = (mins.max(1) * 60) as f64;
-    let offset = |t: f64| local(t, tz).offset().fix().local_minus_utc() as f64;
+    let offset = |t: f64| at(t, tz).offset().fix().local_minus_utc() as f64;
     let off = offset(t);
     let on_clock = ((t + off) / step).floor() * step;
     let before = offset(on_clock - off);
@@ -92,14 +88,14 @@ pub fn resample(bars: &[Bar], interval: Interval, tz: Tz) -> Vec<Bar> {
     }
     let key = |t: f64| -> i64 {
         if interval.weeks().is_some() {
-            let d = local(t, tz).date_naive();
+            let d = at(t, tz).date_naive();
             let monday = d - chrono::Duration::days(d.weekday().num_days_from_monday() as i64);
             return crate::model::day_start(monday, &tz);
         }
         if interval.days().is_some() {
             return start_of_day(t, tz) as i64;
         }
-        let d = local(t, tz);
+        let d = at(t, tz);
         d.year() as i64 * 100 + ((d.month() - 1) / interval.months().unwrap_or(1)) as i64
     };
     let mut out = Vec::with_capacity(bars.len());
@@ -136,7 +132,7 @@ pub fn clean(input: &[Bar], despike: bool, snapshots: bool) -> Vec<Bar> {
     let mut b: Vec<Bar> =
         input.iter().filter(|x| x.open.is_finite() && x.high.is_finite() && x.low.is_finite() && x.close.is_finite()).copied().collect();
     if b.windows(2).any(|w| w[0].time >= w[1].time) {
-        b.sort_by(|x, y| x.time.partial_cmp(&y.time).unwrap());
+        b.sort_by(|x, y| x.time.total_cmp(&y.time));
         let mut seen = std::collections::HashSet::new();
         let mut kept: Vec<Bar> = b.iter().rev().filter(|x| seen.insert(x.time.to_bits())).copied().collect();
         kept.reverse();
@@ -150,7 +146,7 @@ pub fn clean(input: &[Bar], despike: bool, snapshots: bool) -> Vec<Bar> {
     }
     if despike && b.len() > 20 {
         let mut moves: Vec<f64> = b.windows(2).map(|w| (w[1].close - w[0].close).abs()).filter(|m| *m > 0.0).collect();
-        moves.sort_by(|a, c| a.partial_cmp(c).unwrap());
+        moves.sort_by(f64::total_cmp);
         let s = if moves.is_empty() { 0.0 } else { moves[moves.len() / 2] };
         if s > 0.0 {
             for i in 1..b.len() - 1 {

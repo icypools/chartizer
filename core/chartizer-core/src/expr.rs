@@ -4,7 +4,6 @@
 use crate::model::Interval;
 use crate::ta::{max2, min2};
 use crate::Bar;
-use chrono::{TimeZone, Utc};
 use chrono_tz::Tz;
 use std::collections::HashMap;
 
@@ -68,16 +67,6 @@ impl Expr {
             return None;
         }
         Some(e)
-    }
-
-    /// For tests and debugging: "(/ AAPL COST)".
-    pub fn tree(&self, num: &dyn Fn(f64) -> String) -> String {
-        match self {
-            Expr::Num(n) => num(*n),
-            Expr::Sym(s) => s.clone(),
-            Expr::Neg(e) => format!("(- {})", e.tree(num)),
-            Expr::Bin(c, a, b) => format!("({c} {} {})", a.tree(num), b.tree(num)),
-        }
     }
 }
 
@@ -174,14 +163,14 @@ pub fn bucket(t: f64, iv: Interval, tz: Tz) -> f64 {
         return t;
     }
     let s = t + 6.0 * 3600.0;
-    let d = Utc.timestamp_opt(s.floor() as i64, 0).unwrap().with_timezone(&tz).date_naive();
+    let d = crate::timezones::at(s, tz).date_naive();
     crate::model::day_start(d, &tz) as f64
 }
 
 /// The formula's bars at each time every leaf has (`series`: each leaf's bars by bucketed time, as f64 bits).
 pub fn combine(e: &Expr, series: &HashMap<String, HashMap<u64, Bar>>, times: &[f64]) -> Vec<Bar> {
     let mut ts = times.to_vec();
-    ts.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    ts.sort_by(f64::total_cmp);
     ts.into_iter()
         .filter_map(|t| {
             let val = |f: fn(&Bar) -> f64| e.eval(&|s: &str| series.get(s).and_then(|m| m.get(&t.to_bits())).map(f));

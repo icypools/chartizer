@@ -417,7 +417,7 @@ fn note(id: &str) {
         set["zoom"] = zoom;
     }
     if first || set["zoom"].is_object() {
-        docs_call::change(Doc::Settings, |t| Some(chartizer_core::sync::overlay(t, &set)));
+        docs_call::set_settings(&set);
     }
     save(id);
 }
@@ -436,7 +436,7 @@ pub(crate) fn note_all() {
 }
 
 fn zooms() -> Value {
-    chartizer_core::swift_json::parse(&docs::text(Doc::Settings)).map(|v| v["zoom"].clone()).filter(Value::is_object).unwrap_or(json!({}))
+    Some(docs::setting("zoom")).filter(Value::is_object).unwrap_or(json!({}))
 }
 
 /// The edit history's look at a window: a `step` of what changed, or where the next one starts from.
@@ -562,11 +562,10 @@ pub(crate) fn streams() {
         return;
     }
     let lists = WatchlistFile::stored(&docs::text(Doc::Watchlists));
-    let prefs = chartizer_core::prefs::values(&docs::text(Doc::Prefs), &["watchlist.collapsed", "flashTicks"]);
-    stream::set_flash_enabled(prefs["flashTicks"] != false);
+    stream::set_flash_enabled(docs::pref("flashTicks") != false);
     let l = lists.current();
     let was = stream::rows();
-    let rows: Vec<String> = shown_rows(&l.symbols, &l.id, &chartizer_core::texts(&prefs["watchlist.collapsed"]))
+    let rows: Vec<String> = shown_rows(&l.symbols, &l.id, &chartizer_core::texts(&docs::pref("watchlist.collapsed")))
         .as_array()
         .into_iter()
         .flatten()
@@ -674,7 +673,7 @@ pub(crate) fn open(v: &Value) -> Value {
     s.take_prefs();
     let hooks = first.then_some(v).filter(|_| start["cells"].is_null() || hook(v, "symbol").or(hook(v, "interval")).is_some() || hook(v, "grid").is_some());
     if first {
-        let settings = chartizer_core::swift_json::parse(&docs::text(Doc::Settings)).unwrap_or_default();
+        let settings = docs::settings();
         s.apply_settings(&settings);
         if start["cells"].is_null() && settings["symbol"].is_string() {
             // (Files from before the windows were saved.)
@@ -686,7 +685,7 @@ pub(crate) fn open(v: &Value) -> Value {
         if let Some(t) = hook(v, "settings").and_then(|t| serde_json::from_str::<Value>(&t).ok()) {
             s.apply_settings(&t);
             if t["zoom"].is_object() {
-                docs_call::change(Doc::Settings, |f| Some(chartizer_core::sync::overlay(f, &json!({"zoom": t["zoom"]}))));
+                docs_call::set_settings(&json!({"zoom": t["zoom"]}));
             }
         }
         if let (true, symbol, interval) = (hook(v, "symbol").or(hook(v, "interval")).is_some(), hook(v, "symbol"), hook(v, "interval")) {
@@ -833,10 +832,9 @@ fn list_width(v: &Value) -> Value {
     let total = v["total"].as_f64().unwrap_or(0.0);
     let (min, max) = list_limits(total);
     if let Some(to) = v["to"].as_f64() {
-        docs_call::change(Doc::Settings, |t| Some(chartizer_core::sync::overlay(t, &json!({"watchlistWidth": to.clamp(min, max)}))));
+        docs_call::set_settings(&json!({"watchlistWidth": to.clamp(min, max)}));
     }
-    let saved = chartizer_core::swift_json::parse(&docs::text(Doc::Settings)).and_then(|s| s["watchlistWidth"].as_f64());
-    json!({"min": min, "max": max, "width": list_width(total, saved_width(saved))})
+    json!({"min": min, "max": max, "width": list_width(total, saved_width(docs::setting("watchlistWidth").as_f64()))})
 }
 
 /// The strategy beside the option chain, the same way; `to` null goes back to the shipped width.
@@ -846,14 +844,14 @@ fn strategy_width(v: &Value) -> Value {
     if let Some(to) = v.get("to") {
         docs_call::set_prefs(&json!({ KEY: to.as_f64().map(|w| w.clamp(min, max)) }));
     }
-    let width = chartizer_core::prefs::values(&docs::text(Doc::Prefs), &[KEY])[KEY].as_f64().unwrap_or(min);
+    let width = docs::pref(KEY).as_f64().unwrap_or(min);
     json!({"min": min, "max": max, "width": width.clamp(min, max)})
 }
 
 fn list_columns(v: &Value) -> Value {
     use chartizer_core::prefs;
     const KEY: &str = "watchlist.colWidths";
-    let mut saved: Vec<f64> = serde_json::from_value(prefs::values(&docs::text(Doc::Prefs), &[KEY])[KEY].clone()).unwrap_or_default();
+    let mut saved: Vec<f64> = serde_json::from_value(docs::pref(KEY)).unwrap_or_default();
     if let (Some(to), Some(w)) = (v.get("to"), v["column"].as_u64().and_then(|c| saved.get_mut(c as usize))) {
         *w = to.as_f64().map_or(prefs::defaults::COL_WIDTHS[v["column"].as_u64().unwrap_or(0) as usize], |w| w.clamp(36.0, 220.0));
         docs_call::set_prefs(&json!({ KEY: saved }));
@@ -862,7 +860,7 @@ fn list_columns(v: &Value) -> Value {
 }
 
 /// Tab `id` comes to the front of its group.
-fn show(id: &str) {
+pub(crate) fn show(id: &str) {
     let _held = hold();
     let ids = {
         let mut a = all();
@@ -1099,10 +1097,6 @@ pub(crate) fn tabs() -> Value {
         .collect::<Vec<_>>())
 }
 
-pub(crate) fn show_tab(id: &str) {
-    show(id);
-}
-
 /// A sync brought files: the charts take the settings and zooms among them.
 pub(crate) fn came(changed: &[Doc]) {
     if !changed.contains(&Doc::Settings) {
@@ -1114,7 +1108,7 @@ pub(crate) fn came(changed: &[Doc]) {
         (a.open.first().map(|o| (o.id.clone(), o.active())), a.open.iter().flat_map(|o| o.charts.iter().map(|c| c.0)).collect::<Vec<_>>())
     };
     if let Some((id, c)) = first {
-        let v = chartizer_core::swift_json::parse(&docs::text(Doc::Settings)).unwrap_or_default();
+        let v = docs::settings();
         with(c, |s| s.apply_settings(&v));
         touched(c, false, false);
         history(&id, false);
@@ -1153,7 +1147,7 @@ pub(crate) fn call(v: &Value) -> Option<Value> {
         }
         "windowRead" => {
             let mut q = v.clone();
-            q["timeframes"] = chartizer_core::prefs::values(&docs::text(Doc::Prefs), &["tf.custom"])["tf.custom"].clone();
+            q["timeframes"] = docs::pref("tf.custom");
             let _held = hold();
             json!({"result": all().at(id).and_then(|o| o.win.read(&o.charts, &q))})
         }

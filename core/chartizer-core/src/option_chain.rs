@@ -6,6 +6,7 @@
 use crate::futures::Now;
 use crate::options::{self, Greeks, OptionModel, OptionRight};
 use crate::symbols;
+use crate::timezones::ny;
 use chrono::{Datelike, NaiveDate, TimeZone, Timelike};
 use chrono_tz::America::New_York;
 use serde_json::Value;
@@ -46,11 +47,14 @@ impl OptionContract {
         self.last
     }
 
-    /// The price a new leg gets: buy at the ask, sell at the bid (the mid, then the theoretical value, when that side
-    /// is empty).
+    /// What the market fills a leg at: buy at the ask, sell at the bid (the mid when that side is empty).
+    pub fn fill(&self, quantity: i64) -> Option<f64> {
+        (if quantity > 0 { self.ask } else { self.bid }).filter(|v| *v > 0.0).or_else(|| self.mid())
+    }
+
+    /// The price a new leg gets: what the market fills it at, else the theoretical value.
     pub fn fill_price(&self, quantity: i64) -> f64 {
-        let side = if quantity > 0 { self.ask } else { self.bid };
-        side.filter(|v| *v > 0.0).or_else(|| self.mid()).or(self.theo).unwrap_or(0.0)
+        self.fill(quantity).or(self.theo).unwrap_or(0.0)
     }
 }
 
@@ -83,7 +87,7 @@ impl OptionChain {
     }
 
     pub fn carry(&self) -> f64 {
-        if self.model == OptionModel::Black76 { self.rate } else { self.yield_ }
+        self.model.carry(self.rate, self.yield_)
     }
 
     pub fn call(&self, k: f64) -> Option<&OptionContract> {
@@ -175,10 +179,6 @@ impl OptionVenue {
 
 // MARK: - Days (OptionDays)
 
-fn ny(t: f64) -> chrono::DateTime<chrono_tz::Tz> {
-    New_York.timestamp_opt(t.floor() as i64, 0).single().unwrap_or_else(|| New_York.timestamp_opt(0, 0).unwrap())
-}
-
 fn ny_at(d: NaiveDate, hour: u32) -> f64 {
     New_York.from_local_datetime(&d.and_hms_opt(hour, 0, 0).unwrap()).earliest().map(|x| x.timestamp() as f64).unwrap_or(0.0)
 }
@@ -186,8 +186,7 @@ fn ny_at(d: NaiveDate, hour: u32) -> f64 {
 /// US equity options stop trading at 16:00 New York time on their expiry day: that time on the UTC date of
 /// `utc_midnight` (Yahoo dates an expiry at 00:00 UTC of its day).
 pub fn close_of(utc_midnight: f64) -> f64 {
-    let d = chrono::Utc.timestamp_opt(utc_midnight.floor() as i64, 0).single().map(|x| x.date_naive()).unwrap_or_default();
-    ny_at(d, 16)
+    ny_at(crate::timezones::utc(utc_midnight).date_naive(), 16)
 }
 
 /// 00:00 UTC of the New York day of `t` (what Yahoo's `date` parameter wants).
@@ -204,11 +203,6 @@ pub fn day(t: f64) -> String {
 /// "YYYY-MM-DD" to 16:00 New York that day.
 pub fn parse_day(s: &str) -> Option<f64> {
     NaiveDate::parse_from_str(s.trim(), "%Y-%m-%d").ok().map(|d| ny_at(d, 16))
-}
-
-/// "Jan 8 '27": the expiry as shown (always with the year, so contracts a year apart don't look alike).
-pub fn label(t: f64) -> String {
-    ny(t).format("%b %-d '%y").to_string()
 }
 
 pub fn year(t: f64) -> i32 {
@@ -325,7 +319,6 @@ pub fn parse_deribit_name(n: &str) -> Option<(f64, f64, OptionRight)> {
 /// allowed), a month's short or full English name in any case, the year (two digits: 1950…2049; any other count of
 /// digits: that year), spaces allowed around the parts.
 fn deribit_day(s: &str) -> Option<NaiveDate> {
-    const MONTHS: [&str; 12] = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
     let s = s.trim_matches(char::is_whitespace);
     let digits = |t: &str| t.find(|c: char| !c.is_ascii_digit()).unwrap_or(t.len());
     let n = digits(s);
@@ -337,8 +330,7 @@ fn deribit_day(s: &str) -> Option<NaiveDate> {
     if dd.is_empty() || yy.is_empty() || digits(yy) != yy.len() {
         return None;
     }
-    let mon = mon.to_ascii_lowercase();
-    let month = MONTHS.iter().position(|full| mon == *full || (mon.len() == 3 && full.starts_with(mon.as_str())))? as u32 + 1;
+    let month = crate::timezones::month_named(mon)?;
     let day: u32 = dd.trim_start_matches('0').parse().ok()?;
     let y: i32 = yy.trim_start_matches('0').parse().unwrap_or(0);
     let year = if yy.len() == 2 { if y < 50 { 2000 + y } else { 1900 + y } } else { y };

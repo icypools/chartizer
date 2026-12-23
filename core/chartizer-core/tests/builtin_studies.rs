@@ -134,21 +134,21 @@ fn the_debug_hook_names_them_with_a_minus_to_take_them_off() {
 fn saved_per_chart_with_the_key_only_when_removed() {
     let mut s = session();
     // On: chart.json as before (no key), as the Mac writes settings.json.
-    let on = sync::overlay("", &s.settings_json());
+    let on = ui_state::overlay_settings("", &s.settings_json());
     assert!(!on.contains("\"volume\""), "{on}");
     s.set_builtin("volume", false, None);
     s.set_builtin("ma", false, None);
     let saved = s.settings_json();
     assert_eq!(saved["volume"], false);
     assert_eq!(saved["movingAverages"], json!([]));
-    let text = sync::overlay(&on, &saved);
+    let text = ui_state::overlay_settings(&on, &saved);
     assert!(text.contains("\"volume\" : false"), "{text}");
     let mut t = Session::new(false);
     t.apply_settings(&serde_json::from_str(&text).unwrap());
     assert!(!t.volume && t.averages.is_empty());
     // Put back on, the key leaves the file again.
     t.set_builtin("volume", true, None);
-    assert!(!sync::overlay(&text, &t.settings_json()).contains("\"volume\""));
+    assert!(!ui_state::overlay_settings(&text, &t.settings_json()).contains("\"volume\""));
     // A partial settings object (no studies) leaves the volume as it is.
     s.apply_settings(&json!({"drawings": {}}));
     assert!(!s.volume);
@@ -166,7 +166,7 @@ fn files_from_before_read_as_they_looked() {
     assert_eq!(s.averages.len(), 2);
     assert_eq!(s.studies.len(), 1);
     // Written again unchanged by the volume (still no key).
-    assert!(!sync::overlay(&mac, &s.settings_json()).contains("\"volume\""));
+    assert!(!ui_state::overlay_settings(&mac, &s.settings_json()).contains("\"volume\""));
     // A port's chart.json from before, over a chart whose volume had been removed: on again.
     let mut p = Session::new(false);
     p.set_builtin("volume", false, None);
@@ -229,32 +229,12 @@ fn removal_is_saved_per_layout() {
 }
 
 #[test]
-fn first_run_checks_the_volume() {
-    let p = chartizer_core::prefs::shipped();
-    assert_eq!(p["volume"], true);
-    let lists: Vec<Vec<String>> = vec![];
-    let base = json!({"symbol": p["symbol"], "interval": p["interval"], "movingAverages": p["movingAverages"], "studies": [],
-                      "watchlists": [], "appearance": p["appearance"], "lightTheme": p["lightTheme"], "darkTheme": p["darkTheme"],
-                      "chartStyle": ui_state::chart_style_default(), "logScale": false, "percentScale": false, "inverted": false,
-                      "autoScale": true, "extendedHours": p["extendedHours"], "chartTimeZone": p["chartTimeZone"],
-                      "showLocalTime": p["showLocalTime"], "rightMargin": p["rightMargin"], "layerOrder": []});
-    assert_eq!(ui_state::first_run_report(&base, &lists)["ok"], true);
-    let mut on = base.clone();
-    on["volume"] = json!(true);
-    assert_eq!(ui_state::first_run_report(&on, &lists)["ok"], true);
-    let mut off = base.clone();
-    off["volume"] = json!(false);
-    let r = ui_state::first_run_report(&off, &lists);
-    assert_eq!(r["differences"], json!(["volume: false"]));
-}
-
-#[test]
 fn the_sync_merge_keeps_a_removal_from_either_side() {
     let mut s = session();
-    let base = sync::overlay("", &s.settings_json());
+    let base = ui_state::overlay_settings("", &s.settings_json());
     // This device removed the volume; the other turned the log scale on.
     s.set_builtin("volume", false, None);
-    let local = sync::overlay(&base, &s.settings_json());
+    let local = ui_state::overlay_settings(&base, &s.settings_json());
     let remote = base.replace("\"logScale\" : false", "\"logScale\" : true");
     let m: Value = serde_json::from_str(&sync::merge_json(Some(&base), &local, &remote, false, &[]).unwrap()).unwrap();
     assert_eq!((m["volume"].as_bool(), m["logScale"].as_bool()), (Some(false), Some(true)));

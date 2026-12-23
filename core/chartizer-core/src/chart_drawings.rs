@@ -96,7 +96,7 @@ impl Chart {
                 (Some(first), Some((hx, hy))) => {
                     let cur = self.chart_point(hx, hy, f);
                     let b = if self.pending.len() > 1 { self.pending[1] } else { cur };
-                    let mut d = Drawing { id: String::new(), tool, a: *first, b, c: None, color: "#2962FF".into() };
+                    let mut d = Drawing { id: String::new(), tool, a: *first, b, c: None, color: crate::theme::palette::BLUE.into() };
                     if tool == DrawingTool::ParallelChannel && self.pending.len() > 1 {
                         d.c = Some(cur);
                     }
@@ -145,7 +145,7 @@ impl Chart {
                     stroke(ops, line_path((x0, y), (x1, y)), col);
                     // Left of the levels, unless that runs into the drawing tools' strip along the plot's left edge
                     // (or off the plot): then just inside them, clear of the strip.
-                    let text = format!("{} ({})", trim_num(lvl), fmt(price));
+                    let text = format!("{} ({})", crate::format::trimmed(lvl, 3), fmt(price));
                     if x0 - 4.0 - label_size(&text).0 < plot.x + LEFT_STRIP {
                         self.label(ops, text, (x0 + 4.0).max(plot.x + LEFT_STRIP), y - 8.0, col, Anchor::Leading, boxes);
                     } else {
@@ -254,9 +254,3 @@ fn lines_path(l: &[(P, P)]) -> Vec<Seg> {
     l.iter().flat_map(|(a, b)| [Seg::Move(a.0, a.1), Seg::Line(b.0, b.1)]).collect()
 }
 
-/// "%g": 0, 0.236, 0.5, 1.
-fn trim_num(v: f64) -> String {
-    let s = format!("{v:.3}");
-    let s = s.trim_end_matches('0').trim_end_matches('.');
-    if s.is_empty() { "0".into() } else { s.into() }
-}

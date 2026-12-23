@@ -54,7 +54,7 @@ pub fn combine(legs: &[Series], signs: &[f64]) -> (Series, Series) {
 pub fn convert(dv: &Series, fx: &[Bar], interval: Interval, tz: Tz) -> Series {
     let mut rates: Vec<(f64, f64)> = fx.iter().map(|b| (bucket(b.time, interval, tz), b.close)).collect();
     // Swift's sort isn't stable for equal times; feeds have no duplicate times after cleaning.
-    rates.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+    rates.sort_by(|a, b| a.0.total_cmp(&b.0));
     if rates.is_empty() {
         return dv.clone();
     }
@@ -212,7 +212,7 @@ impl NetVolumeData {
             "net": ser(&self.net),
             "gross": ser(&self.gross),
             "holdings": self.holdings.iter().map(|(n, s)| serde_json::json!({"name": n, "series": ser(s)})).collect::<Vec<_>>(),
-            "venues": self.venues.iter().map(|r| serde_json::json!({"coin": r.coin, "counted": r.counted, "leftOut": r.left_out, "filtered": r.filtered})).collect::<Vec<_>>(),
+            "venues": self.venues.iter().map(|r| serde_json::json!({"coin": r.coin, "counted": r.counted})).collect::<Vec<_>>(),
             "note": self.note().map(|n| n.0),
             "detail": self.note().map(|n| n.1),
         })

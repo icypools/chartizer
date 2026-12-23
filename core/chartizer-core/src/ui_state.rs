@@ -141,76 +141,30 @@ pub fn list_columns(width: f64, last: f64, change: f64) -> [f64; 3] {
     [(width - l - c).max(40.0), l, c]
 }
 
-/// Swift's `String.debugDescription`.
-fn debug_string(s: &str) -> String {
-    let mut o = String::from("\"");
-    for c in s.chars() {
-        match c {
-            '\0' => o.push_str("\\0"),
-            '\t' => o.push_str("\\t"),
-            '\n' => o.push_str("\\n"),
-            '\r' => o.push_str("\\r"),
-            '"' => o.push_str("\\\""),
-            '\'' => o.push_str("\\'"),
-            '\\' => o.push_str("\\\\"),
-            c if (c as u32) < 0x20 || c as u32 == 0x7f => o.push_str(&format!("\\u{{{:02x}}}", c as u32)),
-            c => o.push(c),
+/// The first run against the shipped defaults: `state` is a window's setup (window.rs `capture`) with its "watchlists"
+/// (`[name, symbols…]` each), `prefs` prefs.json's text, `lists` the first-run watchlists.
+pub fn first_run_report(state: &Value, prefs: &str, lists: &[Vec<String>]) -> Value {
+    use crate::session::defaults;
+    let shipped = [
+        ("symbol", json!(defaults::SYMBOL)), ("interval", json!(defaults::INTERVAL.name())), ("movingAverages", json!([])), ("studies", json!([])),
+        ("volume", json!(defaults::VOLUME)), ("watchlists", json!(lists)), ("logScale", json!(false)), ("percentScale", json!(false)),
+        ("inverted", json!(false)), ("autoScale", json!(true)), ("layers", json!([])),
+    ];
+    let mut differences: Vec<String> = vec![];
+    for (k, want) in shipped {
+        // (What isn't there is as shipped: the volume, say, is only written once it is off.)
+        if !state[k].is_null() && state[k] != want {
+            differences.push(format!("{k}: {}", state[k]));
         }
     }
-    o.push('"');
-    o
-}
-
-/// `"\(array)"` for an array of strings.
-fn describe_strings(a: &[String]) -> String {
-    format!("[{}]", a.iter().map(|s| debug_string(s)).collect::<Vec<_>>().join(", "))
-}
-
-/// The first run against the shipped defaults: `state` holds symbol, interval, movingAverages, studies (kinds), volume, watchlists (`[name, symbols…]`
-/// each), appearance, lightTheme, darkTheme, chartStyle, the five scale switches, chartTimeZone, showLocalTime,
-/// rightMargin and layerOrder; `default_lists` the first-run watchlists in the same shape.
-pub fn first_run_report(state: &Value, default_lists: &[Vec<String>]) -> Value {
-    let p = crate::prefs::shipped();
-    let mut diffs: Vec<String> = Vec::new();
-    let mut check = |name: &str, ok: bool, got: String| {
-        if !ok {
-            diffs.push(format!("{name}: {got}"));
-        }
-    };
-    let sym = state["symbol"].as_str();
-    check("symbol", sym == p["symbol"].as_str(), sym.unwrap_or("nil").to_string());
-    let iv = state["interval"].as_str().unwrap_or("");
-    check("interval", Some(iv) == p["interval"].as_str(), iv.to_string());
-    let mas = state["movingAverages"].as_array().cloned().unwrap_or_default();
-    let key = |m: &Value| format!("{}{}{}", m["kind"].as_str().unwrap_or(""), m["length"].as_i64().unwrap_or(0), m["color"].as_str().or(m["colorHex"].as_str()).unwrap_or(""));
-    let shipped_mas = p["movingAverages"].as_array().cloned().unwrap_or_default();
-    check("moving averages", mas.iter().map(key).collect::<Vec<_>>() == shipped_mas.iter().map(key).collect::<Vec<_>>(),
-          describe_strings(&mas.iter().filter_map(crate::records::MovingAverage::from_json).map(|m| crate::averages_ui::label(&m)).collect::<Vec<_>>()));
-    let studies = crate::texts(&state["studies"]);
-    check("indicators", studies.is_empty(), describe_strings(&studies));
-    // The Volume indicator (on when the state doesn't say).
-    let vol = state["volume"].as_bool().unwrap_or(true);
-    check("volume", Some(vol) == p["volume"].as_bool(), vol.to_string());
-    let lists: Vec<Vec<String>> = state["watchlists"].as_array().map(|a| a.iter().map(crate::texts).collect()).unwrap_or_default();
-    check("watchlists", lists == default_lists, describe_strings(&lists.iter().map(|l| l.first().cloned().unwrap_or_default()).collect::<Vec<_>>()));
-    let s = |k: &str| state[k].as_str().unwrap_or("").to_string();
-    check("appearance", s("appearance") == p["appearance"], s("appearance"));
-    check("light theme", s("lightTheme") == p["lightTheme"], s("lightTheme"));
-    check("dark theme", s("darkTheme") == p["darkTheme"], s("darkTheme"));
-    check("chart style", same(&state["chartStyle"], &chart_style_default()), "changed".into());
-    let scales = ["logScale", "percentScale", "inverted", "autoScale", "extendedHours"];
-    check("scales", scales.iter().all(|k| state[k] == p[k]), "changed".into());
-    check("time zone", s("chartTimeZone") == p["chartTimeZone"], s("chartTimeZone"));
-    let lt = state["showLocalTime"].as_bool().unwrap_or(false);
-    check("show local time", Some(lt) == p["showLocalTime"].as_bool(), lt.to_string());
-    let rm = state["rightMargin"].as_i64().unwrap_or(0);
-    check("right margin", Some(rm) == p["rightMargin"].as_i64(), rm.to_string());
-    let layers = crate::texts(&state["layerOrder"]);
-    check("visual order", layers.is_empty(), describe_strings(&layers));
+    if !same(&state["chartStyle"], &chart_style_default()) {
+        differences.push("chartStyle".into());
+    }
+    let saved = crate::prefs::parse_file(prefs).unwrap_or_default();
+    differences.extend(saved.iter().filter(|(k, v)| **v != crate::prefs::default_of(k)).map(|(k, v)| format!("{k}: {v}")));
     json!({
-        "ok": diffs.is_empty(), "differences": diffs, "symbol": sym.unwrap_or(""), "interval": iv,
-        "theme": [s("lightTheme"), s("darkTheme")], "moving_averages": mas.len(),
-        "watchlists": lists.iter().map(|l| l.first().cloned().unwrap_or_default()).collect::<Vec<_>>(),
+        "ok": differences.is_empty(), "differences": differences, "symbol": state["symbol"], "interval": state["interval"],
+        "watchlists": state["watchlists"].as_array().into_iter().flatten().map(|l| l[0].clone()).collect::<Vec<_>>(),
     })
 }
 
@@ -232,7 +186,7 @@ pub fn indicator_template(study: &Value, id: &str) -> String {
     crate::swift_json::encoder_compact(&t)
 }
 
-/// settings.json's new text: `new`'s keys written over the file's, the keys an earlier Mac or iPhone version can't read it
+/// settings.json's new text (synced as chart.json): `new`'s keys written over the file's, the keys an earlier Mac or iPhone version can't read it
 /// without added when missing (keys only another platform uses are kept).
 pub fn overlay_settings(file: &str, new: &Value) -> String {
     let mut m: Map<String, Value> = crate::swift_json::parse(file).and_then(|v| v.as_object().cloned()).unwrap_or_default();

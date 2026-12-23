@@ -5,7 +5,7 @@
 use crate::expr::Expr;
 use crate::futures::{self, FuturesInfo, Now};
 use crate::portfolio::GEO_PREFIX;
-use chrono::{TimeZone, Timelike, Utc};
+use chrono::{TimeZone, Timelike};
 use chrono_tz::America::New_York;
 
 // MARK: - String helpers
@@ -459,8 +459,7 @@ pub fn extended_price(intraday: bool, q: &LiveQuote) -> Option<(f64, Option<Stri
 /// for it (exchange holidays aside: a night without trades just shows no overnight price).
 pub fn us_overnight_periods(t: f64) -> Vec<(f64, f64)> {
     use chrono::{Datelike, Duration, Weekday};
-    let Some(d) = Utc.timestamp_opt(t.floor() as i64, 0).single() else { return vec![] };
-    let day = d.with_timezone(&New_York).date_naive();
+    let day = crate::timezones::ny(t).date_naive();
     let at = |d: chrono::NaiveDate, h: u32| New_York.from_local_datetime(&d.and_hms_opt(h, 0, 0)?).earliest().map(|x| x.timestamp() as f64);
     (-1..=3)
         .filter_map(|k| {
@@ -490,7 +489,7 @@ impl UsSession {
 
     /// Regular 9:30–16:00 New York time, pre 4:00–9:30, post 16:00–20:00, else overnight. `t`: seconds since 1970.
     pub fn of(t: f64) -> UsSession {
-        let d = Utc.timestamp_opt(t.floor() as i64, 0).unwrap().with_timezone(&New_York);
+        let d = crate::timezones::ny(t);
         match d.hour() * 60 + d.minute() {
             570..=959 => UsSession::Regular,
             240..=569 => UsSession::Pre,

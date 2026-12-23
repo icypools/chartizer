@@ -339,6 +339,12 @@ impl WatchlistFile {
         *self != before
     }
 
+    /// A list by its name or id, in any case.
+    pub fn find(&self, name: &str) -> Option<usize> {
+        let n = name.trim();
+        self.watchlists.iter().position(|w| w.name.to_lowercase() == n.to_lowercase() || w.id.eq_ignore_ascii_case(n))
+    }
+
     fn index_of(&self, id: Option<&str>) -> Option<usize> {
         let id = id?;
         self.watchlists.iter().position(|w| w.id.eq_ignore_ascii_case(id))
@@ -436,7 +442,7 @@ impl WatchlistFile {
                 let id = uuid(st("id")?)?;
                 let base = st("name").unwrap_or(crate::words::w("screener.listName"));
                 let taken = |n: &str| self.watchlists.iter().any(|w| w.name.to_lowercase() == n.to_lowercase());
-                let name = std::iter::once(base.to_string()).chain((2..).map(|k| format!("{base} {k}"))).find(|n| !taken(n))?;
+                let name = crate::format::free_name(base, taken);
                 self.watchlists.push(Watchlist { id, name, symbols: vec![] });
                 self.watchlists.len() - 1
             }

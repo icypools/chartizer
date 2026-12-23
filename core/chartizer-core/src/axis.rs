@@ -5,7 +5,8 @@
 use crate::chart::{Frame, Rect};
 use crate::format::nice_step;
 use crate::ta::{max2, min2};
-use chrono::{Datelike, TimeZone, Timelike, Utc};
+use crate::timezones::at;
+use chrono::{Datelike, Timelike};
 use chrono_tz::Tz;
 
 /// Minimum distance between two time-axis labels.
@@ -65,10 +66,6 @@ pub struct TimeLabel {
     pub x: f64,
 }
 
-fn local(t: f64, tz: Tz) -> chrono::DateTime<Tz> {
-    Utc.timestamp_opt(t.floor() as i64, 0).single().unwrap_or_default().with_timezone(&tz)
-}
-
 /// The time-axis labels of the bars in view (`n` bars, `time(i)` their times, `plot` spans the plot's width). The finest
 /// level whose labels all fit 60 points apart; if none fit (a narrow chart), the coarsest with at least two boundaries
 /// in view. Too many months for one label each but a few years: every 2nd, 3rd or 6th month. Labels closer than 60
@@ -81,7 +78,7 @@ pub fn time_labels(n: usize, time: impl Fn(usize) -> f64, tz: Tz, f: &Frame, plo
     }
     // Local dates of the bars in view and the one before.
     let first = lo.saturating_sub(1);
-    let dates: Vec<_> = (first..hi).map(|i| local(time(i), tz)).collect();
+    let dates: Vec<_> = (first..hi).map(|i| at(time(i), tz)).collect();
     let level = |i: usize| -> u8 {
         if i == 0 {
             return 4;

@@ -18,10 +18,7 @@ fn midnight(date: NaiveDate, utc: bool) -> f64 {
 }
 
 fn local_date(t: f64, utc: bool) -> NaiveDate {
-    let secs = t.floor() as i64;
-    let nanos = ((t - t.floor()) * 1e9) as u32;
-    let d = Utc.timestamp_opt(secs, nanos).unwrap();
-    if utc { d.date_naive() } else { d.with_timezone(&New_York).date_naive() }
+    crate::timezones::at(t, if utc { chrono_tz::UTC } else { New_York }).date_naive()
 }
 
 /// Start of the period of `p` holding time `t` (seconds since 1970).

@@ -8,6 +8,7 @@
 //! - A sync writes the files itself (`userfile::replace`). The next read here takes what it wrote; an edit made in the
 //!   same moment is merged with it by `userfile::save`, and read back as merged.
 
+use serde_json::Value;
 use crate::lock;
 use crate::userfile;
 use std::collections::{BTreeMap, BTreeSet};
@@ -203,6 +204,20 @@ pub fn reread(d: Doc) {
 
 pub fn text(d: Doc) -> String {
     held(|h| h.text(d)).unwrap_or_default()
+}
+
+/// A key of prefs.json (its shipped default while it isn't set).
+pub fn pref(key: &str) -> Value {
+    crate::prefs::value(&text(Doc::Prefs), key)
+}
+
+/// A key of settings.json (null while it isn't set).
+pub fn setting(key: &str) -> Value {
+    settings()[key].take()
+}
+
+pub fn settings() -> Value {
+    crate::swift_json::parse(&text(Doc::Settings)).unwrap_or_default()
 }
 
 pub fn put(d: Doc, text: String) -> bool {

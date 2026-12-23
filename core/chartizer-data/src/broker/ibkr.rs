@@ -9,7 +9,7 @@
 
 use super::http::{json, Req};
 use super::oauth::sorted_query;
-use super::{base_minutes, list, num, time_of, BrokerError, Ctx};
+use super::{bar, LETTERS, list, num, time_of, BrokerError, Ctx};
 use crate::Quote;
 use chartizer_core::instrument::{IbkrTranslator, Instrument};
 use chartizer_core::{Bar, Interval};
@@ -169,7 +169,7 @@ pub fn field(v: &Value) -> Option<f64> {
 /// IBKR's history request for a timeframe: bar size and period (under its 1000-bar cap).
 pub fn history_request(interval: Interval) -> (&'static str, &'static str) {
     if interval.is_intraday() {
-        return match base_minutes(interval, &[1, 5, 15, 30, 60, 240]) {
+        return match interval.base(&[1, 5, 15, 30, 60, 240]) {
             1 => ("1min", "1d"),
             5 => ("5min", "5d"),
             15 => ("15min", "10d"),
@@ -194,12 +194,11 @@ pub fn bars(ctx: &Ctx, sym: &str, interval: Interval) -> Result<Vec<Bar>, Broker
 
 /// data[] {t (ms), o, h, l, c, v}, sorted by time.
 pub fn parse_history(v: &Value) -> Vec<Bar> {
-    let mut out: Vec<Bar> = list(&v["data"])
+    let out: Vec<Bar> = list(&v["data"])
         .into_iter()
         .filter_map(|d| {
-            Some(Bar { time: num(&d["t"])? / 1000.0, open: num(&d["o"])?, high: num(&d["h"])?, low: num(&d["l"])?, close: num(&d["c"])?, volume: num(&d["v"]).unwrap_or(0.0) })
+            bar(num(&d["t"])? / 1000.0, d, LETTERS)
         })
         .collect();
-    out.sort_by(|a, b| a.time.total_cmp(&b.time));
-    out
+    crate::in_order(out)
 }

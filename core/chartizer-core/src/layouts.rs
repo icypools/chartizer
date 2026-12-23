@@ -298,13 +298,12 @@ impl GridSync {
 
 /// The built-in "Default" layout: a new chart's setup.
 pub fn default_layout() -> Value {
-    static L: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
-    L.get_or_init(|| {
+    static L: std::sync::LazyLock<Value> = std::sync::LazyLock::new(|| {
         let mut l = crate::session::Session::new(false).capture_layout(crate::words::w("defaultLayout"), false);
         l["id"] = json!(DEFAULT_LAYOUT_ID);
         l
-    })
-    .clone()
+    });
+    L.clone()
 }
 
 /// The built-in "Default" layout's id (ChartLayout.defaultID).
@@ -352,7 +351,7 @@ impl LayoutFile {
 
     /// The names for the menu: Default first, then the saved ones, each with its id.
     pub fn menu(&self) -> Value {
-        let mut v = vec![json!({"id": DEFAULT_LAYOUT_ID, "name": crate::words::w("defaultLayout"), "builtIn": true})];
+        let mut v = vec![json!({"id": DEFAULT_LAYOUT_ID, "name": crate::words::w("defaultLayout")})];
         v.extend(self.layouts.iter().map(|l| json!({"id": l["id"], "name": l["name"], "charts": l["grid"]["cells"].as_array().map(|c| c.len()).unwrap_or(1)})));
         let cur = v.iter().find(|l| l["id"] == self.current_id()).and_then(|l| l["name"].as_str()).unwrap_or("");
         json!({"copyName": copy_name(&self.current_id(), cur), "current": self.current_id(), "includeSymbol": self.include_symbol, "layouts": v})

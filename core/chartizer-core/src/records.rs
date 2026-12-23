@@ -16,13 +16,11 @@ pub struct StudyRecord {
 /// A VWAP anchor for the legend (VWAPAnchor.label): "D", "W", "M", "Q", "H", "Y", "visible", "⚓ Mar 3 '26" (in the
 /// device's zone); unknown ones are the year's.
 fn anchor_label(raw: &str) -> String {
-    use chrono::TimeZone;
     if raw == "visible" {
         return raw.into();
     }
     if let Some(t) = raw.strip_prefix("t:").and_then(|t| t.parse::<f64>().ok()) {
-        let tz = crate::timezones::local_zone();
-        return tz.timestamp_opt(t as i64, 0).single().map(|d| d.format("⚓ %b %-d '%y").to_string()).unwrap_or_default();
+        return crate::timezones::at(t, crate::timezones::local_zone()).format("⚓ %b %-d '%y").to_string();
     }
     match crate::model::Interval::from_name(raw).map(|i| i.name()) {
         Some("D") => "D".into(),
@@ -150,7 +148,6 @@ impl StudyRecord {
             "source": k.default_source().map(|d| st.source.unwrap_or(d).name()),
             "sources": k.default_source().map(|_| PriceSource::ALL.iter().map(|s| s.name()).collect::<Vec<_>>()),
             "maType": self.study.ma_type().map(|m| m.name()),
-            "maTypes": k.default_ma().map(|_| MaKind::ALL.iter().map(|m| m.name()).collect::<Vec<_>>()),
             "offset": if k.takes_offset() { json!(st.offset.unwrap_or(0)) } else { Value::Null },
             "precision": st.precision,
             "lines": lines,
@@ -159,7 +156,6 @@ impl StudyRecord {
             "showLevels": st.show_levels.unwrap_or(true),
             "levelFill": st.level_fill.unwrap_or(shipped.range.is_some()),
             "period": if k == StudyKind::VpFixed { self.extra.get("period").cloned().unwrap_or(Value::Null) } else { Value::Null },
-            "periods": if k == StudyKind::VpFixed { json!(crate::volume_profile::PERIODS.iter().map(|i| json!({"name": i.name(), "title": i.long_name()})).collect::<Vec<_>>()) } else { Value::Null },
             "vp": if matches!(k, StudyKind::VpFixed | StudyKind::VpVisible) { self.vp_options().to_json() } else { Value::Null },
             "nv": if k == StudyKind::NetVolume { self.net_volume_options().to_json() } else { Value::Null },
             "vwap": if k == StudyKind::Vwap {

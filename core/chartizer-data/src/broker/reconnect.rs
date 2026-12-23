@@ -128,7 +128,7 @@ pub fn reconnect_prompt(mobile: bool) -> Option<Value> {
         let b = h.order.iter().copied().find(|b| {
             !(mobile && b.desktop_only().is_some())
                 && !h.off.contains(b)
-                && matches!(status_in(h, *b, now), Status::NeedsSignIn(_))
+                && matches!(status_in(h, *b), Status::NeedsSignIn(_))
                 && h.creds.get(b).is_some_and(|c| usable(*b, c) && c.get(DISMISSED).is_none())
         })?;
         let waiting = h.pending.get(&b).is_some_and(|p| now - p.started < SIGN_IN_WAIT);
@@ -140,7 +140,6 @@ pub fn reconnect_prompt(mobile: bool) -> Option<Value> {
 /// ended and whose prompt the person dismissed (the prompt itself says it for the others), that are switched on and
 /// usable on this device. A click on it opens Settings → Data Sources.
 pub fn disconnected_warning(mobile: bool) -> Option<String> {
-    let now = now_t();
     let names: Vec<&str> = with_hub(|h| {
         h.order
             .iter()
@@ -148,7 +147,7 @@ pub fn disconnected_warning(mobile: bool) -> Option<String> {
             .filter(|b| {
                 !(mobile && b.desktop_only().is_some())
                     && !h.off.contains(b)
-                    && matches!(status_in(h, *b, now), Status::NeedsSignIn(_))
+                    && matches!(status_in(h, *b), Status::NeedsSignIn(_))
                     && h.creds.get(b).is_some_and(|c| usable(*b, c) && c.get(DISMISSED).is_some())
             })
             .map(|b| b.title())
@@ -210,7 +209,7 @@ pub fn begin_reconnect(b: BrokerId) -> Result<Value, BrokerError> {
         Flow::Gateway => {
             let page = ibkr::sign_in_page(&ctx_for(b, c.clone(), now));
             with_hub(|h| {
-                h.pending.insert(b, Pending { values: c.clone(), state: String::new(), verifier: None, started: now });
+                h.pending.insert(b, Pending { values: c.clone(), state: String::new(), started: now });
                 h.version += 1;
             });
             json!({"authorizeUrl": page, "prompt": "Sign in at the gateway's page in your browser. Chartizer switches Interactive Brokers back on by itself when you have."})
@@ -242,7 +241,7 @@ pub fn tick() -> f64 {
     });
     for b in BrokerId::ALL {
         let (creds, on, pending) = with_hub(|h| {
-            (h.creds.get(&b).cloned(), connected_in(h, b, now) && !h.off.contains(&b), h.pending.contains_key(&b))
+            (h.creds.get(&b).cloned(), connected_in(h, b) && !h.off.contains(&b), h.pending.contains_key(&b))
         });
         let Some(creds) = creds.filter(|c| usable(b, c)) else { continue };
         if b == BrokerId::Ibkr && creds.get(ENDED).is_some() {

@@ -15,28 +15,14 @@ use chartizer_core::crypto::{feed_for, Directory, Pair, Venue};
 use chartizer_core::{Bar, Interval};
 use serde_json::{json, Value};
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, OnceLock};
-use std::time::Duration;
+use std::sync::{Arc, LazyLock, Mutex};
 
 const KRAKEN: &str = "https://api.kraken.com/0/public";
 const BINANCE: &str = "https://data-api.binance.vision/api/v3";
 const OKX: &str = "https://www.okx.com/api/v5";
 
-/// A GET read as JSONSerialization reads it (on Apple through URLSession).
-/// Asked again after a dropped connection, and after a pause when the exchange says it was asked too often (OKX takes 20
-/// pages in 2 seconds, and several charts can load at once).
-fn get(url: &str) -> Result<Value, DataError> {
-    let headers = [("User-Agent", "Chartizer/0.1"), ("Accept", "application/json")];
-    let mut tries = 0;
-    loop {
-        tries += 1;
-        match crate::net::get(url, &headers, 30) {
-            Ok(b) => return crate::net::json(&b).ok_or_else(|| DataError::BadResponse("Unexpected response".into())),
-            Err(DataError::Network(_)) if tries < 2 => std::thread::sleep(Duration::from_millis(400)),
-            Err(DataError::BadResponse(e)) if tries < 4 && e.starts_with("HTTP 429 ") => std::thread::sleep(Duration::from_millis(1000 * tries)),
-            Err(e) => return Err(e),
-        }
-    }
+pub(crate) fn get(url: &str) -> Result<Value, DataError> {
+    crate::net::get_json(url, "Chartizer/0.1", 30)
 }
 
 /// How long a chart's newest page of candles stands for (the pages behind it load right after it), and an older page,
@@ -49,14 +35,6 @@ pub(crate) const OLD_PAGE: f64 = 12.0 * 3600.0;
 pub(crate) fn page(url: &str, secs: f64, fetch: impl FnOnce() -> Result<Vec<Bar>, DataError>) -> Result<Vec<Bar>, DataError> {
     static PAGES: Memo<String, Vec<Bar>> = Memo::new(120);
     PAGES.get(url.to_string(), secs, fetch)
-}
-
-/// The largest of `bases` (minutes) that divides the timeframe; 1440 (daily candles) for daily and longer.
-pub fn base_minutes(interval: Interval, bases: &[i64]) -> i64 {
-    match interval.minutes() {
-        Some(m) => bases.iter().copied().filter(|b| m % b == 0).max().unwrap_or(1),
-        None => 1440,
-    }
 }
 
 // MARK: Market lists (parsers are public for the offline tests)
@@ -205,17 +183,14 @@ pub fn directory_soon() -> Arc<Directory> {
 
 // MARK: Feed choice per symbol (prefs.json "crypto.feeds")
 
-fn feeds() -> &'static Mutex<Value> {
-    static F: OnceLock<Mutex<Value>> = OnceLock::new();
-    F.get_or_init(|| Mutex::new(json!({})))
-}
+static FEEDS: LazyLock<Mutex<Value>> = LazyLock::new(|| Mutex::new(json!({})));
 
 /// The feed choices, from prefs.json's text (call at start and after each change).
 pub fn load_feeds(prefs_file: &str) {
     let v: Value = serde_json::from_str(prefs_file).unwrap_or(Value::Null);
     let mut changed = crate::index::load(&v);
     {
-        let mut f = lock(feeds());
+        let mut f = lock(&FEEDS);
         let picks = v.get("crypto.feeds").filter(|x| x.is_object()).cloned().unwrap_or_else(|| json!({}));
         changed |= *f != picks;
         *f = picks;
@@ -227,7 +202,7 @@ pub fn load_feeds(prefs_file: &str) {
 
 /// The market picked for a symbol in the Feed menu, if any.
 pub fn feed(symbol: &str) -> Option<String> {
-    feed_for(&*lock(feeds()), symbol)
+    feed_for(&*lock(&FEEDS), symbol)
 }
 
 /// Where a symbol's prices come from: its picked feed, else its own exchange (or the first that lists it).
@@ -293,7 +268,7 @@ fn kraken_error(v: &Value) -> Option<String> {
 
 /// Kraken keeps the latest 720 candles per interval.
 fn kraken_bars(p: &Pair, interval: Interval) -> Result<Vec<Bar>, DataError> {
-    let m = base_minutes(interval, &[1, 5, 15, 30, 60, 240]);
+    let m = interval.base(&[1, 5, 15, 30, 60, 240, 1440]);
     let url = format!("{KRAKEN}/OHLC?pair={}&interval={m}", p.rest);
     page(&url, NEW_PAGE, || {
         let v = get(&url)?;
@@ -315,7 +290,7 @@ pub fn binance_interval(m: i64) -> &'static str {
 
 /// Up to 1000 candles a page, newest page first (4 pages of daily, 2 of intraday; `first`: the newest only).
 fn binance_bars(p: &Pair, interval: Interval, first: bool) -> Result<Vec<Bar>, DataError> {
-    let m = base_minutes(interval, &[1, 5, 15, 60, 240]);
+    let m = interval.base(&[1, 5, 15, 60, 240, 1440]);
     let pages = if first { 1 } else if m == 1440 { 4 } else { 2 };
     let mut end: Option<i64> = None;
     let mut out: Vec<Bar> = vec![];
@@ -354,7 +329,7 @@ pub fn okx_interval(m: i64) -> &'static str {
 
 /// 100 candles a page, newest first, paged back with `after` (12 pages of daily, 10 of intraday; `first`: the newest only).
 fn okx_bars(p: &Pair, interval: Interval, first: bool) -> Result<Vec<Bar>, DataError> {
-    let m = base_minutes(interval, &[1, 5, 15, 60, 240]);
+    let m = interval.base(&[1, 5, 15, 60, 240, 1440]);
     let mut after: Option<i64> = None;
     let mut out: Vec<Bar> = vec![];
     for k in 0..(if first { 1 } else if m == 1440 { 12 } else { 10 }) {
@@ -401,10 +376,7 @@ fn pages(p: &Pair, interval: Interval, first: bool) -> Result<Vec<Bar>, DataErro
     if raw.is_empty() {
         return Err(DataError::BadResponse(format!("No bars from {} for {}", p.venue.title(), p.label())));
     }
-    let mut raw = raw;
-    raw.sort_by(|a, b| a.time.total_cmp(&b.time));
-    raw.dedup_by(|b, a| a.time == b.time);
-    Ok(clean(&resample(&raw, interval, chrono_tz::UTC), false, false))
+    Ok(clean(&resample(&crate::in_order(raw), interval, chrono_tz::UTC), false, false))
 }
 
 /// Where older daily history joins `main`: the bars put in front (possibly none), the UTC day of the seam and the gap
@@ -489,7 +461,7 @@ pub fn bars_with_sources(raw: &str, interval: Interval, picked: bool) -> Result<
     let Some((mut prefix, day, gap)) = seam(&main, &older, interval) else {
         return alone(main, Some(format!("{} has older bars but differs by more than 1% where they meet", o.label())));
     };
-    let at = chrono::DateTime::from_timestamp(day as i64, 0).map(|d| d.format("%Y-%m-%d").to_string()).unwrap_or_default();
+    let at = chartizer_core::timezones::utc(day).format("%Y-%m-%d").to_string();
     let info = json!({"sources": [o.label(), p.label()], "seams": [{"at": at, "from": o.label(), "to": p.label(), "gap_pct": gap}]});
     prefix.extend_from_slice(&main);
     Ok((prefix, info))
@@ -500,18 +472,15 @@ pub fn bars_with_sources(raw: &str, interval: Interval, picked: bool) -> Result<
 pub fn bars(symbol: &str, interval: Interval) -> Result<Vec<Bar>, DataError> {
     let f = feed(symbol);
     let (b, info) = bars_with_sources(f.as_deref().unwrap_or(symbol), interval, f.is_some())?;
-    lock(sources()).insert(symbol.to_uppercase(), info);
+    lock(&SOURCES).insert(symbol.to_uppercase(), info);
     Ok(b)
 }
 
-fn sources() -> &'static Mutex<HashMap<String, Value>> {
-    static S: OnceLock<Mutex<HashMap<String, Value>>> = OnceLock::new();
-    S.get_or_init(Default::default)
-}
+static SOURCES: LazyLock<Mutex<HashMap<String, Value>>> = LazyLock::new(Default::default);
 
 /// Where a crypto chart's bars came from (describe_symbol): the exchanges and the seams between them.
 pub fn bar_sources(symbol: &str) -> Option<Value> {
-    lock(sources()).get(&symbol.to_uppercase()).cloned()
+    lock(&SOURCES).get(&symbol.to_uppercase()).cloned()
 }
 
 // MARK: Quotes

@@ -94,7 +94,7 @@ pub fn markets() -> HashMap<String, String> {
 /// The candleSnapshot request for a market and timeframe at `now_ms`: the latest 5000 candles (all Hyperliquid
 /// keeps) of the largest of 1m, 5m, 15m, 1h, 4h that divides an intraday timeframe, daily candles otherwise.
 pub fn candle_request(coin: &str, interval: Interval, now_ms: i64) -> Value {
-    let m = crate::crypto::base_minutes(interval, &[1, 5, 15, 60, 240]);
+    let m = interval.base(&[1, 5, 15, 60, 240, 1440]);
     let name = match m {
         1 => "1m",
         5 => "5m",

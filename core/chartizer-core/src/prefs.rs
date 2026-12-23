@@ -2,11 +2,11 @@
 //! Saved as flat keys in prefs.json ("chart.timeZone", "chart.eth", …), and the appearance and
 //! themes as in settings.json ("appearance", "lightTheme", "darkTheme").
 //!
-//! - `shipped()`: every shipped default of the apps.
-//! - `KEYS`, `read`, `resolved`: every prefs.json key and how it is read (a value of another type is the shipped default).
+//! - `KEYS`, `read`, `default_of`: every prefs.json key, how it is read and what ships (which a value of another type reads as).
 //! - `parse_file`, `file_text`: prefs.json's text.
 
 use serde_json::{json, Map, Value};
+use std::sync::LazyLock;
 
 pub mod defaults {
     pub const APPEARANCE: &str = "system";
@@ -37,15 +37,12 @@ pub mod defaults {
     /// Orders shipped by earlier versions: someone still on one of these never chose an order, so they get today's.
     pub const FORMER_DATA_SOURCES: [&[&str]; 3] =
         [&["ibkr", "schwab", "etrade", "tastytrade", "tradier", "alpaca"], &["etrade", "tastytrade", "schwab", "tradier", "alpaca", "ibkr"], &["etrade", "tastytrade", "schwab", "tradier", "alpaca"]];
-    pub const OPTION_RATE: f64 = 0.04;
     pub const OPTION_STRIKES: i64 = 15;
     pub const OPTION_ALL_STRIKES: bool = false;
     pub const OPTION_TWO_SIDED_ONLY: bool = true;
     pub const OPTION_STRATEGY_WIDTH: f64 = 430.0;
-    pub const OPTION_DAYS: f64 = 30.0;
     pub const OPTION_COLUMNS: [&str; 9] = ["volume", "oi", "iv", "delta", "gamma", "theta", "vega", "bid", "ask"];
     pub const OPTION_COLUMNS_PHONE: [&str; 3] = ["delta", "bid", "ask"];
-    pub const OPTION_COLUMNS_PHONE_GREEKS: [&str; 4] = ["gamma", "theta", "vega", "delta"];
     pub const ICLOUD_SYNC: bool = false;
     pub const AI_CONTROL: bool = false;
     pub const MAGNET_MODE: bool = false;
@@ -57,74 +54,6 @@ pub mod defaults {
     pub const COL_WIDTHS: [f64; 3] = [130.0, 84.0, 66.0];
     pub const FINANCIALS_TAB: &str = "Earnings";
     pub const CURVE_OVERLAYS: &str = "1M";
-    pub const SHOW_WATCHLIST: bool = true;
-}
-
-/// Every shipped default.
-pub fn shipped() -> Value {
-    use defaults::*;
-    let mas: Vec<Value> = crate::session::defaults::MOVING_AVERAGES
-        .iter()
-        .map(|(k, n, c)| json!({"kind": k.name(), "length": n, "color": c}))
-        .collect();
-    let first = json!({
-        "symbol": crate::session::defaults::SYMBOL,
-        "dataSources": DATA_SOURCES,
-        "formerDataSources": FORMER_DATA_SOURCES,
-        "settingsSection": SETTINGS_SECTION,
-        "interval": crate::session::defaults::INTERVAL.name(),
-        // A new chart's averages (none: AVERAGES_ON), and the set "Moving Averages" adds.
-        "movingAverages": if crate::session::defaults::AVERAGES_ON { mas.clone() } else { vec![] },
-        "averageSet": mas,
-        "volume": crate::session::defaults::VOLUME,
-        "locked": false, "logScale": false, "percentScale": false, "inverted": false, "autoScale": true,
-        "extendedHours": EXTENDED_HOURS,
-        "flashTicks": FLASH_TICKS,
-        "gridSync": {"symbol": false, "interval": false, "crosshair": true, "time": false},
-        "showWatchlist": SHOW_WATCHLIST,
-        "showFuturesNames": SHOW_FUTURES_NAMES,
-        "optionRate": OPTION_RATE,
-        "optionStrikes": OPTION_STRIKES,
-        "optionAllStrikes": OPTION_ALL_STRIKES,
-        "optionTwoSidedOnly": OPTION_TWO_SIDED_ONLY,
-        "optionStrategyWidth": OPTION_STRATEGY_WIDTH,
-        "iCloudSync": ICLOUD_SYNC,
-    });
-    let more = json!({
-        "optionColumnsPhone": OPTION_COLUMNS_PHONE,
-        "optionColumnsPhoneGreeks": OPTION_COLUMNS_PHONE_GREEKS,
-        "optionDays": OPTION_DAYS,
-        "optionColumns": OPTION_COLUMNS,
-        "aiControl": AI_CONTROL,
-        "magnetMode": MAGNET_MODE,
-        "appearance": APPEARANCE,
-        "lightTheme": LIGHT_THEME,
-        "darkTheme": DARK_THEME,
-        "toolRailCollapsed": TOOL_RAIL_COLLAPSED,
-        "legendFolded": LEGEND_FOLDED,
-        "extHoursColor": EXT_HOURS_COLOR,
-        "extHoursOpacity": EXT_HOURS_OPACITY,
-        "overnightOpacity": OVERNIGHT_OPACITY,
-        "extPriceLine": EXT_PRICE_LINE,
-        "chartEvents": EVENTS,
-        "layerOrder": [],
-        "chartTimeZone": TIME_ZONE,
-        "showLocalTime": SHOW_LOCAL_TIME,
-        "rightMargin": RIGHT_MARGIN,
-        "excludedVenues": [],
-        "favoriteIntervals": FAVORITE_INTERVALS,
-        "financialsTab": FINANCIALS_TAB,
-        "curveOverlays": CURVE_OVERLAYS,
-        "colWidths": COL_WIDTHS,
-        "chartStyle": crate::ui_state::chart_style_default(),
-        // Where the source label sits before a chart has said (chart.rs `source_label_bottom` without panes).
-        "sourceLabelBottom": crate::chart::TIME_AXIS_HEIGHT + crate::events::LABEL_CLEARANCE,
-    });
-    let mut out = first;
-    if let (Value::Object(a), Value::Object(b)) = (&mut out, more) {
-        a.extend(b);
-    }
-    out
 }
 
 /// How a prefs.json key is read: as its type, the shipped default when it isn't one.
@@ -156,57 +85,60 @@ pub enum Kind {
     Present,
 }
 
-/// Every key the Mac and iOS apps keep in prefs.json.
-pub const KEYS: &[(&str, Kind)] = &[
-    ("aiControl", Kind::Bool),
-    ("appearance", Kind::Str),
-    ("chart.eth", Kind::Bool),
-    ("chart.events", Kind::Bool),
-    ("chart.extHoursColor", Kind::Str),
-    ("chart.extHoursOpacity", Kind::Number),
-    ("chart.extPriceLine", Kind::Bool),
-    ("chart.overnightOpacity", Kind::Number),
-    ("chart.hidden", Kind::Strings),
-    ("chart.layers", Kind::Strings),
-    ("chart.legendFolded", Kind::Bool),
-    ("chart.rightMargin", Kind::Int),
-    ("chart.showLocalTime", Kind::Bool),
-    ("chart.timeZone", Kind::Str),
-    ("chart.timeZoneRecents", Kind::Strings),
-    ("crypto.feeds", Kind::StrMap),
-    ("curve.overlays", Kind::Str),
-    ("darkTheme", Kind::Str),
-    ("data.sources", Kind::Sources),
-    ("data.sources.off", Kind::Strings),
-    ("draw.magnet", Kind::Bool),
-    ("draw.railCollapsed", Kind::Bool),
-    ("fin.tab", Kind::Str),
-    ("flashTicks", Kind::Bool),
-    ("index.feeds", Kind::StrMap),
-    ("indicator.defaults", Kind::StrMap),
-    ("indicator.movingAverages", Kind::OptStr),
-    ("lightTheme", Kind::Str),
-    ("options.allStrikes", Kind::Bool),
-    ("options.columns", Kind::Strings),
-    ("options.columns.phone", Kind::Strings),
-    ("options.strategyWidth", Kind::Double),
-    ("options.strikes", Kind::Int),
-    ("options.twoSided", Kind::Bool),
-    ("screener.screens", Kind::Strings),
-    ("settings.section", Kind::Str),
-    ("sync.bookmark", Kind::OptStr),
-    ("sync.enabled", Kind::Bool),
-    ("sync.folder", Kind::OptStr),
-    ("tf.collapsed", Kind::Strings),
-    ("tf.custom", Kind::Favorites),
-    ("tf.favorites", Kind::Favorites),
-    ("themes.families", Kind::Present),
-    ("watchlist.colWidths", Kind::Widths),
-    ("watchlist.collapsed", Kind::Strings),
-    ("watchlist.flagColors", Kind::Strings),
-    ("watchlist.flags", Kind::StrMap),
-    ("watchlist.futuresNames", Kind::Bool),
-];
+/// Every key kept in prefs.json: how it is read and what ships (null: nothing).
+pub static KEYS: LazyLock<Vec<(&'static str, Kind, Value)>> = LazyLock::new(|| {
+    use defaults::*;
+    vec![
+        ("aiControl", Kind::Bool, json!(AI_CONTROL)),
+        ("appearance", Kind::Str, json!(APPEARANCE)),
+        ("chart.eth", Kind::Bool, json!(EXTENDED_HOURS)),
+        ("chart.events", Kind::Bool, json!(EVENTS)),
+        ("chart.extHoursColor", Kind::Str, json!(EXT_HOURS_COLOR)),
+        ("chart.extHoursOpacity", Kind::Number, json!(EXT_HOURS_OPACITY)),
+        ("chart.extPriceLine", Kind::Bool, json!(EXT_PRICE_LINE)),
+        ("chart.overnightOpacity", Kind::Number, json!(OVERNIGHT_OPACITY)),
+        ("chart.hidden", Kind::Strings, json!([])),
+        ("chart.layers", Kind::Strings, json!([])),
+        ("chart.legendFolded", Kind::Bool, json!(LEGEND_FOLDED)),
+        ("chart.rightMargin", Kind::Int, json!(RIGHT_MARGIN)),
+        ("chart.showLocalTime", Kind::Bool, json!(SHOW_LOCAL_TIME)),
+        ("chart.timeZone", Kind::Str, json!(TIME_ZONE)),
+        ("chart.timeZoneRecents", Kind::Strings, json!([])),
+        ("crypto.feeds", Kind::StrMap, json!({})),
+        ("curve.overlays", Kind::Str, json!(CURVE_OVERLAYS)),
+        ("darkTheme", Kind::Str, json!(DARK_THEME)),
+        ("data.sources", Kind::Sources, json!(DATA_SOURCES)),
+        ("data.sources.off", Kind::Strings, json!([])),
+        ("draw.magnet", Kind::Bool, json!(MAGNET_MODE)),
+        ("draw.railCollapsed", Kind::Bool, json!(TOOL_RAIL_COLLAPSED)),
+        ("fin.tab", Kind::Str, json!(FINANCIALS_TAB)),
+        ("flashTicks", Kind::Bool, json!(FLASH_TICKS)),
+        ("index.feeds", Kind::StrMap, json!({})),
+        ("indicator.defaults", Kind::StrMap, json!({})),
+        ("indicator.movingAverages", Kind::OptStr, json!(null)),
+        ("lightTheme", Kind::Str, json!(LIGHT_THEME)),
+        ("options.allStrikes", Kind::Bool, json!(OPTION_ALL_STRIKES)),
+        ("options.columns", Kind::Strings, json!(OPTION_COLUMNS)),
+        ("options.columns.phone", Kind::Strings, json!(OPTION_COLUMNS_PHONE)),
+        ("options.strategyWidth", Kind::Double, json!(OPTION_STRATEGY_WIDTH)),
+        ("options.strikes", Kind::Int, json!(OPTION_STRIKES)),
+        ("options.twoSided", Kind::Bool, json!(OPTION_TWO_SIDED_ONLY)),
+        ("screener.screens", Kind::Strings, json!([])),
+        ("settings.section", Kind::Str, json!(SETTINGS_SECTION)),
+        ("sync.bookmark", Kind::OptStr, json!(null)),
+        ("sync.enabled", Kind::Bool, json!(ICLOUD_SYNC)),
+        ("sync.folder", Kind::OptStr, json!(null)),
+        ("tf.collapsed", Kind::Strings, json!([])),
+        ("tf.custom", Kind::Favorites, json!([])),
+        ("tf.favorites", Kind::Favorites, json!(FAVORITE_INTERVALS)),
+        ("themes.families", Kind::Present, json!(false)),
+        ("watchlist.colWidths", Kind::Widths, json!(COL_WIDTHS)),
+        ("watchlist.collapsed", Kind::Strings, json!([])),
+        ("watchlist.flagColors", Kind::Strings, json!([])),
+        ("watchlist.flags", Kind::StrMap, json!({})),
+        ("watchlist.futuresNames", Kind::Bool, json!(SHOW_FUTURES_NAMES)),
+    ]
+});
 
 /// What "Reset to Defaults" leaves in prefs.json: the watchlists' flags (the lists themselves are kept), and what has
 /// a reset of its own: AI control (only the person turns it off, not an agent's reset), the brokers and sync.
@@ -217,7 +149,7 @@ const RESET_KEEPS: [&str; 9] = [
 
 /// Every prefs.json key "Reset to Defaults" removes, each with null, as `edit` takes them.
 pub fn reset_keys() -> Value {
-    Value::Object(KEYS.iter().filter(|(k, _)| !RESET_KEEPS.contains(k)).map(|(k, _)| (k.to_string(), Value::Null)).collect())
+    Value::Object(KEYS.iter().filter(|(k, ..)| !RESET_KEEPS.contains(k)).map(|(k, ..)| (k.to_string(), Value::Null)).collect())
 }
 
 /// Keys left out of the file while they are at their default.
@@ -238,6 +170,17 @@ pub fn edit(text: &str, changes: &Value) -> String {
     file_text(&m)
 }
 
+/// prefs.json's text with a symbol's pick in `key` ({"SYMBOL": pick}) set; None: back to the default.
+pub fn set_pick(text: &str, key: &str, symbol: &str, pick: Option<&str>) -> String {
+    let mut m = value(text, key).as_object().cloned().unwrap_or_default();
+    let symbol = symbol.trim().to_uppercase();
+    match pick {
+        Some(p) => _ = m.insert(symbol, json!(p)),
+        None => _ = m.remove(&symbol),
+    }
+    edit(text, &json!({ key: if m.is_empty() { Value::Null } else { Value::Object(m) } }))
+}
+
 /// Everything the charts take from a prefs.json text, the defaults for what it doesn't have.
 pub fn whole(text: &str) -> Value {
     let mut p = Prefs::default().to_json();
@@ -255,54 +198,18 @@ pub fn values(text: &str, keys: &[&str]) -> Value {
     Value::Object(keys.iter().map(|k| (k.to_string(), read(&m, k))).collect())
 }
 
+/// One of them.
+pub fn value(text: &str, key: &str) -> Value {
+    values(text, &[key])[key].take()
+}
+
 pub fn kind(key: &str) -> Option<Kind> {
-    KEYS.iter().find(|(k, _)| *k == key).map(|(_, t)| *t)
+    KEYS.iter().find(|(k, ..)| *k == key).map(|(_, t, _)| *t)
 }
 
 /// A key's shipped default (null for one with none).
 pub fn default_of(key: &str) -> Value {
-    use defaults::*;
-    match key {
-        "aiControl" => json!(AI_CONTROL),
-        "appearance" => json!(APPEARANCE),
-        "darkTheme" => json!(DARK_THEME),
-        "lightTheme" => json!(LIGHT_THEME),
-        "chart.eth" => json!(EXTENDED_HOURS),
-        "chart.events" => json!(EVENTS),
-        "chart.extHoursColor" => json!(EXT_HOURS_COLOR),
-        "chart.extHoursOpacity" => json!(EXT_HOURS_OPACITY),
-        "chart.extPriceLine" => json!(EXT_PRICE_LINE),
-        "chart.legendFolded" => json!(LEGEND_FOLDED),
-        "chart.overnightOpacity" => json!(OVERNIGHT_OPACITY),
-        "chart.rightMargin" => json!(RIGHT_MARGIN),
-        "chart.showLocalTime" => json!(SHOW_LOCAL_TIME),
-        "chart.timeZone" => json!(TIME_ZONE),
-        "curve.overlays" => json!(CURVE_OVERLAYS),
-        "data.sources" => json!(DATA_SOURCES),
-        "draw.magnet" => json!(MAGNET_MODE),
-        "draw.railCollapsed" => json!(TOOL_RAIL_COLLAPSED),
-        "fin.tab" => json!(FINANCIALS_TAB),
-        "flashTicks" => json!(FLASH_TICKS),
-        "options.allStrikes" => json!(OPTION_ALL_STRIKES),
-        "options.columns" => json!(OPTION_COLUMNS),
-        "options.columns.phone" => json!(OPTION_COLUMNS_PHONE),
-        "options.strategyWidth" => json!(OPTION_STRATEGY_WIDTH),
-        "options.strikes" => json!(OPTION_STRIKES),
-        "options.twoSided" => json!(OPTION_TWO_SIDED_ONLY),
-        "settings.section" => json!(SETTINGS_SECTION),
-        "sync.enabled" => json!(ICLOUD_SYNC),
-        "tf.custom" => json!([]),
-        "tf.favorites" => json!(FAVORITE_INTERVALS),
-        "watchlist.colWidths" => json!(COL_WIDTHS),
-        "watchlist.futuresNames" => json!(SHOW_FUTURES_NAMES),
-        _ => match kind(key) {
-            Some(Kind::Str) => json!(""),
-            Some(Kind::Strings) => json!([]),
-            Some(Kind::StrMap) => json!({}),
-            Some(Kind::Present) => json!(false),
-            _ => Value::Null,
-        },
-    }
+    KEYS.iter().find(|(k, ..)| *k == key).map_or(Value::Null, |(.., d)| d.clone())
 }
 
 /// Foundation's `as? Bool` on a parsed JSON value.
@@ -497,7 +404,8 @@ impl Prefs {
     /// Reads the keys present (others keep their current value), clamped and checked as the Mac app does.
     pub fn apply(&mut self, v: &Value) {
         let s = |k: &str| v.get(k).and_then(Value::as_str).map(str::to_string);
-        let b = |k: &str| v.get(k).and_then(Value::as_bool);
+        let b = |k: &str| v.get(k).and_then(cast_bool);
+        let n = |k: &str| v.get(k).and_then(cast_number);
         if let Some(a) = s("appearance").filter(|a| ["system", "light", "dark"].contains(&a.as_str())) {
             self.appearance = a;
         }
@@ -518,7 +426,7 @@ impl Prefs {
         if let Some(x) = b("chart.showLocalTime") {
             self.show_local_time = x;
         }
-        if let Some(m) = v.get("chart.rightMargin").and_then(Value::as_f64) {
+        if let Some(m) = n("chart.rightMargin") {
             self.right_margin = (m.round() as i64).clamp(0, 50);
         }
         if let Some(x) = b("chart.eth") {
@@ -527,10 +435,10 @@ impl Prefs {
         if let Some(c) = s("chart.extHoursColor") {
             self.ext_hours_color = c;
         }
-        if let Some(o) = v.get("chart.extHoursOpacity").and_then(Value::as_f64) {
+        if let Some(o) = n("chart.extHoursOpacity") {
             self.ext_hours_opacity = o.clamp(0.0, 100.0);
         }
-        if let Some(o) = v.get("chart.overnightOpacity").and_then(Value::as_f64) {
+        if let Some(o) = n("chart.overnightOpacity") {
             self.overnight_opacity = o.clamp(0.0, 100.0);
         }
         if let Some(x) = b("chart.extPriceLine") {

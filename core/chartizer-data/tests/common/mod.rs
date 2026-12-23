@@ -7,6 +7,11 @@ pub fn fixture(dir: &str, name: &str) -> Vec<u8> {
     std::fs::read(format!("{}/tests/fixtures/{dir}/{name}", env!("CARGO_MANIFEST_DIR"))).unwrap()
 }
 
+/// A recorded answer read as the feeds read one; null when it isn't JSON.
+pub fn json(dir: &str, name: &str) -> serde_json::Value {
+    chartizer_data::net::json(&fixture(dir, name)).unwrap_or_default()
+}
+
 pub fn hex(x: f64) -> String {
     format!("{:016x}", x.to_bits())
 }

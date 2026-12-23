@@ -13,7 +13,7 @@ use chartizer_core::portfolio::{self as pf, Dividend, Input, Portfolio, Portfoli
 use chartizer_core::portfolios::{PortfoliosFile, SavedPortfolio};
 use chartizer_core::{Bar, Interval};
 use std::collections::HashMap;
-use std::sync::{Mutex, OnceLock};
+use std::sync::{LazyLock, Mutex};
 
 /// What building a portfolio reads per holding; the network in the apps, generated bars in tests.
 pub trait Leaf: Sync {
@@ -31,40 +31,9 @@ pub trait Leaf: Sync {
     }
 }
 
-/// The live feeds.
-pub struct Net {
-    pub extended: bool,
-}
-
-impl Leaf for Net {
-    fn extended(&self) -> bool {
-        self.extended
-    }
-    fn bars(&self, symbol: &str, interval: Interval) -> Result<Vec<Bar>, DataError> {
-        super::leaf_bars(symbol, interval, self.extended)
-    }
-    fn currency(&self, symbol: &str) -> Option<String> {
-        super::currency(symbol).or_else(|| {
-            let _ = super::quote(symbol);
-            super::currency(symbol)
-        })
-    }
-    fn dividends(&self, symbol: &str) -> Vec<Dividend> {
-        use chartizer_core::events::EventKind;
-        super::yahoo_events(symbol)
-            .into_iter()
-            .filter(|e| e.kind == EventKind::Dividend)
-            .map(|e| Dividend { time: e.time, value: e.value })
-            .collect()
-    }
-}
-
 // MARK: - The book
 
-fn book() -> &'static Mutex<HashMap<String, SavedPortfolio>> {
-    static B: OnceLock<Mutex<HashMap<String, SavedPortfolio>>> = OnceLock::new();
-    B.get_or_init(|| Mutex::new(HashMap::new()))
-}
+static BOOK: LazyLock<Mutex<HashMap<String, SavedPortfolio>>> = LazyLock::new(Default::default);
 
 /// Replaces the portfolios that "PF:" symbols chart. Series
 /// built for a portfolio as it was before an edit are dropped.
@@ -73,7 +42,7 @@ pub fn set_portfolios(f: &PortfoliosFile) {
     for p in &f.portfolios {
         m.entry(Portfolio::symbol_name(&p.name)).or_insert_with(|| p.clone());
     }
-    *lock(book()) = m;
+    *lock(&BOOK) = m;
     crate::shelf::sources_changed();
     chartizer_core::portfolio::set_names(f.portfolios.iter().map(|p| p.name.as_str()));
     let live: HashMap<String, String> = f.portfolios.iter().map(|p| (p.id.clone(), p.fingerprint())).collect();
@@ -84,7 +53,7 @@ pub fn set_portfolios(f: &PortfoliosFile) {
 pub fn portfolio(symbol: &str) -> Option<SavedPortfolio> {
     let u = symbol.trim().to_uppercase();
     let name = u.strip_prefix(pf::GEO_PREFIX).or_else(|| u.strip_prefix(pf::PREFIX))?;
-    lock(book()).get(name).cloned()
+    lock(&BOOK).get(name).cloned()
 }
 
 pub fn is_geo(symbol: &str) -> bool {
@@ -100,13 +69,6 @@ static SERIES: Memo<(String, String, &'static str, bool), PortfolioResult> = Mem
 /// The latest daily series computed for `p` as it is now (no network): the editor's "now" and quotes.
 pub fn result(p: &SavedPortfolio) -> Option<PortfolioResult> {
     SERIES.peek(&(p.id.clone(), p.fingerprint(), Interval::D1.name(), false)).map(|k| k.0)
-}
-
-/// The bars of "PF:NAME" (value) or "PFGEO:NAME" (geometric-mean index) at `interval`.
-pub fn bars(symbol: &str, interval: Interval, extended: bool) -> Result<Vec<Bar>, DataError> {
-    let p = portfolio(symbol).ok_or_else(|| DataError::BadResponse(format!("No portfolio called {}", chartizer_core::symbols::display(symbol))))?;
-    let r = series(&p, interval, &Net { extended })?;
-    Ok(if is_geo(symbol) { r.geometric } else { r.bars })
 }
 
 /// `p`'s series at `interval`, from `leaf`, cached for a minute.

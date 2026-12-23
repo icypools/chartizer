@@ -7,12 +7,9 @@ use crate::futures::{FuturesInfo, Now};
 use crate::symbols;
 use serde_json::{json, Value};
 use std::collections::HashMap;
-use std::sync::{Mutex, OnceLock};
+use std::sync::{LazyLock, Mutex};
 
-fn cache() -> &'static Mutex<HashMap<String, (String, Option<String>)>> {
-    static C: OnceLock<Mutex<HashMap<String, (String, Option<String>)>>> = OnceLock::new();
-    C.get_or_init(|| Mutex::new(HashMap::new()))
-}
+static CACHE: LazyLock<Mutex<HashMap<String, (String, Option<String>)>>> = LazyLock::new(Default::default);
 
 /// The clock in New York (futures month codes are read against the current year).
 pub fn now() -> Now {
@@ -22,38 +19,32 @@ pub fn now() -> Now {
 /// Remembers the name (and exchange) a quote or search hit gave for a symbol.
 pub fn note(symbol: &str, name: Option<&str>, exchange: Option<&str>) {
     let Some(n) = name.map(str::trim).filter(|n| !n.is_empty()) else { return };
-    lock(cache()).insert(symbol.trim().to_uppercase(), (n.to_string(), exchange.map(str::trim).filter(|e| !e.is_empty()).map(str::to_string)));
+    lock(&CACHE).insert(symbol.trim().to_uppercase(), (n.to_string(), exchange.map(str::trim).filter(|e| !e.is_empty()).map(str::to_string)));
 }
 
-fn currencies() -> &'static Mutex<HashMap<String, String>> {
-    static C: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
-    C.get_or_init(|| Mutex::new(HashMap::new()))
-}
+static CURRENCIES: LazyLock<Mutex<HashMap<String, String>>> = LazyLock::new(Default::default);
 
 /// Remembers the currency ("USD", "GBp" for pence) a symbol's quotes or bars said it trades in.
 pub fn note_currency(symbol: &str, currency: &str) {
     if !currency.is_empty() {
-        let mut m = lock(currencies());
+        let mut m = lock(&CURRENCIES);
         m.insert(symbol.trim().to_uppercase(), currency.to_string());
     }
 }
 
-fn indices() -> &'static Mutex<std::collections::HashSet<String>> {
-    static I: OnceLock<Mutex<std::collections::HashSet<String>>> = OnceLock::new();
-    I.get_or_init(Default::default)
-}
+static INDICES: LazyLock<Mutex<std::collections::HashSet<String>>> = LazyLock::new(Default::default);
 
 /// Remembers what kind of instrument a symbol's source said it is (Yahoo's "INDEX", "EQUITY", …).
 pub fn note_kind(symbol: &str, kind: &str) {
     if kind == "INDEX" {
-        let mut m = lock(indices());
+        let mut m = lock(&INDICES);
         m.insert(symbol.trim().to_uppercase());
     }
 }
 
 /// What a symbol's source said its prices are in: "pts" for an index, else its currency.
 pub fn unit(symbol: &str) -> Option<String> {
-    if lock(indices()).contains(&symbol.trim().to_uppercase()) {
+    if lock(&INDICES).contains(&symbol.trim().to_uppercase()) {
         return Some("pts".into());
     }
     currency(symbol)
@@ -61,11 +52,11 @@ pub fn unit(symbol: &str) -> Option<String> {
 
 /// The currency noted for a symbol.
 pub fn currency(symbol: &str) -> Option<String> {
-    lock(currencies()).get(&symbol.trim().to_uppercase()).cloned()
+    lock(&CURRENCIES).get(&symbol.trim().to_uppercase()).cloned()
 }
 
 fn cached(symbol: &str) -> Option<(String, Option<String>)> {
-    lock(cache()).get(&symbol.trim().to_uppercase()).cloned()
+    lock(&CACHE).get(&symbol.trim().to_uppercase()).cloned()
 }
 
 /// The futures contract a symbol names (ZC1!, ZCZ6, CBOT:ZC1!, ZC=F), if any.

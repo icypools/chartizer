@@ -795,13 +795,6 @@ pub fn cloud_places(platform: &str, home: &Path, env: &dyn Fn(&str) -> Option<St
     out
 }
 
-/// chart.json (the Mac's settings.json, synced under that name): `new`'s keys written over the JSON object in `file`,
-/// keeping keys this app doesn't know (another device's), with the keys the Mac needs and in the Mac's encoding
-/// (ui_state.rs `overlay_settings`).
-pub fn overlay(file: &str, new: &Value) -> String {
-    crate::ui_state::overlay_settings(file, new)
-}
-
 // MARK: - The sync switch and status (device only: `<local dir>/sync.json`, never synced)
 
 /// Sync is off until the person turns it on (Defaults.iCloudSync).

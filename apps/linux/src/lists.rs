@@ -157,8 +157,8 @@ pub fn fill_rows(ui: &Ui, only: Option<&[String]>) {
 /// A move's color: the core's up green or down red, or the dim text color when it rounds to nothing.
 pub fn move_color(dir: i64, dark: bool) -> &'static str {
     match (dir.signum(), dark) {
-        (1, _) => chartizer_core::fin_view::GREEN,
-        (-1, _) => chartizer_core::fin_view::RED,
+        (1, _) => chartizer_core::theme::palette::UP,
+        (-1, _) => chartizer_core::theme::palette::DOWN,
         _ => chartizer_core::format::secondary(dark),
     }
 }

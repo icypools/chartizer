@@ -4,7 +4,7 @@ use crate::ta::{max2, min2};
 use crate::Bar;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::sync::OnceLock;
+use std::sync::LazyLock;
 
 /// The app's base colors (Paper theme); other themes map these to their own.
 pub mod palette {
@@ -96,19 +96,16 @@ struct ThemeData {
     families: Vec<ThemeFamily>,
 }
 
-fn data() -> &'static ThemeData {
-    static D: OnceLock<ThemeData> = OnceLock::new();
-    D.get_or_init(|| serde_json::from_str(include_str!("../../golden/themes.json")).expect("themes.json"))
-}
+static DATA: LazyLock<ThemeData> = LazyLock::new(|| serde_json::from_str(include_str!("../../golden/themes.json")).expect("themes.json"));
 
 /// The built-in themes, light and dark variants.
 pub fn builtin() -> &'static [ChartTheme] {
-    &data().themes
+    &DATA.themes
 }
 
 /// The built-in families, in the order the picker shows them.
 pub fn families() -> &'static [ThemeFamily] {
-    &data().families
+    &DATA.families
 }
 
 /// A built-in theme by id (Paper when unknown).
@@ -678,13 +675,7 @@ impl CustomThemes {
             let l = n.to_lowercase();
             families().iter().any(|f| f.name.to_lowercase() == l) || self.themes.iter().any(|t| Some(t.id.as_str()) != except && t.name.to_lowercase() == l)
         };
-        let mut n = base.to_string();
-        let mut k = 2;
-        while taken(&n) {
-            n = format!("{base} {k}");
-            k += 1;
-        }
-        n
+        crate::format::free_name(base, taken)
     }
 
     /// The light and dark variants of a family (built-in or custom) by id or name.

@@ -68,9 +68,9 @@ fn cache_rules() {
     // The compact SEC file and the events' disk copy read back.
     let mut s = chartizer_core::financials::Series::new();
     s.insert("quarterlyTotalRevenue".into(), vec![(1.7e9, 1.25e10), (1.71e9, 1.3e10)]);
-    assert_eq!(chartizer_data::sec_compact_read(&chartizer_data::sec_compact_json(&s, now)), Some((s, now)));
+    assert_eq!(chartizer_data::sec_compact_read(&chartizer_data::sec_compact_json(&s)), Some(s));
     let ev = vec![chartizer_core::events::ChartEvent { time: 1.7e9, kind: chartizer_core::events::EventKind::Dividend, value: Some(0.24), estimate: None }];
-    assert_eq!(chartizer_data::events_read(&chartizer_data::events_json(&ev, now)), Some((ev, now)));
+    assert_eq!(chartizer_data::events_read(&chartizer_data::events_json(&ev)), Some(ev));
 
     // Status counts the cache's own entries only; Clear removes them and leaves the rest.
     std::fs::write(dir.join("keep.txt"), b"not the cache's").unwrap();

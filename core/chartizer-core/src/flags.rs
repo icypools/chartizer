@@ -3,6 +3,7 @@
 //! colors they added), so they sync and are the same in every list.
 
 use crate::lock;
+use crate::prefs::parse_file;
 use serde_json::{json, Map, Value};
 
 /// The built-in colors, in the menu's order: id, name, color. They are the same in every theme: a flag's color is
@@ -33,10 +34,6 @@ pub fn hex(raw: &str) -> Option<String> {
         3 => Some(format!("#{}", h.chars().flat_map(|c| [c, c]).collect::<String>().to_uppercase())),
         _ => None,
     }
-}
-
-fn map_of(text: &str) -> Map<String, Value> {
-    serde_json::from_str::<Value>(text).ok().and_then(|v| v.as_object().cloned()).unwrap_or_default()
 }
 
 /// The entry in the flags that says which names they were set by: "2" since GOLD and CORN are the listed stock and
@@ -95,7 +92,7 @@ static LAST: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 /// `{"op":"clearAll"}`, `{"op":"addColor","color":"#RRGGBB"}`, `{"op":"removeColor","color"}` (its flags go too),
 /// `{"op":"resetColors"}` (back to the built-in ones). A toggle with a color that is gone uses red.
 pub fn edit(text: &str, op: &Value) -> Result<String, String> {
-    let mut m = map_of(text);
+    let mut m = parse_file(text).unwrap_or_default();
     let mut f = flags(&m);
     let mut c = custom(&m);
     let st = |k: &str| op[k].as_str().map(str::trim).filter(|s| !s.is_empty());
@@ -159,7 +156,7 @@ pub fn edit(text: &str, op: &Value) -> Result<String, String> {
 /// What the shells draw: `{"colors":[{"id","name","hex","custom"}], "flags":{symbol: {"color","hex","name"}}, "count",
 /// "canReset": there are added colors, "newColor": what the picker for another one starts on}`.
 pub fn view(text: &str) -> Value {
-    let m = map_of(text);
+    let m = parse_file(text).unwrap_or_default();
     let c = custom(&m);
     let mut colors: Vec<Value> = BUILTIN.iter().map(|b| json!({"id": b.0, "name": b.1, "hex": b.2, "custom": false})).collect();
     colors.extend(c.iter().map(|h| json!({"id": h, "name": h, "hex": h, "custom": true})));
@@ -190,13 +187,13 @@ mod tests {
         assert_eq!(v["colors"][2]["hex"], "#089981");
         assert_eq!(v["count"], 2);
         // Other keys stay.
-        assert_eq!(map_of(&t)["flashTicks"], true);
+        assert_eq!(parse_file(&t).unwrap_or_default()["flashTicks"], true);
         let t = edit(&t, &json!({"op": "toggle", "symbol": "AAPL"})).unwrap();
         assert!(view(&t)["flags"].get("AAPL").is_none());
         let t = edit(&t, &json!({"op": "toggle", "symbol": "AAPL", "color": "pink"})).unwrap();
         assert_eq!(view(&t)["flags"]["AAPL"]["color"], "pink");
         let t = edit(&t, &json!({"op": "clearAll"})).unwrap();
-        assert!(map_of(&t).get(FLAGS_KEY).is_none());
+        assert!(parse_file(&t).unwrap_or_default().get(FLAGS_KEY).is_none());
         assert!(edit(&t, &json!({"op": "set", "symbol": "### STOCKS"})).is_err());
         assert!(edit(&t, &json!({"op": "set", "symbol": "AAPL", "color": "teal"})).is_err());
     }
@@ -204,7 +201,7 @@ mod tests {
     #[test]
     fn added_colors() {
         let t = edit("{}", &json!({"op": "addColor", "color": "0af"})).unwrap();
-        assert_eq!(custom(&map_of(&t)), vec!["#00AAFF"]);
+        assert_eq!(custom(&parse_file(&t).unwrap_or_default()), vec!["#00AAFF"]);
         assert!(edit(&t, &json!({"op": "addColor", "color": "#00aaff"})).is_err());
         assert!(edit(&t, &json!({"op": "addColor", "color": "#F23645"})).is_err());
         assert!(edit(&t, &json!({"op": "set", "symbol": "KO", "color": "#123456"})).is_err());
@@ -214,6 +211,6 @@ mod tests {
         assert_eq!(v["colors"].as_array().unwrap().len(), 8);
         // Removing the color removes its flags.
         let t = edit(&t, &json!({"op": "removeColor", "color": "#00AAFF"})).unwrap();
-        assert!(map_of(&t).is_empty());
+        assert!(parse_file(&t).unwrap_or_default().is_empty());
     }
 }

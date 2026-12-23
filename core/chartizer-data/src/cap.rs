@@ -253,10 +253,7 @@ fn dir() -> Option<PathBuf> {
 fn get(key: &str, url: &str, ttl: f64) -> Result<Arc<Vec<u8>>, DataError> {
     static KEPT: Memo<String, Arc<Vec<u8>>> = Memo::new(64);
     KEPT.get_if(key.to_string(), |_, age| age < ttl, || {
-        let (d, at) = cache::fetched(dir().map(|d| d.join(format!("{key}.json"))), ttl, || net::get(url, &[("User-Agent", net::UA), ("Accept", "application/json")], 20)).map_err(|e| match e {
-            DataError::BadResponse(_) => DataError::BadResponse(format!("HTTP error from {}", url.split('/').nth(2).unwrap_or(""))),
-            e => e,
-        })?;
+        let (d, at) = cache::fetched(dir().map(|d| d.join(format!("{key}.json"))), ttl, || net::get(url, &[("User-Agent", net::UA), ("Accept", "application/json")], 20))?;
         Ok((Arc::new(d), at))
     })
 }

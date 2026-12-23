@@ -164,7 +164,7 @@ fn portfolio_desk_call(f: &str, v: &serde_json::Value) -> serde_json::Value {
                 Some(Work::Fetch { symbols, portfolios }) => std::thread::scope(|s| {
                     s.spawn(|| chartizer_data::quotes(&symbols));
                     for p in &portfolios {
-                        s.spawn(move || chartizer_data::portfolio::series(p, chartizer_core::Interval::D1, &chartizer_data::portfolio::Net { extended: false }));
+                        s.spawn(move || chartizer_data::portfolio::series(p, chartizer_core::Interval::D1, &chartizer_data::router::RouteLeaf::live(false)));
                     }
                 }),
                 None => {}
@@ -191,11 +191,7 @@ fn screener_call(f: &str, v: &serde_json::Value) -> serde_json::Value {
         }),
         "screenerRun" => {
             if let Some(w) = DESKS.with(desk, |d| d.wants()) {
-                let r = if w.demo {
-                    Ok(chartizer_data::screener::run_demo(&w.screen, 0))
-                } else {
-                    chartizer_data::screener::run(&w.screen, w.symbols.as_deref(), 0).map_err(|e| e.to_string())
-                };
+                let r = chartizer_data::screener::run(&w.screen, w.symbols.as_deref(), 0, w.demo).map_err(|e| e.to_string());
                 DESKS.with(desk, |d| d.took(&w, r));
             }
             json!({})

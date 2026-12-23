@@ -1,5 +1,5 @@
 //! Broker market-data sources, offline: recorded responses with dummy values (tests/fixtures/broker), symbol mapping,
-//! OAuth 1 signing, PKCE and state, the sign-in flows over a fake transport, routing, and a check that no broker
+//! OAuth 1 signing and state, the sign-in flows over a fake transport, routing, and a check that no broker
 //! module names an order, trade, account, balance, position or transfer endpoint.
 
 use chartizer_core::futures::Now;
@@ -65,16 +65,8 @@ fn oauth1_signature_matches_the_rfc_example() {
 }
 
 #[test]
-fn pkce_and_state() {
+fn states_and_nonces() {
     let _serial = serial();
-    // RFC 7636 appendix B.
-    assert_eq!(oauth::pkce_challenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"), "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM");
-    let (v1, c1) = oauth::pkce();
-    let (v2, _) = oauth::pkce();
-    assert_eq!(v1.len(), 43);
-    assert!(v1.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'));
-    assert_ne!(v1, v2);
-    assert_eq!(c1, oauth::pkce_challenge(&v1));
     let (s1, s2) = (oauth::new_state(), oauth::new_state());
     assert!(s1.len() >= 22 && s1 != s2);
     assert_eq!(oauth::new_nonce().len(), 32);
@@ -128,7 +120,7 @@ fn symbol_mapping() {
 #[test]
 fn etrade_parsers() {
     let _serial = serial();
-    let q = etrade::parse_quotes(&fx("etrade_quote.json"), NOW);
+    let q = etrade::parse_quotes(&fx("etrade_quote.json"));
     assert_eq!(q.len(), 2);
     assert_eq!(q["AAPL"].price, 251.25);
     assert_eq!(q["AAPL"].previous_close, 248.5);
@@ -136,32 +128,30 @@ fn etrade_parsers() {
     assert_eq!((q["AAPL"].session, q["AAPL"].ext), (Some("regular"), None), "quoteStatus REALTIME");
 
     // Extended hours, as E*TRADE's reference names the fields: `ehQuote` inside All, the session from quoteStatus,
-    // pre / post from the quote's own fields and trade times (no hours of the day; `now` plays no part).
-    for now in [NOW, 0.0] {
-        let q = etrade::parse_quotes(&fx("etrade_quote_eh.json"), now);
-        let a = q["AAPL"];
-        assert_eq!((a.price, a.ext, a.ext_label, a.session), (251.25, Some(252.1), Some("post"), Some("post")));
-        assert_eq!((a.time, a.ext_time, a.newest()), (Some(1_797_022_799.0), Some(1_797_037_110.0), Some(1_797_037_110.0)));
-        let m = q["MSFT"];
-        assert_eq!((m.ext, m.ext_label, m.session), (Some(431.0), Some("pre"), Some("pre")), "EH_BEFORE_OPEN");
-        // The older field name still reads; a trade on a later day than the regular one is pre-market (ms times too).
-        let n = q["NVDA"];
-        assert_eq!((n.ext, n.ext_label, n.session, n.ext_time), (Some(181.5), Some("pre"), None, Some(1_797_250_502.0)));
-        // In the overnight session the trade is "night", before midnight and after; without a trade time "post".
-        for (t, label, session) in [(1_797_906_840.0, Some("night"), "overnight"), (1_797_922_800.0, Some("night"), "overnight"), (0.0, Some("post"), "post")] {
-            let mut eh = serde_json::json!({"lastPrice": 39.09});
-            if t > 0.0 {
-                eh["timeOfLastTrade"] = serde_json::json!(t);
-            }
-            let v = serde_json::json!({"QuoteResponse": {"QuoteData": [{"dateTimeUTC": 1_797_907_000, "quoteStatus": "EH_REALTIME", "ahFlag": "true", "Product": {"symbol": "GFS"},
-                "All": {"lastTrade": 39.38, "changeClose": -0.74, "timeOfLastTrade": 1_797_886_800, "ehQuote": eh}}]}});
-            let g = etrade::parse_quotes(&v, now)["GFS"];
-            assert_eq!((g.ext_label, g.session, g.newest()), (label, Some(session), Some(if t > 0.0 { t } else { 1_797_886_800.0 })));
+    // pre / post from the quote's own fields and trade times (no hours of the day).
+    let q = etrade::parse_quotes(&fx("etrade_quote_eh.json"));
+    let a = q["AAPL"];
+    assert_eq!((a.price, a.ext, a.ext_label, a.session), (251.25, Some(252.1), Some("post"), Some("post")));
+    assert_eq!((a.time, a.ext_time, a.newest()), (Some(1_797_022_799.0), Some(1_797_037_110.0), Some(1_797_037_110.0)));
+    let m = q["MSFT"];
+    assert_eq!((m.ext, m.ext_label, m.session), (Some(431.0), Some("pre"), Some("pre")), "EH_BEFORE_OPEN");
+    // The older field name still reads; a trade on a later day than the regular one is pre-market (ms times too).
+    let n = q["NVDA"];
+    assert_eq!((n.ext, n.ext_label, n.session, n.ext_time), (Some(181.5), Some("pre"), None, Some(1_797_250_502.0)));
+    // In the overnight session the trade is "night", before midnight and after; without a trade time "post".
+    for (t, label, session) in [(1_797_906_840.0, Some("night"), "overnight"), (1_797_922_800.0, Some("night"), "overnight"), (0.0, Some("post"), "post")] {
+        let mut eh = serde_json::json!({"lastPrice": 39.09});
+        if t > 0.0 {
+            eh["timeOfLastTrade"] = serde_json::json!(t);
         }
-        // EH_CLOSED, no after-hours flag: the regular price only, the session closed.
-        let d = q["AMD"];
-        assert_eq!((d.ext, d.session, d.time), (None, Some("closed"), Some(1_797_022_799.0)));
+        let v = serde_json::json!({"QuoteResponse": {"QuoteData": [{"dateTimeUTC": 1_797_907_000, "quoteStatus": "EH_REALTIME", "ahFlag": "true", "Product": {"symbol": "GFS"},
+            "All": {"lastTrade": 39.38, "changeClose": -0.74, "timeOfLastTrade": 1_797_886_800, "ehQuote": eh}}]}});
+        let g = etrade::parse_quotes(&v)["GFS"];
+        assert_eq!((g.ext_label, g.session, g.newest()), (label, Some(session), Some(if t > 0.0 { t } else { 1_797_886_800.0 })));
     }
+    // EH_CLOSED, no after-hours flag: the regular price only, the session closed.
+    let d = q["AMD"];
+    assert_eq!((d.ext, d.session, d.time), (None, Some("closed"), Some(1_797_022_799.0)));
     let e = etrade::parse_expiries(&fx("etrade_expiries.json"));
     assert_eq!(e.len(), 2);
     assert!(e[0] < e[1]);
@@ -203,10 +193,8 @@ fn schwab_parsers() {
 #[test]
 fn schwab_sign_in_address() {
     let _serial = serial();
-    let u = schwab::authorize_url("dummy-app-key", "st4te", None);
+    let u = schwab::authorize_url("dummy-app-key", "st4te");
     assert!(u.starts_with("https://api.schwabapi.com/v1/oauth/authorize?client_id=dummy-app-key&redirect_uri=https%3A%2F%2F127.0.0.1&response_type=code&state=st4te"));
-    assert!(!u.contains("code_challenge"));
-    assert!(schwab::authorize_url("k", "s", Some("chal")).contains("&code_challenge=chal&code_challenge_method=S256"));
     assert_eq!(schwab::code_from("https://127.0.0.1/?code=C0.DE%40&session=x&state=st4te", Some("st4te")).unwrap(), "C0.DE@");
     assert_eq!(schwab::code_from("https://127.0.0.1/?code=C0DE", Some("st4te")).unwrap(), "C0DE");
     assert!(matches!(schwab::code_from("https://127.0.0.1/?code=C0DE&state=other", Some("st4te")), Err(BrokerError::Auth(_))));
@@ -220,7 +208,7 @@ fn schwab_code_exchange_and_refresh() {
     let _serial = serial();
     let fake = Fake::new().on("/v1/oauth/token", 200, &fixture("schwab_token.json")).on("/marketdata/v1/quotes", 200, &fixture("schwab_quotes.json"));
     let (c, f) = ctx(fake, Creds::default());
-    let t = schwab::exchange_code(c.http.as_ref(), "dummy-app-key", "dummy-app-secret", "C0DE", None).unwrap();
+    let t = schwab::exchange_code(c.http.as_ref(), "dummy-app-key", "dummy-app-secret", "C0DE").unwrap();
     assert_eq!(t.refresh, "dummy-refresh-0000");
     assert_eq!(t.expires_in, 1800.0);
     let r = &f.requests()[0];
@@ -306,7 +294,7 @@ fn alpaca_parsers_and_paging() {
 #[test]
 fn tastytrade_parsers() {
     let _serial = serial();
-    let q = tastytrade::parse_quotes(&fx("tastytrade_quotes.json"));
+    let q = tastytrade::parse_quotes(fx("tastytrade_quotes.json")["data"]["items"].as_array().unwrap());
     assert_eq!(q.len(), 2);
     assert_eq!(q["AAPL"].price, 251.25);
     assert_eq!(q["/ESZ6"].price, 6050.25);
@@ -317,16 +305,12 @@ fn tastytrade_parsers() {
     let n = tastytrade::parse_nested(&fx("tastytrade_nested.json"));
     assert_eq!(n.len(), 2);
     assert_eq!(n[0].1.len(), 4);
-    let rows: std::collections::HashMap<String, Value> = [
-        ("AAPL  261218C00250000".to_string(), json!({"bid": "5.1", "ask": "5.3", "mark": "5.2", "open-interest": 8000})),
-        ("AAPL".to_string(), json!({"last": "251.25"})),
-    ]
-    .into_iter()
-    .collect();
+    let items = [
+        json!({"symbol": "AAPL  261218C00250000", "bid": "5.1", "ask": "5.3", "mark": "5.2", "open-interest": 8000}),
+        json!({"symbol": "AAPL", "last": "251.25", "prev-close": "250"}),
+    ];
     let e: Vec<f64> = n.iter().map(|x| x.0).collect();
-    let quotes: std::collections::HashMap<String, chartizer_data::Quote> =
-        [("AAPL".to_string(), chartizer_data::Quote { price: 251.25, previous_close: 250.0, ..Default::default() })].into_iter().collect();
-    let c = tastytrade::build_chain(&n[0].1, &rows, &quotes, "AAPL", "AAPL", e.clone(), e[0], 0.04, NOW);
+    let c = tastytrade::build_chain(&n[0].1, &items, "AAPL", "AAPL", e.clone(), e[0], 0.04, NOW);
     assert_eq!(c.underlying, 251.25);
     assert_eq!(c.calls.len(), 2);
     assert_eq!(c.calls[1].id, "AAPL261218C00250000");
@@ -696,8 +680,8 @@ fn status_labels() {
     assert_eq!(Status::Connected { until: Some(100.0) }.label(200.0), "Connected", "an estimate that has passed isn't a countdown");
     assert_eq!(Status::NeedsSignIn("x".into()).label(0.0), "Sign in again: x");
     assert_eq!(BrokerId::from_id("IBKR"), Some(BrokerId::Ibkr));
-    assert_eq!(base_minutes(Interval::M45, &[1, 5, 15, 30]), 15);
-    assert_eq!(base_minutes(Interval::H2, &[1, 5, 10, 15, 30]), 30);
+    assert_eq!(Interval::M45.base(&[1, 5, 15, 30]), 15);
+    assert_eq!(Interval::H2.base(&[1, 5, 10, 15, 30]), 30);
 }
 
 // MARK: - Read-only check

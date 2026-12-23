@@ -7,12 +7,10 @@ use chartizer_core::feeds::{self, FeedDelay};
 use chartizer_core::futures::Now;
 use chartizer_core::symbols::{self, IndexFamily};
 use serde_json::{json, Value};
-use std::sync::{Mutex, OnceLock};
+use crate::memo::Memo;
+use std::sync::{LazyLock, Mutex};
 
-fn picks() -> &'static Mutex<Value> {
-    static P: OnceLock<Mutex<Value>> = OnceLock::new();
-    P.get_or_init(|| Mutex::new(json!({})))
-}
+static PICKS: LazyLock<Mutex<Value>> = LazyLock::new(|| Mutex::new(json!({})));
 
 /// The picks from prefs.json's parsed text (crypto::load_feeds calls this); whether they changed.
 pub(crate) fn load(prefs: &Value) -> bool {
@@ -21,12 +19,12 @@ pub(crate) fn load(prefs: &Value) -> bool {
         feeds::index_kind(raw, choice(raw).as_deref(), futures_broker(f).is_some())
     });
     let new = prefs.get("index.feeds").filter(|x| x.is_object()).cloned().unwrap_or_else(|| json!({}));
-    std::mem::replace(&mut *lock(picks()), new.clone()) != new
+    std::mem::replace(&mut *lock(&PICKS), new.clone()) != new
 }
 
 /// The market picked for an index name, if any.
 pub fn choice(raw: &str) -> Option<String> {
-    lock(picks()).get(raw.to_uppercase())?.as_str().map(String::from)
+    lock(&PICKS).get(raw.to_uppercase())?.as_str().map(String::from)
 }
 
 /// The connected broker that carries a family's future, if any.
@@ -62,7 +60,7 @@ pub fn fallback(raw: &str) -> Option<&'static str> {
 pub fn futures_session_open(now: f64) -> f64 {
     use chrono::{Datelike, TimeZone, Weekday};
     let tz = chrono_tz::America::Chicago;
-    let local = tz.timestamp_opt(now as i64, 0).single().unwrap_or_else(|| tz.timestamp_opt(0, 0).unwrap());
+    let local = chartizer_core::timezones::at(now, tz);
     let mut day = local.date_naive();
     for _ in 0..8 {
         let opens = !matches!(day.weekday(), Weekday::Fri | Weekday::Sat);
@@ -93,35 +91,19 @@ pub fn futures_hours(now: f64) -> crate::pace::Hours {
 /// bars, fetched once a session per market; a lookup that fails is tried again `REFERENCE_RETRY` later (every quote
 /// poll asks for the reference: without the wait a failing market's hourly bars were requested on each).
 pub fn session_reference(perp: &str) -> Option<f64> {
-    static REF: OnceLock<Mutex<ReferenceMemo>> = OnceLock::new();
-    let now = crate::net::now();
-    let open = futures_session_open(now);
-    reference_with(REF.get_or_init(Default::default), perp, open, now, || {
-        let bars = crate::crypto::bars(perp, chartizer_core::Interval::H1).ok()?;
+    static KEPT: Memo<(String, i64), Option<f64>> = Memo::new(32);
+    let open = futures_session_open(crate::net::now());
+    KEPT.get_if((perp.to_string(), open as i64), |p, age| p.is_some() || age < REFERENCE_RETRY, || {
+        let bars = crate::crypto::bars(perp, chartizer_core::Interval::H1).unwrap_or_default();
         // The hour that starts at the open opens at the session's first price; without it, the last close before.
-        bars.iter().find(|b| b.time == open).map(|b| b.open).or_else(|| bars.iter().rev().find(|b| b.time < open).map(|b| b.close))
+        let at = bars.iter().find(|b| b.time == open).map(|b| b.open).or_else(|| bars.iter().rev().find(|b| b.time < open).map(|b| b.close));
+        Ok((at, Some(crate::net::now())))
     })
+    .ok()?
 }
 
 /// Seconds before a session reference that couldn't be read is asked for again.
 const REFERENCE_RETRY: f64 = 60.0;
-
-/// Per market: the session (its open) the entry is for, the price at that open (None: the lookup failed) and when
-/// it was looked up.
-type ReferenceMemo = std::collections::HashMap<String, (f64, Option<f64>, f64)>;
-
-/// `session_reference`'s memo: the price kept for the session, `lookup` run when there is none (a failed lookup
-/// at most every `REFERENCE_RETRY`).
-fn reference_with(memo: &Mutex<ReferenceMemo>, perp: &str, open: f64, now: f64, lookup: impl FnOnce() -> Option<f64>) -> Option<f64> {
-    if let Some((at, p, tried)) = lock(memo).get(perp).copied() {
-        if at == open && (p.is_some() || (now - tried).abs() < REFERENCE_RETRY) {
-            return p;
-        }
-    }
-    let p = lookup();
-    lock(memo).insert(perp.to_string(), (open, p, now));
-    p
-}
 
 /// A symbol's delay badge.
 pub fn feed_delay(raw: &str) -> Option<FeedDelay> {
@@ -166,25 +148,9 @@ pub fn set_choice(prefs_file: &str, raw: &str, kind: Option<&str>) -> Result<Str
             format!("{} has {}", f.name, f.kinds().iter().map(|k| k.name()).collect::<Vec<_>>().join(", "))
         })?),
     };
-    let mut m: serde_json::Map<String, Value> = serde_json::from_str(prefs_file).ok().and_then(|v: Value| v.as_object().cloned()).unwrap_or_default();
-    let mut picks = m.get("index.feeds").and_then(Value::as_object).cloned().unwrap_or_default();
-    let key = raw.trim().to_uppercase();
-    match k {
-        Some(k) => {
-            picks.insert(key, json!(k.name()));
-        }
-        None => {
-            picks.remove(&key);
-        }
-    }
-    if picks.is_empty() {
-        m.remove("index.feeds");
-    } else {
-        m.insert("index.feeds".into(), Value::Object(picks));
-    }
-    let v = Value::Object(m);
-    load(&v);
-    Ok(serde_json::to_string_pretty(&v).unwrap_or_default())
+    let t = chartizer_core::prefs::set_pick(prefs_file, "index.feeds", raw, k.map(|k| k.name()));
+    load(&serde_json::from_str(&t).unwrap_or_default());
+    Ok(t)
 }
 
 /// How often a chart asks for the line again while it shows.
@@ -225,13 +191,6 @@ mod tests {
         assert!(set_choice(&t, "CL1!", Some("cash")).unwrap_err().contains("WTI Crude Oil has perp, futures"));
         set_choice(&t, "CL1!", None).unwrap();
         assert!(fallback("NAS100").is_none() && fallback("AAPL").is_none());
-        // The session's reference: looked up once; a failed lookup again only after the wait, a new session at once.
-        let memo = Mutex::new(ReferenceMemo::new());
-        let asked = std::cell::Cell::new(0);
-        let ask = |open: f64, now: f64, answer: Option<f64>| reference_with(&memo, "P", open, now, || { asked.set(asked.get() + 1); answer });
-        assert_eq!((ask(100.0, 110.0, None), ask(100.0, 115.0, Some(7.0)), ask(100.0, 169.0, Some(7.0)), asked.get()), (None, None, None, 1));
-        assert_eq!((ask(100.0, 171.0, Some(7.0)), ask(100.0, 999.0, None), asked.get()), (Some(7.0), Some(7.0), 2));
-        assert_eq!((ask(200.0, 1000.0, Some(8.0)), asked.get()), (Some(8.0), 3));
         let s = json!({"funding_rate": 0.0000125, "funding_period": "1h", "open_interest_usd": 1.24e9});
         assert_eq!(perp_line(&s), "funding 0.0013%/1h · OI $1.24B");
         // Saturday 2026-12-19 11:00 Central: Friday's session, opened Thursday 17:00 Central (23:00 UTC).

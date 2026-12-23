@@ -590,6 +590,16 @@ impl Study {
         let lc = |name: &str, x: Vec<f64>, hex: &str| line(name, x, Some(hex), LineStyle::Line);
         let out = |lines: Vec<StudyLine>, levels: &[f64]| StudyOutput { lines, levels: levels.to_vec(), ..Default::default() };
         let (n, p) = (|i| self.n(i), |i| self.p(i));
+        // %K: where `x` is between the lowest and the highest of `len` bars, smoothed over `k`; %D: its average over `d`.
+        let stochastic = |x: &[f64], high: &[f64], low: &[f64], len: usize, k: usize, d: usize| {
+            let (hh, ll) = (ta::highest(high, len), ta::lowest(low, len));
+            let raw: Vec<f64> = (0..x.len())
+                .map(|i| if hh[i].is_nan() || hh[i] == ll[i] { NAN } else { 100.0 * (x[i] - ll[i]) / (hh[i] - ll[i]) })
+                .collect();
+            let k = ta::sma(&raw, k);
+            let d = ta::sma(&k, d);
+            StudyOutput { lines: vec![ln("%K", k), lc("%D", d, P::ORANGE)], levels: vec![20.0, 50.0, 80.0], range: Some((0.0, 100.0)), ..Default::default() }
+        };
 
         match kind {
             VpVisible | VpFixed => StudyOutput::default(),
@@ -745,9 +755,7 @@ impl Study {
             Wma => out(vec![ln("WMA", ta::wma(&c, n(0)))], &[]),
             Hma => out(vec![ln("HMA", hull(&c, n(0)))], &[]),
             Vwma => {
-                let pv: Vec<f64> = (0..c.len()).map(|i| c[i] * v[i]).collect();
-                let r = ta::zip2(&ta::sma(&pv, n(0)), &ta::sma(&v, n(0)), |a, b| if b == 0.0 { NAN } else { a / b });
-                out(vec![ln("VWMA", r)], &[])
+                out(vec![ln("VWMA", MaKind::Vwma.compute(&c, n(0), &v))], &[])
             }
             Dema => out(vec![ln("DEMA", dema(&c, n(0)))], &[]),
             Tema => out(vec![ln("TEMA", tema(&c, n(0)))], &[]),
@@ -798,23 +806,11 @@ impl Study {
                 out(vec![hl, lc("MACD", m, col), lc("Signal", sig, P::ORANGE)], &[0.0])
             }
             Stoch => {
-                let (hh, ll) = (ta::highest(&h, n(0)), ta::lowest(&l, n(0)));
-                let raw: Vec<f64> = (0..c.len())
-                    .map(|i| if hh[i].is_nan() || hh[i] == ll[i] { NAN } else { 100.0 * (c[i] - ll[i]) / (hh[i] - ll[i]) })
-                    .collect();
-                let k = ta::sma(&raw, n(1));
-                let d = ta::sma(&k, n(2));
-                StudyOutput { lines: vec![ln("%K", k), lc("%D", d, P::ORANGE)], levels: vec![20.0, 50.0, 80.0], range: Some((0.0, 100.0)), ..Default::default() }
+                stochastic(&c, &h, &l, n(0), n(1), n(2))
             }
             StochRsi => {
                 let r = ta::rsi(&c, n(0));
-                let (hh, ll) = (ta::highest(&r, n(1)), ta::lowest(&r, n(1)));
-                let raw: Vec<f64> = (0..r.len())
-                    .map(|i| if hh[i].is_nan() || hh[i] == ll[i] { NAN } else { 100.0 * (r[i] - ll[i]) / (hh[i] - ll[i]) })
-                    .collect();
-                let k = ta::sma(&raw, n(2));
-                let d = ta::sma(&k, n(3));
-                StudyOutput { lines: vec![ln("%K", k), lc("%D", d, P::ORANGE)], levels: vec![20.0, 50.0, 80.0], range: Some((0.0, 100.0)), ..Default::default() }
+                stochastic(&r, &r, &r, n(1), n(2), n(3))
             }
             Atr => out(vec![ln("ATR", ta::atr(bars, n(0)))], &[]),
             Adx => {

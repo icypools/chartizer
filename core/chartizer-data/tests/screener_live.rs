@@ -4,7 +4,7 @@ use serde_json::json;
 
 fn show(s: &Screen, list: Option<&[String]>) -> serde_json::Value {
     let t0 = std::time::Instant::now();
-    let t = chartizer_data::screener::run(s, list, 8).unwrap_or_else(|e| panic!("{}: {e:?}", s.name));
+    let t = chartizer_data::screener::run(s, list, 8, false).unwrap_or_else(|e| panic!("{}: {e:?}", s.name));
     println!("\n== {} ({}) {:.1}s matched {} notes {:?}", s.name, s.summary(), t0.elapsed().as_secs_f64(), t["matched"], t["notes"]);
     println!("   {:?}", t["columns"].as_array().unwrap().iter().map(|c| c["label"].as_str().unwrap()).collect::<Vec<_>>());
     for r in t["rows"].as_array().unwrap() {

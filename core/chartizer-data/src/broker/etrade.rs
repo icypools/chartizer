@@ -18,8 +18,7 @@ use crate::Quote;
 use chartizer_core::option_chain::{self as oc, OptionChain};
 use chartizer_core::options::OptionRight;
 use chartizer_core::search::SearchHit;
-use chrono::{Datelike, TimeZone};
-use chrono_tz::America::New_York;
+use chrono::Datelike;
 use serde_json::Value;
 use std::collections::HashMap;
 
@@ -29,7 +28,7 @@ pub fn base(sandbox: bool) -> &'static str {
 
 /// E*TRADE's day, "2026-12-14" in New York: tokens end at midnight there.
 pub fn et_day(t: f64) -> String {
-    New_York.timestamp_opt(t as i64, 0).single().map(|d| d.format("%Y-%m-%d").to_string()).unwrap_or_default()
+    crate::net::ny_format(t, "%Y-%m-%d")
 }
 
 fn last_use_key(token: &str) -> String {
@@ -161,7 +160,7 @@ pub fn quotes(ctx: &Ctx, syms: &[String]) -> Result<HashMap<String, Quote>, Brok
     for chunk in syms.chunks(50) {
         let path = format!("/v1/market/quote/{}.json", chunk.iter().map(|s| encode(s)).collect::<Vec<_>>().join(","));
         let v = get(ctx, &path, &[("detailFlag", "ALL".into()), ("overrideSymbolCount", "true".into())])?;
-        for (k, q) in parse_quotes(&v, ctx.now) {
+        for (k, q) in parse_quotes(&v) {
             out.entry(k).or_insert(q);
         }
     }
@@ -170,7 +169,7 @@ pub fn quotes(ctx: &Ctx, syms: &[String]) -> Result<HashMap<String, Quote>, Brok
 
 /// QuoteResponse.QuoteData[]: Product.symbol, All.lastTrade / previousClose.
 /// With the after-hours price when E*TRADE flags the quote as extended hours ("pre", "post" or "night": `ext_session`).
-pub fn parse_quotes(v: &Value, _now: f64) -> HashMap<String, Quote> {
+pub fn parse_quotes(v: &Value) -> HashMap<String, Quote> {
     let mut out = HashMap::new();
     for d in list(&v["QuoteResponse"]["QuoteData"]) {
         let all = &d["All"];
@@ -238,7 +237,7 @@ pub fn option_chain(ctx: &Ctx, underlying: &str, chart_symbol: &str, expiry: Opt
     let ex = get(ctx, "/v1/market/optionexpiredate.json", &[("symbol", underlying.into()), ("expiryType", "ALL".into())])?;
     let expiries = parse_expiries(&ex);
     let target = pick_expiry(&expiries, expiry, ctx.now).ok_or_else(|| BrokerError::Bad(format!("E*TRADE lists no options for {underlying}")))?;
-    let ny = New_York.timestamp_opt(target as i64, 0).single().ok_or_else(|| BrokerError::Bad("bad expiry".into()))?;
+    let ny = chartizer_core::timezones::ny(target);
     let v = get(
         ctx,
         "/v1/market/optionchains.json",

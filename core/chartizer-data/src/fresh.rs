@@ -16,7 +16,7 @@
 use chartizer_core::lock;
 use crate::Quote;
 use std::collections::HashMap;
-use std::sync::{Mutex, OnceLock};
+use std::sync::{LazyLock, Mutex};
 
 /// Sources whose newest prices are this close (seconds) count as equally fresh: the higher priority one wins.
 pub const TOLERANCE_SECS: f64 = 60.0;
@@ -172,10 +172,10 @@ pub fn decide(t: &mut Tracker, symbol: &str, answers: &[(&str, Option<Option<Quo
     Some((i, current[i]?))
 }
 
-static TRACKER: OnceLock<Mutex<Tracker>> = OnceLock::new();
+static TRACKER: LazyLock<Mutex<Tracker>> = LazyLock::new(Default::default);
 
 /// The app's tracker (the router's polls).
 pub fn with<R>(f: impl FnOnce(&mut Tracker) -> R) -> R {
-    let mut t = lock(TRACKER.get_or_init(Default::default));
+    let mut t = lock(&TRACKER);
     f(&mut t)
 }

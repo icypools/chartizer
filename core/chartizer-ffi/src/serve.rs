@@ -10,8 +10,7 @@
 //!   `controlDone` {"id","result"? (the picture), "error"?}.
 
 use crate::{agent, docs_call, windows};
-use chartizer_core::docs::{text, Doc};
-use chartizer_core::{lock, prefs, words::w};
+use chartizer_core::{docs, lock, words::w};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
@@ -53,7 +52,7 @@ fn answer(v: &Value) -> Value {
 }
 
 fn on() -> bool {
-    !crate::phone() && (std::env::var("CHARTIZER_MCP").is_ok_and(|v| !v.is_empty()) || prefs::values(&text(Doc::Prefs), &[KEY])[KEY] == true)
+    !crate::phone() && (std::env::var("CHARTIZER_MCP").is_ok_and(|v| !v.is_empty()) || docs::pref(KEY) == true)
 }
 
 /// The switch may have moved.

@@ -8,7 +8,7 @@ use crate::{cache, memo::Memo, net, DataError};
 use chartizer_core::futures::Now;
 use chartizer_core::ta::{max2, min2};
 use chartizer_core::{symbols, Bar};
-use chrono::{Datelike, NaiveDate, TimeZone, Weekday};
+use chrono::{Datelike, NaiveDate, Weekday};
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -20,7 +20,7 @@ pub fn applies(symbol: &str) -> bool {
 }
 
 fn ny_date(t: f64) -> Option<NaiveDate> {
-    NY.timestamp_opt(t.floor() as i64, 0).single().map(|d| d.date_naive())
+    Some(chartizer_core::timezones::ny(t).date_naive())
 }
 
 /// "yyyy-MM-dd" of a time in New York.
@@ -154,8 +154,7 @@ fn row_at(s: &[char], i: usize) -> Option<(String, Vec<String>, usize)> {
 fn monday(label: &str) -> Option<NaiveDate> {
     let (y, rest) = label.split_once(' ')?;
     let (m, d) = rest.split_once('-')?;
-    const MONTHS: [&str; 12] = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
-    let month = MONTHS.iter().position(|x| x.eq_ignore_ascii_case(m))? as u32 + 1;
+    let month = chartizer_core::timezones::month_named(m)?;
     if d.is_empty() || d.len() > 2 || !d.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }

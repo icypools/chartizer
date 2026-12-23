@@ -5,7 +5,7 @@
 
 use super::http::{json, Req};
 use super::oauth::{encode, sorted_query};
-use super::{base_minutes, list, num, str_of, time_of, BrokerError, Ctx};
+use super::{bar, LETTERS, list, num, str_of, time_of, BrokerError, Ctx};
 use crate::Quote;
 use chartizer_core::{Bar, Interval};
 use serde_json::Value;
@@ -44,7 +44,7 @@ pub fn parse_snapshots(v: &Value) -> HashMap<String, Quote> {
 pub fn bars(ctx: &Ctx, sym: &str, interval: Interval) -> Result<Vec<Bar>, BrokerError> {
     let (tf, years) = match interval.minutes() {
         Some(m) if m < 60 => {
-            let b = base_minutes(interval, &[1, 5, 15, 30]);
+            let b = interval.base(&[1, 5, 15, 30]);
             (format!("{b}Min"), if b == 1 { 0.04 } else { 0.3 })
         }
         Some(_) => ("1Hour".to_string(), 2.0),
@@ -75,7 +75,7 @@ pub fn parse_bars(v: &Value) -> Vec<Bar> {
         .into_iter()
         .filter_map(|d| {
             let t = chrono::DateTime::parse_from_rfc3339(d["t"].as_str()?).ok()?.timestamp() as f64;
-            Some(Bar { time: t, open: num(&d["o"])?, high: num(&d["h"])?, low: num(&d["l"])?, close: num(&d["c"])?, volume: num(&d["v"]).unwrap_or(0.0) })
+            bar(t, d, LETTERS)
         })
         .collect()
 }

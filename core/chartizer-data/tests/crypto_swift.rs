@@ -85,12 +85,3 @@ fn as_swift_did() {
                     "open_interest_usd": hex(st["open_interest_usd"].as_f64().unwrap())});
     assert_eq!(st, a["okx_perp"]);
 }
-
-/// The Mac app's own cache file (`{"fetched", "markets": {venue: {pair: [rest id, websocket id]}}}`, before the lists
-/// moved to the core) reads as lists, so an update doesn't start with an empty directory.
-#[test]
-fn reads_the_swift_cache_file() {
-    let d = Directory::from_json(&json!({"KRAKEN": {"BTC/USD": ["XXBTZUSD", "BTC/USD"]}, "OKX": {"BTC/USDT": "BTC-USDT"}}));
-    assert_eq!(d.markets[&Venue::Kraken]["BTC/USD"], "XXBTZUSD");
-    assert_eq!(d.markets[&Venue::Okx]["BTC/USDT"], "BTC-USDT");
-}

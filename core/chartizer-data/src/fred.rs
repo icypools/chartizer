@@ -21,7 +21,7 @@ use crate::{memo::Memo, net, DataError, Quote};
 use chartizer_core::bars::resample;
 use chartizer_core::{symbols, Bar, Interval};
 use std::sync::atomic::{AtomicU8, Ordering};
-use std::sync::{Arc, OnceLock, RwLock};
+use std::sync::{Arc, LazyLock, RwLock};
 
 /// FRED's page where a free API key is requested.
 pub const KEY_PAGE: &str = "https://fredaccount.stlouisfed.org/apikeys";
@@ -29,13 +29,10 @@ pub const KEY_PAGE: &str = "https://fredaccount.stlouisfed.org/apikeys";
 /// What a FRED series answers on Linux, Windows and Android without a key.
 pub const NEED_KEY: &str = "Add a free FRED key in Settings to chart FRED series (get one at fredaccount.stlouisfed.org/apikeys)";
 
-fn key_slot() -> &'static RwLock<Option<String>> {
-    static K: OnceLock<RwLock<Option<String>>> = OnceLock::new();
-    K.get_or_init(|| RwLock::new(None))
-}
+static KEY_SLOT: RwLock<Option<String>> = RwLock::new(None);
 
 fn key() -> Option<String> {
-    key_slot().read().ok()?.clone()
+    KEY_SLOT.read().ok()?.clone()
 }
 
 /// A watchlist row's short reason for a FRED series without a quote where `needs_key` (Linux, Windows, Android).
@@ -50,7 +47,7 @@ pub fn needs_key() -> bool {
 /// it). Series fetched before are fetched again.
 pub fn set_key(k: Option<&str>) {
     let k = k.map(str::trim).filter(|k| !k.is_empty()).map(String::from);
-    if let Ok(mut g) = key_slot().write() {
+    if let Ok(mut g) = KEY_SLOT.write() {
         *g = k;
     }
     KEPT.clear();
@@ -82,15 +79,12 @@ pub fn set_public_download(on: Option<bool>) {
 const API: &str = "https://api.stlouisfed.org";
 const DOWNLOAD: &str = "https://fred.stlouisfed.org";
 
-fn bases() -> &'static RwLock<(String, String)> {
-    static B: OnceLock<RwLock<(String, String)>> = OnceLock::new();
-    B.get_or_init(|| RwLock::new((API.into(), DOWNLOAD.into())))
-}
+static BASES: LazyLock<RwLock<(String, String)>> = LazyLock::new(|| RwLock::new((API.into(), DOWNLOAD.into())));
 
 /// Tests: where FRED's API and its download are asked (a mock server); empty: FRED's own.
 pub fn set_bases(api: &str, download: &str) {
     let pick = |u: &str, d: &str| if u.is_empty() { d.to_string() } else { u.trim_end_matches('/').to_string() };
-    if let Ok(mut b) = bases().write() {
+    if let Ok(mut b) = BASES.write() {
         *b = (pick(api, API), pick(download, DOWNLOAD));
     }
     KEPT.clear();
@@ -155,7 +149,7 @@ fn scrub(m: String, key: &str) -> String {
 }
 
 fn api(id: &str, key: &str) -> Result<Vec<Bar>, DataError> {
-    let base = bases().read().map(|b| b.0.clone()).unwrap_or_default();
+    let base = BASES.read().map(|b| b.0.clone()).unwrap_or_default();
     let url = format!("{base}/fred/series/observations?series_id={}&api_key={}&file_type=json", net::query_encode(id), net::query_encode(key));
     let headers = [("User-Agent", "Chartizer personal charting app"), ("Accept", "application/json")];
     let (code, body) = net::send(&net::Request { method: "GET", url: &url, headers: &headers, body: None, timeout: 15 })
@@ -165,17 +159,17 @@ fn api(id: &str, key: &str) -> Result<Vec<Bar>, DataError> {
         // FRED says why in the body ("The value for variable api_key is not registered…").
         400 | 401 | 403 | 429 => match parse_api(&body) {
             Err(e) => Err(DataError::BadResponse(scrub(e.to_string(), key))),
-            Ok(_) => Err(DataError::BadResponse(format!("HTTP {code} from FRED's API"))),
+            Ok(_) => Err(DataError::Http(code, "FRED's API".into())),
         },
-        _ => Err(DataError::BadResponse(format!("HTTP {code} from FRED's API"))),
+        _ => Err(DataError::Http(code, "FRED's API".into())),
     }
 }
 
 fn download(id: &str) -> Result<Vec<Bar>, DataError> {
-    let base = bases().read().map(|b| b.1.clone()).unwrap_or_default();
+    let base = BASES.read().map(|b| b.1.clone()).unwrap_or_default();
     let url = format!("{base}/graph/fredgraph.csv?id={id}");
     let body = net::get(&url, &[("User-Agent", "Chartizer personal charting app")], 15).map_err(|e| match e {
-        DataError::BadResponse(m) if m.starts_with("HTTP ") => DataError::BadResponse(m.replace("from fred.stlouisfed.org", "from FRED")),
+        DataError::Http(code, _) => DataError::Http(code, "FRED".into()),
         e => e,
     })?;
     Ok(parse(&body))
@@ -268,7 +262,7 @@ pub fn search(q: &str) -> Vec<chartizer_core::search::SearchHit> {
     }
     // "FRED:UNRATE" is looked up as "UNRATE".
     let text = q.split_once(':').map(|(p, r)| if p.eq_ignore_ascii_case("FRED") || p.eq_ignore_ascii_case("ECONOMICS") { r } else { q }).unwrap_or(q);
-    let base = bases().read().map(|b| b.0.clone()).unwrap_or_default();
+    let base = BASES.read().map(|b| b.0.clone()).unwrap_or_default();
     let url = format!(
         "{base}/fred/series/search?search_text={}&api_key={}&file_type=json&limit=15&order_by=popularity&sort_order=desc",
         net::query_encode(text),

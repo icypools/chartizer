@@ -90,8 +90,7 @@ fn portfolio(id: usize, v: &Value) {
 /// Folds or unfolds a section of a list (`to`: how; without it the other way).
 pub(crate) fn fold(list: &str, section: &str, to: Option<bool>) {
     const KEY: &str = "watchlist.collapsed";
-    let now = chartizer_core::prefs::values(&docs::text(Doc::Prefs), &[KEY]);
-    docs_call::set_prefs(&json!({KEY: watchlist::set_collapsed(list, section, to, &chartizer_core::texts(&now[KEY]))}));
+    docs_call::set_prefs(&json!({KEY: watchlist::set_collapsed(list, section, to, &chartizer_core::texts(&docs::pref(KEY)))}));
 }
 
 fn list_run(win: Option<&str>, v: &Value, r: &mut Value) -> bool {

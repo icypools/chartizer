@@ -38,7 +38,7 @@ fn metric_cards_from_demo() {
     // The rows under the bars, a surprise in its color, and whether the arrows go anywhere.
     assert_eq!(rows(&eps), (vec!["Reported", "Estimate", "Surprise"], 10));
     assert!(eps["rows"][2]["cells"].as_array().unwrap().iter().any(|c| c["tone"] == "down"));
-    assert_eq!(eps["rows"][0]["cells"][9], json!({"text": "—", "tone": "secondary"}), "a forecast");
+    assert_eq!(eps["rows"][0]["cells"][9], json!({"text": "–", "tone": "secondary"}), "a forecast");
     assert_eq!(eps["steps"], json!({"earlier": true, "later": false}));
     assert!(eps["tip"].is_null());
     // The column under the pointer.
@@ -49,7 +49,7 @@ fn metric_cards_from_demo() {
     let mut far = Pick { back: 99, ..pick };
     let back = fin_view::metric(&f, false, &mut far, look(700.0));
     assert!(far.back < 99);
-    assert_ne!(back["rows"][0]["cells"][9]["text"], "—");
+    assert_ne!(back["rows"][0]["cells"][9]["text"], "–");
     assert_eq!(back["steps"], json!({"earlier": false, "later": true}));
     let rev = fin_view::metric(&f, true, &mut Pick { annual: true, ..pick }, Look { x: Some(150.0), dark: true, ..look(700.0) });
     assert!(rev["tip"][0][0].as_str().unwrap().starts_with("FY "));
@@ -154,7 +154,7 @@ fn estimates_from_demo() {
     assert!(e["empty"].is_null());
     // 6 actual quarters, then the 2 forecast quarters with their consensus.
     assert_eq!(rows(&e), (vec!["Actual", "Average", "High", "Low", "# Est."], 8));
-    assert_eq!((&e["rows"][0]["cells"][7]["text"], &e["rows"][1]["cells"][0]["text"]), (&json!("—"), &json!("—")));
+    assert_eq!((&e["rows"][0]["cells"][7]["text"], &e["rows"][1]["cells"][0]["text"]), (&json!("–"), &json!("–")));
     assert_eq!(e["tip"].as_array().unwrap().last().unwrap(), &json!(["28 analysts", "secondary"]));
     assert_eq!(e["legend"][1], json!(["Average Estimate", "#FF9800", "dashed"]));
     assert!(e["note"].as_str().unwrap().contains("(2 quarters ahead)"));

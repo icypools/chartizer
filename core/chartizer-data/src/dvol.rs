@@ -6,8 +6,7 @@ use chartizer_core::bars::resample;
 use chartizer_core::{symbols, Bar, Interval};
 
 /// One answer's candles and its continuation (where the next page back ends, ms).
-pub fn parse_page(body: &[u8]) -> (Vec<Bar>, Option<f64>) {
-    let Some(v) = net::json(body) else { return (vec![], None) };
+pub fn parse_page(v: &serde_json::Value) -> (Vec<Bar>, Option<f64>) {
     let res = &v["result"];
     // `as? [[Any]]`: every row an array, else none; each row's numbers in order, whatever else it holds dropped.
     let rows: Vec<&Vec<serde_json::Value>> = res["data"].as_array().and_then(|a| a.iter().map(|r| r.as_array()).collect()).unwrap_or_default();
@@ -30,19 +29,14 @@ fn candles(cur: &str, resolution: &str, seconds: f64) -> Result<Vec<Bar>, DataEr
         let url = format!(
             "https://www.deribit.com/api/v2/public/get_volatility_index_data?currency={cur}&start_timestamp={start_ms}&end_timestamp={end_ms}&resolution={resolution}"
         );
-        let body = net::get(&url, &[("User-Agent", "Chartizer/0.1")], 15)?;
-        if !net::json(&body).is_some_and(|v| v.is_object()) {
-            return Err(DataError::BadResponse("Unexpected response".into()));
-        }
-        let (page, cont) = parse_page(&body);
+        let (page, cont) = parse_page(&net::get_json(&url, "Chartizer/0.1", 15)?);
         out.extend(page);
         match cont.map(|c| c as i64) {
             Some(c) if c > start_ms && c < end_ms => end_ms = c,
             _ => break,
         }
     }
-    out.sort_by(|a, b| a.time.total_cmp(&b.time));
-    Ok(out)
+    Ok(crate::in_order(out))
 }
 
 /// DVOL / ETHDVOL bars: minute candles for charts under an hour (a day and a half, or 5 days from 5 minutes up),

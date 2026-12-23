@@ -6,13 +6,12 @@ use crate::chart::{Anchor, Face, Weight, Op, Rect, Rgba, Seg};
 use crate::events::ChartEvent;
 use crate::financials::{fiscal_year_label, quarter_label, FinPeriod, Financials, Split};
 use crate::format::compact;
+use crate::theme::palette::{BLUE, DOWN as RED, UP as GREEN};
+use crate::timezones::utc;
 use serde_json::{json, Value};
 
-const BLUE: &str = "#2962FF";
 const GREY: &str = "#B2B5BE";
 const ORANGE: &str = "#FF9800";
-pub const GREEN: &str = "#089981";
-pub const RED: &str = "#F23645";
 
 const REPORTED: &str = "Reported";
 const ESTIMATE: &str = "Estimate";
@@ -83,7 +82,7 @@ fn chart(title: &str, h: f64, tips: &[Value], empty: Option<&str>, look: Look, d
 
 /// A row under a chart: its title and a cell for each column, {"text","tone"}.
 fn row(title: &str, cells: impl Iterator<Item = (Option<String>, &'static str)>) -> Value {
-    json!({"title": title, "cells": cells.map(|(t, tone)| json!({"text": t.as_deref().unwrap_or("—"), "tone": if t.is_some() { tone } else { "secondary" }})).collect::<Vec<_>>()})
+    json!({"title": title, "cells": cells.map(|(t, tone)| json!({"text": t.as_deref().unwrap_or(crate::format::NONE), "tone": if t.is_some() { tone } else { "secondary" }})).collect::<Vec<_>>()})
 }
 
 /// A card of bars: the groups in view, the rows under them, the legend and whether the arrows go anywhere. `back` is kept
@@ -191,9 +190,7 @@ pub fn axis_scale(lo: f64, hi: f64, count: usize) -> (f64, f64, Vec<f64>) {
     if hi0 <= lo0 {
         hi0 = lo0 + 1.0;
     }
-    let raw = (hi0 - lo0) / count.max(1) as f64;
-    let mag = 10f64.powf(raw.log10().floor());
-    let step = [1.0, 2.0, 2.5, 5.0, 10.0].iter().map(|m| m * mag).find(|s| *s >= raw).unwrap_or(10.0 * mag);
+    let step = crate::format::step_over((hi0 - lo0) / count.max(1) as f64);
     let (a, b) = ((lo0 / step).floor() * step, (hi0 / step).ceil() * step);
     let mut t = vec![];
     let mut v = a;
@@ -215,7 +212,7 @@ pub fn column_at(x: f64, plot: f64, n: usize) -> Option<usize> {
 /// The grouped bar chart (GroupedBarChart): reported blue, estimates grey, forecasts orange and dashed over a hatched
 /// zone, value axis on the right, period labels under the bars (every other one, or fewer, when they would overlap), the hovered group shaded.
 pub fn bar_chart(groups: &[BarGroup], f: Format, w: f64, h: f64, dark: bool, hover: Option<usize>, compact_labels: bool) -> Vec<Op> {
-    let secondary = Rgba::hex(crate::format::secondary(dark));
+    let secondary = Rgba::secondary(dark);
     let (top, bottom) = (16.0, 18.0);
     let plot = Rect { x: 0.0, y: top, w: (w - AXIS_W).max(10.0), h: (h - top - bottom).max(10.0) };
     let vals: Vec<f64> = groups.iter().flat_map(|g| [g.reported, g.estimate]).flatten().collect();
@@ -312,8 +309,7 @@ fn range_text(e: Option<&crate::financials::Estimate>, f: Format) -> String {
 }
 
 fn day(t: f64) -> String {
-    use chrono::TimeZone;
-    chrono::Utc.timestamp_opt(t as i64, 0).single().map(|d| d.format("%b %-d, %Y").to_string()).unwrap_or_default()
+    utc(t).format("%b %-d, %Y").to_string()
 }
 
 /// The overview's figures: [title, value].
@@ -331,7 +327,7 @@ pub fn overview_stats(f: &Financials) -> Value {
 }
 
 fn figures(list: &[(&str, Option<String>)]) -> Value {
-    json!(list.iter().map(|(k, v)| json!([k, v.as_deref().unwrap_or("—")])).collect::<Vec<_>>())
+    json!(list.iter().map(|(k, v)| json!([k, v.as_deref().unwrap_or(crate::format::NONE)])).collect::<Vec<_>>())
 }
 
 /// The next report's consensus: {"title","lines"}, or null.
@@ -455,9 +451,6 @@ pub fn demo(now: f64) -> Financials {
     f
 }
 
-fn secondary(dark: bool) -> Rgba {
-    Rgba::hex(crate::format::secondary(dark))
-}
 
 // MARK: Estimates (EstimatesTab): actuals, then the consensus fan
 
@@ -494,7 +487,7 @@ pub fn fan_points(f: &Financials, revenue: bool, annual: bool, phone: bool) -> V
 /// The estimates chart (FanChart): the actual line in blue, then from the last actual a fan to each forecast period's
 /// high (green) and low (red) around the dashed orange average, over a shaded forecast zone; axis on the right.
 pub fn fan_chart(points: &[FanPoint], f: Format, w: f64, h: f64, dark: bool, hover: Option<usize>) -> Vec<Op> {
-    let sec = secondary(dark);
+    let sec = Rgba::secondary(dark);
     let (top, bottom) = (12.0, 18.0);
     let plot = Rect { x: 0.0, y: top, w: (w - AXIS_W).max(10.0), h: (h - top - bottom).max(10.0) };
     let vals: Vec<f64> = points
@@ -632,8 +625,7 @@ fn estimates_footnote(f: &Financials, revenue: bool, annual: bool) -> String {
 /// Dividends summed by calendar quarter or year of the ex-date (UTC), the current year labelled YTD; quarters with no
 /// payment between the first and the last show as zero (a skipped or cut dividend shows).
 pub fn dividend_groups(divs: &[ChartEvent], annual: bool, now: f64) -> Vec<BarGroup> {
-    use chrono::{Datelike, TimeZone};
-    let ym = |t: f64| chrono::Utc.timestamp_opt(t.floor() as i64, 0).single().map(|d| (d.year(), d.month())).unwrap_or((1970, 1));
+    use crate::financials::ymd as ym;
     let key = |t: f64| {
         let (y, m) = ym(t);
         (y, if annual { 0 } else { (m as i32 - 1) / 3 + 1 })
@@ -677,11 +669,6 @@ pub fn as_paid(divs: &[ChartEvent], splits: &[Split]) -> Vec<ChartEvent> {
 
 /// Payments more than twice the median of the eight around them: special dividends.
 pub fn specials(divs: &[ChartEvent]) -> Vec<ChartEvent> {
-    special_indices(divs).into_iter().map(|i| divs[i].clone()).collect()
-}
-
-/// The indices of `specials`.
-pub fn special_indices(divs: &[ChartEvent]) -> Vec<usize> {
     let v: Vec<f64> = divs.iter().map(|d| d.value.unwrap_or(0.0)).collect();
     (0..v.len())
         .filter(|&i| {
@@ -694,12 +681,12 @@ pub fn special_indices(divs: &[ChartEvent]) -> Vec<usize> {
             let med = w[w.len() / 2];
             med > 0.0 && v[i] > med * 2.0
         })
+        .map(|i| divs[i].clone())
         .collect()
 }
 
 fn month_year(t: f64) -> String {
-    use chrono::TimeZone;
-    chrono::Utc.timestamp_opt(t as i64, 0).single().map(|d| d.format("%b %Y").to_string()).unwrap_or_default()
+    utc(t).format("%b %Y").to_string()
 }
 
 /// Why a company has no dividends to show (None: it has).
@@ -845,8 +832,8 @@ pub fn event_card(spot: &Value, fin: Option<&Financials>, loading: bool) -> Valu
     use crate::events::day_label;
     let n = |k: &str| spot[k].as_f64();
     let (t, value, estimate) = (n("time").unwrap_or(0.0), n("value"), n("estimate"));
-    let money = |v: Option<f64>| v.map(|x| format!("{x:.2}")).unwrap_or_else(|| "n/a".into());
-    let big = |v: Option<f64>| v.map(compact).unwrap_or_else(|| "n/a".into());
+    let money = |v: Option<f64>| v.map(|x| format!("{x:.2}")).unwrap_or_else(|| crate::format::NONE.into());
+    let big = |v: Option<f64>| v.map(compact).unwrap_or_else(|| crate::format::NONE.into());
     let row = |name: &str, v: String| json!([name, v, null]);
     let surprise = |a: Option<f64>, e: Option<f64>, dollars: bool| -> Option<Value> {
         let (a, e) = (a?, e.filter(|e| *e != 0.0)?);
@@ -860,7 +847,7 @@ pub fn event_card(spot: &Value, fin: Option<&Financials>, loading: bool) -> Valu
         "dividend" => {
             let mut rows = vec![
                 row("Ex-Dividend Date", day_label(t)),
-                row("Amount per Share", value.map(|v| crate::format::printf_g(v, 6)).unwrap_or_else(|| "n/a".into())),
+                row("Amount per Share", value.map(|v| crate::format::printf_g(v, 6)).unwrap_or_else(|| crate::format::NONE.into())),
             ];
             if let Some(f) = fin {
                 if let (Some(ex), Some(pay)) = (f.ex_dividend_date, f.dividend_pay_date) {
@@ -883,8 +870,8 @@ pub fn event_card(spot: &Value, fin: Option<&Financials>, loading: bool) -> Valu
                     let (lo, hi) = (e.as_ref().and_then(|e| e.low), e.as_ref().and_then(|e| e.high));
                     sections.push(section(Some(heading), vec![
                         row("Average", say(e.as_ref().and_then(|e| e.avg))),
-                        row("Low – High", if lo.is_some() || hi.is_some() { format!("{} – {}", say(lo), say(hi)) } else { "n/a".into() }),
-                        row("Analysts", e.as_ref().and_then(|e| e.count).map(|c| c.to_string()).unwrap_or_else(|| "n/a".into())),
+                        row("Low – High", if lo.is_some() || hi.is_some() { format!("{} – {}", say(lo), say(hi)) } else { crate::format::NONE.into() }),
+                        row("Analysts", e.as_ref().and_then(|e| e.count).map(|c| c.to_string()).unwrap_or_else(|| crate::format::NONE.into())),
                     ]));
                 }
             }

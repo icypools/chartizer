@@ -352,7 +352,7 @@ pub fn call(v: &Value) -> Value {
             });
             // Switched on, or another place: a pass at once.
             if s["canSync"] == true && (v["enabled"] == true || v["folder"].is_string()) {
-                std::thread::spawn(crate::watch::pass);
+                crate::pages::run("sync", crate::watch::pass);
                 s["state"] = json!("syncing");
             }
             if s["canSync"] != true && v["enabled"] == true {

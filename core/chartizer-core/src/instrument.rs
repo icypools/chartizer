@@ -2,7 +2,7 @@
 //! ZCZ6, EURUSD, COINBASE:BTCUSD, BINANCE:BTCUSDT.P, FRED:SOFR, AAPL261218C00200000) parse into an `Instrument` by
 //! rules; each data source has a `SymbolTranslator` that turns an Instrument into that source's symbol and back.
 
-use crate::futures::{self, FuturesInfo, Now, MONTH_LETTERS};
+use crate::futures::{self, FuturesInfo, Now};
 use crate::options::OptionRight;
 use crate::symbols::{self, count, drop_first, drop_last, prefix, split, suffix, trim_ws};
 use std::collections::BTreeMap;
@@ -102,10 +102,7 @@ impl Instrument {
                 if let Some(n) = self.continuous {
                     return format!("{}{n}!", self.root);
                 }
-                if let (Some(m), Some(y)) = (self.contract_month, self.contract_year) {
-                    return format!("{}{}{}", self.root, MONTH_LETTERS[m as usize - 1], y % 10);
-                }
-                format!("{}1!", self.root)
+                futures_code(self, 1).unwrap_or_else(|| format!("{}1!", self.root))
             }
             AssetClass::Option => occ_symbol(self, false).unwrap_or_else(|| self.root.clone()),
             AssetClass::Crypto => format!(
@@ -309,9 +306,7 @@ pub trait SymbolTranslator {
 
 /// Futures contract code with an N-digit year: ES + Z + 26.
 fn futures_code(i: &Instrument, year_digits: usize) -> Option<String> {
-    let (m, y) = (i.contract_month?, i.contract_year?);
-    let yy = if year_digits == 1 { y % 10 } else { y % 100 };
-    Some(format!("{}{}{:0w$}", i.root, MONTH_LETTERS[m as usize - 1], yy, w = year_digits))
+    Some(crate::futures::code(&i.root, (i.contract_month?, i.contract_year?), year_digits))
 }
 
 /// A dated futures code (ESZ26, ESZ6).
@@ -548,8 +543,7 @@ impl IbkrTranslator {
 
 /// IBKR month keys: "DEC26".
 fn mon_yy(m: i64, y: i64) -> String {
-    const MONS: [&str; 12] = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
-    format!("{}{:02}", MONS[m as usize - 1], y % 100)
+    format!("{}{:02}", crate::timezones::MONTHS[m as usize - 1][..3].to_uppercase(), y % 100)
 }
 
 impl SymbolTranslator for IbkrTranslator {

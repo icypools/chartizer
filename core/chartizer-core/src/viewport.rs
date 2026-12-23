@@ -3,15 +3,9 @@
 //! gestures change them.
 
 use crate::chart::{ChartOptions, Frame, Rect};
+use crate::ta::{max2, min2};
 use crate::theme::PriceScale;
 use crate::Bar;
-
-fn max2(a: f64, b: f64) -> f64 {
-    if a > b { a } else { b }
-}
-fn min2(a: f64, b: f64) -> f64 {
-    if a < b { a } else { b }
-}
 
 /// Bars across the plot: candles between about 60 pt wide (zoomed in) and 1 pt (zoomed out), whatever the length of
 /// the history (`n` bars).

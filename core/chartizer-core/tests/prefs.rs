@@ -82,14 +82,13 @@ fn prefs_keys_read_as_the_mac_does() {
     assert_eq!(p::read(&m(r#"{"themes.families": null}"#), "themes.families"), json!(true));
     assert_eq!(p::read(&m("{}"), "sync.bookmark"), json!(null));
     assert!(p::parse_file("[]").is_none() && p::parse_file("not json").is_none());
-    // Every key has a default of its type, and shipped() agrees with the keys' defaults.
-    let s = p::shipped();
-    for (k, kind) in p::KEYS {
-        let d = p::default_of(k);
+    // Every key has a default of its type, and a chart starts from the same ones.
+    let start = p::Prefs::default().saved();
+    for (k, kind, d) in p::KEYS.iter() {
         assert!(d.is_null() == (*kind == Kind::OptStr), "{k}");
+        assert!(*kind == Kind::Present || p::read(&[(k.to_string(), d.clone())].into_iter().collect(), k) == *d, "{k} reads as it ships");
+        assert!(start[*k].is_null() || start[*k] == *d, "{k}: {}", start[*k]);
     }
-    assert_eq!(s["rightMargin"], p::default_of("chart.rightMargin"));
-    assert_eq!(s["favoriteIntervals"], p::default_of("tf.favorites"));
     // The file as JSONSerialization writes it: sorted, two-space indents, %.17g doubles.
     assert_eq!(p::file_text(&m(r#"{"b": 0.1, "a": [], "A": true}"#)), "{\n  \"a\" : [\n\n  ],\n  \"A\" : true,\n  \"b\" : 0.10000000000000001\n}");
     assert!(p::parse_file("{,}").is_none() && p::parse_file(r#"{"a":01}"#).is_none() && p::parse_file(r#"{"a":1e400}"#).is_none());

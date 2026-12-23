@@ -56,7 +56,7 @@ use http::Transport;
 pub use reconnect::{begin_reconnect, disconnected_warning, dismiss_prompt, reconnect_prompt, sign_in_state, tick, SignIn};
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 
 // MARK: - Brokers
 
@@ -662,6 +662,16 @@ pub fn list(v: &Value) -> Vec<&Value> {
     }
 }
 
+/// A bar at `time` of `d`'s open, high, low, close and volume (none reads as 0), named `k` there.
+pub fn bar(time: f64, d: &Value, k: [&str; 5]) -> Option<Bar> {
+    let [open, high, low, close, volume] = k.map(|k| num(&d[k]));
+    Some(Bar { time, open: open?, high: high?, low: low?, close: close?, volume: volume.unwrap_or(0.0) })
+}
+
+/// The names most brokers use, and the short ones.
+pub const WORDS: [&str; 5] = ["open", "high", "low", "close", "volume"];
+pub const LETTERS: [&str; 5] = ["o", "h", "l", "c", "v"];
+
 /// A time a broker gives, as seconds since 1970: seconds or milliseconds (a number or a numeric string), or an
 /// RFC 3339 / ISO 8601 text ("2026-12-11T20:59:59.123Z").
 pub fn time_of(v: &Value) -> Option<f64> {
@@ -674,14 +684,6 @@ pub fn time_of(v: &Value) -> Option<f64> {
 
 pub fn str_of(v: &Value) -> Option<&str> {
     v.as_str().filter(|s| !s.is_empty())
-}
-
-/// The largest supported bar size that divides the timeframe's minutes (Interval.base(from:)).
-pub fn base_minutes(interval: Interval, supported: &[i64]) -> i64 {
-    match interval.minutes() {
-        Some(m) => supported.iter().copied().filter(|s| m % s == 0).max().unwrap_or(1),
-        None => supported.iter().copied().max().unwrap_or(1),
-    }
 }
 
 /// The listed expiry nearest the one asked for; without one, the first one ahead (else the first listed), as the Mac's
@@ -807,18 +809,18 @@ pub fn as_chart_bars(b: BrokerId, bars: Vec<Bar>, interval: Interval) -> Vec<Bar
     let m = interval.minutes();
     let keep = match b {
         BrokerId::Tradier => interval == Interval::D1,
-        BrokerId::Alpaca => interval == Interval::D1 || (m.is_some_and(|m| m < 60) && m == Some(base_minutes(interval, &[1, 5, 15, 30]))),
-        BrokerId::Schwab => interval == Interval::D1 || (m.is_some() && m == Some(base_minutes(interval, &[1, 5, 10, 15, 30]))),
+        BrokerId::Alpaca => interval == Interval::D1 || (m.is_some_and(|m| m < 60) && m == Some(interval.base(&[1, 5, 15, 30]))),
+        BrokerId::Schwab => interval == Interval::D1 || (m.is_some() && m == Some(interval.base(&[1, 5, 10, 15, 30]))),
         BrokerId::Ibkr => {
-            interval == Interval::D1 || interval == Interval::W1 || (m.is_some() && interval.is_intraday() && m == Some(base_minutes(interval, &[1, 5, 15, 30, 60, 240])))
+            interval == Interval::D1 || interval == Interval::W1 || (m.is_some() && interval.is_intraday() && m == Some(interval.base(&[1, 5, 15, 30, 60, 240])))
         }
         BrokerId::Tastytrade => {
             let (period, _) = tastytrade::candle_period(interval);
             (period == "1d" || period == format!("{}m", m.unwrap_or(0))) && (interval == Interval::D1 || m.is_some())
         }
-        BrokerId::Webull => interval == Interval::D1 || (interval.is_intraday() && m.is_some() && m == Some(base_minutes(interval, &webull::SIZES))),
+        BrokerId::Webull => interval == Interval::D1 || (interval.is_intraday() && m.is_some() && m == Some(interval.base(&webull::SIZES))),
         BrokerId::Tradestation => interval == Interval::D1 || tradestation::bars_request(interval).3.is_some(),
-        BrokerId::Moomoo => interval == Interval::D1 || (interval.is_intraday() && m.is_some() && m == Some(base_minutes(interval, &moomoo::SIZES))),
+        BrokerId::Moomoo => interval == Interval::D1 || (interval.is_intraday() && m.is_some() && m == Some(interval.base(&moomoo::SIZES))),
         BrokerId::Etrade | BrokerId::Public => true,
     };
     if keep {
@@ -855,7 +857,6 @@ pub fn search(b: BrokerId, ctx: &Ctx, q: &str) -> Result<Vec<SearchHit>, BrokerE
 struct Pending {
     values: Creds,
     state: String,
-    verifier: Option<String>,
     started: f64,
 }
 
@@ -884,10 +885,7 @@ impl Hub {
     }
 }
 
-fn hub() -> &'static Mutex<Hub> {
-    static H: OnceLock<Mutex<Hub>> = OnceLock::new();
-    H.get_or_init(|| Mutex::new(Hub { order: DEFAULT_ORDER.to_vec(), ..Default::default() }))
-}
+static HUB: LazyLock<Mutex<Hub>> = LazyLock::new(|| Mutex::new(Hub { order: DEFAULT_ORDER.to_vec(), ..Default::default() }));
 
 static ON_CHANGE: OnceLock<fn()> = OnceLock::new();
 
@@ -897,7 +895,7 @@ pub fn on_change(f: fn()) {
 }
 
 fn with_hub<R>(f: impl FnOnce(&mut Hub) -> R) -> R {
-    let mut g = lock(hub());
+    let mut g = lock(&HUB);
     let was = (g.version, g.saves.len());
     let r = f(&mut g);
     let changed = g.version != was.0 || g.saves.len() > was.1;
@@ -910,8 +908,8 @@ fn with_hub<R>(f: impl FnOnce(&mut Hub) -> R) -> R {
 
 /// Short-lived access tokens, conids and notes, shared by the hub and the apps' broker calls.
 pub fn tokens() -> Arc<Tokens> {
-    static T: OnceLock<Arc<Tokens>> = OnceLock::new();
-    T.get_or_init(|| Arc::new(Tokens::default())).clone()
+    static T: LazyLock<Arc<Tokens>> = LazyLock::new(Default::default);
+    T.clone()
 }
 
 static TRANSPORT: Mutex<Option<Arc<dyn Transport>>> = Mutex::new(None);
@@ -949,7 +947,7 @@ pub fn usable(b: BrokerId, c: &Creds) -> bool {
 /// The status a credential implies when nothing has happened yet this session: not set up, connected, or (the broker
 /// said so earlier, `reconnect::ENDED`) needing a reconnect. No clock decides it; Schwab's "until" is only the shown
 /// estimate of its refresh token's week.
-fn implied_status(b: BrokerId, c: Option<&Creds>, _now: f64) -> Status {
+fn implied_status(b: BrokerId, c: Option<&Creds>) -> Status {
     let Some(c) = c.filter(|c| usable(b, c)) else { return Status::NotSetUp };
     if c.get(reconnect::ENDED).is_some() {
         return Status::NeedsSignIn(reconnect::ended_text(b).into());
@@ -964,12 +962,12 @@ fn implied_status(b: BrokerId, c: Option<&Creds>, _now: f64) -> Status {
 }
 
 /// Connected: a usable credential and no sign-in needed (a failed request still counts: the next one may work).
-fn connected_in(h: &Hub, b: BrokerId, now: f64) -> bool {
-    h.creds.get(&b).is_some_and(|c| usable(b, c)) && !matches!(status_in(h, b, now), Status::NeedsSignIn(_) | Status::NotSetUp)
+fn connected_in(h: &Hub, b: BrokerId) -> bool {
+    h.creds.get(&b).is_some_and(|c| usable(b, c)) && !matches!(status_in(h, b), Status::NeedsSignIn(_) | Status::NotSetUp)
 }
 
-fn status_in(h: &Hub, b: BrokerId, now: f64) -> Status {
-    let implied = implied_status(b, h.creds.get(&b), now);
+fn status_in(h: &Hub, b: BrokerId) -> Status {
+    let implied = implied_status(b, h.creds.get(&b));
     match h.statuses.get(&b) {
         // A sign-in that ran out overrides an older "connected".
         Some(Status::Connected { .. }) if !implied.is_connected() => implied,
@@ -979,8 +977,7 @@ fn status_in(h: &Hub, b: BrokerId, now: f64) -> Status {
 }
 
 pub fn status(b: BrokerId) -> Status {
-    let now = now_t();
-    with_hub(|h| status_in(h, b, now))
+    with_hub(|h| status_in(h, b))
 }
 
 /// A status the shell knows (a sign-in that just finished).
@@ -1041,14 +1038,12 @@ pub fn disabled() -> HashSet<BrokerId> {
 
 /// Connected (see `connected_in`): only then can the broker be switched on.
 pub fn is_connected(b: BrokerId) -> bool {
-    let now = now_t();
-    with_hub(|h| connected_in(h, b, now))
+    with_hub(|h| connected_in(h, b))
 }
 
 /// On: connected and not switched off. The one rule for every switch, the routing and AI control.
 pub fn is_on(b: BrokerId) -> bool {
-    let now = now_t();
-    with_hub(|h| connected_in(h, b, now) && !h.off.contains(&b))
+    with_hub(|h| connected_in(h, b) && !h.off.contains(&b))
 }
 
 /// The brokers that are off now (switched off, or not connected), sorted by id.
@@ -1139,8 +1134,8 @@ pub fn set_order(o: Vec<BrokerId>, off: HashSet<BrokerId>) {
 
 /// Set up: keys or a sign-in are saved for it, one the broker has since ended included ("Sign in again"). These are
 /// the "Connected" section of the list, the ones the person ranks; the rest sit below it, unranked.
-fn set_up_in(h: &Hub, b: BrokerId, now: f64) -> bool {
-    !matches!(status_in(h, b, now), Status::NotSetUp)
+fn set_up_in(h: &Hub, b: BrokerId) -> bool {
+    !matches!(status_in(h, b), Status::NotSetUp)
 }
 
 /// The set-up brokers ahead of the rest, each group keeping its order (the list every app shows).
@@ -1152,8 +1147,7 @@ fn set_up_first(order: Vec<BrokerId>, set_up: impl Fn(&BrokerId) -> bool) -> Vec
 
 /// The set-up brokers in the person's order: the "Connected" section, the only ones that are ranked and moved.
 pub fn ranked() -> Vec<BrokerId> {
-    let now = now_t();
-    with_hub(|h| h.order.iter().copied().filter(|b| set_up_in(h, *b, now)).collect())
+    with_hub(|h| h.order.iter().copied().filter(|b| set_up_in(h, *b)).collect())
 }
 
 // Order and on / off live in prefs.json ("data.sources", "data.sources.off"), as on the Mac, so they sync with the
@@ -1185,7 +1179,7 @@ pub fn active(cap: Capability) -> Vec<(BrokerId, Ctx)> {
         h.order
             .iter()
             .copied()
-            .filter(|b| !h.off.contains(b) && b.has(cap) && connected_in(h, *b, now))
+            .filter(|b| !h.off.contains(b) && b.has(cap) && connected_in(h, *b))
             .filter_map(|b| h.creds.get(&b).map(|c| (b, c.clone())))
             .collect()
     });
@@ -1363,8 +1357,8 @@ fn quote_limit(b: BrokerId) -> usize {
 fn quote_budget(b: BrokerId) -> bool {
     use std::collections::VecDeque;
     use std::time::{Duration, Instant};
-    static SENT: OnceLock<Mutex<HashMap<&'static str, VecDeque<Instant>>>> = OnceLock::new();
-    let mut m = lock(SENT.get_or_init(Default::default));
+    static SENT: LazyLock<Mutex<HashMap<&'static str, VecDeque<Instant>>>> = LazyLock::new(Default::default);
+    let mut m = lock(&SENT);
     let q = m.entry(b.id()).or_default();
     let now = Instant::now();
     while q.front().is_some_and(|t| now.duration_since(*t) > Duration::from_secs(3600)) {
@@ -1568,12 +1562,12 @@ pub fn connect(b: BrokerId, values: &Map<String, Value>) -> Result<Connected, Br
 }
 
 /// Sign-in, step 1: the page to open in the system browser. What step 2 needs (E*TRADE's request token and secret,
-/// Schwab's state and, where a broker supports it, the PKCE verifier) stays in memory here.
+/// the others' state) stays in memory here.
 pub fn begin_oauth(b: BrokerId, values: &Map<String, Value>) -> Result<Value, BrokerError> {
     let now = now_t();
     let t = |k: &str| Creds::trimmed(values, k);
     let state = oauth::new_state();
-    let (url, values, verifier) = match b {
+    let (url, values) = match b {
         BrokerId::Etrade => {
             let (ck, cs) = (t("consumerKey"), t("consumerSecret"));
             if ck.is_empty() || cs.is_empty() {
@@ -1588,32 +1582,28 @@ pub fn begin_oauth(b: BrokerId, values: &Map<String, Value>) -> Result<Value, Br
                 .with("sandbox", if sandbox { "1" } else { "" })
                 .with("requestToken", tok)
                 .with("requestSecret", sec);
-            (url, v, None)
+            (url, v)
         }
         BrokerId::Schwab => {
             let (k, s) = (t("appKey"), t("appSecret"));
             if k.is_empty() || s.is_empty() {
                 return Err(BrokerError::Bad("Enter the app key and secret".into()));
             }
-            // Schwab documents no PKCE for its individual API, so none is sent (state only).
-            let pkce = if schwab::SUPPORTS_PKCE { Some(oauth::pkce()) } else { None };
-            let url = schwab::authorize_url(&k, &state, pkce.as_ref().map(|p| p.1.as_str()));
-            (url, Creds::default().with("appKey", k).with("appSecret", s), pkce.map(|p| p.0))
+            (schwab::authorize_url(&k, &state), Creds::default().with("appKey", k).with("appSecret", s))
         }
         BrokerId::Tradestation => {
             let (k, s) = (t("appKey"), t("appSecret"));
             if k.is_empty() || s.is_empty() {
                 return Err(BrokerError::Bad("Enter the API key and secret".into()));
             }
-            (tradestation::authorize_url(&k, &state), Creds::default().with("appKey", k).with("appSecret", s), None)
+            (tradestation::authorize_url(&k, &state), Creds::default().with("appKey", k).with("appSecret", s))
         }
         _ => return Err(BrokerError::Bad(format!("{} connects with a key, not a browser sign-in", b.title()))),
     };
-    let pkce = verifier.is_some();
     with_hub(|h| {
-        h.pending.insert(b, Pending { values, state: state.clone(), verifier, started: now });
+        h.pending.insert(b, Pending { values, state: state.clone(), started: now });
     });
-    Ok(json!({"authorizeUrl": url, "state": state, "pkce": pkce, "prompt": b.sign_in_prompt(), "codeLabel": b.code_label()}))
+    Ok(json!({"authorizeUrl": url, "state": state, "prompt": b.sign_in_prompt(), "codeLabel": b.code_label()}))
 }
 
 /// Sign-in, step 2: the pasted code (or redirect address) → the credential, returned for the secure store.
@@ -1652,7 +1642,7 @@ pub fn finish_oauth(b: BrokerId, code: &str) -> Result<Connected, BrokerError> {
         BrokerId::Schwab => {
             let code = schwab::code_from(code, Some(&p.state))?;
             let (k, s) = (p.values.get("appKey").unwrap_or(""), p.values.get("appSecret").unwrap_or(""));
-            let tok = schwab::exchange_code(http.as_ref(), k, s, &code, p.verifier.as_deref())?;
+            let tok = schwab::exchange_code(http.as_ref(), k, s, &code)?;
             let c = Creds::default()
                 .with("appKey", k)
                 .with("appSecret", s)
@@ -1682,7 +1672,7 @@ pub fn finish_oauth(b: BrokerId, code: &str) -> Result<Connected, BrokerError> {
         (BrokerId::Etrade, _) => etrade::note_use(&tokens(), creds.get("token").unwrap_or(""), now),
         _ => {}
     }
-    let until = implied_status(b, Some(&creds), now);
+    let until = implied_status(b, Some(&creds));
     set_status(b, until);
     switch_on(b);
     Ok(Connected { creds, message })
@@ -1714,7 +1704,7 @@ pub fn test(b: BrokerId) -> Result<String, BrokerError> {
     let ctx = ctx_for(b, creds, now.t);
     match test_with(b, &ctx) {
         Ok(said) => {
-            let implied = implied_status(b, Some(&ctx.creds), now.t);
+            let implied = implied_status(b, Some(&ctx.creds));
             set_status(b, implied);
             Ok(said)
         }
@@ -1730,10 +1720,10 @@ pub fn test(b: BrokerId) -> Result<String, BrokerError> {
 pub fn sources_json(mobile: bool) -> Value {
     let now = now_t();
     let (order, on, statuses, pending, set_up) = with_hub(|h| {
-        let st: Vec<(BrokerId, Status)> = BrokerId::ALL.iter().map(|b| (*b, status_in(h, *b, now))).collect();
+        let st: Vec<(BrokerId, Status)> = BrokerId::ALL.iter().map(|b| (*b, status_in(h, *b))).collect();
         let on: HashMap<BrokerId, (bool, bool)> =
-            BrokerId::ALL.iter().map(|b| (*b, (connected_in(h, *b, now), connected_in(h, *b, now) && !h.off.contains(b)))).collect();
-        let set_up: HashSet<BrokerId> = BrokerId::ALL.iter().copied().filter(|b| set_up_in(h, *b, now)).collect();
+            BrokerId::ALL.iter().map(|b| (*b, (connected_in(h, *b), connected_in(h, *b) && !h.off.contains(b)))).collect();
+        let set_up: HashSet<BrokerId> = BrokerId::ALL.iter().copied().filter(|b| set_up_in(h, *b)).collect();
         (h.order.clone(), on, st, h.pending.iter().filter(|p| now - p.1.started < SIGN_IN_WAIT).map(|p| *p.0).collect::<HashSet<_>>(), set_up)
     });
     // Two sections: "Connected" (set up, ranked in the person's order), then "Not connected" (no rank).

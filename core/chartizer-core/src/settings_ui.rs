@@ -258,7 +258,7 @@ pub fn reset_confirm(platform: &str) -> Value {
 
 /// Settings: {"sections","section": the one shown last,"reset"}.
 pub fn all(platform: &str, prefs: &str, zone: &str) -> Value {
-    let last = crate::prefs::values(prefs, &["settings.section"])["settings.section"].take();
+    let last = crate::prefs::value(prefs, "settings.section");
     json!({"sections": sections(platform, prefs, zone), "section": last, "reset": reset_confirm(platform)})
 }
 

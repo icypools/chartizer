@@ -5,12 +5,8 @@
 use super::*;
 use chartizer_core::theme::{custom, edit_custom, ChartTheme, CustomTheme};
 
-const NAMES: [&str; 10] =
+pub(super) const NAMES: [&str; 10] =
     ["list_themes", "create_theme", "get_theme", "update_theme", "delete_theme", "export_theme", "import_theme", "get_appearance", "set_appearance", "set_theme"];
-
-pub(super) fn run(ctx: &mut Ctx, name: &str, a: &Args) -> Option<R> {
-    NAMES.contains(&name).then(|| exec(ctx, name, a))
-}
 
 /// A family's id and its variants' ids.
 struct Family {
@@ -87,7 +83,7 @@ fn answer(id: &str, ignored: Vec<String>) -> R {
     Ok(out)
 }
 
-fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
+pub(super) fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
     let find = || -> Result<CustomTheme, String> {
         let k = a.need("theme")?;
         custom().theme(&k).cloned().ok_or_else(|| format!("No custom theme {k}; list_themes shows them (custom: true)"))

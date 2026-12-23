@@ -3,14 +3,14 @@
 //! numbers, and the table.
 
 use crate::chart::{Anchor, Face, Weight, Op, Rect, Rgba, Seg};
-use crate::fin_view::{axis_scale, GREEN, RED};
+use crate::fin_view::axis_scale;
 use crate::format::{fmt, printf_f};
 use crate::ta::{max2, max_of, min_of};
+use crate::theme::palette::{BLUE, DOWN as RED, UP as GREEN};
 use crate::futures::{CurveSpec, CurveStructure};
 use serde_json::{json, Value};
 
 pub const DAY: f64 = 86_400.0;
-pub const BLUE: &str = "#2962FF";
 
 /// One contract: its Yahoo ticker, contract month (UTC first of month), last price and about a year of daily closes.
 #[derive(Clone, Debug, PartialEq)]
@@ -35,11 +35,7 @@ impl CurveContract {
 
 /// A contract month as the window names it, "Mar '27" (the month's abbreviation and two-digit year, in UTC).
 pub fn label_of(month: f64) -> String {
-    use chrono::TimeZone;
-    if !month.is_finite() {
-        return String::new();
-    }
-    chrono::Utc.timestamp_opt(month.floor() as i64, 0).single().map(|d| d.format("%b '%y").to_string()).unwrap_or_default()
+    if month.is_finite() { crate::timezones::utc(month).format("%b '%y").to_string() } else { String::new() }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -196,7 +192,7 @@ pub fn model(cs: &[CurveContract], shown: &[Overlay], now: f64) -> Model {
                 .iter()
                 .map(|o| match at(i, *o) {
                     Some(p) => cell(format!("{}%", printf_f((c.last - p) / p * 100.0, 1, true)), up_down(c.last >= p)),
-                    None => cell("—".into(), Some(SECONDARY)),
+                    None => cell(crate::format::NONE.into(), Some(SECONDARY)),
                 })
                 .collect(),
         );
@@ -235,7 +231,7 @@ pub fn index_at(n: usize, w: f64, x: f64) -> Option<usize> {
 /// The curve chart: grid and value axis, overlays (older first) as dotted lines, today in blue, contract labels
 /// (thinned to fit), the hovered contract's guide and dot.
 pub fn chart(cs: &[CurveContract], overlays: &[Overlay], now: f64, w: f64, h: f64, dark: bool, hover: Option<usize>) -> Vec<Op> {
-    let secondary = Rgba::hex(crate::format::secondary(dark));
+    let secondary = Rgba::secondary(dark);
     let (top, bottom) = (10.0, 20.0);
     let plot = Rect { x: PLOT_LEFT, y: top, w: (w - AXIS_W - PLOT_LEFT).max(10.0), h: (h - top - bottom).max(10.0) };
     let Model { lo, hi, ticks, .. } = model(cs, overlays, now);
@@ -319,7 +315,7 @@ pub fn view(spec: Option<&CurveSpec>, cs: &[CurveContract], overlays: &[Overlay]
         "today": {"title": crate::words::w("today"), "color": BLUE},
         "overlays": Overlay::ALL.iter().map(|o| json!({"id": o.id(), "title": o.title(), "color": o.color(), "on": overlays.contains(o)})).collect::<Vec<_>>(),
         "ops": crate::session::ops_json(&chart(cs, overlays, now, w, h, dark, hover)),
-        "plotLeft": PLOT_LEFT, "axisWidth": AXIS_W,
+        "axisWidth": AXIS_W,
         "tip": hover.and_then(|i| cs.get(i)).map(|c| tip(c, overlays, now)),
         "table": table(cs, now),
         "source": SOURCE,

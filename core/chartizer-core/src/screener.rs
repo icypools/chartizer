@@ -4,10 +4,12 @@
 //! rows it answers and on numbers worked out from daily bars, and the results table every shell shows.
 //! chartizer-data's `screener::run` does the fetching.
 
-use crate::format::{compact, fmt, printf_f};
+use crate::format::{compact, fmt, printf_f, trimmed};
+use crate::prefs::parse_file;
 use crate::{ta, Bar};
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
+use std::sync::LazyLock;
 
 pub const KEY: &str = "screener.screens";
 /// How many screens a person can save.
@@ -148,6 +150,11 @@ impl Field {
         }
     }
 
+    /// Whether the table can show it and sort on it (Yahoo filters on the others, but doesn't say their values).
+    pub fn sortable(&self) -> bool {
+        self.src != Src::Server && self.unit != Unit::Choice
+    }
+
     /// How a bound may be typed.
     pub fn hint(&self) -> &'static str {
         match self.unit {
@@ -211,20 +218,16 @@ pub fn amount(v: &Value) -> Result<Option<f64>, String> {
 
 /// A filter bound as an edit box shows it: 10, 2.5, 1.5B, 500M.
 pub fn amount_text(v: f64) -> String {
-    let trim = |x: f64, d: usize| {
-        let s = printf_f(x, d, false);
-        if s.contains('.') { s.trim_end_matches('0').trim_end_matches('.').to_string() } else { s }
-    };
     for (m, u) in [(1e12, "T"), (1e9, "B"), (1e6, "M"), (1e3, "K")] {
         if v.abs() >= m {
-            let s = trim(v / m, 3);
+            let s = trimmed(v / m, 3);
             if (s.parse::<f64>().unwrap_or(f64::NAN) * m - v).abs() <= v.abs() * 1e-9 {
                 return format!("{s}{u}");
             }
-            return trim(v, 0);
+            return trimmed(v, 0);
         }
     }
-    trim(v, 4)
+    trimmed(v, 4)
 }
 
 impl Filter {
@@ -333,10 +336,10 @@ impl Screen {
             return Err("At most 20 filters".into());
         }
         let sort = match st("sort") {
-            None => filters.iter().map(|x| x.field).find(|x| x.src != Src::Server && x.unit != Unit::Choice).unwrap_or(&FIELDS[3]),
+            None => filters.iter().map(|x| x.field).find(|x| x.sortable()).unwrap_or(&FIELDS[3]),
             Some(s) => field(s).ok_or_else(|| format!("sort: unknown field {s:?}"))?,
         };
-        if sort.src == Src::Server || sort.unit == Unit::Choice {
+        if !sort.sortable() {
             return Err(format!("Results can't be sorted by {}: it is a filter only", sort.label));
         }
         let s = Screen {
@@ -440,7 +443,7 @@ impl Screen {
             out.retain(|x| x.id != "market_cap");
         }
         for x in self.filters.iter().map(|x| x.field).chain(std::iter::once(self.sort)) {
-            if x.src != Src::Server && x.unit != Unit::Choice && !out.iter().any(|o| o.id == x.id) {
+            if x.sortable() && !out.iter().any(|o| o.id == x.id) {
                 out.push(x);
             }
         }
@@ -515,7 +518,7 @@ impl Screen {
         let k = self.sort.id;
         rows.sort_by(|a, b| match (a.v.get(k), b.v.get(k)) {
             (Some(x), Some(y)) => {
-                let o = x.partial_cmp(y).unwrap_or(std::cmp::Ordering::Equal);
+                let o = x.total_cmp(y);
                 (if self.desc { o.reverse() } else { o }).then_with(|| a.symbol.cmp(&b.symbol))
             }
             (Some(_), None) => std::cmp::Ordering::Less,
@@ -534,7 +537,7 @@ impl Screen {
                 let vals: Vec<Option<f64>> = cols.iter().map(|c| r.v.get(c.id).copied()).collect();
                 json!({
                     "symbol": r.symbol, "name": r.name, "exchange": r.exchange,
-                    "cells": cols.iter().zip(&vals).map(|(c, v)| v.map(|v| c.text(v)).unwrap_or_else(|| "–".into())).collect::<Vec<_>>(),
+                    "cells": cols.iter().zip(&vals).map(|(c, v)| v.map(|v| c.text(v)).unwrap_or_else(|| crate::format::NONE.into())).collect::<Vec<_>>(),
                     "tones": cols.iter().zip(&vals).map(|(c, v)| match (c.unit, v) {
                         (Unit::Percent(true), Some(v)) if *v > 0.0 => 1,
                         (Unit::Percent(true), Some(v)) if *v < 0.0 => -1,
@@ -557,12 +560,11 @@ impl Screen {
     /// The screen as the editor shows it.
     pub fn view(&self) -> Value {
         json!({
-            "id": self.id, "name": self.name, "builtin": self.builtin, "universe": self.universe, "universeLabel": self.universe_label(),
+            "id": self.id, "name": self.name, "builtin": self.builtin, "universe": self.universe,
             "sort": self.sort.id, "desc": self.desc, "summary": self.summary(), "timeframe": self.timeframe,
             "filters": self.filters.iter().map(|x| json!({
                 "field": x.field.id, "label": self.title(x.field), "text": self.filter_text(x), "values": x.values,
                 "min": x.min, "max": x.max,
-                "minText": x.min.map(amount_text).unwrap_or_default(), "maxText": x.max.map(amount_text).unwrap_or_default(),
             })).collect::<Vec<_>>(),
         })
     }
@@ -685,8 +687,8 @@ fn preset(id: &str, name: &str, filters: Value, sort: &str, desc: bool) -> Scree
 }
 
 /// The screens that come with the app. They can be run and copied, not changed.
-pub fn builtin() -> Vec<Screen> {
-    vec![
+pub fn builtin() -> &'static [Screen] {
+    static ALL: LazyLock<Vec<Screen>> = LazyLock::new(|| vec![
         preset("gainers", "Top Gainers", json!([{"field": "price", "min": 5}, {"field": "volume", "min": "1M"}, {"field": "change", "min": 4}]), "change", true),
         preset("losers", "Top Losers", json!([{"field": "price", "min": 5}, {"field": "volume", "min": "1M"}, {"field": "change", "max": -4}]), "change", false),
         preset("active", "Most Active by Dollar Volume", json!([{"field": "price", "min": 1}, {"field": "volume", "min": "1M"}]), "dollar_volume", true),
@@ -703,7 +705,8 @@ pub fn builtin() -> Vec<Screen> {
         preset("growth", "Fast Growers", json!([{"field": "price", "min": 10}, {"field": "market_cap", "min": "1B"}, {"field": "revenue_growth", "min": 25}, {"field": "eps_growth", "min": 25}, {"field": "vs_sma200", "min": 0}]), "perf_1y", true),
         preset("oversold", "Oversold Large Caps", json!([{"field": "market_cap", "min": "20B"}, {"field": "avg_volume", "min": "1M"}, {"field": "rsi", "max": 30}]), "rsi", false),
         preset("value", "Large-Cap Value with a Dividend", json!([{"field": "market_cap", "min": "10B"}, {"field": "pe", "min": 0, "max": 15}, {"field": "dividend_yield", "min": 2}]), "dividend_yield", true),
-    ]
+    ]);
+    &ALL
 }
 
 /// What "New Screen" starts from: liquid stocks, the day's biggest gains first.
@@ -711,10 +714,6 @@ pub fn new_screen() -> Screen {
     let mut s = preset("new", "", json!([{"field": "price", "min": 5}, {"field": "volume", "min": "500K"}]), "change", true);
     (s.id, s.builtin) = (String::new(), false);
     s
-}
-
-fn map_of(text: &str) -> Map<String, Value> {
-    serde_json::from_str::<Value>(text).ok().and_then(|v| v.as_object().cloned()).unwrap_or_default()
 }
 
 /// The screens a person saved, in their order (entries that no longer read are skipped).
@@ -731,13 +730,13 @@ pub fn saved(prefs: &Map<String, Value>) -> Vec<Screen> {
 
 /// `saved` of a prefs.json text.
 pub fn saved_in(prefs_text: &str) -> Vec<Screen> {
-    saved(&map_of(prefs_text))
+    saved(&parse_file(prefs_text).unwrap_or_default())
 }
 
 /// A screen by id or name (any case): a saved one first, then a built-in one.
 pub fn find(prefs_text: &str, key: &str) -> Option<Screen> {
     let k = key.trim().to_lowercase();
-    saved_in(prefs_text).into_iter().chain(builtin()).find(|s| s.id.to_lowercase() == k || s.name.to_lowercase() == k)
+    saved_in(prefs_text).into_iter().chain(builtin().iter().cloned()).find(|s| s.id.to_lowercase() == k || s.name.to_lowercase() == k)
 }
 
 /// The fields a filter can be on: `{id, label, short, group, unit: price|percent|number|amount|choice, choices,
@@ -754,8 +753,7 @@ pub fn fields_json() -> Value {
                     "unit": match x.unit { Unit::Price => "price", Unit::Percent(_) => "percent", Unit::Ratio => "number", Unit::Big => "amount", Unit::Choice => "choice" },
                     // What may be typed, beside the fields.
                     "hint": x.hint(),
-                    "choices": x.choices(), "filterOnly": x.src == Src::Server || x.unit == Unit::Choice, "bars": x.src == Src::Bars,
-                    "sortable": x.src != Src::Server && x.unit != Unit::Choice,
+                    "choices": x.choices(), "filterOnly": !x.sortable(), "bars": x.src == Src::Bars,
                 })
             })
             .collect(),
@@ -790,7 +788,7 @@ const BAR_TIMEFRAMES: [(&str, &str); 5] = [("1h", "Hourly"), ("1d", "Daily"), ("
 /// `{"op":"save","screen":{…}}` (a saved screen's id, else its name, replaces that one; otherwise it is added),
 /// `{"op":"delete","id"|"name"}`, `{"op":"rename","id"|"name","to"}`, `{"op":"reset"}` (forgets every saved screen).
 pub fn edit(text: &str, op: &Value) -> Result<String, String> {
-    let mut m = map_of(text);
+    let mut m = parse_file(text).unwrap_or_default();
     let mut list = saved(&m);
     let key = || op["id"].as_str().or(op["name"].as_str()).map(|k| k.trim().to_lowercase()).filter(|k| !k.is_empty()).ok_or("Which screen? Give its name".to_string());
     let at = |list: &[Screen], k: &str| list.iter().position(|s| s.id.to_lowercase() == k).or_else(|| list.iter().position(|s| s.name.to_lowercase() == k));
@@ -971,7 +969,7 @@ mod tests {
         let t = edit("{\"aiControl\":true}", &json!({"op": "save", "screen": sc})).unwrap();
         let v = view(&t, &["Main".into()]);
         assert_eq!(v["saved"].as_array().unwrap().len(), 1);
-        assert_eq!(v["saved"][0]["filters"][0]["minText"], "10");
+        assert_eq!(v["saved"][0]["filters"][0]["min"], 10.0);
         assert_eq!(v["universes"][2]["id"], "sp500");
         assert_eq!(v["universes"].as_array().unwrap().last().unwrap()["id"], "watchlist:Main");
         let id = v["saved"][0]["id"].as_str().unwrap().to_string();

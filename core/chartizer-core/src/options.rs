@@ -278,9 +278,16 @@ pub struct StrategyAnalysis {
     pub at_date: Vec<f64>,
 }
 
+impl OptionModel {
+    /// What holding the underlying costs or pays in the model: a future's price grows with nothing (the rate cancels).
+    pub fn carry(self, rate: f64, yield_: f64) -> f64 {
+        if self == OptionModel::Black76 { rate } else { yield_ }
+    }
+}
+
 impl OptionStrategy {
-    fn q(&self) -> f64 {
-        if self.model == OptionModel::Black76 { self.rate } else { self.yield_ }
+    pub fn carry(&self) -> f64 {
+        self.model.carry(self.rate, self.yield_)
     }
 
     pub fn first_expiry(&self) -> Option<f64> {
@@ -294,7 +301,7 @@ impl OptionStrategy {
             None => sum + l.quantity as f64 * s / max2(self.multiplier, 1.0),
             Some(r) => {
                 let t = years(l.expiry, date);
-                let v = price(r, s, l.strike, t, self.rate, self.q(), max2(l.iv * (1.0 + iv_shift), 0.001));
+                let v = price(r, s, l.strike, t, self.rate, self.carry(), max2(l.iv * (1.0 + iv_shift), 0.001));
                 sum + l.quantity as f64 * v
             }
         })
@@ -315,7 +322,7 @@ impl OptionStrategy {
         self.legs.iter().fold(Greeks::default(), |sum, l| match l.kind.right() {
             None => sum + Greeks { delta: l.quantity as f64, ..Default::default() },
             Some(r) => {
-                let g = greeks(r, spot, l.strike, years(l.expiry, date), self.rate, self.q(), max2(l.iv * (1.0 + iv_shift), 0.001));
+                let g = greeks(r, spot, l.strike, years(l.expiry, date), self.rate, self.carry(), max2(l.iv * (1.0 + iv_shift), 0.001));
                 sum + g * (l.quantity as f64 * self.multiplier)
             }
         })
@@ -359,7 +366,7 @@ impl OptionStrategy {
         let mut pop = None;
         if !ivs.is_empty() && t > 0.0 && spot > 0.0 {
             let vol = max2(ivs.iter().fold(0.0, |a, b| a + b) / ivs.len() as f64 * (1.0 + iv_shift), 0.001);
-            let (rate, q) = (self.rate, self.q());
+            let (rate, q) = (self.rate, self.carry());
             let cdf = |x: f64| if x <= 0.0 { 0.0 } else { ncdf(((x / spot).ln() - (rate - q - vol * vol / 2.0) * t) / (vol * t.sqrt())) };
             let fine: Vec<f64> = (0..=2000).map(|i| i as f64 / 2000.0 * top * 4.0).collect();
             let mut p = 0.0;

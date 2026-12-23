@@ -113,11 +113,9 @@ pub fn upcoming_dividend(ex_date: Option<f64>, rate: Option<f64>, paid_last_year
     Some((t, amount))
 }
 
-/// "Mar 3 '25" in New York time (OptionDays.label).
+/// "Mar 3 '25" in New York time (an event's day, an option's expiry: always with the year, so contracts a year apart don't look alike).
 pub fn day_label(t: f64) -> String {
-    use chrono::TimeZone;
-    let d = chrono_tz::America::New_York.timestamp_opt(t as i64, 0).single();
-    d.map(|d| d.format("%b %-d '%y").to_string()).unwrap_or_default()
+    crate::timezones::ny(t).format("%b %-d '%y").to_string()
 }
 
 /// One marker per kind per bar (the latest): on quarterly or yearly bars several fall in one bar.

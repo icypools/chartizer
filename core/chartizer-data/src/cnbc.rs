@@ -11,8 +11,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 /// A bars answer's rows (`barData.priceBars`); each candle made to hold its open and close.
-pub fn parse_bars(body: &[u8]) -> Vec<Bar> {
-    let Some(v) = net::json(body) else { return vec![] };
+pub fn parse_bars(v: &Value) -> Vec<Bar> {
     let rows = net::objects(&v["barData"]["priceBars"]).unwrap_or_default();
     rows.iter()
         .filter_map(|r| {
@@ -24,9 +23,8 @@ pub fn parse_bars(body: &[u8]) -> Vec<Bar> {
 }
 
 /// A quote answer read for `pairs` (the app's symbol, CNBC's symbol): last and previous close ("4.895%").
-pub fn parse_quotes(body: &[u8], pairs: &[(String, String)]) -> HashMap<String, Quote> {
+pub fn parse_quotes(v: &Value, pairs: &[(String, String)]) -> HashMap<String, Quote> {
     let mut out = HashMap::new();
-    let Some(v) = net::json(body) else { return out };
     let fq = &v["FormattedQuoteResult"]["FormattedQuote"];
     let list: Vec<&serde_json::Map<String, Value>> = match fq {
         Value::Object(o) => vec![o],
@@ -64,11 +62,7 @@ fn load(sym: &str, tf: &str, start: f64) -> Result<Vec<Bar>, DataError> {
         net::ny_format(start, f),
         net::ny_format(net::now() + 86_400.0, f)
     );
-    let body = net::get(&url, &[("User-Agent", net::UA), ("Accept", "application/json")], 15)?;
-    if !net::json(&body).is_some_and(|v| v.is_object()) {
-        return Err(DataError::BadResponse("Unexpected response".into()));
-    }
-    let b = parse_bars(&body);
+    let b = parse_bars(&net::get_json(&url, net::UA, 15)?);
     if b.is_empty() {
         return Err(DataError::BadResponse(format!("No CNBC data for {sym}")));
     }
@@ -110,11 +104,11 @@ pub fn bars(symbol: &str, interval: Interval) -> Result<Vec<Bar>, DataError> {
 pub fn with_day_under_way(days: &[Bar], hours: &[Bar], zone: chrono_tz::Tz) -> Vec<Bar> {
     use chrono::TimeZone;
     let ny = chrono_tz::America::New_York;
-    let date = |t: f64, z: chrono_tz::Tz| z.timestamp_opt(t as i64, 0).single().map(|d| d.date_naive());
+    let date = |t: f64, z: chrono_tz::Tz| chartizer_core::timezones::at(t, z).date_naive();
     let mut out = days.to_vec();
-    let last = days.last().and_then(|b| date(b.time, ny));
+    let last = days.last().map(|b| date(b.time, ny));
     for h in hours {
-        let Some(d) = date(h.time, zone) else { continue };
+        let d = date(h.time, zone);
         if last.is_some_and(|l| d <= l) {
             continue;
         }
@@ -146,8 +140,5 @@ pub fn quotes(symbols_in: &[String]) -> HashMap<String, Quote> {
         "https://quote.cnbc.com/quote-html-webservice/restQuote/symbolType/symbol?symbols={}&requestMethod=itv&noform=1&partnerId=2&fund=1&exthrs=1&output=json",
         net::query_encode(&list)
     );
-    match net::get(&url, &[("User-Agent", net::UA)], 15) {
-        Ok(body) => parse_quotes(&body, &pairs),
-        Err(_) => HashMap::new(),
-    }
+    net::get_json(&url, net::UA, 15).map(|v| parse_quotes(&v, &pairs)).unwrap_or_default()
 }

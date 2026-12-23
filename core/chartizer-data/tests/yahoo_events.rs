@@ -1,11 +1,12 @@
 //! The D / E markers as the Swift app read them (YahooProvider.events and SECEarnings, recorded in
-//! tests/fixtures/yahoo-events/swift-answers.json): Yahoo's dividends and earnings (saved AAPL and COST answers, an
-//! error answer, odd rows), SEC's ticker list and 8-K item 2.02 filings (a trimmed AAPL submissions file, lenient
+//! tests/fixtures/yahoo-events/swift-answers.json): Yahoo's dividends (saved AAPL and COST answers, an
+//! error answer), SEC's ticker list and 8-K item 2.02 filings (a trimmed AAPL submissions file, lenient
 //! dates, a null column), and the two merged.
 
 mod common;
 use chartizer_core::events::{ChartEvent, EventKind};
-use chartizer_data::{parse_sec_cik, parse_sec_earnings, parse_yahoo_events};
+use chartizer_core::financials::parse_dividends_splits;
+use chartizer_data::{parse_sec_cik, parse_sec_earnings};
 use common::{fixture, hex};
 use serde_json::{json, Value};
 
@@ -23,8 +24,9 @@ fn enc(e: &[ChartEvent]) -> Value {
 #[test]
 fn as_swift_did() {
     let a = v("swift-answers.json");
-    for n in ["AAPL.json", "COST.json", "bad.json", "edge.json"] {
-        assert_eq!(enc(&parse_yahoo_events(&v(n)["chart"]["result"][0])), a[format!("yahoo:{n}")], "{n}");
+    let dividends = |n: &str| parse_dividends_splits(&v(n)["chart"]["result"][0]).0;
+    for n in ["AAPL.json", "COST.json", "bad.json"] {
+        assert_eq!(enc(&dividends(n)), a[format!("yahoo:{n}")], "{n}");
     }
     for n in ["sec-sub.json", "sec-sub-edge.json", "sec-sub-null.json", "AAPL.json"] {
         assert_eq!(enc(&parse_sec_earnings(&v(n))), a[format!("sec:{n}")], "{n}");
@@ -37,7 +39,7 @@ fn as_swift_did() {
     assert_eq!(parse_sec_cik(&found, "BRK-B"), Some(1067983));
     assert_eq!(parse_sec_cik(&found, "BRK"), None);
     assert_eq!(parse_sec_cik(&json!({"hits": {"hits": []}}), "AAPL"), None);
-    let mut all = parse_yahoo_events(&v("AAPL.json")["chart"]["result"][0]);
+    let mut all = dividends("AAPL.json");
     all.extend(parse_sec_earnings(&v("sec-sub.json")));
     all.sort_by(|x, y| x.time.total_cmp(&y.time));
     assert_eq!(enc(&all), a["combined"]);

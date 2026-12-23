@@ -1,35 +1,14 @@
-//! Sign-in helpers: RFC 3986 encoding, OAuth 1.0a HMAC-SHA1 signing (E*TRADE), OAuth 2 state and PKCE (RFC 7636,
-//! S256), and reading a pasted redirect address. Nothing here stores anything.
+//! Sign-in helpers: RFC 3986 encoding, OAuth 1.0a HMAC-SHA1 signing (E*TRADE), OAuth 2 state, and
+//! reading a pasted redirect address. Nothing here stores anything.
 
+use crate::net::query_encode;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use base64::Engine;
 use ring::rand::{SecureRandom, SystemRandom};
 
 /// RFC 3986: unreserved characters stay, everything else is percent-encoded (UTF-8).
 pub fn encode(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for b in s.bytes() {
-        match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => out.push(b as char),
-            _ => out.push_str(&format!("%{b:02X}")),
-        }
-    }
-    out
-}
-
-/// A query item's name or value as Foundation's `URLComponents.queryItems` writes it (the Mac's request URLs): RFC 3986
-/// query characters stay, `&`, `=`, `#`, `%` and the rest are percent-encoded (UTF-8). Checked against URLComponents'
-/// own output (fixtures/broker/swift-recorded.json, "queryItems").
-pub fn query_encode(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for b in s.bytes() {
-        match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' | b'!' | b'$' | b'\'' | b'(' | b')' | b'*' | b'+'
-            | b',' | b';' | b':' | b'@' | b'/' | b'?' => out.push(b as char),
-            _ => out.push_str(&format!("%{b:02X}")),
-        }
-    }
-    out
+    crate::net::encode_keeping(s, b"-._~")
 }
 
 /// "?a=1&b=2" with the items in the order given (empty without items), encoded as `URLComponents` does.
@@ -111,18 +90,6 @@ pub fn new_state() -> String {
 /// A nonce for OAuth 1 requests: 16 random bytes, hex.
 pub fn new_nonce() -> String {
     random_bytes(16).iter().map(|b| format!("{b:02x}")).collect()
-}
-
-/// PKCE (RFC 7636): a code verifier (32 random bytes, base64url: 43 characters) and its S256 challenge.
-pub fn pkce() -> (String, String) {
-    let verifier = URL_SAFE_NO_PAD.encode(random_bytes(32));
-    let challenge = pkce_challenge(&verifier);
-    (verifier, challenge)
-}
-
-/// BASE64URL(SHA256(verifier)), no padding.
-pub fn pkce_challenge(verifier: &str) -> String {
-    URL_SAFE_NO_PAD.encode(ring::digest::digest(&ring::digest::SHA256, verifier.as_bytes()).as_ref())
 }
 
 /// HTTP Basic credentials.

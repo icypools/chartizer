@@ -123,9 +123,9 @@ fn bars_from_each_venue() {
     assert!(o[0].time < o[2].time, "oldest first");
     assert_eq!((o[2].time, o[2].close), (1734134400.0, 102495.0));
     // Base candles per timeframe.
-    assert_eq!(base_minutes(Interval::M45, &[1, 5, 15, 30, 60, 240]), 15);
-    assert_eq!(base_minutes(Interval::H6, &[1, 5, 15, 60, 240]), 60);
-    assert_eq!(base_minutes(Interval::W1, &[1, 5, 15, 60, 240]), 1440);
+    assert_eq!(Interval::M45.base(&[1, 5, 15, 30, 60, 240, 1440]), 15);
+    assert_eq!(Interval::H6.base(&[1, 5, 15, 60, 240, 1440]), 60);
+    assert_eq!(Interval::W1.base(&[1, 5, 15, 60, 240, 1440]), 1440);
     assert_eq!((binance_interval(240), binance_interval(1440)), ("4h", "1d"));
     assert_eq!((okx_interval(60), okx_interval(1440)), ("1H", "1Dutc"));
 }

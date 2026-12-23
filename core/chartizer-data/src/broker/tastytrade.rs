@@ -3,16 +3,16 @@
 //! prices from the REST market-data endpoint; chart history from DXLink candles over a websocket.
 //! Untested with a live account: written against tastytrade's API reference and recorded responses (dummy values).
 
-use super::http::{json, token_get, Req};
+use super::http::{access, token_get, Req};
 use super::oauth::{encode, form_body, query_string};
-use super::{base_minutes, list, num, pick_expiry, str_of, time_of, BrokerError, Ctx};
+use super::{list, num, pick_expiry, str_of, time_of, BrokerError, Ctx};
 use crate::Quote;
 use chartizer_core::instrument::occ_parse;
 use chartizer_core::option_chain::{self as oc, OptionChain};
 use chartizer_core::options::OptionRight;
 use chartizer_core::search::SearchHit;
 use chartizer_core::{Bar, Interval};
-use serde_json::{json as j, Value};
+use serde_json::Value;
 use std::collections::HashMap;
 
 const BASE: &str = "https://api.tastyworks.com";
@@ -23,21 +23,11 @@ pub type Leg = (String, OptionRight, f64);
 
 /// An access token from the refresh token (cached in memory until shortly before it expires).
 pub fn access_token(ctx: &Ctx) -> Result<String, BrokerError> {
-    if let Some(t) = ctx.tokens.get(ACCESS_KEY, ctx.now) {
-        return Ok(t);
-    }
-    let body = form_body(&[("grant_type", "refresh_token"), ("refresh_token", ctx.need("refreshToken")?), ("client_secret", ctx.need("clientSecret")?)]);
-    let r = Req::post(format!("{BASE}/oauth/token"), Some(body)).header("Content-Type", "application/x-www-form-urlencoded");
-    let refused = || BrokerError::Auth("tastytrade refused the client secret or refresh token".into());
-    // A refusal is the HTTP error itself (401: the usual sign-in error), as on the Mac.
     // 400 (invalid_grant: the grant was deleted or the client secret regenerated) ends the sign-in too.
-    let o = json(ctx.http.as_ref(), &r).map_err(|e| match e {
-        BrokerError::Http(400, _) => refused(),
-        e => e,
-    })?;
-    let at = str_of(&o["access_token"]).ok_or_else(refused)?;
-    ctx.tokens.set_token(ACCESS_KEY, at, num(&o["expires_in"]).unwrap_or(900.0), ctx.now);
-    Ok(at.to_string())
+    access(ctx, ACCESS_KEY, "access_token", 900.0, &[400], "tastytrade refused the client secret or refresh token", || {
+        let body = form_body(&[("grant_type", "refresh_token"), ("refresh_token", ctx.need("refreshToken")?), ("client_secret", ctx.need("clientSecret")?)]);
+        Ok(Req::post(format!("{BASE}/oauth/token"), Some(body)).header("Content-Type", "application/x-www-form-urlencoded"))
+    })
 }
 
 /// A market request.
@@ -70,19 +60,13 @@ fn items(ctx: &Ctx, syms: &[String]) -> Result<Vec<Value>, BrokerError> {
 }
 
 pub fn quotes(ctx: &Ctx, syms: &[String]) -> Result<HashMap<String, Quote>, BrokerError> {
-    let mut out = HashMap::new();
-    for chunk in syms.chunks(100) {
-        for (k, q) in parse_quotes(&j!({"data": {"items": items(ctx, chunk)?}})) {
-            out.entry(k).or_insert(q);
-        }
-    }
-    Ok(out)
+    Ok(parse_quotes(&items(ctx, syms)?))
 }
 
-/// data.items[] {symbol, last, mark, prev-close…}.
-pub fn parse_quotes(v: &Value) -> HashMap<String, Quote> {
+/// The items' {symbol, last, mark, prev-close…}.
+pub fn parse_quotes(items: &[Value]) -> HashMap<String, Quote> {
     let mut out = HashMap::new();
-    for d in list(&v["data"]["items"]) {
+    for d in items {
         let (Some(s), Some(last)) = (str_of(&d["symbol"]), num(&d["last"]).or_else(|| num(&d["mark"]))) else { continue };
         if last <= 0.0 {
             continue;
@@ -98,7 +82,7 @@ pub fn parse_quotes(v: &Value) -> HashMap<String, Quote> {
 pub fn candle_period(interval: Interval) -> (String, f64) {
     match interval.minutes() {
         Some(m) if m < 60 => {
-            let b = base_minutes(interval, &[1, 5, 15, 30]);
+            let b = interval.base(&[1, 5, 15, 30]);
             (format!("{b}m"), if b == 1 { 10.0 } else { 60.0 })
         }
         Some(_) => ("1h".into(), 730.0),
@@ -122,19 +106,8 @@ pub fn option_chain(ctx: &Ctx, underlying: &str, chart_symbol: &str, expiry: Opt
     let expiries: Vec<f64> = by_day.iter().map(|(d, _)| *d).collect();
     let target = pick_expiry(&expiries, expiry, ctx.now).ok_or_else(|| BrokerError::Bad(format!("tastytrade lists no options for {underlying}")))?;
     let legs: Vec<Leg> = by_day.into_iter().find(|(d, _)| *d == target).map(|(_, l)| l).unwrap_or_default();
-    let leg_syms: Vec<String> = legs.iter().map(|l| l.0.clone()).collect();
-    let mut syms = leg_syms.clone();
-    syms.push(underlying.to_string());
-    let q = quotes(ctx, &syms)?;
-    let mut rows: HashMap<String, Value> = HashMap::new();
-    for chunk in leg_syms.chunks(100) {
-        for d in items(ctx, chunk)? {
-            if let Some(s) = str_of(&d["symbol"]) {
-                rows.insert(s.to_uppercase(), d.clone());
-            }
-        }
-    }
-    Ok(build_chain(&legs, &rows, &q, underlying, chart_symbol, expiries, target, rate, ctx.now))
+    let syms: Vec<String> = legs.iter().map(|l| l.0.clone()).chain([underlying.to_string()]).collect();
+    Ok(build_chain(&legs, &items(ctx, &syms)?, underlying, chart_symbol, expiries, target, rate, ctx.now))
 }
 
 /// data.items[].expirations[] {expiration-date, strikes[] {strike-price, call, put}} → (16:00 New York of each
@@ -162,8 +135,7 @@ pub fn parse_nested(v: &Value) -> Vec<(f64, Vec<Leg>)> {
 #[allow(clippy::too_many_arguments)]
 pub fn build_chain(
     legs: &[Leg],
-    rows: &HashMap<String, Value>,
-    quotes: &HashMap<String, Quote>,
+    items: &[Value],
     underlying: &str,
     chart_symbol: &str,
     expiries: Vec<f64>,
@@ -171,9 +143,11 @@ pub fn build_chain(
     rate: f64,
     now: f64,
 ) -> OptionChain {
+    let quotes = parse_quotes(items);
+    let rows: HashMap<String, &Value> = items.iter().filter_map(|d| Some((str_of(&d["symbol"])?.to_uppercase(), d))).collect();
     let (mut calls, mut puts) = (vec![], vec![]);
     for (sym, right, k) in legs {
-        let d = rows.get(&sym.to_uppercase()).cloned().unwrap_or(Value::Null);
+        let d = rows.get(&sym.to_uppercase()).copied().unwrap_or(&Value::Null);
         let c = super::contract(
             sym.replace(' ', ""),
             *right,

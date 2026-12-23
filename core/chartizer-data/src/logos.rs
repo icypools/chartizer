@@ -121,8 +121,8 @@ pub enum Fetch {
 }
 
 fn http_date(t: f64) -> String {
-    use chrono::TimeZone;
-    chrono::Utc.timestamp_opt(t as i64, 0).single().map(|d| d.format("%a, %d %b %Y %H:%M:%S GMT").to_string()).unwrap_or_default()
+    
+    chartizer_core::timezones::utc(t).format("%a, %d %b %Y %H:%M:%S GMT").to_string()
 }
 
 /// Fetches a logo from `urls`, beginning at `start` (the app asks again from the next one when an image doesn't

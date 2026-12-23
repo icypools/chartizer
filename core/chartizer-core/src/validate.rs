@@ -6,7 +6,7 @@
 
 use crate::ta::{max2, min2};
 use crate::{Bar, Interval};
-use chrono::{TimeZone, Utc};
+use crate::timezones::utc;
 
 /// The feeds and timeframes the check runs over.
 pub const SYMBOLS: [(&str, &str); 20] = [
@@ -103,13 +103,12 @@ pub fn expected(iv: Interval) -> f64 {
 
 /// A time as DateFormatter writes it in UTC: "MM-dd HH:mm" intraday, else "yyyy-MM-dd".
 fn stamp(t: f64, intraday: bool) -> String {
-    let Some(d) = Utc.timestamp_opt(t.floor() as i64, 0).single() else { return String::new() };
-    d.format(if intraday { "%m-%d %H:%M" } else { "%Y-%m-%d" }).to_string()
+    utc(t).format(if intraday { "%m-%d %H:%M" } else { "%Y-%m-%d" }).to_string()
 }
 
 /// A bar's time to the minute, in UTC.
 pub fn minute(t: f64) -> String {
-    Utc.timestamp_opt(t.floor() as i64, 0).single().map_or(String::new(), |d| d.format("%Y-%m-%d %H:%M").to_string())
+    utc(t).format("%Y-%m-%d %H:%M").to_string()
 }
 
 /// Swift's `max(by:)`: the first of the largest.

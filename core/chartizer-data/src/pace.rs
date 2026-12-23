@@ -11,7 +11,7 @@
 
 use chartizer_core::lock;
 use std::collections::HashMap;
-use std::sync::{Mutex, OnceLock};
+use std::sync::{LazyLock, Mutex};
 
 /// Seconds between asks while the symbol's market is open: the app in front, and behind other apps.
 pub const FRONT: f64 = 5.0;
@@ -83,14 +83,11 @@ struct Track {
     moved: bool,
 }
 
-fn table() -> &'static Mutex<HashMap<String, Track>> {
-    static T: OnceLock<Mutex<HashMap<String, Track>>> = OnceLock::new();
-    T.get_or_init(|| Mutex::new(HashMap::new()))
-}
+static TABLE: LazyLock<Mutex<HashMap<String, Track>>> = LazyLock::new(Default::default);
 
 /// The source's trading periods for a symbol (with its quote).
 pub fn note_hours(symbol: &str, hours: Hours) {
-    lock(table()).entry(symbol.to_string()).or_default().hours = Some(hours);
+    lock(&TABLE).entry(symbol.to_string()).or_default().hours = Some(hours);
 }
 
 /// A price answered for a symbol (its newest, extended hours included).
@@ -98,7 +95,7 @@ pub fn note_price(symbol: &str, price: f64) {
     if !price.is_finite() {
         return;
     }
-    let mut t = lock(table());
+    let mut t = lock(&TABLE);
     let e = t.entry(symbol.to_string()).or_default();
     e.moved = e.price.is_some_and(|p| p != price);
     e.price = Some(price);
@@ -106,14 +103,14 @@ pub fn note_price(symbol: &str, price: f64) {
 
 /// The noted periods of a symbol.
 pub fn hours(symbol: &str) -> Option<Hours> {
-    lock(table()).get(symbol).and_then(|e| e.hours.clone())
+    lock(&TABLE).get(symbol).and_then(|e| e.hours.clone())
 }
 
 /// Whether a symbol's market is open now by its source's periods (unknown counts as open): an intraday
 /// chart's bars are asked for again each minute only then.
 fn is_open(symbol: &str, now: f64) -> bool {
     let leaves = leaves(symbol);
-    let t = lock(table());
+    let t = lock(&TABLE);
     leaves.iter().any(|s| t.get(s).and_then(|e| e.hours.as_ref()).is_none_or(|h| h.periods.is_empty() || h.open_at(now)))
 }
 
@@ -127,15 +124,12 @@ struct Failed {
 /// By symbol and timeframe.
 type Failures = HashMap<(String, chartizer_core::Interval), Failed>;
 
-fn failures() -> &'static Mutex<Failures> {
-    static F: OnceLock<Mutex<Failures>> = OnceLock::new();
-    F.get_or_init(Default::default)
-}
+static FAILURES: LazyLock<Mutex<Failures>> = LazyLock::new(Default::default);
 
 /// Whether a chart's load brought bars.
 pub fn note_load(symbol: &str, interval: chartizer_core::Interval, came: bool) {
     {
-        let mut f = lock(failures());
+        let mut f = lock(&FAILURES);
         let k = (symbol.to_string(), interval);
         if came {
             f.remove(&k);
@@ -152,7 +146,7 @@ pub fn note_load(symbol: &str, interval: chartizer_core::Interval, came: bool) {
 /// The charts among `shown` whose failed load is due again, each named once per failure, and when the next one is.
 pub fn retries(shown: &[String], now: f64) -> (Vec<String>, f64) {
     let (mut due, mut next) = (vec![], f64::INFINITY);
-    let mut f = lock(failures());
+    let mut f = lock(&FAILURES);
     for ((symbol, _), e) in f.iter_mut().filter(|((s, _), e)| !e.told && shown.contains(s)) {
         let at = e.at + retry_wait(e.count);
         if at <= now {
@@ -172,7 +166,7 @@ fn retry_wait(n: u32) -> f64 {
 
 /// Seconds from a failed load to the next try; None when the last one worked.
 fn retry_after(symbol: &str, interval: chartizer_core::Interval) -> Option<f64> {
-    lock(failures()).get(&(symbol.to_string(), interval)).map(|e| retry_wait(e.count))
+    lock(&FAILURES).get(&(symbol.to_string(), interval)).map(|e| retry_wait(e.count))
 }
 
 /// Seconds until a chart's bars are loaded again, `age` seconds after its last load: an intraday one's after a minute,
@@ -187,7 +181,7 @@ pub fn bars_due(symbol: &str, interval: chartizer_core::Interval, age: f64, now:
 /// ticker's market was closed from then to `now` by its source's periods. For `CLOSED_RECHECK` at most, as those periods
 /// themselves roll to the next day; unknown periods: never.
 pub fn bars_final(symbol: &str, age: f64, now: f64) -> bool {
-    let t = lock(table());
+    let t = lock(&TABLE);
     let from = now - age;
     age < CLOSED_RECHECK
         && leaves(symbol).iter().all(|s| {
@@ -197,7 +191,7 @@ pub fn bars_final(symbol: &str, age: f64, now: f64) -> bool {
 
 /// Whether `now` is inside the symbol's regular session by its noted periods (false when unknown).
 pub fn in_regular(symbol: &str, now: f64) -> bool {
-    lock(table()).get(symbol).and_then(|e| e.hours.as_ref()).is_some_and(|h| h.in_regular(now))
+    lock(&TABLE).get(symbol).and_then(|e| e.hours.as_ref()).is_some_and(|h| h.in_regular(now))
 }
 
 /// How a live quote may move `symbol`'s chart (chartizer_core::live): the regular price starts new bars only inside
@@ -249,7 +243,7 @@ pub fn due(symbols: &[String], active: bool, now: f64) -> (Vec<String>, f64) {
 /// quotes (`brokered`).
 pub fn due_with(symbols: &[String], charts: &[String], active: bool, now: f64, brokered: &dyn Fn(&str) -> bool) -> (Vec<String>, f64) {
     let every = |s: &String| cadence(active, charts.contains(s), brokered(s));
-    let mut t = lock(table());
+    let mut t = lock(&TABLE);
     let mut out = vec![];
     let mut next = f64::INFINITY;
     for s in symbols {
@@ -272,7 +266,7 @@ pub fn due_with(symbols: &[String], charts: &[String], active: bool, now: f64, b
 
 /// `symbol`'s quote is being asked for outside the poller's turns.
 pub fn note_asked(symbol: &str, now: f64) {
-    let mut t = lock(table());
+    let mut t = lock(&TABLE);
     for l in leaves(symbol) {
         t.entry(l).or_default().asked = Some(now);
     }
@@ -280,7 +274,7 @@ pub fn note_asked(symbol: &str, now: f64) {
 
 /// Forgets every symbol's asks (tests; a broker change that should ask everything again).
 pub fn reset_asks() {
-    let mut t = lock(table());
+    let mut t = lock(&TABLE);
     for e in t.values_mut() {
         e.asked = None;
     }

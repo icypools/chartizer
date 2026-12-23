@@ -1,6 +1,7 @@
 //! Drawings on the price chart: the model as saved, placing with clicks or taps, magnet snapping, hit testing and
 //! dragging handles. `chart.rs` renders them.
 
+use crate::theme::palette::BLUE;
 use crate::model::Bar;
 use serde_json::{json, Value};
 
@@ -136,7 +137,7 @@ impl Drawing {
             a: ChartPoint::from_json(v.get("a")?)?,
             b: ChartPoint::from_json(v.get("b")?)?,
             c: v.get("c").and_then(ChartPoint::from_json),
-            color: v.get("colorHex").and_then(Value::as_str).unwrap_or("#2962FF").to_string(),
+            color: v.get("colorHex").and_then(Value::as_str).unwrap_or(BLUE).to_string(),
         })
     }
 
@@ -156,7 +157,7 @@ impl Drawing {
         if tool == DrawingTool::ParallelChannel && c.is_none() {
             c = Some(b);
         }
-        Drawing { id: crate::watchlist::new_id(), tool, a, b, c, color: "#2962FF".into() }
+        Drawing { id: crate::watchlist::new_id(), tool, a, b, c, color: BLUE.into() }
     }
 }
 

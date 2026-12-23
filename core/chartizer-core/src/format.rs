@@ -1,5 +1,8 @@
 //! Numbers as the apps show them. Prices use the US English convention (1,234.56).
 
+/// What stands where there is no value.
+pub const NONE: &str = "–";
+
 /// C `printf("%.<d>f")`: exact binary value, ties to even; "nan" / "inf".
 pub fn printf_f(v: f64, d: usize, plus: bool) -> String {
     if v.is_nan() {
@@ -20,7 +23,7 @@ pub fn printf_g(v: f64, digits: i32) -> String {
     let e = format!("{:.*e}", digits as usize - 1, v);
     let (m, exp) = e.split_once('e').unwrap_or((&e, "0"));
     let exp: i32 = exp.parse().unwrap_or(0);
-    let trim = |s: &str| if s.contains('.') { s.trim_end_matches('0').trim_end_matches('.').to_string() } else { s.to_string() };
+    let trim = |s: &str| without_zeros(s).to_string();
     if !(-4..digits).contains(&exp) {
         return format!("{}e{}{:02}", trim(m), if exp < 0 { '-' } else { '+' }, exp.abs());
     }
@@ -38,6 +41,30 @@ pub fn thousands(digits: &str) -> String {
         out.push(c);
     }
     out + frac
+}
+
+/// The first 1 / 2 / 2.5 / 5 × 10ⁿ that is at least `x`.
+pub fn step_over(x: f64) -> f64 {
+    // (Infinity gives infinity.)
+    if x.is_nan() || x <= 0.0 {
+        return 1.0;
+    }
+    let p = 10f64.powf(x.log10().floor());
+    [1.0, 2.0, 2.5, 5.0, 10.0].iter().map(|m| m * p).find(|v| *v >= x).unwrap_or(10.0 * p)
+}
+
+/// At most `digits` decimals, no zeros at the end: "0.236", "1".
+pub fn trimmed(v: f64, digits: usize) -> String {
+    without_zeros(&printf_f(v, digits, false)).into()
+}
+
+fn without_zeros(s: &str) -> &str {
+    if s.contains('.') { s.trim_end_matches('0').trim_end_matches('.') } else { s }
+}
+
+/// `base`, or "base 2", "base 3"…: the first name nothing has yet.
+pub fn free_name(base: &str, taken: impl Fn(&str) -> bool) -> String {
+    std::iter::once(base.to_string()).chain((2..).map(|k| format!("{base} {k}"))).find(|n| !taken(n)).unwrap_or_default()
 }
 
 /// A round step near `raw` (1, 2 or 5 × a power of ten), for axis labels.
@@ -284,7 +311,7 @@ pub fn pane_label(v: f64, precision: Option<usize>) -> String {
 /// A move's colors outside the chart: up, down, as hex. A flat one takes the platform's secondary text color, or `flat`.
 /// `mark`: a delayed feed's "D" and a special dividend; `star`: a starred timeframe; `swatches`: the colors a color picker of an app's own offers.
 pub fn move_colors() -> serde_json::Value {
-    serde_json::json!({"up": crate::fin_view::GREEN, "down": crate::fin_view::RED, "mark": MARK, "star": STAR, "warn": WARN, "flat": {"light": secondary(false), "dark": secondary(true)}, "swatches": SWATCHES})
+    serde_json::json!({"up": crate::theme::palette::UP, "down": crate::theme::palette::DOWN, "mark": MARK, "star": STAR, "warn": WARN, "flat": {"light": secondary(false), "dark": secondary(true)}, "swatches": SWATCHES})
 }
 
 const SWATCHES: [&str; 16] = [

@@ -11,7 +11,6 @@ use serde_json::Value;
 use memo::Memo;
 use std::collections::BTreeMap;
 use std::sync::Mutex;
-use std::time::Duration;
 
 pub mod broker;
 pub mod cache;
@@ -44,6 +43,8 @@ pub use portfolio::set_portfolios;
 #[derive(Clone, Debug)]
 pub enum DataError {
     Network(String),
+    /// An answer with this status, from this host.
+    Http(u16, String),
     BadResponse(String),
 }
 
@@ -51,6 +52,7 @@ impl std::fmt::Display for DataError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             DataError::Network(e) => write!(f, "network: {e}"),
+            DataError::Http(code, host) => write!(f, "HTTP {code} from {host}"),
             DataError::BadResponse(e) => write!(f, "{e}"),
         }
     }
@@ -101,9 +103,9 @@ fn get_json(url: &str) -> Result<Value, DataError> {
     let (code, body) = net::send(&net::Request { method: "GET", url, headers: &[("User-Agent", "Mozilla/5.0 (Macintosh)")], body: None, timeout: 20 })?;
     if code != 200 {
         let text = String::from_utf8_lossy(&body);
-        return Err(DataError::BadResponse(yahoo_error(&text).unwrap_or_else(|| format!("HTTP {code} from {}", host(url)))));
+        return Err(yahoo_error(&text).map_or_else(|| DataError::Http(code, net::host(url).into()), DataError::BadResponse));
     }
-    serde_json::from_slice::<Value>(&body).map_err(|_| DataError::BadResponse("Unexpected response".into()))
+    net::json(&body).ok_or_else(net::unexpected)
 }
 
 fn yahoo_error(body: &str) -> Option<String> {
@@ -121,9 +123,8 @@ fn num(v: &Value) -> Option<f64> {
 
 /// The range and interval to ask Yahoo for, for a chart timeframe.
 pub fn yahoo_request(interval: Interval) -> (&'static str, &'static str) {
-    if let Some(m) = interval.minutes() {
-        let base = [1, 2, 5, 15, 30].into_iter().filter(|s| m % s == 0).max().unwrap_or(1);
-        return match base {
+    if interval.minutes().is_some() {
+        return match interval.base(&[1, 2, 5, 15, 30]) {
             1 => ("7d", "1m"),
             2 => ("7d", "2m"),
             5 => ("60d", "5m"),
@@ -219,13 +220,15 @@ fn chart_with(symbol: &str, range: &str, interval: &str, pre_post: bool, extra: 
     Ok(r.clone())
 }
 
+/// Bars oldest first, one for each time (the first of several).
+pub(crate) fn in_order(mut b: Vec<Bar>) -> Vec<Bar> {
+    b.sort_by(|a, b| a.time.total_cmp(&b.time));
+    b.dedup_by(|b, a| a.time == b.time);
+    b
+}
+
 pub(crate) fn encode(s: &str) -> String {
-    s.bytes()
-        .map(|b| match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' | b'=' => (b as char).to_string(),
-            _ => format!("%{b:02X}"),
-        })
-        .collect()
+    net::encode_keeping(s, b"-._~=")
 }
 
 /// A symbol's bars for a timeframe, cleaned and resampled: crypto from Coinbase, everything else from Yahoo.
@@ -237,22 +240,9 @@ pub fn bars(symbol: &str, interval: Interval, extended: bool) -> Result<Vec<Bar>
     router::bars(symbol, interval, r, chartizer_core::timezones::local_zone())
 }
 
-fn leaf_bars(symbol: &str, interval: Interval, extended: bool) -> Result<Vec<Bar>, DataError> {
-    // The Mac's routing (router.rs): source by symbol, brokers first for what Yahoo would serve, cleaned.
-    router::leaf_bars(symbol, interval, router::Route { extended, brokers: true })
-}
-
 /// The latest price and previous close (crypto: change since 00:00 UTC, as in the Mac app).
 pub fn quote(symbol: &str) -> Result<Quote, DataError> {
-    quote_with(symbol, true)
-}
-
-/// `brokers`: ask the connected brokers first (false when the caller already did).
-fn quote_with(symbol: &str, brokers: bool) -> Result<Quote, DataError> {
-    let r = router::Route { extended: false, brokers };
-    router::quotes(&[symbol.to_string()], r, chartizer_core::timezones::local_zone())
-        .remove(symbol)
-        .ok_or_else(|| DataError::BadResponse(format!("No quote for {symbol}")))
+    quotes(&[symbol.to_string()]).pop().map(|q| q.1).ok_or_else(|| DataError::BadResponse(format!("No quote for {symbol}")))
 }
 
 fn note_currency(symbol: &str, meta: &Value) {
@@ -431,8 +421,8 @@ pub fn yahoo_quote_meta(symbol: &str) -> Result<(Quote, QuoteMeta), DataError> {
 /// What an extended-hours trade at `t` is, after a regular close at `close`: "night" in the overnight session, else
 /// "post" on the close's day (New York) and "pre" on a later one.
 pub fn ext_label_at(t: f64, close: f64) -> &'static str {
-    use chrono::TimeZone;
-    let day = |t: f64| chrono_tz::America::New_York.timestamp_opt(t as i64, 0).single().map(|d| d.date_naive());
+    
+    let day = |t: f64| chartizer_core::timezones::ny(t).date_naive();
     if symbols::in_us_overnight(t) {
         "night"
     } else if day(t) > day(close) {
@@ -466,25 +456,11 @@ pub mod coinbase {
 
     const BASE: &str = "https://api.exchange.coinbase.com";
 
-    /// A GET read as JSONSerialization reads it (on Apple through URLSession), tried three times.
-    fn get(url: &str) -> Result<Value, DataError> {
-        let headers = [("User-Agent", "Chartizer/0.1"), ("Accept", "application/json")];
-        for attempt in 0..3 {
-            match net::get(url, &headers, 30).and_then(|b| net::json(&b).ok_or_else(|| DataError::BadResponse("Unexpected response".into()))) {
-                Ok(v) => return Ok(v),
-                Err(_) if attempt < 2 => std::thread::sleep(Duration::from_millis(400 * (attempt + 1))),
-                Err(e) => return Err(e),
-            }
-        }
-        unreachable!()
-    }
+    use crate::crypto::get;
 
     /// Granularity in seconds and how many 300-candle pages to load, for a timeframe.
     pub fn plan(interval: Interval) -> (i64, usize) {
-        let gran = match interval.minutes() {
-            Some(m) => [1, 5, 15, 60, 360].into_iter().filter(|s| m % s == 0).max().unwrap_or(1) * 60,
-            None => 86_400,
-        };
+        let gran = interval.base(&[1, 5, 15, 60, 360, 1440]) * 60;
         let pages = match gran {
             60 => 7,
             300 | 900 => 10,
@@ -497,16 +473,11 @@ pub mod coinbase {
 
     /// Rows `[time, low, high, open, close, volume]` (newest first, possibly overlapping) to bars.
     pub fn parse(rows: &[Value]) -> Vec<Bar> {
-        let mut out: Vec<Bar> = rows
-            .iter()
-            .filter_map(|r| {
-                let a: Vec<f64> = r.as_array()?.iter().filter_map(net::num).collect();
-                (a.len() >= 6).then(|| Bar { time: a[0], open: a[3], high: a[2], low: a[1], close: a[4], volume: a[5] })
-            })
-            .collect();
-        out.sort_by(|a, b| a.time.total_cmp(&b.time));
-        out.dedup_by(|b, a| a.time == b.time);
-        out
+        let row = |r: &Value| {
+            let a: Vec<f64> = r.as_array()?.iter().filter_map(net::num).collect();
+            (a.len() >= 6).then(|| Bar { time: a[0], open: a[3], high: a[2], low: a[1], close: a[4], volume: a[5] })
+        };
+        in_order(rows.iter().filter_map(row).collect())
     }
 
     /// A product's bars, 300 candles a page cut at fixed times, so an older page is asked for once (`crypto::page`).
@@ -647,21 +618,15 @@ static FINANCIALS: Memo<String, chartizer_core::financials::Financials> = Memo::
 
 fn load_events(symbol: &str) -> Vec<chartizer_core::events::ChartEvent> {
     // The compact history on disk (a few KB a symbol): fresh for 12 hours, and a stale copy beats an empty answer.
-    let file = net::cache_dir().map(|d| d.join("events").join(format!("{}.json", safe_name(&symbols::yahoo(symbol, now())))));
-    let disk = file.as_ref().and_then(|f| std::fs::read(f).ok()).and_then(|b| serde_json::from_slice::<Value>(&b).ok()).and_then(|v| events_read(&v));
-    match disk {
-        Some((e, t)) if now().t - t < 12.0 * 3600.0 => {
-            if let Some(f) = &file {
-                cache::touch(f);
-            }
-            e
-        }
+    let file = cache::file("events", &symbols::yahoo(symbol, now()));
+    match cache::kept(&file, events_read) {
+        Some((e, t)) if now().t - t < 12.0 * 3600.0 => e,
         stale => {
             let sym = symbol.to_string();
             let sec = std::thread::spawn(move || sec_earnings(&sym));
             let sym = symbol.to_string();
             let nasdaq = std::thread::spawn(move || nasdaq_earnings(&sym));
-            let mut out = yahoo_events(symbol);
+            let mut out = dividends(symbol).0;
             // The declared dividend still ahead, for a symbol that pays them (one more Yahoo request, with the
             // history's 12 hours).
             if let Some(d) = upcoming_dividend(symbol, &out, now().t) {
@@ -673,8 +638,8 @@ fn load_events(symbol: &str) -> Vec<chartizer_core::events::ChartEvent> {
             match stale {
                 Some((e, _)) if out.is_empty() => e,
                 _ => {
-                    if let (Some(f), false) = (&file, out.is_empty()) {
-                        cache::write(f, events_json(&out, now().t).to_string().as_bytes());
+                    if !out.is_empty() {
+                        cache::keep(&file, now().t, events_json(&out));
                     }
                     out
                 }
@@ -683,13 +648,13 @@ fn load_events(symbol: &str) -> Vec<chartizer_core::events::ChartEvent> {
     }
 }
 
-/// The events' disk copy: `{"fetched": t, "e": [[kind, time, value, estimate]]}`.
-pub fn events_json(e: &[chartizer_core::events::ChartEvent], fetched: f64) -> Value {
-    serde_json::json!({"fetched": fetched, "e": e.iter().map(|x| serde_json::json!([x.kind.name(), x.time, x.value, x.estimate])).collect::<Vec<_>>()})
+/// The events' disk copy: `{"e": [[kind, time, value, estimate]]}`.
+pub fn events_json(e: &[chartizer_core::events::ChartEvent]) -> Value {
+    serde_json::json!({"e": e.iter().map(|x| serde_json::json!([x.kind.name(), x.time, x.value, x.estimate])).collect::<Vec<_>>()})
 }
 
-/// `events_json` read back: (events, fetched).
-pub fn events_read(v: &Value) -> Option<(Vec<chartizer_core::events::ChartEvent>, f64)> {
+/// `events_json` read back.
+pub fn events_read(v: &Value) -> Option<Vec<chartizer_core::events::ChartEvent>> {
     use chartizer_core::events::{ChartEvent, EventKind};
     let e = v["e"]
         .as_array()?
@@ -704,47 +669,12 @@ pub fn events_read(v: &Value) -> Option<(Vec<chartizer_core::events::ChartEvent>
             Some(ChartEvent { time: x[1].as_f64()?, kind, value: x[2].as_f64(), estimate: x[3].as_f64() })
         })
         .collect();
-    Some((e, v["fetched"].as_f64()?))
+    Some(e)
 }
 
-/// A Yahoo chart result's (`chart.result[0]`, asked with `events=div`) dividends and earnings, oldest first.
-pub fn parse_yahoo_events(r: &Value) -> Vec<chartizer_core::events::ChartEvent> {
-    use chartizer_core::events::{ChartEvent, EventKind};
-    let mut out = vec![];
-    if let Some(d) = r["events"]["dividends"].as_object() {
-        for v in d.values() {
-            if let Some(t) = net::num(&v["date"]) {
-                out.push(ChartEvent { time: t, kind: EventKind::Dividend, value: net::num(&v["amount"]), estimate: None });
-            }
-        }
-    }
-    if let Some(d) = r["events"]["earnings"].as_object() {
-        for v in d.values() {
-            if let Some(t) = net::num(&v["date"]) {
-                let value = net::num(&v["epsActual"]).or_else(|| net::num(&v["actual"]));
-                let estimate = net::num(&v["epsEstimate"]).or_else(|| net::num(&v["estimate"]));
-                out.push(ChartEvent { time: t, kind: EventKind::Earnings, value, estimate });
-            }
-        }
-    }
-    out.sort_by(|a, b| a.time.total_cmp(&b.time));
-    out
-}
-
-/// Yahoo's dividends and earnings for a symbol (no SEC), oldest first.
-pub fn yahoo_events(symbol: &str) -> Vec<chartizer_core::events::ChartEvent> {
-    // Weekly bars: with 3-month bars Yahoo keeps only one dividend per bar.
-    chart_with(symbol, "max", "1wk", false, "&events=div").map(|r| parse_yahoo_events(&r)).unwrap_or_default()
-}
-
-/// Share splits, oldest first (the Financials window and describe_symbol): the dividends call's splits.
-pub fn splits(symbol: &str) -> Vec<chartizer_core::financials::Split> {
-    dividends(symbol).1
-}
-
-/// Dividends (amount > 0) and splits for the Financials window's Dividends tab, oldest first: one weekly Yahoo chart
-/// over the full history (3-month bars keep only one dividend each). Empty for symbols Yahoo doesn't chart; cached in
-/// memory for 30 minutes.
+/// A symbol's dividends (amount > 0) and splits, oldest first: one weekly Yahoo chart over the full history (3-month
+/// bars keep only one dividend each), good for 30 minutes; the copy on disk when Yahoo doesn't answer. Empty for
+/// symbols Yahoo doesn't chart.
 pub fn dividends(symbol: &str) -> (Vec<chartizer_core::events::ChartEvent>, Vec<chartizer_core::financials::Split>) {
     if chartizer_core::expr::Expr::parse(symbol).is_some() || symbols::crypto_product(symbol).is_some() || chartizer_core::portfolio::Portfolio::is_portfolio(symbol) {
         return (vec![], vec![]);
@@ -754,17 +684,14 @@ pub fn dividends(symbol: &str) -> (Vec<chartizer_core::events::ChartEvent>, Vec<
 
 fn load_dividends(symbol: &str) -> Result<(Vec<chartizer_core::events::ChartEvent>, Vec<chartizer_core::financials::Split>), DataError> {
     let (d, s) = chartizer_core::financials::parse_dividends_splits(&chart_with(symbol, "max", "1wk", false, "&events=div%7Csplit")?);
-    if let Some(f) = dividends_file(symbol) {
-        let splits: Vec<Value> = s.iter().map(|x| serde_json::json!([x.date, x.factor, x.ratio])).collect();
-        let mut j = events_json(&d, now().t);
-        j["splits"] = Value::Array(splits);
-        cache::write(&f, j.to_string().as_bytes());
-    }
+    let mut j = events_json(&d);
+    j["splits"] = s.iter().map(|x| serde_json::json!([x.date, x.factor, x.ratio])).collect();
+    cache::keep(&dividends_file(symbol), now().t, j);
     Ok((d, s))
 }
 
 fn dividends_file(symbol: &str) -> Option<std::path::PathBuf> {
-    net::cache_dir().map(|d| d.join("events").join(format!("{}.div.json", safe_name(&symbols::yahoo(symbol, now())))))
+    cache::file("events", &format!("{}.div", symbols::yahoo(symbol, now())))
 }
 
 /// The dividends and splits last loaded (the Financials window's Dividends tab, shown at once while `dividends`
@@ -773,21 +700,13 @@ pub fn dividends_cached(symbol: &str) -> Option<(Vec<chartizer_core::events::Cha
     if let Some((k, _)) = DIVIDENDS.peek(&symbol.to_string()) {
         return Some(k);
     }
-    let f = dividends_file(symbol)?;
-    let v: Value = serde_json::from_slice(&std::fs::read(&f).ok()?).ok()?;
-    let (d, _) = events_read(&v)?;
-    let s = v["splits"]
-        .as_array()?
-        .iter()
-        .filter_map(|x| Some(chartizer_core::financials::Split { date: x[0].as_f64()?, factor: x[1].as_f64()?, ratio: x[2].as_str()?.to_string() }))
-        .collect();
-    cache::touch(&f);
-    Some((d, s))
+    let split = |x: &Value| Some(chartizer_core::financials::Split { date: x[0].as_f64()?, factor: x[1].as_f64()?, ratio: x[2].as_str()?.to_string() });
+    cache::kept(&dividends_file(symbol), |v| Some((events_read(v)?, v["splits"].as_array()?.iter().filter_map(split).collect()))).map(|k| k.0)
 }
 
 /// A GET to SEC as the app, with no personal contact: data.sec.gov and EDGAR's search answer that.
 fn sec_get(url: &str, timeout: u64) -> Option<Value> {
-    net::json(&net::get(url, &[("User-Agent", "Chartizer/1.0 (charting app)"), ("Accept", "application/json")], timeout).ok()?)
+    net::get_json(url, "Chartizer/1.0 (charting app)", timeout).ok()
 }
 
 /// EDGAR's company search answer (efts.sec.gov search-index) to the Central Index Key of the company that lists
@@ -877,11 +796,11 @@ pub fn merge_earnings(sec: Vec<chartizer_core::events::ChartEvent>, nasdaq: Vec<
 /// bubbles keep their estimate and surprise. Not one of `cache::ENTRIES`: it can't be fetched again, so neither the
 /// size cap nor "Clear cache" removes it.
 fn kept_estimates(symbol: &str, nasdaq: Vec<chartizer_core::events::ChartEvent>) -> Vec<chartizer_core::events::ChartEvent> {
-    let Some(file) = net::cache_dir().map(|d| d.join("estimates").join(format!("{}.json", safe_name(&symbols::yahoo(symbol, now()))))) else { return nasdaq };
-    let old = std::fs::read(&file).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()).and_then(|v| events_read(&v)).map(|(e, _)| e).unwrap_or_default();
+    let file = cache::file("estimates", &symbols::yahoo(symbol, now()));
+    let old = cache::kept(&file, events_read).map(|k| k.0).unwrap_or_default();
     let (keep, all) = keep_estimates(old.clone(), nasdaq);
     if keep != old {
-        cache::write(&file, events_json(&keep, now().t).to_string().as_bytes());
+        cache::keep(&file, now().t, events_json(&keep));
     }
     all
 }
@@ -978,12 +897,8 @@ fn session_json(url: &str) -> Result<Value, DataError> {
     let (code, body) = yahoo_session_get(url, false, false)?;
     match net::json(&body) {
         Some(v) if code == 200 && v.is_object() => Ok(v),
-        _ => Err(DataError::BadResponse(format!("HTTP {code} from {}", host(url)))),
+        _ => Err(DataError::Http(code, net::host(url).into())),
     }
-}
-
-fn host(url: &str) -> &str {
-    url.split("://").nth(1).and_then(|r| r.split('/').next()).unwrap_or("Yahoo")
 }
 
 /// The session's crumb, fetched anonymously (fc.yahoo.com sets the cookies, kept in the "yahoo" session; getcrumb returns
@@ -1005,21 +920,16 @@ fn yahoo_crumb(refused: Option<&str>) -> Result<String, DataError> {
 /// A Yahoo API call with the session crumb added to `url`'s query, retried once with a new
 /// session.
 pub fn yahoo_crumb_json(url: &str) -> Result<Value, DataError> {
-    yahoo_crumb_bytes(url).and_then(|b| net::json(&b).ok_or_else(|| DataError::BadResponse("Unexpected response".into())))
+    yahoo_crumb_send(url, None)
 }
 
 /// A JSON POST in the Yahoo session with the crumb added to `url`'s query (the screener), retried once with a new
 /// session.
 pub fn yahoo_crumb_post(url: &str, payload: &Value) -> Result<Value, DataError> {
-    yahoo_crumb_send(url, Some(payload)).and_then(|b| net::json(&b).ok_or_else(|| DataError::BadResponse("Unexpected response".into())))
+    yahoo_crumb_send(url, Some(payload))
 }
 
-/// `yahoo_crumb_json`'s answer as the bytes fetched (a JSON object, else it's asked again with a new crumb).
-pub fn yahoo_crumb_bytes(url: &str) -> Result<Vec<u8>, DataError> {
-    yahoo_crumb_send(url, None)
-}
-
-fn yahoo_crumb_send(url: &str, payload: Option<&Value>) -> Result<Vec<u8>, DataError> {
+fn yahoo_crumb_send(url: &str, payload: Option<&Value>) -> Result<Value, DataError> {
     let mut last = DataError::BadResponse("Yahoo request failed".into());
     let mut used: Option<String> = None;
     for _ in 0..2 {
@@ -1034,8 +944,8 @@ fn yahoo_crumb_send(url: &str, payload: Option<&Value>) -> Result<Vec<u8>, DataE
             };
             used = Some(c);
             match net::json(&body) {
-                Some(v) if code == 200 && v.is_object() => Ok(body),
-                _ => Err(DataError::BadResponse(format!("HTTP {code} from {}", host(&u)))),
+                Some(v) if code == 200 && v.is_object() => Ok(v),
+                _ => Err(DataError::Http(code, net::host(&u).into())),
             }
         });
         match r {
@@ -1093,27 +1003,25 @@ fn nasdaq_forecasts(sym: &str) -> Vec<chartizer_core::financials::Forecast> {
 }
 
 /// The compact SEC file: the parsed series only (the ~12 years of revenue, EPS and income lines the Financials window
-/// shows), a few KB instead of SEC's multi-MB raw companyfacts answer. `{"fetched": t, "series": {name: [[t, v]]}}`.
-pub fn sec_compact_json(series: &chartizer_core::financials::Series, fetched: f64) -> Value {
+/// shows), a few KB instead of SEC's multi-MB raw companyfacts answer. `{"series": {name: [[t, v]]}}`.
+pub fn sec_compact_json(series: &chartizer_core::financials::Series) -> Value {
     let m: serde_json::Map<String, Value> = series.iter().map(|(k, v)| (k.clone(), Value::Array(v.iter().map(|(t, x)| serde_json::json!([t, x])).collect()))).collect();
-    serde_json::json!({"fetched": fetched, "series": m})
+    serde_json::json!({"series": m})
 }
 
-/// `sec_compact_json` read back: (series, fetched).
-pub fn sec_compact_read(v: &Value) -> Option<(chartizer_core::financials::Series, f64)> {
-    let fetched = v["fetched"].as_f64()?;
+/// `sec_compact_json` read back.
+pub fn sec_compact_read(v: &Value) -> Option<chartizer_core::financials::Series> {
     let mut out = chartizer_core::financials::Series::new();
     for (k, pts) in v["series"].as_object()? {
         let p: Vec<(f64, f64)> = pts.as_array()?.iter().filter_map(|x| Some((x[0].as_f64()?, x[1].as_f64()?))).collect();
         out.insert(k.clone(), p);
     }
-    Some((out, fetched))
+    Some(out)
 }
 
 /// SEC filings' series for a company (empty without a CIK: SEC doesn't list the ticker).
 /// Parsed series are kept in memory per CIK, and on disk as the compact file (net::cache_dir()/sec/CIK….series.json)
-/// for a day; a stale copy beats nothing. An older raw companyfacts file (the Mac's cache before) is read once,
-/// replaced by the compact one and removed.
+/// for a day; a stale copy beats nothing.
 fn sec_series(symbol: &str) -> chartizer_core::financials::Series {
     if !symbols::has_financials(symbol, now()) {
         return Default::default();
@@ -1124,48 +1032,16 @@ fn sec_series(symbol: &str) -> chartizer_core::financials::Series {
 }
 
 fn load_sec_series(cik: u64) -> Option<chartizer_core::financials::Series> {
-    let dir = net::cache_dir().map(|d| d.join("sec"));
-    let file = dir.as_ref().map(|d| d.join(format!("CIK{cik:010}.series.json")));
-    let raw = dir.as_ref().map(|d| d.join(format!("CIK{cik:010}.json")));
-    let disk = file.as_ref().and_then(|f| std::fs::read(f).ok()).and_then(|b| serde_json::from_slice::<Value>(&b).ok()).and_then(|v| sec_compact_read(&v));
-    let keep = |out: chartizer_core::financials::Series, fetched: f64| {
-        if let Some(f) = &file {
-            cache::write(f, sec_compact_json(&out, fetched).to_string().as_bytes());
-        }
-        out
-    };
-    // Migration: the raw answer an older version kept.
-    let disk = disk.or_else(|| {
-        let r = raw.as_ref()?;
-        let fetched = std::fs::metadata(r).ok()?.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs_f64();
-        let v = std::fs::read(r).ok().and_then(|b| net::json(&b));
-        let _ = std::fs::remove_file(r);
-        let out = chartizer_core::financials::parse_sec_facts(&v?, now().t);
-        Some((keep(out, fetched), fetched))
-    });
-    Some(match disk {
-        Some((s, fetched)) if now().t - fetched < 86_400.0 => {
-            if let Some(f) = &file {
-                cache::touch(f);
-            }
-            s
-        }
+    let file = cache::file("sec", &format!("CIK{cik:010}.series"));
+    match cache::kept(&file, sec_compact_read) {
+        Some((s, fetched)) if now().t - fetched < 86_400.0 => Some(s),
         stale => {
-            let url = format!("https://data.sec.gov/api/xbrl/companyfacts/CIK{cik:010}.json");
-            match sec_get(&url, 30) {
-                Some(v) => keep(chartizer_core::financials::parse_sec_facts(&v, now().t), now().t),
-                None => stale?.0,
-            }
+            let Some(v) = sec_get(&format!("https://data.sec.gov/api/xbrl/companyfacts/CIK{cik:010}.json"), 30) else { return stale.map(|s| s.0) };
+            let s = chartizer_core::financials::parse_sec_facts(&v, now().t);
+            cache::keep(&file, now().t, sec_compact_json(&s));
+            Some(s)
         }
-    })
-}
-
-fn safe_name(s: &str) -> String {
-    s.chars().map(|c| if c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == '=' || c == '^' { c } else { '_' }).collect()
-}
-
-fn fin_file(sym: &str) -> Option<std::path::PathBuf> {
-    net::cache_dir().map(|d| d.join("fin").join(format!("{}.json", safe_name(sym))))
+    }
 }
 
 /// The financials last loaded for a symbol, read from the disk copy (the Financials window shows it at once while
@@ -1175,11 +1051,7 @@ pub fn financials_cached(symbol: &str) -> Option<(chartizer_core::financials::Fi
     if let Some(k) = FINANCIALS.peek(&sym) {
         return Some(k);
     }
-    let file = fin_file(&sym)?;
-    let v: Value = serde_json::from_slice(&std::fs::read(&file).ok()?).ok()?;
-    let f = chartizer_core::financials::Financials::from_json(&v["f"])?;
-    cache::touch(&file);
-    Some((f, now().t - v["fetched"].as_f64().unwrap_or(0.0)))
+    cache::kept(&cache::file("fin", &sym), |v| chartizer_core::financials::Financials::from_json(&v["f"])).map(|(f, at)| (f, now().t - at))
 }
 
 /// A company's financials: Yahoo timeseries and quoteSummary, SEC filings and Nasdaq
@@ -1216,9 +1088,7 @@ fn load_financials(symbol: &str, sym: String) -> Result<(chartizer_core::financi
     if lost.is_some() {
         return Ok((f, None));
     }
-    if let Some(file) = fin_file(&sym) {
-        cache::write(&file, serde_json::json!({"fetched": now().t, "f": f.to_json()}).to_string().as_bytes());
-    }
+    cache::keep(&cache::file("fin", &sym), now().t, serde_json::json!({"f": f.to_json()}));
     Ok((f, Some(now().t)))
 }
 
@@ -1372,8 +1242,7 @@ pub fn parse_curve_contract(v: &Value, symbol: &str, month: f64, now: f64) -> Op
 
 /// `parse_curve_contract` on the contract's Yahoo chart (a year of daily bars).
 pub fn curve_contract(symbol: &str, month: f64, now: f64) -> Option<chartizer_core::curve_view::CurveContract> {
-    let url = format!("https://query1.finance.yahoo.com/v8/finance/chart/{symbol}?range=1y&interval=1d");
-    let v = net::json(&net::get(&url, &[("User-Agent", "Mozilla/5.0 (Macintosh)")], 15).ok()?)?;
+    let v = get_json(&format!("https://query1.finance.yahoo.com/v8/finance/chart/{symbol}?range=1y&interval=1d")).ok()?;
     parse_curve_contract(&v, symbol, month, now)
 }
 
@@ -1403,8 +1272,4 @@ fn load_curve(spec: &chartizer_core::futures::CurveSpec) -> Vec<chartizer_core::
     out.sort_by(|a, b| a.month.total_cmp(&b.month));
     out.truncate(spec.count);
     out
-}
-
-#[cfg(test)]
-mod tests {
 }

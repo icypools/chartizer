@@ -5,6 +5,7 @@
 
 use crate::portfolio::{self, Holding, Portfolio, PortfolioResult, Rebalance, CURRENCIES, DEFAULT_START_VALUE};
 use crate::watchlist;
+use crate::timezones::{at, utc};
 use chrono::{DateTime, NaiveDate, TimeZone, Utc};
 use serde_json::{json, Map, Value};
 
@@ -39,7 +40,7 @@ pub struct SavedPortfolio {
 /// One year before `now`, in UTC.
 pub fn a_year_before(now: f64) -> f64 {
     use chrono::Datelike;
-    let d = Utc.timestamp_opt(now.floor() as i64, 0).single().unwrap_or_default();
+    let d = utc(now);
     let back = d.with_year(d.year() - 1).or_else(|| (d - chrono::Duration::days(1)).with_year(d.year() - 1)).unwrap_or(d);
     back.timestamp() as f64
 }
@@ -70,7 +71,7 @@ pub fn cap_holdings(symbols: &[String], caps: &std::collections::HashMap<String,
         return equal_holdings(symbols);
     }
     let mut out: Vec<(String, f64)> = with.into_iter().map(|(s, c)| (s.clone(), (c / total * 10_000.0).floor() / 100.0)).filter(|x| x.1 > 0.0).collect();
-    out.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal).then_with(|| a.0.cmp(&b.0)));
+    out.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
     out
 }
 
@@ -235,13 +236,7 @@ pub fn utc_day_start(d: NaiveDate) -> f64 {
 /// show the day before; any other time (a start saved by an older editor: midnight on that device, or a year back
 /// to the second) is the day it falls on in `tz`, the zone it was picked in.
 pub fn start_day(t: f64, tz: chrono_tz::Tz) -> String {
-    let secs = t.floor() as i64;
-    let at = Utc.timestamp_opt(secs, 0).single().unwrap_or_default();
-    if secs.rem_euclid(86_400) == 0 {
-        at.format("%Y-%m-%d").to_string()
-    } else {
-        at.with_timezone(&tz).format("%Y-%m-%d").to_string()
-    }
+    at(t, if t.floor().rem_euclid(86_400.0) == 0.0 { chrono_tz::UTC } else { tz }).format("%Y-%m-%d").to_string()
 }
 
 /// portfolios.json: the saved portfolios in order.
@@ -399,7 +394,7 @@ pub fn weight_summary(long: f64, short: f64, cash: f64) -> String {
 
 /// When a portfolio started and how often it was rebalanced, under its value now.
 pub fn started_note(started: f64, rebalances: usize) -> String {
-    let d = Utc.timestamp_opt(started as i64, 0).single().map(|d| d.format("%b %-d, %Y").to_string()).unwrap_or_default();
+    let d = utc(started).format("%b %-d, %Y");
     let reb = if rebalances == 0 { String::new() } else { format!(", rebalanced {rebalances}×") };
     format!("Started {d}{reb} (as of the last chart of it).")
 }
@@ -410,11 +405,11 @@ pub fn started_note(started: f64, rebalances: usize) -> String {
 /// value). `currency(symbol)`: the currency a holding's quotes say it trades in, when known. `gains`: each saved
 /// portfolio's return since its start, in percent, by id, when its series is known (the list of portfolios).
 ///
-/// `{"id","name","symbol","geoSymbol","saved","start","startIso","startValue","rebalance","rebalanceOptions",
+/// `{"id","name","symbol","saved","start","startValue","rebalance","rebalanceOptions",
 /// "dividends","base","currencies","holdings":[{"id","symbol","display","weight","short","side","currency"(set or
-/// null),"detected","shown","foreign","pinned","weightNow"?,"pnl"?}],"longWeight","shortWeight","cashWeight",
-/// "weightSummary","overLong","problems","chartable","now":{"columns","rows":[{"symbol","start","now","pnl","up"}],"valueLine","value","gain","startedAt","rebalances",
-/// "cash","note"}|null,"portfolios":[{"id","name","symbol","summary","gain"}]}`.
+/// null),"detected","shown","foreign","pinned","pnl"?}],
+/// "weightSummary","overLong","problems","chartable","now":{"columns","rows":[{"symbol","start","now","pnl","up"}],"valueLine",
+/// "note"}|null,"portfolios":[{"id","name","symbol","summary","gain"}]}`.
 pub fn view(
     file: &PortfoliosFile,
     p: &SavedPortfolio,
@@ -448,7 +443,6 @@ pub fn view(
                 "pinned": h.holding.currency.is_some(),
             });
             if let Some(r) = result {
-                j["weightNow"] = json!(r.weights.last().map(|w| w[k] * 100.0).unwrap_or(0.0));
                 j["pnl"] = json!(r.pnl[k]);
             }
             j
@@ -467,11 +461,6 @@ pub fn view(
             "columns": [crate::words::w("startWeight"), crate::words::w("now"), crate::words::w("pnl")],
             "rows": rows,
             "valueLine": portfolio::value_line(v, p.start_value),
-            "value": v,
-            "gain": if p.start_value > 0.0 { (v / p.start_value - 1.0) * 100.0 } else { 0.0 },
-            "startedAt": started,
-            "rebalances": r.rebalances.len(),
-            "cash": r.cash,
             "note": note,
         }))
     });
@@ -486,10 +475,8 @@ pub fn view(
         "id": p.id,
         "name": p.name,
         "symbol": p.symbol(),
-        "geoSymbol": p.geo_symbol(),
         "saved": file.by_id(&p.id).is_some(),
         "start": p.start,
-        "startIso": crate::strategies::iso(p.start.floor() as i64),
         // A calendar day, at this device's midnight; today at the latest.
         "startDate": crate::date_presets::row("start", crate::words::w("startDate"), local_day(p.start), false, None, local_day(crate::names::now().t)),
         "startValue": p.start_value,
@@ -502,12 +489,9 @@ pub fn view(
         "base": base,
         "currencies": currencies,
         "holdings": holdings,
-        "longWeight": lw,
-        "shortWeight": sw,
-        "cashWeight": cw,
         "weightSummary": weight_summary(lw, sw, cw),
-        "overLong": lw > 100.0001,
         "chartable": problems.is_empty(),
+        "overLong": lw > 100.0001,
         "problems": problems,
         "now": now,
         "portfolios": file.portfolios.iter().map(|q| json!({

@@ -71,10 +71,9 @@ fn pan_and_zoom_stay_in_range() {
     assert!(ch.visible_count <= 800.0);
     ch.zoom(0.0001, 800.0);
     assert!(ch.visible_count >= 5.0);
-    ch.pan(1e9, 800.0);
-    assert!(ch.right_offset <= 495.0);
-    ch.pan(-1e9, 800.0);
-    assert!(ch.right_offset >= -ch.visible_count * 0.8 - 1e-9);
+    let pan = |dx| chartizer_core::viewport::scroll_pan(ch.right_offset, dx, 800.0, ch.visible_count, 500);
+    assert!(pan(1e9) <= 495.0);
+    assert!(pan(-1e9) >= -ch.visible_count * 0.8 - 1e-9);
 }
 
 #[test]

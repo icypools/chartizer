@@ -5,16 +5,7 @@
 use super::*;
 use chartizer_core::layouts::default_layout;
 
-const NAMES: [&str; 5] = ["list_layouts", "load_layout", "save_layout", "rename_layout", "delete_layout"];
-
-pub(super) fn run(ctx: &mut Ctx, name: &str, a: &Args) -> Option<R> {
-    handles(name).then(|| exec(ctx, name, a))
-}
-
-/// Whether a command is one of these (they need no chart).
-pub(super) fn handles(name: &str) -> bool {
-    NAMES.contains(&name)
-}
+pub(super) const NAMES: [&str; 5] = ["list_layouts", "load_layout", "save_layout", "rename_layout", "delete_layout"];
 
 /// Every layout, the built-in Default first.
 pub(super) fn all(f: &LayoutFile) -> Vec<Value> {
@@ -27,7 +18,7 @@ fn find(f: &LayoutFile, n: &str) -> Result<Value, String> {
     all(f).into_iter().find(|l| l["id"] == n || l["name"].as_str().is_some_and(|x| x.to_lowercase() == n.to_lowercase())).ok_or_else(|| format!("No layout named {n}"))
 }
 
-fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
+pub(super) fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
     let mut f = ctx.layouts();
     let cur = f.current_id();
     let out = match name {

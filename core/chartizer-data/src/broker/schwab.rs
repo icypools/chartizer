@@ -7,9 +7,9 @@
 //! sign-in is Schwab's own refusal of the refresh token, not a clock.
 //! Untested with a live account: written against Schwab's API reference and recorded responses (dummy values).
 
-use super::http::{json, token_get, Req, Transport};
+use super::http::{access, json, token_get, Req, TokenPair, Transport};
 use super::oauth::{basic, encode, form_body, query_param, sorted_query};
-use super::{base_minutes, list, num, pick_expiry, str_of, time_of, BrokerError, Ctx};
+use super::{bar, WORDS, list, num, pick_expiry, str_of, time_of, BrokerError, Ctx};
 use crate::Quote;
 use chartizer_core::option_chain::{self as oc, OptionChain};
 use chartizer_core::options::OptionRight;
@@ -25,21 +25,15 @@ const TOKEN: &str = "https://api.schwabapi.com/v1/oauth/token";
 /// Seven days.
 pub const REFRESH_LIFETIME: f64 = 7.0 * 86400.0;
 pub const ACCESS_KEY: &str = "schwab:access";
-/// Schwab documents no PKCE for its individual API.
-pub const SUPPORTS_PKCE: bool = false;
 
-/// The sign-in page. `challenge`: a PKCE S256 challenge, for when Schwab supports it.
-pub fn authorize_url(app_key: &str, state: &str, challenge: Option<&str>) -> String {
-    let mut u = format!(
+/// The sign-in page (Schwab documents no PKCE for its individual API: the state only).
+pub fn authorize_url(app_key: &str, state: &str) -> String {
+    format!(
         "{AUTHORIZE}?client_id={}&redirect_uri={}&response_type=code&state={}",
         encode(app_key),
         encode(CALLBACK),
         encode(state)
-    );
-    if let Some(c) = challenge {
-        u += &format!("&code_challenge={}&code_challenge_method=S256", encode(c));
-    }
-    u
+    )
 }
 
 /// The code from the pasted redirect address (or a bare code). When the address carries a `state`, it must be the one
@@ -70,41 +64,20 @@ fn token_request(app_key: &str, app_secret: &str, params: &[(&str, &str)]) -> Re
         .header("Content-Type", "application/x-www-form-urlencoded")
 }
 
-pub struct TokenPair {
-    pub refresh: String,
-    pub access: String,
-    pub expires_in: f64,
-}
-
 /// Sign-in, step 2: the code → refresh token (7 days) and access token (30 minutes).
-pub fn exchange_code(http: &dyn Transport, app_key: &str, app_secret: &str, code: &str, verifier: Option<&str>) -> Result<TokenPair, BrokerError> {
-    let mut p = vec![("grant_type", "authorization_code"), ("code", code), ("redirect_uri", CALLBACK)];
-    if let Some(v) = verifier {
-        p.push(("code_verifier", v));
-    }
-    let refused = || BrokerError::Auth("Schwab didn't accept the sign-in; codes work once, for about 30 seconds".into());
+pub fn exchange_code(http: &dyn Transport, app_key: &str, app_secret: &str, code: &str) -> Result<TokenPair, BrokerError> {
+    let p = [("grant_type", "authorization_code"), ("code", code), ("redirect_uri", CALLBACK)];
     // A refusal is the HTTP error itself (401: sign in again; 400: Schwab's reason), as on the Mac.
     let o = json(http, &token_request(app_key, app_secret, &p))?;
-    match (str_of(&o["refresh_token"]), str_of(&o["access_token"])) {
-        (Some(r), Some(a)) => Ok(TokenPair { refresh: r.into(), access: a.into(), expires_in: num(&o["expires_in"]).unwrap_or(1800.0) }),
-        _ => Err(refused()),
-    }
+    TokenPair::read(&o, 1800.0).ok_or_else(|| BrokerError::Auth("Schwab didn't accept the sign-in; codes work once, for about 30 seconds".into()))
 }
 
+/// No clock check: Schwab says when the refresh token has ended (about 7 days, "sooner or later" by its own account) by
+/// refusing it (400 invalid_client / invalid_grant, or 401), which ends the sign-in.
 fn access_token(ctx: &Ctx) -> Result<String, BrokerError> {
-    if let Some(t) = ctx.tokens.get(ACCESS_KEY, ctx.now) {
-        return Ok(t);
-    }
-    // No clock check: Schwab says when the refresh token has ended (about 7 days, "sooner or later" by its own account)
-    // by refusing it (400 invalid_client / invalid_grant, or 401), which ends the sign-in.
-    let r = token_request(ctx.need("appKey")?, ctx.need("appSecret")?, &[("grant_type", "refresh_token"), ("refresh_token", ctx.need("refreshToken")?)]);
-    let o = json(ctx.http.as_ref(), &r).map_err(|e| match e {
-        BrokerError::Http(400, _) => BrokerError::Auth("Schwab refused the saved sign-in".into()),
-        e => e,
-    })?;
-    let at = str_of(&o["access_token"]).ok_or_else(|| BrokerError::Auth("Schwab refused the saved sign-in".into()))?;
-    ctx.tokens.set_token(ACCESS_KEY, at, num(&o["expires_in"]).unwrap_or(1800.0), ctx.now);
-    Ok(at.to_string())
+    access(ctx, ACCESS_KEY, "access_token", 1800.0, &[400], "Schwab refused the saved sign-in", || {
+        Ok(token_request(ctx.need("appKey")?, ctx.need("appSecret")?, &[("grant_type", "refresh_token"), ("refresh_token", ctx.need("refreshToken")?)]))
+    })
 }
 
 /// A market request.
@@ -133,7 +106,7 @@ pub fn parse_quotes(v: &Value) -> HashMap<String, Quote> {
 pub fn bars(ctx: &Ctx, sym: &str, interval: Interval) -> Result<Vec<Bar>, BrokerError> {
     let mut q: Vec<(&str, String)> = vec![("symbol", sym.into()), ("needExtendedHoursData", "true".into())];
     if interval.is_intraday() {
-        let m = base_minutes(interval, &[1, 5, 10, 15, 30]);
+        let m = interval.base(&[1, 5, 10, 15, 30]);
         let days = if m == 1 { 47.0 } else { 260.0 };
         q.push(("frequencyType", "minute".into()));
         q.push(("frequency", m.to_string()));
@@ -153,14 +126,7 @@ pub fn parse_candles(v: &Value) -> Vec<Bar> {
     list(&v["candles"])
         .into_iter()
         .filter_map(|d| {
-            Some(Bar {
-                time: num(&d["datetime"])? / 1000.0,
-                open: num(&d["open"])?,
-                high: num(&d["high"])?,
-                low: num(&d["low"])?,
-                close: num(&d["close"])?,
-                volume: num(&d["volume"]).unwrap_or(0.0),
-            })
+            bar(num(&d["datetime"])? / 1000.0, d, WORDS)
         })
         .collect()
 }

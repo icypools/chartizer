@@ -17,7 +17,7 @@ use crate::{net, Quote};
 use chartizer_core::crypto::{Pair, Venue};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::sync::{Arc, Condvar, Mutex, OnceLock};
+use std::sync::{Arc, Condvar, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
 /// Flash colors and timing (QuoteCell / TickFlash / FlashBackground): the row's background in `UP` or `DOWN` at
@@ -384,22 +384,16 @@ struct Shared {
     woke: u64,
 }
 
-fn shared() -> &'static Arc<Mutex<Shared>> {
-    static S: OnceLock<Arc<Mutex<Shared>>> = OnceLock::new();
-    S.get_or_init(|| {
+static SHARED: LazyLock<Arc<Mutex<Shared>>> = LazyLock::new(|| {
         Arc::new(Mutex::new(Shared { board: Board::new(), active: true, visible: true, ..Default::default() }))
-    })
-}
+    });
 
 /// Wakes the poller (new symbols), the venue threads (new markets) and `wait` (a change).
-fn wake() -> &'static Condvar {
-    static C: OnceLock<Condvar> = OnceLock::new();
-    C.get_or_init(Condvar::new)
-}
+static WAKE: Condvar = Condvar::new();
 
 /// Whether a window with a chart in it is in front.
 pub fn front() -> bool {
-    lock(shared()).windows.values().any(|w| w.visible && w.active)
+    lock(&SHARED).windows.values().any(|w| w.visible && w.active)
 }
 
 impl Shared {
@@ -435,7 +429,7 @@ impl Shared {
         if self.generation == 0 || (&self.symbols, &self.charts, self.active, self.visible) != (&symbols, &charts, active, visible) {
             (self.symbols, self.charts, self.active, self.visible) = (symbols, charts, active, visible);
             self.generation += 1;
-            wake().notify_all();
+            WAKE.notify_all();
         }
     }
 
@@ -452,20 +446,14 @@ impl Shared {
 
     fn bump(&mut self) {
         self.changed = self.changed.wrapping_add(1);
-        wake().notify_all();
+        WAKE.notify_all();
     }
 }
 
 /// Each venue's wanted markets (the venue thread diffs them against what it subscribed).
-fn venue_markets() -> &'static Mutex<HashMap<Venue, HashSet<String>>> {
-    static M: OnceLock<Mutex<HashMap<Venue, HashSet<String>>>> = OnceLock::new();
-    M.get_or_init(|| Mutex::new(HashMap::new()))
-}
+static VENUE_MARKETS: LazyLock<Mutex<HashMap<Venue, HashSet<String>>>> = LazyLock::new(Default::default);
 
-fn started() -> &'static Mutex<bool> {
-    static B: OnceLock<Mutex<bool>> = OnceLock::new();
-    B.get_or_init(|| Mutex::new(false))
-}
+static STARTED: Mutex<bool> = Mutex::new(false);
 
 /// What `window` keeps live: `symbols` (its watchlist's rows) and `charts` (what its charts show, compares too: asked at
 /// the chart's pace, and a change to one is in `poll`'s "charts" so the shell redraws). `active`: it is in front
@@ -474,14 +462,14 @@ fn started() -> &'static Mutex<bool> {
 pub fn set_symbols(window: &str, symbols: &[String], charts: &[String], active: bool, visible: bool, demo: bool) {
     let clean = |v: &[String]| -> Vec<String> { v.iter().filter(|s| !s.starts_with("###") && !s.trim().is_empty()).map(|s| s.trim().to_string()).collect() };
     {
-        let mut s = lock(shared());
+        let mut s = lock(&SHARED);
         s.windows.insert(window.to_string(), Shown { symbols: clean(symbols), charts: clean(charts), active, visible });
         s.join_windows();
     }
     if demo {
         return;
     }
-    let mut st = lock(started());
+    let mut st = lock(&STARTED);
     if !*st {
         *st = true;
         std::thread::spawn(poller);
@@ -508,7 +496,7 @@ pub fn demo_quotes(symbols: &[String], ext: &str) {
 
 /// `window` closed: what only it showed is no longer kept live.
 pub fn close_window(window: &str) {
-    let mut s = lock(shared());
+    let mut s = lock(&SHARED);
     s.windows.remove(window);
     s.join_windows();
 }
@@ -516,8 +504,8 @@ pub fn close_window(window: &str) {
 /// A chart is loading `symbol`: a price it doesn't have yet is asked for now and on its own, so it waits neither for the
 /// next list nor for the others the poller is asking for. Not when nothing is kept live (a demo, no window shown).
 pub fn ahead(symbol: &str) {
-    let on = *lock(started());
-    let mut s = lock(shared());
+    let on = *lock(&STARTED);
+    let mut s = lock(&SHARED);
     if !on || !s.visible || s.generation == 0 || s.symbols.iter().any(|x| x == symbol) {
         return;
     }
@@ -526,7 +514,7 @@ pub fn ahead(symbol: &str) {
     s.forget_old();
     s.left.remove(symbol);
     s.generation += 1;
-    wake().notify_all();
+    WAKE.notify_all();
     drop(s);
     crate::pace::note_asked(symbol, net::now());
     let symbol = symbol.to_string();
@@ -544,7 +532,7 @@ fn took(got: Vec<(String, Quote)>) {
     if !got.is_empty() {
         CAME.store(net::now() as i64, std::sync::atomic::Ordering::Relaxed);
     }
-    let mut s = lock(shared());
+    let mut s = lock(&SHARED);
     let now = Instant::now();
     let mut changed = false;
     for (k, q) in got {
@@ -564,21 +552,21 @@ fn took(got: Vec<(String, Quote)>) {
 
 /// A chart's load failed: the poller looks again at when it is next needed.
 pub(crate) fn replan() {
-    let mut s = lock(shared());
+    let mut s = lock(&SHARED);
     if s.generation > 0 {
         s.generation += 1;
-        wake().notify_all();
+        WAKE.notify_all();
     }
 }
 
 /// Turns the tick flash on or off (Settings "Flash price changes", prefs.json "flashTicks").
 pub fn set_flash_enabled(on: bool) {
-    lock(shared()).board.flash_enabled = on;
+    lock(&SHARED).board.flash_enabled = on;
 }
 
 /// A quote from elsewhere (demo ticks, a test): goes through the guard and flashes like a live one.
 pub fn inject(symbol: &str, price: f64, previous_close: Option<f64>) {
-    let mut s = lock(shared());
+    let mut s = lock(&SHARED);
     if !s.board.accept(symbol, price) {
         return;
     }
@@ -600,7 +588,7 @@ pub fn inject_ext(symbol: &str, ext: f64, label: &str) {
         "night" => Some("night"),
         _ => None,
     };
-    let mut s = lock(shared());
+    let mut s = lock(&SHARED);
     if let Some(q) = s.board.quotes.get_mut(symbol) {
         q.ext = label.map(|_| ext);
         q.ext_label = label;
@@ -610,18 +598,18 @@ pub fn inject_ext(symbol: &str, ext: f64, label: &str) {
 
 /// The rows of the watchlists on screen: what `poll` tells the quotes of.
 pub fn rows() -> Vec<String> {
-    lock(shared()).symbols.iter().cloned().collect()
+    lock(&SHARED).symbols.iter().cloned().collect()
 }
 
 /// The latest quote of `symbol` the stream holds (None before its first one): what a chart's extended-hours price
 /// line reads.
 pub fn quote(symbol: &str) -> Option<Quote> {
-    lock(shared()).board.quotes.get(symbol.trim()).cloned()
+    lock(&SHARED).board.quotes.get(symbol.trim()).cloned()
 }
 
 /// The size traded on `symbol`'s stream since the app started (0 for one that isn't streamed).
 pub fn traded(symbol: &str) -> f64 {
-    lock(shared()).traded.get(symbol.trim()).copied().unwrap_or(0.0)
+    lock(&SHARED).traded.get(symbol.trim()).copied().unwrap_or(0.0)
 }
 
 /// Asks for every symbol again now (Reload, pull to refresh, another order of sources), and
@@ -629,15 +617,15 @@ pub fn traded(symbol: &str) -> f64 {
 pub fn refresh() {
     crate::shelf::sources_changed();
     crate::pace::reset_asks();
-    let mut s = lock(shared());
+    let mut s = lock(&SHARED);
     s.baseline_at = None;
     s.generation += 1;
-    wake().notify_all();
+    WAKE.notify_all();
 }
 
 /// Every chart is told as if its price had changed: the shell looks whether its bars are due.
 pub fn tick_charts() {
-    let mut s = lock(shared());
+    let mut s = lock(&SHARED);
     let charts = s.charts.clone();
     s.chart_ticks.extend(charts);
     s.bump();
@@ -645,14 +633,14 @@ pub fn tick_charts() {
 
 /// Something else the apps wait for happened: `wait` answers now.
 pub fn poke() {
-    let mut s = lock(shared());
+    let mut s = lock(&SHARED);
     s.urgent = true;
     s.bump();
 }
 
 /// Debug hook: a flash on `symbol` now (CI screenshots of the flash).
 pub fn force_flash(symbol: &str, up: bool) {
-    let mut s = lock(shared());
+    let mut s = lock(&SHARED);
     s.board.last_flash.remove(symbol);
     s.board.tick(symbol, up, Instant::now());
     s.bump();
@@ -661,7 +649,7 @@ pub fn force_flash(symbol: &str, up: bool) {
 /// What changed: every quote known for the symbols asked for (`{"SYM":[price, previousClose]}`), the
 /// flashes since the last poll (`{"SYM":"up"|"down"}`; none older than `FLASH_AGE`, from while the app was away), and the flash look.
 pub fn poll() -> Value {
-    let mut s = lock(shared());
+    let mut s = lock(&SHARED);
     poll_locked(&mut s)
 }
 
@@ -670,10 +658,10 @@ pub fn poll() -> Value {
 /// so a busy pair doesn't redraw a chart for each.
 pub fn wait(timeout: Duration) -> Value {
     const BATCH: Duration = Duration::from_millis(333);
-    let g = lock(shared());
-    let Ok((s, _)) = wake().wait_timeout_while(g, timeout, |s| s.changed == s.delivered) else { return json!({}) };
+    let g = lock(&SHARED);
+    let Ok((s, _)) = WAKE.wait_timeout_while(g, timeout, |s| s.changed == s.delivered) else { return json!({}) };
     let early = s.answered_at.map(|t| BATCH.saturating_sub(t.elapsed())).unwrap_or_default();
-    let Ok((mut s, _)) = wake().wait_timeout_while(s, early, |s| !s.urgent) else { return json!({}) };
+    let Ok((mut s, _)) = WAKE.wait_timeout_while(s, early, |s| !s.urgent) else { return json!({}) };
     s.urgent = false;
     s.answered_at = Some(Instant::now());
     poll_locked(&mut s)
@@ -708,7 +696,7 @@ fn poller() {
     let mut met = HashSet::new();
     loop {
         let (syms, active, visible, gen) = {
-            let s = lock(shared());
+            let s = lock(&SHARED);
             (s.symbols.clone(), s.active, s.visible, s.generation)
         };
         if gen != seen_gen {
@@ -718,7 +706,7 @@ fn poller() {
         let now = Instant::now();
         let t = net::now();
         let (want, next) = {
-            let mut s = lock(shared());
+            let mut s = lock(&SHARED);
             let streamed: Vec<String> = if visible { syms.iter().filter(|x| s.streamed.contains_key(*x)).cloned().collect() } else { vec![] };
             let baseline = !streamed.is_empty() && s.baseline_at.is_none_or(|b| now.duration_since(b) > Duration::from_secs(300));
             if baseline {
@@ -760,8 +748,8 @@ fn poller() {
             took(crate::quotes(&want));
             continue;
         }
-        let g = lock(shared());
-        let _ = wake().wait_timeout_while(g, next, |s| s.generation == seen_gen);
+        let g = lock(&SHARED);
+        let _ = WAKE.wait_timeout_while(g, next, |s| s.generation == seen_gen);
     }
 }
 
@@ -795,9 +783,9 @@ fn update_subscriptions(syms: &[String]) {
     for (v, id) in map.values() {
         by_venue.entry(*v).or_default().insert(id.clone());
     }
-    *lock(venue_markets()) = by_venue;
+    *lock(&VENUE_MARKETS) = by_venue;
     {
-        let mut s = lock(shared());
+        let mut s = lock(&SHARED);
         // Another market has another 00:00 UTC price.
         if map.iter().any(|(k, m)| s.streamed.get(k).is_some_and(|o| o != m)) {
             s.baseline_at = None;
@@ -809,14 +797,14 @@ fn update_subscriptions(syms: &[String]) {
 
 /// The venues' threads look again now.
 fn nudge_sockets() {
-    lock(shared()).sockets += 1;
-    wake().notify_all();
+    lock(&SHARED).sockets += 1;
+    WAKE.notify_all();
     crate::socket::wake();
 }
 
 /// The device woke up: its sockets are dead, whatever they say.
 pub fn woke() {
-    lock(shared()).woke += 1;
+    lock(&SHARED).woke += 1;
     nudge_sockets();
 }
 
@@ -824,7 +812,7 @@ fn record(v: Venue, trades: Vec<Trade>) {
     if trades.is_empty() {
         return;
     }
-    let mut s = lock(shared());
+    let mut s = lock(&SHARED);
     let now = Instant::now();
     let mut changed = false;
     for t in trades.into_iter().filter(|t| t.price.is_finite()) {
@@ -849,7 +837,7 @@ fn record(v: Venue, trades: Vec<Trade>) {
 }
 
 fn wanted(v: Venue) -> HashSet<String> {
-    lock(venue_markets()).get(&v).cloned().unwrap_or_default()
+    lock(&VENUE_MARKETS).get(&v).cloned().unwrap_or_default()
 }
 
 /// One venue's connection, driven by its `Link`.
@@ -859,7 +847,7 @@ fn venue_thread(v: Venue) {
     let mut awake = 0;
     loop {
         let (seen, woke) = {
-            let s = lock(shared());
+            let s = lock(&SHARED);
             (s.sockets, s.woke)
         };
         if woke != awake {
@@ -890,8 +878,8 @@ fn venue_thread(v: Venue) {
         let wait = Duration::from_secs_f64(due.map_or(3600.0, |t| (t - net::now()).clamp(0.05, 3600.0)));
         let Some(s) = socket.as_mut() else {
             // Until the next try, or for as long as there is nothing to stream on this venue.
-            let g = lock(shared());
-            let _ = wake().wait_timeout_while(g, wait, |s| s.sockets == seen);
+            let g = lock(&SHARED);
+            let _ = WAKE.wait_timeout_while(g, wait, |s| s.sockets == seen);
             continue;
         };
         match s.read(wait) {

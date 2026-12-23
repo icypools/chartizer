@@ -31,7 +31,7 @@ pub(crate) fn brokers_changed(anew: bool) -> Option<Value> {
     let now = broker_call::prompt(&json!({}));
     let mut was = lock(&BROKERS);
     if was.1.replace(used.clone()).is_some_and(|w| w != used) {
-        std::thread::spawn(windows::reload);
+        crate::pages::run("sources", windows::reload);
     }
     (std::mem::replace(&mut was.0, now.clone()) != now || anew).then(|| json!({"prompt": now["prompt"], "warning": now["warning"]}))
 }
@@ -84,7 +84,7 @@ pub(crate) fn sync() {
 
 /// The app is in front again: what other devices saved meanwhile is looked at now.
 pub(crate) fn front() {
-    std::thread::spawn(|| match sync_call::app_place() {
+    crate::pages::run("sync", || match sync_call::app_place() {
         Some(_) => ask(true),
         None if sync_call::changed() => pass(),
         None => {}

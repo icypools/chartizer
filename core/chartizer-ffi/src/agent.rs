@@ -141,7 +141,7 @@ fn shell(window: &str, name: &str, args: &Value) -> Value {
             ok(json!({"window": v["number"]}))
         }
         "select_tab" => {
-            w::show_tab(window);
+            w::show(window);
             ok(json!({"window": w::number(window)}))
         }
         "close_window" | "close_tab" if n < 2 => fail(word("lastWindow")),
@@ -274,7 +274,7 @@ fn reset(window: &str) -> Value {
     let _held = hold();
     w::note_all();
     on_chart(window, "reset_settings", &json!({}), false);
-    crate::docs_call::change(chartizer_core::docs::Doc::Settings, |t| Some(chartizer_core::sync::overlay(t, &json!({"zoom": {}, "watchlistWidth": null}))));
+    crate::docs_call::set_settings(&json!({"zoom": {}, "watchlistWidth": null}));
     crate::serve::reset();
     let r = w::edit(window, &json!({"op": "defaults"}));
     w::history(window, false);

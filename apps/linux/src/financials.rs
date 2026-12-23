@@ -4,7 +4,6 @@
 use crate::widgets::{clear, list, text};
 use crate::{app, paint, w, Ui};
 use adw::prelude::*;
-use chartizer_core::fin_view;
 use gtk::pango::EllipsizeMode;
 use serde_json::{json, Value};
 use std::cell::{Cell, RefCell};
@@ -347,8 +346,8 @@ impl Card {
 fn toned(text: &str, tone: Option<&str>) -> String {
     let text = crate::esc(text);
     match tone {
-        Some("up") => format!("<span foreground='{}'>{text}</span>", fin_view::GREEN),
-        Some("down") => format!("<span foreground='{}'>{text}</span>", fin_view::RED),
+        Some("up") => format!("<span foreground='{}'>{text}</span>", chartizer_core::theme::palette::UP),
+        Some("down") => format!("<span foreground='{}'>{text}</span>", chartizer_core::theme::palette::DOWN),
         Some("secondary") => format!("<span alpha='60%'>{text}</span>"),
         Some("title") => format!("<b>{text}</b>"),
         _ => text.to_string(),

@@ -147,6 +147,11 @@ pub(crate) fn set_prefs(keys: &Value) -> bool {
     change(Doc::Prefs, |t| Some(chartizer_core::prefs::edit(t, keys)))
 }
 
+/// Sets keys of settings.json.
+pub(crate) fn set_settings(keys: &Value) -> bool {
+    change(Doc::Settings, |t| Some(chartizer_core::ui_state::overlay_settings(t, keys)))
+}
+
 /// What the core keeps of a file, and what the other files say of it, takes its new text (`was`: the one before).
 fn follow(d: Doc, was: &str) {
     match d {

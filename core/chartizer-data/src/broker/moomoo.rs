@@ -5,7 +5,7 @@
 //! Desktop only: OpenD doesn't run on a phone.
 //! Untested with a live OpenD: written against moomoo's OpenAPI reference (openapi.moomoo.com) and a stand-in OpenD.
 
-use super::{base_minutes, list, num, str_of, time_of, BrokerError, Ctx};
+use super::{bar, list, num, str_of, time_of, BrokerError, Ctx};
 use crate::Quote;
 use chartizer_core::{Bar, Interval};
 use serde_json::{json as j, Value};
@@ -167,7 +167,7 @@ fn day(t: f64) -> String {
 }
 
 pub fn bars(ctx: &Ctx, sym: &str, interval: Interval) -> Result<Vec<Bar>, BrokerError> {
-    let minutes = interval.minutes().filter(|_| interval.is_intraday()).map(|_| base_minutes(interval, &SIZES));
+    let minutes = interval.minutes().filter(|_| interval.is_intraday()).map(|_| interval.base(&SIZES));
     let days_back = match minutes {
         Some(1) => 10.0,
         Some(m) if m < 60 => 90.0,
@@ -192,9 +192,7 @@ pub fn bars(ctx: &Ctx, sym: &str, interval: Interval) -> Result<Vec<Bar>, Broker
             None => break,
         }
     }
-    out.sort_by(|a, b| a.time.total_cmp(&b.time));
-    out.dedup_by(|a, b| a.time == b.time);
-    Ok(out)
+    Ok(crate::in_order(out))
 }
 
 /// klList[] {timestamp, openPrice, highPrice, lowPrice, closePrice, volume}. OpenD stamps an intraday bar with the time
@@ -205,17 +203,10 @@ pub fn parse_klines(s2c: &Value, minutes: Option<i64>) -> Vec<Bar> {
         .filter(|k| k["isBlank"].as_bool() != Some(true))
         .filter_map(|k| {
             let t = time_of(&k["timestamp"])?;
-            Some(Bar {
-                time: match minutes {
+            bar(match minutes {
                     Some(m) => t - m as f64 * 60.0,
                     None => chartizer_core::model::ny_day_start(t),
-                },
-                open: num(&k["openPrice"])?,
-                high: num(&k["highPrice"])?,
-                low: num(&k["lowPrice"])?,
-                close: num(&k["closePrice"])?,
-                volume: num(&k["volume"]).unwrap_or(0.0),
-            })
+                }, k, ["openPrice", "highPrice", "lowPrice", "closePrice", "volume"])
         })
         .collect()
 }

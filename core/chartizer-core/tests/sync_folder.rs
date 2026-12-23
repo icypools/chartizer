@@ -396,7 +396,7 @@ fn the_cloud_folders_on_a_computer() {
 
 #[test]
 fn overlay_keeps_other_devices_keys() {
-    let t = sync::overlay(r##"{"chartStyle": {"up": "#FFF"}, "studies": [1]}"##, &json!({"studies": [], "magnet": true}));
+    let t = chartizer_core::ui_state::overlay_settings(r##"{"chartStyle": {"up": "#FFF"}, "studies": [1]}"##, &json!({"studies": [], "magnet": true}));
     let v: Value = serde_json::from_str(&t).unwrap();
     // The keys the Mac's settings.json needs are added when missing, so the Mac can read the file.
     let mac = json!({"locked": false, "logScale": false, "percentScale": false, "inverted": false, "autoScale": true, "compareSymbols": [], "drawings": {}});
@@ -407,7 +407,7 @@ fn overlay_keeps_other_devices_keys() {
     assert_eq!(v, want);
     let mut a = mac.clone();
     a["a"] = json!(1);
-    assert_eq!(serde_json::from_str::<Value>(&sync::overlay("", &json!({"a": 1}))).unwrap(), a);
+    assert_eq!(serde_json::from_str::<Value>(&chartizer_core::ui_state::overlay_settings("", &json!({"a": 1}))).unwrap(), a);
 }
 
 #[test]

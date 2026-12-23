@@ -148,7 +148,7 @@ pub fn menu_json(text: &str) -> Value {
     let list = parse(text);
     Value::Array(list.iter().map(|s| {
         let first = s.legs.iter().filter(|l| l.kind != "U").map(|l| l.expiry).min();
-        let day = first.map(|t| format!(" · {}", crate::option_chain::label(t as f64))).unwrap_or_default();
+        let day = first.map(|t| format!(" · {}", crate::events::day_label(t as f64))).unwrap_or_default();
         serde_json::json!({"name": s.name, "id": s.id, "label": format!("{} · {}{day}", s.name, crate::symbols::display(&s.symbol))})
     }).collect())
 }

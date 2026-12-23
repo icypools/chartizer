@@ -446,24 +446,28 @@ impl OptionsDesk {
         out.entry("prefs").or_insert_with(|| json!({}))[key] = v;
     }
 
+    /// A chain setting: the person's, else the shipped one.
+    fn pref(&self, key: &str) -> Value {
+        crate::prefs::read(&self.look.prefs, key)
+    }
+
     /// The columns picked for this device, without the greeks a phone may be showing instead.
     fn saved_columns(&self) -> Vec<String> {
-        let known = |v: &Value| -> Vec<String> { v.as_array().into_iter().flatten().filter_map(Value::as_str).filter(|k| ov::COLUMNS.iter().any(|c| c.0 == *k)).map(String::from).collect() };
-        let picked = self.look.prefs.get(self.columns_key()).map(known).unwrap_or_default();
-        if picked.is_empty() { known(&json!(if self.look.phone { ov::DEFAULT_COLUMNS_PHONE } else { ov::DEFAULT_COLUMNS })) } else { picked }
+        let known = |v: Value| crate::texts(&v).into_iter().filter(|k| ov::COLUMNS.iter().any(|c| c.0 == *k)).collect::<Vec<_>>();
+        let picked = known(self.pref(self.columns_key()));
+        if picked.is_empty() { known(crate::prefs::default_of(self.columns_key())) } else { picked }
     }
 
     fn strikes(&self) -> i64 {
-        self.look.prefs.get("options.strikes").and_then(Value::as_f64).map(|n| n as i64).unwrap_or(ov::DEFAULT_STRIKES as i64).clamp(MIN_STRIKES, MAX_STRIKES)
+        self.pref("options.strikes").as_i64().unwrap_or(MIN_STRIKES).clamp(MIN_STRIKES, MAX_STRIKES)
     }
 
     fn chain_options(&self) -> ChainOptions {
-        let flag = |k: &str, d: bool| self.look.prefs.get(k).and_then(Value::as_bool).unwrap_or(d);
         ChainOptions {
             columns: if self.look.phone && self.greeks { ov::DEFAULT_COLUMNS_PHONE_GREEKS.iter().map(|s| s.to_string()).collect() } else { self.saved_columns() },
             strikes: self.strikes() as usize,
-            all_strikes: flag("options.allStrikes", ov::DEFAULT_ALL_STRIKES),
-            two_sided_only: flag("options.twoSided", ov::DEFAULT_TWO_SIDED_ONLY),
+            all_strikes: self.pref("options.allStrikes") == true,
+            two_sided_only: self.pref("options.twoSided") == true,
         }
     }
 
@@ -521,30 +525,35 @@ impl OptionsDesk {
             }
             _ => {}
         }
+        let r = ov::payoff_rect(self.look.w, self.look.h);
+        let n = |k: &str| v[k].as_f64().filter(|x| x.is_finite()).unwrap_or(0.0);
+        let (x, y, spot) = (n("x"), n("y"), self.spot);
+        if op == "payoffDrag" {
+            // From where it began, so the curves needn't be worked out for each move.
+            let Some(d) = &mut self.drag else { return };
+            let (dx, dy) = (x - d.x, y - d.y);
+            d.moved |= dx.hypot(dy) >= 2.0;
+            if d.moved {
+                let to = match d.zone {
+                    Zone::Plot => ov::payoff_dragged(&d.view, dx / r.w, dy / r.h, spot),
+                    Zone::PriceAxis => ov::payoff_price_axis_dragged(&d.view, dx, spot),
+                    Zone::PnlAxis => ov::payoff_pnl_axis_dragged(&d.view, dy, d.pnl.0, d.pnl.1, spot),
+                };
+                self.zoom_to(Some(to));
+            }
+            return;
+        }
         let Some(a) = self.analysis(now) else { return };
         let (Some(lo), Some(hi)) = (a.prices.first().copied(), a.prices.last().copied()) else { return };
         let old = self.strategy.view;
         let shown = PayoffView { lo, hi, pnl_lo: old.and_then(|v| v.pnl_lo), pnl_hi: old.and_then(|v| v.pnl_hi) };
-        let r = ov::payoff_rect(self.look.w, self.look.h);
-        let n = |k: &str| v[k].as_f64().filter(|x| x.is_finite()).unwrap_or(0.0);
-        let (x, y) = (n("x"), n("y"));
         let fraction = ((x - r.x) / r.w).clamp(0.0, 1.0);
-        let spot = self.spot;
         let next = match op {
             "payoffDown" => {
                 let zone = if x < r.x { Zone::PnlAxis } else if y > r.max_y() { Zone::PriceAxis } else { Zone::Plot };
                 self.drag = Some(Drag { x, y, zone, view: shown, pnl: ov::pnl_range(&a, old.as_ref()), moved: false });
                 None
             }
-            "payoffDrag" => self.drag.as_mut().and_then(|d| {
-                let (dx, dy) = (x - d.x, y - d.y);
-                d.moved |= dx.hypot(dy) >= 2.0;
-                d.moved.then(|| match d.zone {
-                    Zone::Plot => ov::payoff_dragged(&d.view, dx / r.w, dy / r.h, spot),
-                    Zone::PriceAxis => ov::payoff_price_axis_dragged(&d.view, dx, spot),
-                    Zone::PnlAxis => ov::payoff_pnl_axis_dragged(&d.view, dy, d.pnl.0, d.pnl.1, spot),
-                })
-            }),
             "payoffPinch" => {
                 self.drag = None;
                 let from = *self.pinch.get_or_insert(shown);

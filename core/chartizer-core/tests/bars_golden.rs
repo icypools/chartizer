@@ -15,6 +15,16 @@ fn same_bars(tag: &str, got: &[Bar], want: &[Bar]) {
     }
 }
 
+/// "(/ AAPL COST)".
+fn tree(e: &Expr, num: &dyn Fn(f64) -> String) -> String {
+    match e {
+        Expr::Num(n) => num(*n),
+        Expr::Sym(s) => s.clone(),
+        Expr::Neg(e) => format!("(- {})", tree(e, num)),
+        Expr::Bin(c, a, b) => format!("({c} {} {})", tree(a, num), tree(b, num)),
+    }
+}
+
 #[test]
 fn bars_and_formulas_match_swift() {
     let g = golden("bars.json");
@@ -62,7 +72,7 @@ fn bars_and_formulas_match_swift() {
             continue;
         }
         let p = parsed.unwrap_or_else(|| panic!("{text:?}: no parse"));
-        assert_eq!(p.tree(&hex), e["tree"].as_str().unwrap(), "{text:?}: tree");
+        assert_eq!(tree(&p, &hex), e["tree"].as_str().unwrap(), "{text:?}: tree");
         let syms: Vec<String> = e["symbols"].as_array().unwrap().iter().map(|s| s.as_str().unwrap().to_string()).collect();
         assert_eq!(p.symbols(), syms, "{text:?}: symbols");
         let v = p.eval(&|s| values.get(s).copied());

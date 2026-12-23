@@ -7,7 +7,7 @@
 //! the answer is kept, shown or sent anywhere (the second documented exception to "no account endpoint", after IBKR's).
 //! Untested with a live account: written against Public's API reference (public.com/api/docs) and made-up responses.
 
-use super::http::{json, Req};
+use super::http::{access, token_get, token_send, Req};
 use super::{list, num, pick_expiry, str_of, time_of, BrokerError, Ctx};
 use crate::Quote;
 use chartizer_core::option_chain::{self as oc, OptionChain};
@@ -26,31 +26,10 @@ const VALIDITY: i64 = 60;
 
 /// The access token for the saved secret (in memory, an hour at a time). A refused secret ends the sign-in.
 pub fn access_token(ctx: &Ctx) -> Result<String, BrokerError> {
-    if let Some(t) = ctx.tokens.get(ACCESS_KEY, ctx.now) {
-        return Ok(t);
-    }
-    let body = j!({"validityInMinutes": VALIDITY, "secret": ctx.need("secret")?}).to_string();
-    let r = Req::post(format!("{BASE}{TOKEN_PATH}"), Some(body)).header("Content-Type", "application/json");
-    let o = json(ctx.http.as_ref(), &r).map_err(|e| match e {
-        BrokerError::Http(400 | 403, _) => BrokerError::Auth("Public refused the saved secret key".into()),
-        e => e,
-    })?;
-    let t = str_of(&o["accessToken"]).ok_or_else(|| BrokerError::Auth("Public refused the saved secret key".into()))?;
-    ctx.tokens.set_token(ACCESS_KEY, t, VALIDITY as f64 * 60.0, ctx.now);
-    Ok(t.to_string())
-}
-
-fn send(ctx: &Ctx, make: impl Fn(&str) -> Req) -> Result<Value, BrokerError> {
-    let go = || json(ctx.http.as_ref(), &make(&access_token(ctx)?).header("Accept", "application/json"));
-    let cached = ctx.tokens.get(ACCESS_KEY, ctx.now).is_some();
-    match go() {
-        // An access token refused before its hour was up: once more with a new one.
-        Err(BrokerError::Auth(_)) if cached => {
-            ctx.tokens.clear_prefix(ACCESS_KEY);
-            go()
-        }
-        r => r,
-    }
+    access(ctx, ACCESS_KEY, "accessToken", VALIDITY as f64 * 60.0, &[400, 403], "Public refused the saved secret key", || {
+        let body = j!({"validityInMinutes": VALIDITY, "secret": ctx.need("secret")?}).to_string();
+        Ok(Req::post(format!("{BASE}{TOKEN_PATH}"), Some(body)).header("Content-Type", "application/json"))
+    })
 }
 
 /// The id market-data addresses carry: the one typed in the form, else the first brokerage one Public lists.
@@ -58,7 +37,7 @@ fn market_id(ctx: &Ctx) -> Result<String, BrokerError> {
     if let Some(id) = ctx.creds.get("accountId").or(ctx.tokens.get(ID_KEY, ctx.now).as_deref()).map(String::from) {
         return Ok(id);
     }
-    let v = send(ctx, |t| Req::get(format!("{BASE}{ACCOUNT_LIST_PATH}")).header("Authorization", format!("Bearer {t}")))?;
+    let v = token_get(ctx, ACCESS_KEY, access_token, &format!("{BASE}{ACCOUNT_LIST_PATH}"))?;
     let id = pick_id(&v).ok_or_else(|| BrokerError::Bad("Public listed no brokerage account for this key".into()))?;
     ctx.tokens.set(ID_KEY, &id, 30.0 * 86400.0, ctx.now);
     Ok(id)
@@ -74,8 +53,7 @@ pub fn pick_id(v: &Value) -> Option<String> {
 fn post(ctx: &Ctx, what: &str, body: Value) -> Result<Value, BrokerError> {
     let id = market_id(ctx)?;
     let url = format!("{BASE}/userapigateway/marketdata/{}/{what}", super::oauth::encode(&id));
-    let body = body.to_string();
-    send(ctx, |t| Req::post(url.clone(), Some(body.clone())).header("Authorization", format!("Bearer {t}")).header("Content-Type", "application/json"))
+    token_send(ctx, ACCESS_KEY, access_token, Req::post(url, Some(body.to_string())).header("Content-Type", "application/json"))
 }
 
 fn equity(sym: &str) -> Value {

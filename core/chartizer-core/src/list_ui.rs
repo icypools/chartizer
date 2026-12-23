@@ -54,8 +54,7 @@ pub fn view(f: &WatchlistFile, prefs: &str, platform: &str) -> Value {
 
 /// The folded sections' saved keys.
 fn folded(prefs: &str) -> Vec<String> {
-    const FOLDED: &str = "watchlist.collapsed";
-    crate::texts(&crate::prefs::values(prefs, &[FOLDED])[FOLDED])
+    crate::texts(&crate::prefs::value(prefs, "watchlist.collapsed"))
 }
 
 /// The symbol the arrow keys go to from `symbol` in the shown list (headers and folded sections passed over): the next,

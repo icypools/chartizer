@@ -10,7 +10,7 @@
 //!
 //! Dates are unix seconds (UTC).
 
-use chrono::{Datelike, NaiveDate, TimeZone, Utc};
+use chrono::{Datelike, NaiveDate};
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
 
@@ -120,7 +120,7 @@ fn secs(t: f64) -> i64 {
 impl Financials {
     /// The reported quarter an earnings release on `date` belongs to: the latest period ending within ~100 days before it.
     pub fn quarter_reported_on(&self, date: f64) -> Option<&FinPeriod> {
-        quarter_reported_on(&self.quarterly, date)
+        latest(self.quarterly.iter().filter(|p| !p.is_estimate && p.end < date && date - p.end <= 100.0 * DAY))
     }
 
     /// Consensus for the upcoming report: the first estimate period ending within ~100 days before the next date.
@@ -232,11 +232,6 @@ impl Financials {
     }
 }
 
-/// `Financials::quarter_reported_on` over a list of quarters.
-pub fn quarter_reported_on(quarterly: &[FinPeriod], date: f64) -> Option<&FinPeriod> {
-    latest(quarterly.iter().filter(|p| !p.is_estimate && p.end < date && date - p.end <= 100.0 * DAY))
-}
-
 fn latest<'a>(it: impl Iterator<Item = &'a FinPeriod>) -> Option<&'a FinPeriod> {
     it.fold(None, |best: Option<&FinPeriod>, p| match best {
         Some(b) if p.end <= b.end => Some(b),
@@ -246,8 +241,9 @@ fn latest<'a>(it: impl Iterator<Item = &'a FinPeriod>) -> Option<&'a FinPeriod> 
 
 // MARK: dates and labels
 
-fn ymd(t: f64) -> (i32, u32) {
-    let d = Utc.timestamp_opt(t.floor() as i64, 0).single().unwrap_or_default();
+/// The year and month at `t`, UTC.
+pub(crate) fn ymd(t: f64) -> (i32, u32) {
+    let d = crate::timezones::utc(t);
     (d.year(), d.month())
 }
 
@@ -485,13 +481,12 @@ pub fn parse_nasdaq(o: &Value) -> Vec<Forecast> {
 /// "Dec 2025" → 2025-12-31 00:00 UTC. Read in any case, full month
 /// names too, spaces around and between ("Sept" and "Dec2025" are not read).
 fn month_end(label: &str) -> Option<f64> {
-    const NAMES: [&str; 12] = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
     let mut words = label.split_whitespace();
-    let (m, y) = (words.next()?.to_lowercase(), words.next()?);
+    let (m, y) = (words.next()?, words.next()?);
     if words.next().is_some() || !y.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }
-    let month = NAMES.iter().position(|n| *n == m || n[..3] == m)? as u32 + 1;
+    let month = crate::timezones::month_named(m)?;
     let start = NaiveDate::from_ymd_opt(y.trim_start_matches('0').parse().ok()?, month, 1)?;
     let next = if start.month() == 12 { NaiveDate::from_ymd_opt(start.year() + 1, 1, 1)? } else { NaiveDate::from_ymd_opt(start.year(), start.month() + 1, 1)? };
     let end = next.pred_opt()?;

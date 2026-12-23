@@ -5,7 +5,7 @@ use chartizer_core::lock;
 use crate::DataError;
 use serde_json::Value;
 use std::path::PathBuf;
-use std::sync::{Mutex, OnceLock};
+use std::sync::{LazyLock, Mutex};
 #[cfg(feature = "native-http")]
 use std::time::Duration;
 
@@ -21,21 +21,18 @@ pub struct Request<'a> {
 /// A request's status and body, or why it got none.
 pub type Transport = Box<dyn Fn(&Request) -> Result<(u16, Vec<u8>), String> + Send + Sync>;
 
-fn transport() -> &'static std::sync::RwLock<Option<Transport>> {
-    static T: OnceLock<std::sync::RwLock<Option<Transport>>> = OnceLock::new();
-    T.get_or_init(|| std::sync::RwLock::new(None))
-}
+static TRANSPORT: std::sync::RwLock<Option<Transport>> = std::sync::RwLock::new(None);
 
 /// Sends the requests through the app's own HTTP stack instead of ureq: the Mac and iPhone apps pass URLSession
 /// (chartizer-ffi's `cz_set_http`), which some sites need (FRED drops connections whose TLS handshake isn't a
 /// browser's or Apple's), and which follows the system's proxy, VPN and cellular settings.
 pub fn set_transport(t: Option<Transport>) {
-    if let Ok(mut g) = transport().write() {
+    if let Ok(mut g) = TRANSPORT.write() {
         *g = t;
     }
 }
 
-fn host(url: &str) -> &str {
+pub(crate) fn host(url: &str) -> &str {
     url.split("://").nth(1).and_then(|r| r.split('/').next()).unwrap_or("")
 }
 
@@ -175,7 +172,7 @@ pub const SESSION_RESET_HEADER: &str = "X-Chartizer-Session-Reset";
 /// (fresh cookies) first. Through the app's transport the session travels as `SESSION_HEADER`.
 pub fn send_in(session: &str, reset: bool, r: &Request) -> Result<(u16, Vec<u8>), DataError> {
     logged(r, || {
-        let g = transport().read().unwrap_or_else(|e| e.into_inner());
+        let g = TRANSPORT.read().unwrap_or_else(|e| e.into_inner());
         let Some(t) = g.as_ref() else {
             drop(g);
             return own_send(session, reset, r);
@@ -208,19 +205,18 @@ fn logged(r: &Request, send: impl FnOnce() -> Result<(u16, Vec<u8>), String>) ->
 /// Debug hook `CHARTIZER_OFFLINE=1` (CI captures of the cache: a copy kept from an earlier run shown with no network):
 /// every request the core would send fails at once as a network error, logged like one. Read once.
 fn offline() -> bool {
-    static OFF: OnceLock<bool> = OnceLock::new();
-    *OFF.get_or_init(|| std::env::var("CHARTIZER_OFFLINE").is_ok_and(|v| !v.is_empty() && v != "0"))
+    static OFF: LazyLock<bool> = LazyLock::new(|| std::env::var("CHARTIZER_OFFLINE").is_ok_and(|v| !v.is_empty() && v != "0"));
+    *OFF
 }
 
 /// Debug hook `CHARTIZER_NET_LOG=<file>`: one line per request the core sends (seconds since 1970, method, host and
 /// path without the query, status, body bytes), for counting requests (scripts/resource-check.sh). Off when unset.
 fn log_request(r: &Request, out: &Result<(u16, Vec<u8>), String>) {
-    static LOG: OnceLock<Option<Mutex<std::fs::File>>> = OnceLock::new();
-    let log = LOG.get_or_init(|| {
+    static LOG: LazyLock<Option<Mutex<std::fs::File>>> = LazyLock::new(|| {
         let p = std::env::var_os("CHARTIZER_NET_LOG").filter(|p| !p.is_empty())?;
         std::fs::OpenOptions::new().create(true).append(true).open(p).ok().map(Mutex::new)
     });
-    let Some(f) = log else { return };
+    let Some(f) = &*LOG else { return };
     let (code, len) = match out {
         Ok((c, b)) => (i64::from(*c), b.len()),
         Err(_) => (-1, 0),
@@ -232,9 +228,31 @@ fn log_request(r: &Request, out: &Result<(u16, Vec<u8>), String>) {
 fn ok(r: &Request) -> Result<Vec<u8>, DataError> {
     let (code, body) = send(r)?;
     if code != 200 {
-        return Err(DataError::BadResponse(format!("HTTP {code} from {}", host(r.url))));
+        return Err(DataError::Http(code, host(r.url).into()));
     }
     Ok(body)
+}
+
+/// A GET read as JSON. Asked again after a dropped connection, and after a pause when the source says it was asked too
+/// often (OKX takes 20 pages in 2 seconds, and several charts can load at once).
+pub fn get_json(url: &str, agent: &str, timeout: u64) -> Result<Value, DataError> {
+    let headers = [("User-Agent", agent), ("Accept", "application/json")];
+    let mut tries = 0;
+    loop {
+        tries += 1;
+        let wait = match get(url, &headers, timeout) {
+            Ok(b) => return json(&b).ok_or_else(unexpected),
+            Err(DataError::Network(_)) if tries < 2 && !offline() => 400,
+            Err(DataError::Http(429, _)) if tries < 4 => 1000 * tries,
+            Err(e) => return Err(e),
+        };
+        std::thread::sleep(std::time::Duration::from_millis(wait));
+    }
+}
+
+/// An answer that isn't what was asked for.
+pub(crate) fn unexpected() -> DataError {
+    DataError::BadResponse("Unexpected response".into())
 }
 
 /// The body of a GET answered with 200 (another status is an error, "HTTP 404 from host").
@@ -253,22 +271,19 @@ pub fn json(bytes: &[u8]) -> Option<Value> {
     chartizer_core::swift_json::parse(bytes)
 }
 
-fn dir_override() -> &'static Mutex<Option<PathBuf>> {
-    static C: OnceLock<Mutex<Option<PathBuf>>> = OnceLock::new();
-    C.get_or_init(|| Mutex::new(None))
-}
+static DIR_OVERRIDE: Mutex<Option<PathBuf>> = Mutex::new(None);
 
 /// Where the feeds keep their cache files. Empty: keep the default.
 pub fn set_cache_dir(dir: &str) {
     if dir.is_empty() {
         return;
     }
-    *lock(dir_override()) = Some(PathBuf::from(dir));
+    *lock(&DIR_OVERRIDE) = Some(PathBuf::from(dir));
 }
 
 /// The cache folder: the one `set_cache_dir` gave, else the user's cache folder's "chartizer".
 pub fn cache_dir() -> Option<PathBuf> {
-    if let Some(d) = lock(dir_override()).clone() {
+    if let Some(d) = lock(&DIR_OVERRIDE).clone() {
         return Some(d);
     }
     let base = std::env::var_os("XDG_CACHE_HOME")
@@ -315,8 +330,8 @@ pub fn objects(v: &Value) -> Option<Vec<&serde_json::Map<String, Value>>> {
 
 /// A time as DateFormatter writes it in New York with `format` (chrono's spelling).
 pub fn ny_format(t: f64, format: &str) -> String {
-    use chrono::TimeZone;
-    chrono_tz::America::New_York.timestamp_opt(t.floor() as i64, 0).single().map(|d| d.format(format).to_string()).unwrap_or_default()
+    
+    chartizer_core::timezones::ny(t).format(format).to_string()
 }
 
 /// Percent-encodes a query value as URLComponents' queryItems do (the ASCII it keeps checked against Foundation:
@@ -330,7 +345,8 @@ pub fn path_encode(s: &str) -> String {
     encode_keeping(s, b"!$&'()*+,-./;=@_~")
 }
 
-fn encode_keeping(s: &str, keep: &[u8]) -> String {
+/// Percent-encoding: ASCII letters, digits and `keep` stay.
+pub(crate) fn encode_keeping(s: &str, keep: &[u8]) -> String {
     s.bytes().map(|b| if b.is_ascii_alphanumeric() || keep.contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
 }
 

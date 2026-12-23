@@ -3,12 +3,34 @@
 
 use crate::futures::Now;
 use crate::symbols;
-use chrono::{Offset, TimeZone, Utc};
+use chrono::{DateTime, Offset, TimeZone, Utc};
 use chrono_tz::Tz;
 
 pub const EXCHANGE: &str = "exchange";
 pub const UTC: &str = "utc";
 pub const LOCAL: &str = "local";
+
+/// The months' names; an abbreviation is the first three letters.
+pub const MONTHS: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+/// The month (1 to 12) an English name or its three-letter abbreviation says, in any case.
+pub fn month_named(s: &str) -> Option<u32> {
+    MONTHS.iter().position(|m| m.eq_ignore_ascii_case(s) || m[..3].eq_ignore_ascii_case(s)).map(|i| i as u32 + 1)
+}
+
+/// The clock in `tz` at `t` (seconds since 1970; a time no calendar has reads as 1970).
+pub fn at(t: f64, tz: Tz) -> DateTime<Tz> {
+    utc(t).with_timezone(&tz)
+}
+
+pub fn utc(t: f64) -> DateTime<Utc> {
+    DateTime::from_timestamp(t.floor() as i64, 0).unwrap_or_default()
+}
+
+/// The clock in New York, the US exchanges'.
+pub fn ny(t: f64) -> DateTime<Tz> {
+    at(t, chrono_tz::America::New_York)
+}
 
 /// This device's zone (New York when the system doesn't say).
 pub fn local_zone() -> Tz {
@@ -17,7 +39,6 @@ pub fn local_zone() -> Tz {
 
 /// The time of day at `t` as this device writes it: "14:05", or "2:05 PM" on a 12-hour clock.
 pub fn time_of_day(t: f64, seconds: bool) -> String {
-    let Some(d) = chrono::DateTime::from_timestamp(t as i64, 0) else { return String::new() };
     let twelve = crate::chart::CLOCK12.load(std::sync::atomic::Ordering::Relaxed);
     let f = match (twelve, seconds) {
         (true, true) => "%-I:%M:%S %p",
@@ -25,7 +46,7 @@ pub fn time_of_day(t: f64, seconds: bool) -> String {
         (false, true) => "%H:%M:%S",
         (false, false) => "%H:%M",
     };
-    d.with_timezone(&local_zone()).format(f).to_string()
+    at(t, local_zone()).format(f).to_string()
 }
 
 /// The moment in `to` whose clock reads what `t`'s does in `from`: a date field shows the device's clock, so a date of the
@@ -112,7 +133,7 @@ pub fn setting(raw: &str) -> Option<String> {
 
 /// The zone's offset from GMT at `t`, in seconds.
 pub fn seconds_from_gmt(tz: Tz, t: f64) -> i32 {
-    Utc.timestamp_opt(t as i64, 0).single().map(|d| d.with_timezone(&tz).offset().fix().local_minus_utc()).unwrap_or(0)
+    at(t, tz).offset().fix().local_minus_utc()
 }
 
 /// "UTC−5", "UTC+5:30", "UTC".
@@ -129,7 +150,7 @@ pub fn abbr(tz: Tz, t: f64) -> String {
         return "UTC".into();
     }
     // Daylight saving: ahead of the zone's offset in January and July, whichever is smaller (its standard time).
-    let year = Utc.timestamp_opt(t as i64, 0).single().map(|d| chrono::Datelike::year(&d)).unwrap_or(2000);
+    let year = chrono::Datelike::year(&utc(t));
     let at = |m: u32| Utc.with_ymd_and_hms(year, m, 1, 12, 0, 0).single().map(|d| seconds_from_gmt(tz, d.timestamp() as f64)).unwrap_or(secs);
     let dst = secs > at(1).min(at(7));
     const CENTRAL: [&str; 15] = [

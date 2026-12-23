@@ -4,10 +4,9 @@
 //! By default TradeStation's refresh tokens don't end; a key set to rotating tokens asks for a new sign-in each day.
 //! Untested with a live account: written against TradeStation's API specification and its own example responses.
 
-use super::http::{json, token_get, Req, Transport};
+use super::http::{access, json, token_get, Req, TokenPair, Transport};
 use super::oauth::{encode, form_body, sorted_query};
-use super::schwab::TokenPair;
-use super::{list, num, str_of, time_of, BrokerError, Ctx};
+use super::{bar, list, num, str_of, time_of, BrokerError, Ctx};
 use crate::Quote;
 use chartizer_core::{Bar, Interval};
 use serde_json::Value;
@@ -49,31 +48,18 @@ fn token_request(params: &[(&str, &str)]) -> Req {
 /// Sign-in, step 2: the code → refresh token and access token (20 minutes).
 pub fn exchange_code(http: &dyn Transport, api_key: &str, secret: &str, code: &str) -> Result<TokenPair, BrokerError> {
     let p = [("grant_type", "authorization_code"), ("client_id", api_key), ("client_secret", secret), ("code", code), ("redirect_uri", CALLBACK)];
-    let o = json(http, &token_request(&p))?;
-    match (str_of(&o["refresh_token"]), str_of(&o["access_token"])) {
-        (Some(r), Some(a)) => Ok(TokenPair { refresh: r.into(), access: a.into(), expires_in: num(&o["expires_in"]).unwrap_or(1200.0) }),
-        _ => Err(BrokerError::Auth("TradeStation didn't accept the sign-in; start it again".into())),
-    }
+    TokenPair::read(&json(http, &token_request(&p))?, 1200.0).ok_or_else(|| BrokerError::Auth("TradeStation didn't accept the sign-in; start it again".into()))
 }
 
 fn access_token(ctx: &Ctx) -> Result<String, BrokerError> {
-    if let Some(t) = ctx.tokens.get(ACCESS_KEY, ctx.now) {
-        return Ok(t);
-    }
-    let p = [
-        ("grant_type", "refresh_token"),
-        ("client_id", ctx.need("appKey")?),
-        ("client_secret", ctx.need("appSecret")?),
-        ("refresh_token", ctx.need("refreshToken")?),
-    ];
-    let refused = || BrokerError::Auth("TradeStation refused the saved sign-in".into());
-    let o = json(ctx.http.as_ref(), &token_request(&p)).map_err(|e| match e {
-        BrokerError::Http(400 | 403, _) => refused(),
-        e => e,
-    })?;
-    let at = str_of(&o["access_token"]).ok_or_else(refused)?;
-    ctx.tokens.set_token(ACCESS_KEY, at, num(&o["expires_in"]).unwrap_or(1200.0), ctx.now);
-    Ok(at.to_string())
+    access(ctx, ACCESS_KEY, "access_token", 1200.0, &[400, 403], "TradeStation refused the saved sign-in", || {
+        Ok(token_request(&[
+            ("grant_type", "refresh_token"),
+            ("client_id", ctx.need("appKey")?),
+            ("client_secret", ctx.need("appSecret")?),
+            ("refresh_token", ctx.need("refreshToken")?),
+        ]))
+    })
 }
 
 /// A market request.
@@ -127,24 +113,15 @@ pub fn bars(ctx: &Ctx, sym: &str, interval: Interval) -> Result<Vec<Bar>, Broker
 /// with the time it closes, so an intraday bar is moved back by its length to where it opens, and a daily or longer
 /// bar to 00:00 New York of its day.
 pub fn parse_bars(v: &Value, minutes: Option<i64>) -> Vec<Bar> {
-    let mut out: Vec<Bar> = list(&v["Bars"])
+    let out: Vec<Bar> = list(&v["Bars"])
         .into_iter()
         .filter_map(|d| {
             let t = time_of(&d["Epoch"]).or_else(|| time_of(&d["TimeStamp"]))?;
-            Some(Bar {
-                time: match minutes {
+            bar(match minutes {
                     Some(m) => t - m as f64 * 60.0,
                     None => chartizer_core::model::ny_day_start(t),
-                },
-                open: num(&d["Open"])?,
-                high: num(&d["High"])?,
-                low: num(&d["Low"])?,
-                close: num(&d["Close"])?,
-                volume: num(&d["TotalVolume"]).unwrap_or(0.0),
-            })
+                }, d, ["Open", "High", "Low", "Close", "TotalVolume"])
         })
         .collect();
-    out.sort_by(|a, b| a.time.total_cmp(&b.time));
-    out.dedup_by(|a, b| a.time == b.time);
-    out
+    crate::in_order(out)
 }

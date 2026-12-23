@@ -8,6 +8,7 @@ use crate::{broker, cap, cnbc, crypto, dvol, fred, fresh, index, wti, yahoo_quot
 use chartizer_core::bars::{clean, resample};
 use chartizer_core::{symbols, Bar, Interval};
 use std::collections::HashMap;
+use std::sync::{LazyLock, Mutex};
 
 /// How a call routes: `extended` pre- and post-market bars on intraday charts (the chart's ETH setting), `brokers`
 /// the connected brokers first (the Mac's data check asks Yahoo alone).
@@ -264,14 +265,14 @@ fn stocks_quotes(syms: &[String], r: Route) -> HashMap<String, Quote> {
             None => true,
             Some((_, bq)) => {
                 let live = bq.session != Some("closed") && bq.newest().is_some_and(|t| now - t < fresh::TOLERANCE_SECS);
-                let waited = lock(yahoo_checked()).get(*s).is_none_or(|t| now - t >= YAHOO_CHECK_SECS);
+                let waited = lock(&YAHOO_CHECKED).get(*s).is_none_or(|t| now - t >= YAHOO_CHECK_SECS);
                 (!live || waited) && fresh::with(|t| t.due(s, YAHOO))
             }
         })
         .cloned()
         .collect();
     {
-        let mut m = lock(yahoo_checked());
+        let mut m = lock(&YAHOO_CHECKED);
         if m.len() > 2000 {
             m.clear();
         }
@@ -337,10 +338,7 @@ const YAHOO: &str = "Yahoo";
 /// Seconds between Yahoo checks of a symbol a broker is quoting live.
 const YAHOO_CHECK_SECS: f64 = 15.0;
 
-fn yahoo_checked() -> &'static std::sync::Mutex<HashMap<String, f64>> {
-    static M: std::sync::OnceLock<std::sync::Mutex<HashMap<String, f64>>> = std::sync::OnceLock::new();
-    M.get_or_init(Default::default)
-}
+static YAHOO_CHECKED: LazyLock<Mutex<HashMap<String, f64>>> = LazyLock::new(Default::default);
 
 /// Debug hook `CHARTIZER_FAKE_FRESH=<broker id>[:stale]` (CI captures of the freshest-quote rule; no account, no
 /// credential, nothing saved): every stock, ETF or index quote also gets a made-up answer from that broker, built from
@@ -348,12 +346,12 @@ fn yahoo_checked() -> &'static std::sync::Mutex<HashMap<String, f64>> {
 /// `fresh::decide` picks the broker and the source label reads "<Broker> · after hours · Yahoo history"); with `:stale`
 /// an hour older than Yahoo's (Yahoo wins). Read once.
 fn fake_fresh() -> Option<(broker::BrokerId, bool)> {
-    static F: std::sync::OnceLock<Option<(broker::BrokerId, bool)>> = std::sync::OnceLock::new();
-    *F.get_or_init(|| {
+    static F: LazyLock<Option<(broker::BrokerId, bool)>> = LazyLock::new(|| {
         let v = std::env::var("CHARTIZER_FAKE_FRESH").ok()?;
         let (id, rest) = v.split_once(':').unwrap_or((v.as_str(), ""));
         Some((broker::BrokerId::from_id(id.trim())?, rest.trim() == "stale"))
-    })
+    });
+    *F
 }
 
 /// The made-up broker quote of `fake_fresh` for Yahoo's quote `y`.
@@ -480,6 +478,13 @@ pub struct RouteLeaf {
     pub tz: chrono_tz::Tz,
 }
 
+impl RouteLeaf {
+    /// The live feeds, in this device's zone.
+    pub fn live(extended: bool) -> RouteLeaf {
+        RouteLeaf { route: Route { extended, brokers: true }, tz: chartizer_core::timezones::local_zone() }
+    }
+}
+
 impl crate::portfolio::Leaf for RouteLeaf {
     fn bars(&self, symbol: &str, interval: Interval) -> Result<Vec<Bar>, DataError> {
         leaf_bars(symbol, interval, self.route)
@@ -491,15 +496,10 @@ impl crate::portfolio::Leaf for RouteLeaf {
         })
     }
     fn dividends(&self, symbol: &str) -> Vec<chartizer_core::portfolio::Dividend> {
-        use chartizer_core::events::EventKind;
         if source(symbol) != Source::Yahoo {
             return vec![];
         }
-        crate::yahoo_events(symbol)
-            .into_iter()
-            .filter(|e| e.kind == EventKind::Dividend)
-            .map(|e| chartizer_core::portfolio::Dividend { time: e.time, value: e.value })
-            .collect()
+        crate::dividends(symbol).0.into_iter().map(|e| chartizer_core::portfolio::Dividend { time: e.time, value: e.value }).collect()
     }
     fn extended(&self) -> bool {
         self.route.extended
@@ -513,8 +513,6 @@ impl crate::portfolio::Leaf for RouteLeaf {
 pub fn portfolio_bars(symbol: &str, interval: Interval, r: Route, tz: chrono_tz::Tz) -> Result<Vec<Bar>, DataError> {
     use crate::portfolio;
     let p = portfolio::portfolio(symbol).ok_or_else(|| DataError::BadResponse(format!("No portfolio called {}", symbols::display(symbol))))?;
-    let leaf = RouteLeaf { route: r, tz };
-    let got = portfolio::series(&p, interval, &leaf);
-    let s = got?;
+    let s = portfolio::series(&p, interval, &RouteLeaf { route: r, tz })?;
     Ok(if portfolio::is_geo(symbol) { s.geometric } else { s.bars })
 }

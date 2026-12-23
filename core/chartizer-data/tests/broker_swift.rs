@@ -36,6 +36,8 @@ const CHANGED: &[(&str, &str)] = &[
     ("tradier.bars.4h.result[0][0]", "clock-aligned hours"),
     ("schwab.bars.4h.result[0][0]", "clock-aligned hours"),
     ("schwab.bars.4h.result[1][0]", "clock-aligned hours"),
+    ("tastytrade.chain.requests:", "the legs and the underlying are asked for once, not twice"),
+    ("tastytrade.chain.expiry.requests:", "the same"),
 ];
 
 /// Drops the deliberate changes from `diffs`; an entry of `CHANGED` for this test that no longer differs is itself a

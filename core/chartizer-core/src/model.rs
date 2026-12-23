@@ -58,9 +58,9 @@ impl Unit {
 /// Custom timeframes' names, kept for the life of the app so `Interval::name` stays a `&'static str`.
 fn custom_name(u: Unit, n: u16) -> &'static str {
     use std::collections::HashMap;
-    use std::sync::{Mutex, OnceLock};
-    static NAMES: OnceLock<Mutex<HashMap<(Unit, u16), &'static str>>> = OnceLock::new();
-    let mut m = crate::lock(NAMES.get_or_init(Default::default));
+    use std::sync::{LazyLock, Mutex};
+    static NAMES: LazyLock<Mutex<HashMap<(Unit, u16), &'static str>>> = LazyLock::new(Default::default);
+    let mut m = crate::lock(&NAMES);
     m.entry((u, n)).or_insert_with(|| Box::leak(format!("{n}{}", u.suffix()).into_boxed_str()))
 }
 

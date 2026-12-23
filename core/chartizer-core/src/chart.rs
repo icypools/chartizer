@@ -10,7 +10,8 @@ use crate::model::Interval;
 use crate::ta::{max2, min2};
 use crate::theme::{heikin_ashi, palette, ChartStyle, ChartTheme, ChartType, PriceScale};
 use crate::Bar;
-use chrono::{Datelike, TimeZone, Timelike, Utc};
+use crate::timezones::{at, MONTHS};
+use chrono::{Datelike, Timelike};
 use chrono_tz::Tz;
 
 /// Width of the price axis on the right.
@@ -40,6 +41,11 @@ pub struct Rgba {
 }
 
 impl Rgba {
+    /// The gray of what a panel's charts say beside their figures.
+    pub fn secondary(dark: bool) -> Rgba {
+        Rgba::hex(crate::format::secondary(dark))
+    }
+
     /// "#RRGGBB" or "#RGB" (gray for anything else), as Swift's `Color(hex:)`.
     pub fn hex(s: &str) -> Rgba {
         let mut h: String = s.trim_matches('#').to_string();
@@ -385,10 +391,6 @@ pub fn safe_int(d: f64) -> i64 {
     d.clamp(-1e12, 1e12) as i64
 }
 
-fn local(t: f64, tz: Tz) -> chrono::DateTime<Tz> {
-    Utc.timestamp_opt(t.floor() as i64, 0).single().unwrap_or_default().with_timezone(&tz)
-}
-
 #[path = "chart_drawings.rs"]
 mod chart_drawings;
 pub use chart_drawings::LEFT_STRIP;
@@ -398,7 +400,6 @@ mod chart_profiles;
 mod chart_hit;
 pub use chart_profiles::{ProfileLayer, VpOptions};
 
-const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const WEEKDAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 /// One item of the price chart's visual order.
@@ -513,7 +514,7 @@ impl Chart {
 
     /// The crosshair's second line: the time in this device's zone (with the weekday and day when the day differs).
     fn local_label(&self, t: f64, z: Tz) -> String {
-        let (a, b) = (local(t, self.tz), local(t, z));
+        let (a, b) = (at(t, self.tz), at(t, z));
         let s = if a.day() == b.day() { self.hm(&b) } else { format!("{} {}, {}", WEEKDAYS[b.weekday().num_days_from_monday() as usize], b.day(), self.hm(&b)) };
         format!("{s} {}", crate::timezones::abbr(z, t))
     }
@@ -539,11 +540,6 @@ impl Chart {
 
     pub fn clamp_offset(&self, o: f64) -> f64 {
         crate::viewport::clamp_offset(o, self.visible_count, self.bars.len())
-    }
-
-    /// Pan by `dx` points (positive: back in time).
-    pub fn pan(&mut self, dx: f64, plot_width: f64) {
-        self.right_offset = crate::viewport::scroll_pan(self.right_offset, dx, plot_width, self.visible_count, self.bars.len());
     }
 
     /// Zoom by a factor (> 1: more bars), keeping the right edge.
@@ -597,9 +593,9 @@ impl Chart {
 
 
     pub fn date_label(&self, t: f64) -> String {
-        let d = local(t, self.tz);
+        let d = at(t, self.tz);
         let wd = WEEKDAYS[d.weekday().num_days_from_monday() as usize];
-        let mo = MONTHS[d.month0() as usize];
+        let mo = &MONTHS[d.month0() as usize][..3];
         if self.interval.is_intraday() {
             format!("{wd}, {mo} {} at {}", d.day(), self.hm(&d))
         } else {
@@ -910,7 +906,7 @@ impl Chart {
         let paper = Rgba::hex(&self.theme.background);
         let lo_i = f.start.saturating_sub(1);
         let hi_i = (f.end + 1).min(bars.len());
-        let line_path = |v: &dyn Fn(usize) -> f64, step: bool| -> Vec<Seg> {
+        let price_path = |v: &dyn Fn(usize) -> f64, step: bool| -> Vec<Seg> {
             let mut p = Path::new();
             let mut last: Option<(f64, f64)> = None;
             for i in lo_i..hi_i {
@@ -940,7 +936,8 @@ impl Chart {
         };
         match kind {
             ChartType::Candles | ChartType::Hollow | ChartType::HeikinAshi | ChartType::VolumeCandles => {
-                let src = if kind == ChartType::HeikinAshi { heikin_ashi(bars) } else { bars.clone() };
+                let averaged = (kind == ChartType::HeikinAshi).then(|| heikin_ashi(bars));
+                let src: &[Bar] = averaged.as_deref().unwrap_or(bars);
                 let max_v = if kind == ChartType::VolumeCandles {
                     max2(bars[f.start..f.end].iter().fold(0.0, |a, b| max2(a, b.volume)), 1.0)
                 } else {
@@ -1041,7 +1038,7 @@ impl Chart {
                 ops.push(Op::Fill { path: dn_p.0, color: dn.opacity(0.7) });
             }
             ChartType::Line | ChartType::LineMarkers | ChartType::Step => {
-                ops.push(Op::Stroke { path: line_path(&|i| bars[i].close, kind == ChartType::Step), color: line_c, width: lw, dash: vec![] });
+                ops.push(Op::Stroke { path: price_path(&|i| bars[i].close, kind == ChartType::Step), color: line_c, width: lw, dash: vec![] });
                 if kind == ChartType::LineMarkers {
                     let r = max2(1.5, min2(3.0, f.per_bar * 0.25));
                     let mut p = vec![];
@@ -1052,7 +1049,7 @@ impl Chart {
                 }
             }
             ChartType::Area => {
-                let p = line_path(&|i| bars[i].close, false);
+                let p = price_path(&|i| bars[i].close, false);
                 ops.push(Op::Gradient {
                     path: closed(p.clone(), plot.max_y()),
                     top: line_c.opacity(st.area_opacity * 2.0),
@@ -1063,9 +1060,9 @@ impl Chart {
                 ops.push(Op::Stroke { path: p, color: line_c, width: lw, dash: vec![] });
             }
             ChartType::HlcArea => {
-                let hi = line_path(&|i| bars[i].high, false);
-                let lo = line_path(&|i| bars[i].low, false);
-                let cl = line_path(&|i| bars[i].close, false);
+                let hi = price_path(&|i| bars[i].high, false);
+                let lo = price_path(&|i| bars[i].low, false);
+                let cl = price_path(&|i| bars[i].close, false);
                 ops.push(Op::Fill { path: closed(hi.clone(), plot.max_y()), color: up.opacity(st.area_opacity) });
                 ops.push(Op::Fill { path: closed(lo.clone(), plot.max_y()), color: paper });
                 ops.push(Op::Fill { path: closed(lo.clone(), plot.max_y()), color: dn.opacity(st.area_opacity * 0.5) });
@@ -1075,7 +1072,7 @@ impl Chart {
             }
             ChartType::Baseline => {
                 let base_y = plot.y + plot.h * (1.0 - st.baseline_level);
-                let p = line_path(&|i| bars[i].close, false);
+                let p = price_path(&|i| bars[i].close, false);
                 let guide = Rgba::hex(&self.theme.guide);
                 let above = if st.mono_bars { (guide, st.area_opacity) } else { (up, st.area_opacity) };
                 let below = if st.mono_bars { (guide, st.area_opacity * 0.4) } else { (dn, st.area_opacity) };
@@ -1093,7 +1090,7 @@ impl Chart {
                 if st.mono_bars {
                     ops.push(Op::Stroke { path: p, color: line_c, width: lw, dash: vec![] });
                 }
-                ops.push(Op::Stroke { path: line_path_xy(plot.x, plot.max_x(), base_y), color: guide, width: 1.0, dash: vec![3.0, 3.0] });
+                ops.push(Op::Stroke { path: line_path((plot.x, base_y), (plot.max_x(), base_y)), color: guide, width: 1.0, dash: vec![3.0, 3.0] });
             }
         }
     }
@@ -1268,10 +1265,10 @@ impl Chart {
     /// Date labels along the bottom: years, months, days or times depending on zoom.
     fn time_axis(&self, ops: &mut Vec<Op>, f: &Frame, plot: Rect, color: Rgba) {
         for l in crate::axis::time_labels(self.bars.len(), |i| self.bars[i].time, self.tz, f, plot) {
-            let d = local(self.bars[l.index].time, self.tz);
+            let d = at(self.bars[l.index].time, self.tz);
             let text = match l.level {
                 4 => d.year().to_string(),
-                3 => MONTHS[d.month0() as usize].to_string(),
+                3 => MONTHS[d.month0() as usize][..3].to_string(),
                 2 => d.day().to_string(),
                 _ => self.hm(&d),
             };
@@ -1288,7 +1285,7 @@ impl Chart {
             if let Some(z) = self.second_zone {
                 // The same moment where you are, smaller and muted.
                 ops.push(Op::Text {
-                    text: self.hm(&local(self.bars[l.index].time, z)),
+                    text: self.hm(&at(self.bars[l.index].time, z)),
                     x: l.x,
                     y: plot.max_y() + 26.0,
                     anchor: Anchor::Center,
@@ -1300,10 +1297,6 @@ impl Chart {
             }
         }
     }
-}
-
-fn line_path_xy(x0: f64, x1: f64, y: f64) -> Vec<Seg> {
-    vec![Seg::Move(x0, y), Seg::Line(x1, y)]
 }
 
 /// A moving average's values on the bars.

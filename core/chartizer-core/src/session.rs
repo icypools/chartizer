@@ -23,18 +23,12 @@ pub mod defaults {
     use super::*;
     pub const SYMBOL: &str = "SPY";
     pub const INTERVAL: Interval = Interval::W1;
-    pub const LIGHT_THEME: &str = "paper";
-    pub const DARK_THEME: &str = "paper-dark";
-    pub const RIGHT_MARGIN: f64 = 6.0;
     pub const VISIBLE_BARS: f64 = 150.0;
-    pub const EXTENDED_HOURS: bool = true;
     /// The Volume indicator is on a new chart (it can be removed like any indicator).
     pub const VOLUME: bool = true;
-    /// A new chart has no moving averages: candles and volume only (the owner, 2026-12-21: "the 8 moving averages are
-    /// my preference, but that's obviously very cluttered for most people"). Adding "Moving Averages" brings this set.
-    pub const AVERAGES_ON: bool = false;
-    /// What "Moving Averages" adds: one 50 SMA (the owner, 2026-12-21: "the default should be 1 and then people can
-    /// add more"), in the palette's second slot, which every theme maps to its own orange.
+    /// What adding "Moving Averages" brings (a new chart has none: candles and volume only): one 50 SMA (the owner,
+    /// 2026-12-21: "the default should be 1 and then people can add more"), in the palette's second slot, which every
+    /// theme maps to its own orange.
     pub const MOVING_AVERAGES: [(MaKind, usize, &str); 1] = [(MaKind::Sma, 50, "#EE8E3C")];
 }
 
@@ -132,8 +126,6 @@ pub struct Session {
     pub ma_values: Vec<(String, Vec<f64>)>,
     pub compare_values: Vec<(String, Vec<f64>)>,
     pub event_slots: Vec<(usize, usize)>,
-    /// `event_slots` as numbers, for the C ABI.
-    pub event_flat: Vec<f64>,
     pub symbol: String,
     pub interval: Interval,
     pub studies: Vec<StudyRecord>,
@@ -225,16 +217,16 @@ impl Default for Session {
 
 impl Session {
     pub fn new(dark: bool) -> Session {
-        let mut chart = Chart::new(theme::named(if dark { defaults::DARK_THEME } else { defaults::LIGHT_THEME }).clone());
+        let mut chart = Chart::new(theme::named(crate::prefs::Prefs::default().theme_id(dark)).clone());
         chart.visible_count = defaults::VISIBLE_BARS;
-        chart.right_offset = -defaults::RIGHT_MARGIN;
+        chart.right_offset = -(crate::prefs::defaults::RIGHT_MARGIN as f64);
         Session {
             chart,
             prefs_turn: (0, 0),
             symbol: defaults::SYMBOL.into(),
             interval: defaults::INTERVAL,
             studies: vec![],
-            averages: if defaults::AVERAGES_ON { MovingAverage::defaults(|_| new_id()) } else { vec![] },
+            averages: vec![],
             volume: defaults::VOLUME,
             size: (1000.0, 700.0),
             pending_width: None,
@@ -261,7 +253,6 @@ impl Session {
             ma_values: vec![],
             compare_values: vec![],
             event_slots: vec![],
-            event_flat: vec![],
             system_dark: dark,
             fine_bars: HashMap::new(),
             extras_for: String::new(),
@@ -298,8 +289,8 @@ impl Session {
     /// The second row of times under the axis: this device's zone on an intraday chart
     /// when "Also show my time zone" is on and it differs from the chart's.
     pub fn own_second_zone(&self) -> Option<chrono_tz::Tz> {
-        static MINE: std::sync::OnceLock<chrono_tz::Tz> = std::sync::OnceLock::new();
-        let mine = *MINE.get_or_init(crate::timezones::local_zone);
+        static MINE: std::sync::LazyLock<chrono_tz::Tz> = std::sync::LazyLock::new(crate::timezones::local_zone);
+        let mine = *MINE;
         let now = crate::unix_now();
         crate::timezones::second_zone(self.chart.tz, mine, self.prefs.show_local_time, self.interval.is_intraday(), now)
     }
@@ -331,7 +322,7 @@ impl Session {
         self.apply_time_zone();
         // The extended-hours shading (its color, opacity or the theme's tint) is worked out in recompute.
         if shading.is_some() {
-            let c = if self.prefs.ext_hours_color.is_empty() { self.chart.theme.session_tint() } else { &self.prefs.ext_hours_color };
+            let c = self.session_tint();
             let now = (crate::chart::Rgba::hex(c), self.prefs.ext_hours_opacity.clamp(0.0, 100.0) / 100.0, self.prefs.overnight_opacity.clamp(0.0, 100.0) / 100.0);
             if shading != Some(now) {
                 self.recompute();
@@ -340,6 +331,11 @@ impl Session {
         if self.prefs.right_margin != margin && self.chart.right_offset == -(margin as f64) {
             self.chart.right_offset = -(self.prefs.right_margin as f64);
         }
+    }
+
+    /// The extended-hours shading's color: the person's, else the theme's.
+    fn session_tint(&self) -> &str {
+        if self.prefs.ext_hours_color.is_empty() { self.chart.theme.session_tint() } else { &self.prefs.ext_hours_color }
     }
 
     /// Takes the person's preferences when they changed since this chart looked: there is one set, whichever chart, app
@@ -995,7 +991,7 @@ impl Session {
             }
             "tools" => json!(DrawingTool::ALL
                 .iter()
-                .map(|t| json!({"name": t.name(), "title": t.title(), "clicks": t.clicks(), "favorite": t.favorite(), "hint": t.tap_hint(), "icon": crate::drawings::icon_path(&t.icon())}))
+                .map(|t| json!({"name": t.name(), "title": t.title(), "favorite": t.favorite(), "hint": t.tap_hint(), "icon": crate::drawings::icon_path(&t.icon())}))
                 .collect::<Vec<_>>()),
             "icons" => json!({"magnet": crate::drawings::icon_path(&crate::drawings::magnet_icon()), "cursor": crate::drawings::CURSOR_ICON}),
             "drawState" => {
@@ -1455,7 +1451,7 @@ impl Session {
     }
 
     /// What is saved of a chart: `{"studies": […], "movingAverages": […], "volume": bool, …}`
-    /// (`sync::overlay` leaves "volume" out of the file while it is on, as the Mac does).
+    /// (`ui_state::overlay_settings` leaves "volume" out of the file while it is on, as the Mac does).
     pub fn settings_json(&self) -> Value {
         let mut drawings = self.drawings.clone();
         if !self.drawings_symbol.is_empty() {
@@ -1636,7 +1632,7 @@ impl Session {
                 // The chip's text, the same on every shell.
                 let text = match (change, loaded, error) {
                     (Some(c), _, _) => format!("{c:+.2}%"),
-                    (None, true, _) => "–".into(),
+                    (None, true, _) => crate::format::NONE.into(),
                     (None, false, Some(_)) => "unavailable".into(),
                     (None, false, None) => crate::words::w("loading").into(),
                 };
@@ -1692,7 +1688,7 @@ impl Session {
         // CFTimeZone call a frame on Apple.)
         self.chart.ext_session = (intraday && crate::symbols::has_extended_session(&self.symbol, crate::futures::Now::new(now, chrono_tz::America::New_York)))
             .then(|| {
-                let c = if self.prefs.ext_hours_color.is_empty() { self.chart.theme.session_tint() } else { &self.prefs.ext_hours_color };
+                let c = self.session_tint();
                 (crate::chart::Rgba::hex(c), self.prefs.ext_hours_opacity.clamp(0.0, 100.0) / 100.0, self.prefs.overnight_opacity.clamp(0.0, 100.0) / 100.0)
             });
         self.chart.compares = self
@@ -2010,8 +2006,6 @@ impl Session {
         json!({
             "chips": chips.iter().filter_map(|(k, label, tip, on)| on.map(|on| json!({"key": k, "label": label, "tip": crate::words::w(tip), "on": on}))).collect::<Vec<_>>(),
             "log": o.log, "percent": o.percent, "inverted": o.inverted, "autoScale": o.auto_scale,
-            "eth": self.prefs.extended_hours,
-            "stretched": self.chart.manual_range.is_some(),
         })
     }
 

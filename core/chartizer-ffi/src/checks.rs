@@ -88,7 +88,7 @@ fn probe(window: &str) -> Value {
     p["sections"] = json!(sections);
     p["layout"] = layouts["name"].clone();
     p["layouts"] = layouts["layouts"].as_array().into_iter().flatten().map(|l| l["name"].clone()).collect();
-    p["zoom"] = chartizer_core::swift_json::parse(&docs::text(Doc::Settings)).map_or(json!({}), |s| s["zoom"].clone());
+    p["zoom"] = docs::setting("zoom");
     p["legs"] = json!(strategy["legs"].as_array().map_or(0, Vec::len));
     p["payoff"] = if strategy["view"].is_object() { json!({"lo": strategy["view"]["lo"], "hi": strategy["view"]["hi"]}) } else { json!({}) };
     p
@@ -96,13 +96,7 @@ fn probe(window: &str) -> Value {
 
 fn first_run(window: &str) -> Value {
     let mut s = crate::windows::capture(window);
-    let p = chartizer_core::prefs::values(&docs::text(Doc::Prefs), &["appearance", "lightTheme", "darkTheme", "chart.timeZone", "chart.showLocalTime", "chart.rightMargin"]);
-    for (to, from) in [("appearance", "appearance"), ("lightTheme", "lightTheme"), ("darkTheme", "darkTheme"), ("chartTimeZone", "chart.timeZone"), ("showLocalTime", "chart.showLocalTime"), ("rightMargin", "chart.rightMargin")] {
-        s[to] = p[from].clone();
-    }
-    s["studies"] = s["studies"].as_array().into_iter().flatten().map(|x| x["kind"].clone()).collect();
-    s["layerOrder"] = s["layers"].take();
-    let named = |l: Vec<watchlist::Watchlist>| l.into_iter().map(|w| std::iter::once(w.name).chain(w.symbols).collect::<Vec<_>>()).collect::<Vec<_>>();
+    let named = |l: Vec<watchlist::Watchlist>| l.into_iter().map(|w| std::iter::once(w.name).chain(w.symbols).collect()).collect::<Vec<Vec<String>>>();
     s["watchlists"] = json!(named(watchlist::WatchlistFile::stored(&docs::text(Doc::Watchlists)).watchlists));
-    ui_state::first_run_report(&s, &named(watchlist::defaults(String::new())))
+    ui_state::first_run_report(&s, &docs::text(Doc::Prefs), &named(watchlist::defaults(String::new())))
 }

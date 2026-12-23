@@ -383,16 +383,15 @@ fn quote_text(q: &chartizer_data::Quote) -> Value {
 static ROWS: Mutex<BTreeMap<String, Value>> = Mutex::new(BTreeMap::new());
 
 /// The rows of `symbols` that read otherwise than last told, by symbol: {"name","tip","delay"} with a quote's texts (format.rs
-/// `quote_text`); without a quote "—", and under it why there is none, where that is known.
+/// `quote_text`); without a quote chartizer_core::format::NONE, and under it why there is none, where that is known.
 pub(crate) fn rows(symbols: &[String], missing: &Value) -> Value {
-    let names = chartizer_core::docs::text(chartizer_core::docs::Doc::Prefs);
-    let futures = chartizer_core::prefs::values(&names, &["watchlist.futuresNames"])["watchlist.futuresNames"] != false;
+    let futures = chartizer_core::docs::pref("watchlist.futuresNames") != false;
     let names = chartizer_core::names::names_json(symbols, futures, crate::phone(), chartizer_core::names::now());
     let mut told = lock(&ROWS);
     told.retain(|k, _| symbols.contains(k));
     let mut out = serde_json::Map::new();
     for s in symbols {
-        let mut r = chartizer_data::stream::quote(s).map_or_else(|| json!({"price": "—", "ext": missing[s]}), |q| quote_text(&q));
+        let mut r = chartizer_data::stream::quote(s).map_or_else(|| json!({"price": chartizer_core::format::NONE, "ext": missing[s]}), |q| quote_text(&q));
         r["name"] = names[s]["subtitle"].clone();
         r["tip"] = names[s]["legend"].clone();
         r["delay"] = chartizer_data::index::delay_json(s);
@@ -551,9 +550,8 @@ pub(crate) fn forget_logos() {
 
 /// A page's own choice, kept for the next time it opens.
 fn chosen(key: &str, now: Option<&str>) -> String {
-    use chartizer_core::docs::{text, Doc};
-    let was = chartizer_core::prefs::values(&text(Doc::Prefs), &[key]);
-    let was = st(&was[key]);
+    let was = chartizer_core::docs::pref(key);
+    let was = st(&was);
     match now.filter(|n| *n != was) {
         Some(n) => {
             crate::docs_call::set_prefs(&json!({key: n}));
@@ -578,8 +576,8 @@ pub(crate) fn call(name: &str, v: &Value) -> Option<Value> {
         "settingsUi" => {
             let prefs = chartizer_core::docs::text(chartizer_core::docs::Doc::Prefs);
             let window = v["window"].as_str().map(String::from).or_else(|| crate::windows::target(&Value::Null)).unwrap_or_default();
-            let zone = chartizer_core::prefs::values(&prefs, &["chart.timeZone"]);
-            let zone = chartizer_core::timezones::title(st(&zone["chart.timeZone"]), &crate::windows::symbol(&window));
+            let zone = chartizer_core::docs::pref("chart.timeZone");
+            let zone = chartizer_core::timezones::title(st(&zone), &crate::windows::symbol(&window));
             chartizer_core::settings_ui::all(chartizer_core::platform(v), &prefs, &zone)
         }
         "finCard" => fin_card(v),

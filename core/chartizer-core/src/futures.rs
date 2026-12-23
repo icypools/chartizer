@@ -3,6 +3,7 @@
 //! specs with their listed months, and the curve shape. The clock is passed in as `Now`.
 
 use crate::symbols::{self, count, drop_first, drop_last, prefix, split, trim_ws};
+use crate::timezones::{at, utc, MONTHS};
 use chrono::{Datelike, NaiveDate, TimeZone, Utc};
 use chrono_tz::Tz;
 
@@ -20,12 +21,16 @@ impl Now {
     }
     /// The current year in the zone.
     pub fn year(self) -> i64 {
-        Utc.timestamp_opt(self.t.floor() as i64, 0).unwrap().with_timezone(&self.tz).year() as i64
+        at(self.t, self.tz).year() as i64
     }
 }
 
 pub const MONTH_LETTERS: [char; 12] = ['F', 'G', 'H', 'J', 'K', 'M', 'N', 'Q', 'U', 'V', 'X', 'Z'];
-const SHORT_MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/// A dated contract's code, its year in one digit or two: ESZ6, ESZ26.
+pub fn code(root: &str, (month, year): (i64, i64), digits: usize) -> String {
+    format!("{root}{}{:0digits$}", MONTH_LETTERS[month as usize - 1], if digits == 1 { year % 10 } else { year % 100 })
+}
 
 fn month_code(c: char) -> Option<i64> {
     MONTH_LETTERS.iter().position(|x| *x == c).map(|i| i as i64 + 1)
@@ -135,7 +140,7 @@ impl FuturesInfo {
                 if let Ok(yy) = drop_first(&rest, 1).parse::<i64>() {
                     if (1..=4).contains(&digits) {
                         let year = full_year(yy, digits, now);
-                        let month = Some(format!("{} {year}", SHORT_MONTHS[m as usize - 1]));
+                        let month = Some(format!("{} {year}", &MONTHS[m as usize - 1][..3]));
                         return Some(FuturesInfo { root: r, name, exchange: ex, month, nth: None, contract: Some((m, year)) });
                     }
                 }
@@ -216,8 +221,8 @@ pub fn full_size(r: &str) -> &str {
 pub fn yahoo_contract(raw: &str, now: Now) -> Option<String> {
     let f = FuturesInfo::of(raw, now)?;
     let sfx = yahoo_suffix(f.exchange)?;
-    if let Some((m, y)) = f.contract {
-        return Some(format!("{}{}{:02}.{sfx}", f.root, MONTH_LETTERS[m as usize - 1], y % 100));
+    if let Some(month) = f.contract {
+        return Some(format!("{}.{sfx}", code(&f.root, month, 2)));
     }
     let n = f.nth?;
     if n < 2 {
@@ -234,7 +239,7 @@ pub fn yahoo_contract(raw: &str, now: Now) -> Option<String> {
 }
 
 fn utc_ymd(t: f64) -> (i64, i64, i64) {
-    let d = Utc.timestamp_opt(t.floor() as i64, 0).unwrap();
+    let d = utc(t);
     (d.year() as i64, d.month() as i64, d.day() as i64)
 }
 
@@ -376,7 +381,7 @@ impl CurveSpec {
                 break; // +2: the nearest may have just expired
             }
             if self.months.contains(&m) {
-                let sym = format!("{}{}{:02}.{}", self.root, MONTH_LETTERS[m as usize - 1], y % 100, self.exchange);
+                let sym = format!("{}.{}", code(self.root, (m, y), 2), self.exchange);
                 let first = NaiveDate::from_ymd_opt(y as i32, m as u32, 1).unwrap().and_hms_opt(0, 0, 0).unwrap();
                 out.push((sym, Utc.from_utc_datetime(&first).timestamp() as f64));
             }
@@ -423,7 +428,7 @@ impl CurveStructure {
         let steps = up + down + flat;
         let moving = up + down;
         let label = if steps == 0 {
-            "–"
+            crate::format::NONE
         } else if flat as f64 >= Self::AGREE * steps as f64 || moving == 0 {
             "Flat"
         } else if up as f64 >= Self::AGREE * moving as f64 {
@@ -486,7 +491,7 @@ pub fn contract_choices(raw: &str, now: Now) -> Vec<ContractChoice> {
             (m, y)
         })
         .collect();
-    let month = |(m, y): (i64, i64)| format!("{} {y}", SHORT_MONTHS[m as usize - 1]);
+    let month = |(m, y): (i64, i64)| format!("{} {y}", &MONTHS[m as usize - 1][..3]);
     let mut nths = vec![1, 2, 3];
     if let Some(n) = f.nth.filter(|n| *n > 3) {
         nths.push(n);
@@ -504,7 +509,7 @@ pub fn contract_choices(raw: &str, now: Now) -> Vec<ContractChoice> {
     }
     let dated = if spec.months == QUARTERLY { 4 } else { spec.count.min(CONTRACT_CHOICES_DATED) };
     for c in live.iter().take(dated) {
-        let symbol = format!("{}{}{:02}", f.root, MONTH_LETTERS[c.0 as usize - 1], c.1 % 100);
+        let symbol = code(&f.root, *c, 2);
         out.push(ContractChoice { symbol, label: month(*c), detail: None, continuous: false, current: f.contract == Some(*c) });
     }
     out

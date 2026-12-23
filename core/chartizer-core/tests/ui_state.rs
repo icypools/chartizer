@@ -20,19 +20,14 @@ fn settings_text_and_rules() {
 
 #[test]
 fn first_run_report() {
-    let p = chartizer_core::prefs::shipped();
     let lists: Vec<Vec<String>> = watchlist::defaults(String::new()).into_iter().map(|w| std::iter::once(w.name).chain(w.symbols).collect()).collect();
-    let mut s = json!({
-        "symbol": p["symbol"], "interval": p["interval"], "movingAverages": p["movingAverages"], "studies": [], "watchlists": lists,
-        "appearance": p["appearance"], "lightTheme": p["lightTheme"], "darkTheme": p["darkTheme"], "chartStyle": p["chartStyle"],
-        "logScale": false, "percentScale": false, "inverted": false, "autoScale": true, "extendedHours": true,
-        "chartTimeZone": p["chartTimeZone"], "showLocalTime": true, "rightMargin": 6, "layerOrder": [],
-    });
-    assert_eq!(u::first_run_report(&s, &lists)["ok"], true);
-    s["layerOrder"] = json!(["a'b"]);
-    s["rightMargin"] = json!(0);
-    let r = u::first_run_report(&s, &lists);
-    assert_eq!(r["differences"], json!(["right margin: 0", "visual order: [\"a\\'b\"]"]));
+    let mut s = chartizer_core::session::Session::new(false).capture_layout("", true);
+    s["watchlists"] = json!(lists);
+    let r = u::first_run_report(&s, r#"{"chart.rightMargin": 6}"#, &lists);
+    assert_eq!(r["ok"], true, "{r}");
+    (s["volume"], s["layers"]) = (json!(false), json!(["a"]));
+    let r = u::first_run_report(&s, r#"{"chart.rightMargin": 0}"#, &lists);
+    assert_eq!(r["differences"], json!(["volume: false", "layers: [\"a\"]", "chart.rightMargin: 0"]));
 }
 
 #[test]
@@ -45,15 +40,15 @@ fn settings_go_out_and_come_back() {
     s.command(&json!({"cmd": "addStudy", "kind": "RSI"}));
     s.command(&json!({"cmd": "addStudy", "kind": "VWAP"}));
     s.add_compare("QQQ");
-    let text = chartizer_core::sync::overlay("", &s.settings_json());
+    let text = chartizer_core::ui_state::overlay_settings("", &s.settings_json());
     let state = serde_json::from_str::<serde_json::Value>(&text).unwrap();
     assert_eq!(state["studies"].as_array().unwrap().len(), 2);
     assert_eq!(state["compareSymbols"], json!(["QQQ"]));
     // Written again it has the same bytes.
-    assert_eq!(chartizer_core::sync::overlay(&text, &state), text);
+    assert_eq!(chartizer_core::ui_state::overlay_settings(&text, &state), text);
     // The lock is the shells' too: another device's lock comes in with the settings, and this device's goes out.
     let theirs: serde_json::Value = serde_json::from_str(&text.replace("\"locked\" : false", "\"locked\" : true")).unwrap();
     s.apply_settings(&theirs);
     assert!(s.locked);
-    assert_eq!(serde_json::from_str::<serde_json::Value>(&chartizer_core::sync::overlay(&text, &s.settings_json())).unwrap()["locked"], true);
+    assert_eq!(serde_json::from_str::<serde_json::Value>(&chartizer_core::ui_state::overlay_settings(&text, &s.settings_json())).unwrap()["locked"], true);
 }
