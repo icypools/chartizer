@@ -45,7 +45,8 @@ inside() { # linux|windows, ssh host
 look() { # linux|windows, VM name, ssh host
   local kind=$1 name=$2 host=$3 f=$STATE/$1 pid now cpu why="" ip in_
   if ! "$UTMCTL" status "$name" 2>/dev/null | grep -q started; then rm -f "$f"; return; fi
-  pid=$(ps -axo pid=,args= | awk -v k="$kind" 'tolower($0) ~ /qemulauncher/ && tolower($0) ~ ("chartizer " k) {print $1; exit}')
+  # Windows also has a QEMULauncher for its TPM (swtpm), which never uses any CPU: not that one.
+  pid=$(ps -axo pid=,args= | awk -v k="$kind" '/QEMULauncher .*qemu-aarch64/ && tolower($0) ~ ("chartizer " k) {print $1; exit}')
   [[ -n $pid ]] || { log "$name: runs, but its process wasn't found; left alone"; rm -f "$f"; return; }
   now=$(date +%s); cpu=$(cpu_seconds "$pid")
   local ppid_=0 pnow=0 pcpu=0 since=$now
