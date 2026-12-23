@@ -62,6 +62,10 @@ impl Session {
         if let Some(b) = v["loading"].as_bool() {
             self.loading = b;
         }
+        // The chart's own state comes with its bars; one that only names another symbol leaves the last one's here.
+        if first || v["loading"].is_boolean() {
+            self.bars_for = self.bars_key();
+        }
         if v.get("loadError").is_some() {
             self.load_error = v["loadError"].as_str().map(str::to_string);
         }

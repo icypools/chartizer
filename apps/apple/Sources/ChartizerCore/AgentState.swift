@@ -123,12 +123,14 @@ extension Store {
         }
         // prefs.json as the core wrote it, then what the session holds of it.
         if let t = changes["prefsFile"] as? String { takePrefsFile(t) }
-        if let v = changed("symbol") as? String { selectedSymbol = v }
-        if let v = changed("interval") as? String, let i = Interval(rawValue: v) { interval = i }
+        together {
+            if let v = changed("symbol") as? String { selectedSymbol = v }
+            if let v = changed("interval") as? String, let i = Interval(rawValue: v) { interval = i }
+            if let v = changed("settings", "compareSymbols") as? [String] { compareSymbols = v }
+        }
         if let v = changed("settings", "studies"), let x = decode(v, as: [CoreRecord].self) { studies = x }
         if let v = changed("settings", "movingAverages"), let x = decode(v, as: [CoreRecord].self) { movingAverages = x }
         if let v = changed("settings", "volume") as? Bool { volumeOn = v }
-        if let v = changed("settings", "compareSymbols") as? [String] { compareSymbols = v }
         if let v = changed("settings", "drawings") as? [String: Any], let sym = selectedSymbol {
             let x: [CoreRecord] = decode(v[sym] ?? [Any](), as: [CoreRecord].self) ?? []
             drawings[sym] = x.isEmpty ? nil : x

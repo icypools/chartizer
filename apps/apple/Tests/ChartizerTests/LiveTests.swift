@@ -24,7 +24,7 @@ final class LiveTests: XCTestCase {
         for _ in 0..<40 where priced.count < syms.count { try await Task.sleep(for: .milliseconds(500)) }
         LiveStream.show([], charts: [], active: true, visible: false) { _ in }
         XCTAssertEqual(Set(syms).subtracting(priced), [])
-        await ChartPart.load("AAPL", day, new: true, newSymbol: true, compares: []) { p in ev = p.events ?? ev; return true }
+        await ChartPart.load("AAPL", day, new: true, newSymbol: true, compares: []) { p in ev = p.events ?? ev; return true }.value
         XCTAssertTrue(ev.contains("\"dividend\"") && ev.contains("\"earnings\""))
     }
 

@@ -94,3 +94,31 @@ fn kept_bars_say_they_are_loading_and_show_no_last_price() {
     let (drawn, head) = said(&mut s);
     assert!(drawn.contains(&tag) && head.contains(" C "), "{drawn:?} {head}");
 }
+
+/// A session that only has the new symbol's name so far (an app's click, set_symbol, an undo) still has the last chart's
+/// bars: it awaits its own until the app sends them.
+#[test]
+fn a_named_switch_awaits_its_bars() {
+    use serde_json::json;
+    let mut s = Session::new(false);
+    s.mirror_bars(demo_bars(300, 7, Interval::H1), None);
+    s.mirror(&json!({"symbol": "MU", "interval": "1h", "loading": false}));
+    s.mirror(&json!({"symbol": "MU", "interval": "1h", "locked": false}));
+    assert!(!s.awaits_bars());
+    s.mirror(&json!({"symbol": "SNPS"}));
+    assert!(s.awaits_bars());
+    s.mirror(&json!({"symbol": "SNPS", "loading": true}));
+    assert!(s.awaits_bars(), "over kept bars");
+    s.mirror(&json!({"loading": false}));
+    assert!(!s.awaits_bars());
+    s.interval = Interval::D1;
+    assert!(s.awaits_bars());
+    let mut s = session("MU");
+    assert!(!s.awaits_bars());
+    s.set_bars(demo_bars(300, 7, Interval::H1));
+    s.symbol = "SNPS".into();
+    assert!(s.awaits_bars());
+    s.switch_to("SNPS", Interval::H1, vec![]);
+    s.loading = false;
+    assert!(!s.awaits_bars(), "failed: nothing to wait for");
+}

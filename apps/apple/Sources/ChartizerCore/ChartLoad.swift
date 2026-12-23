@@ -14,23 +14,30 @@ struct ChartPart {
     /// The bars came or failed.
     var settled: Bool { !loading && (bars != nil || error != nil) }
 
-    /// `new`: another symbol or timeframe than the chart shows, or none yet. `newSymbol`: its events come too. `take`
-    /// answers false when the chart has moved on, which ends the load.
+    /// `new`: another symbol or timeframe than the chart shows, or none yet: its first part (what is kept of it, or
+    /// nothing) is taken before this returns, so the chart changes in the same frame as its name. `newSymbol`: its events
+    /// come too. `take` answers false when the chart has moved on, which ends the load.
     @MainActor static func load(_ symbol: String, _ interval: Interval, new: Bool = false, newSymbol: Bool = false, bars: Bool = true,
-                                compares: [String], take: (ChartPart) -> Bool) async {
-        var ask: [String: Any] = ["symbol": symbol, "interval": interval.rawValue, "new": new, "events": newSymbol, "bars": bars, "compares": compares]
-        while true {
-            let a = ask.merging(RustRoute.args(brokers: true)) { x, _ in x }
-            guard let r = await RustData.reply("chartLoad", a) else { return }
-            RustRoute.apply(r, brokers: true)
-            var p = ChartPart()
-            p.bars = RustCore.bars(r["bars"]); p.error = r["error"] as? String; p.loading = r["loading"] as? Bool == true
-            for (s, b) in r["compares"] as? [String: Any] ?? [:] { p.compares[s] = RustCore.bars(b) ?? [] }
-            if let e = r["events"] as? [Any] { p.events = RustCore.text(e) }
-            p.nextEarnings = (r["nextEarnings"] as? Double).map { Date(timeIntervalSince1970: $0) }
-            guard take(p), let more = r["more"] as? Int else { return }
-            ask = ["more": more]
+                                compares: [String], take: @escaping (ChartPart) -> Bool) -> Task<Void, Never> {
+        func full(_ ask: [String: Any]) -> [String: Any] { ask.merging(RustRoute.args(brokers: true)) { x, _ in x } }
+        let ask: [String: Any] = ["symbol": symbol, "interval": interval.rawValue, "new": new, "events": newSymbol, "bars": bars, "compares": compares]
+        let first = new ? hand(RustCore.answer("chartLoad", full(ask)), take) : ask
+        return Task {
+            var next = first
+            while let a = next { next = hand(await RustData.reply("chartLoad", full(a)), take) }
         }
+    }
+
+    /// Hands the chart a part of the core's; what to ask for the next one (nil: that was all).
+    @MainActor private static func hand(_ r: [String: Any]?, _ take: (ChartPart) -> Bool) -> [String: Any]? {
+        guard let r else { return nil }
+        RustRoute.apply(r, brokers: true)
+        var p = ChartPart()
+        p.bars = RustCore.bars(r["bars"]); p.error = r["error"] as? String; p.loading = r["loading"] as? Bool == true
+        for (s, b) in r["compares"] as? [String: Any] ?? [:] { p.compares[s] = RustCore.bars(b) ?? [] }
+        if let e = r["events"] as? [Any] { p.events = RustCore.text(e) }
+        p.nextEarnings = (r["nextEarnings"] as? Double).map { Date(timeIntervalSince1970: $0) }
+        return take(p) ? (r["more"] as? Int).map { ["more": $0] } : nil
     }
 }
 
@@ -61,14 +68,14 @@ struct ChartPart {
             compareBars = compareBars.filter { compares.contains($0.key) }
         }
         askedAt = Date()
-        await ChartPart.load(sym, iv, new: sym != symbol || iv != interval || bars.isEmpty, newSymbol: sym != eventsSymbol, compares: compares) { p in
+        await ChartPart.load(sym, iv, new: sym != symbol || iv != interval || bars.isEmpty, newSymbol: sym != eventsSymbol, compares: compares) { [self] p in
             guard key == k else { return false }
             if p.settled || p.loading { error = p.error; loading = p.loading }
             if let b = p.bars { bars = b; symbol = sym; interval = iv }
             if let e = p.events { events = e; nextEarnings = p.nextEarnings; eventsSymbol = p.loading ? nil : sym }
             compareBars.merge(p.compares) { $1 }
             return true
-        }
+        }.value
     }
 
     /// The chart is reloaded at the next `load`, whatever its bars' age.

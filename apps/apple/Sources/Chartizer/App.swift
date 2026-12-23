@@ -1075,8 +1075,8 @@ struct DetailView: View {
                 HStack(spacing: 4) {
                     Image(systemName: "magnifyingglass")
                     if let sel = store.selectedSymbol { TickerLogo(symbol: sel) }
-                    // (A borderless button dims its label.)
-                    Text(SymbolMap.display(store.selectedSymbol ?? W("search"))).fontWeight(.semibold).foregroundStyle(.primary)
+                    // (A borderless button dims its label, `.primary` too: that one is relative to the button's style.)
+                    Text(SymbolMap.display(store.selectedSymbol ?? W("search"))).fontWeight(.semibold).foregroundStyle(Color.primary)
                     if let sel = store.selectedSymbol { DelayBadge(symbol: sel) }
                 }
             }.buttonStyle(.borderless).tip(W("symbolSearchHelp")).fixedSize()

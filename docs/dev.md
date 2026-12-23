@@ -40,7 +40,9 @@ the manual test pass in [qa.md](qa.md); open technical work in [follow-ups.md](f
 - Loading a chart (core/chartizer-ffi/src/load.rs): `loadPlan` switches the chart at once (the new name, no bars or the
   ones kept of it, `loading`), then `loadFetch` and `loadTake` for each part as it comes (the bars, the price,
   compares, events) while there is `"more"`; the Apple apps, which keep their charts' data in Swift, get the same parts
-  from `chartLoad` (ChartLoad.swift). While `Session::loading` the chart shows no last price and takes no tick. Bars go
+  from `chartLoad` (ChartLoad.swift), the first before the change of symbol returns, so name and chart change in one
+  frame. While `Session::loading` the chart shows no last price and takes no tick; `awaits_bars` (what `get_state` says)
+  is also true while the session has a new name and the last chart's bars. Bars go
   through `shelf.rs` (chartizer-data), the one in-memory cache; whatever changes where prices come from calls its
   `sources_changed`. When bars are due again is `pace::bars_due`.
 - Cache (core/chartizer-data/src/cache.rs, logos.rs): everything the feeds keep goes under `net::cache_dir()`

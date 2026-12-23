@@ -23,7 +23,7 @@ final class Store {
     var selectedSymbol: String? {
         didSet {
             guard oldValue != selectedSymbol, loaded else { return }
-            scheduleUISave(); Task { await loadBars(); wakeRefresh() }
+            scheduleUISave(); switched()
             if selectedSymbol != nil { followLive() }
             showLive()
         }
@@ -31,7 +31,7 @@ final class Store {
     var interval: Interval = Defaults.interval {
         didSet {
             guard oldValue != interval, loaded else { return }
-            scheduleUISave(); Task { await loadBars(); wakeRefresh() }
+            scheduleUISave(); switched()
             followLive()
         }
     }
@@ -39,6 +39,8 @@ final class Store {
     var chartWindows: [ChartWindowState] = []
     var liveWindow: UUID = Store.mainWindowID
     @ObservationIgnored var applyingCell = false
+    /// Inside `together`.
+    @ObservationIgnored private var changing = false
     @ObservationIgnored var cellFeeds: [UUID: CellFeed] = [:]
     @ObservationIgnored var hiddenWindows: Set<UUID> = []
     @ObservationIgnored var gridSaveTask: Task<Void, Never>?
@@ -416,11 +418,11 @@ final class Store {
     func loadCompares() async {
         guard let sym = selectedSymbol, !compareSymbols.isEmpty else { compareBars = [:]; return }
         let syms = compareSymbols, iv = interval
-        await ChartPart.load(sym, iv, bars: false, compares: syms) { p in
+        await ChartPart.load(sym, iv, bars: false, compares: syms) { [self] p in
             guard syms == compareSymbols, iv == interval else { return false }
             compareBars = p.compares
             return true
-        }
+        }.value
     }
 
     /// A drawing the pointer placed or changed.
@@ -437,11 +439,29 @@ final class Store {
         await loadBars()
     }
 
-    func loadBars() async {
-        guard let sym = selectedSymbol else { if !bars.isEmpty { bars = [] }; return }
+    /// Symbol and timeframe (and compares) changed in one go: one load, once all of it is known.
+    func together(_ change: () -> Void) {
+        let was = (selectedSymbol, interval), outer = changing
+        changing = true
+        change()
+        changing = outer
+        if was != (selectedSymbol, interval), loaded { switched() }
+    }
+
+    /// The chart is another one: it shows at once, and the rest as it comes.
+    private func switched() {
+        guard !changing else { return }
+        let load = startLoad()
+        Task { await load?.value; wakeRefresh() }
+    }
+
+    func loadBars() async { await startLoad()?.value }
+
+    private func startLoad() -> Task<Void, Never>? {
+        guard let sym = selectedSymbol else { if !bars.isEmpty { bars = [] }; return nil }
         let iv = interval
         lastFullBarLoad = Date()
-        await ChartPart.load(sym, iv, new: sym != barsSymbol || iv != barsInterval || bars.isEmpty, newSymbol: sym != eventsSymbol, compares: compareSymbols) { p in
+        let load = ChartPart.load(sym, iv, new: sym != barsSymbol || iv != barsInterval || bars.isEmpty, newSymbol: sym != eventsSymbol, compares: compareSymbols) { [self] p in
             guard sym == selectedSymbol, iv == interval else { return false }   // the person moved on
             if p.settled || p.loading {
                 if loading != p.loading { loading = p.loading }
@@ -457,7 +477,10 @@ final class Store {
             if p.settled, p.error != nil { wakeRefresh() }
             return true
         }
-        if loading, sym == selectedSymbol, iv == interval { loading = false }
+        return Task {
+            await load.value
+            if loading, sym == selectedSymbol, iv == interval { loading = false }
+        }
     }
 
     /// Debug: CHARTIZER_DRAW_RANGES=n draws n overlapping date & price ranges on the latest bars (label placement).

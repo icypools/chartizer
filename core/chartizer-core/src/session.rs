@@ -195,7 +195,7 @@ pub struct Session {
     /// Net dollar volume venue sums, by `NetVolumeOptions::data_key`.
     pub net_volume: HashMap<String, NetVolumeData>,
     /// "SYMBOL|interval" of the bars shown (a stretched price scale survives reloads of the same chart).
-    bars_for: String,
+    pub(crate) bars_for: String,
     /// The latest quote of a symbol (the shell's live quote: the stream's on Linux, Windows and Android, the Store's
     /// on the Mac and iPhone): what the extended-hours price line reads. Used only while it is the chart's symbol.
     pub live_quote: Option<(String, crate::symbols::LiveQuote)>,
@@ -1903,8 +1903,13 @@ impl Session {
         !self.chart.bars.is_empty() && self.bars_for == format!("{symbol}|{}", interval.name())
     }
 
+    /// The chart's own bars are still to come: what is here is kept from before, another chart's or nothing.
+    pub fn awaits_bars(&self) -> bool {
+        self.loading || (!self.bars_for.is_empty() && self.bars_for != self.bars_key())
+    }
+
     /// The symbol and timeframe bars belong to.
-    fn bars_key(&self) -> String {
+    pub(crate) fn bars_key(&self) -> String {
         format!("{}|{}", self.symbol, self.interval.name())
     }
 

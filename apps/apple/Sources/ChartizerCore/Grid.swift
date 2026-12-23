@@ -153,15 +153,17 @@ extension Store {
             compareSymbols = cs; compareBars = [:]
         }
         logScale = c.logScale; percentScale = c.percentScale; percentFromCompare = c.percentFromCompare == true; inverted = c.inverted; autoScale = c.autoScale
-        if let s = c.symbol, s != selectedSymbol {
-            // Its own bars stay up while they are loaded again.
-            if let w = windowIndex(liveWindow), let f = cellFeeds[chartWindows[w].cellIDs[chartWindows[w].active]], f.symbol == s, f.interval == c.interval {
-                bars = f.bars; barsSymbol = s; barsInterval = c.interval; events = f.events; nextEarnings = f.nextEarnings; compareBars = f.compareBars
-                (eventsSymbol, error, loading) = (f.eventsSymbol, f.error, f.loading)
+        together {
+            if let s = c.symbol, s != selectedSymbol {
+                // Its own bars stay up while they are loaded again.
+                if let w = windowIndex(liveWindow), let f = cellFeeds[chartWindows[w].cellIDs[chartWindows[w].active]], f.symbol == s, f.interval == c.interval {
+                    bars = f.bars; barsSymbol = s; barsInterval = c.interval; events = f.events; nextEarnings = f.nextEarnings; compareBars = f.compareBars
+                    (eventsSymbol, error, loading) = (f.eventsSymbol, f.error, f.loading)
+                }
+                selectedSymbol = s
             }
-            selectedSymbol = s
+            interval = c.interval
         }
-        interval = c.interval
     }
 
     /// A window and its charts as the core takes them: the live one as it is now.

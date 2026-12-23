@@ -63,7 +63,7 @@ pub(super) fn get(ctx: &mut Ctx) -> R {
         "drawings": s.chart.drawings.len(),
         "grid": shell["grid"], "event_card": shell["event_card"], "windows": shell["windows"],
         "options": options,
-        "loading": s.loading, "last_bar": last.filter(|_| !s.loading),
+        "loading": s.awaits_bars(), "last_bar": last.filter(|_| !s.awaits_bars()),
         "extended_price": s.extended_json(),
     }))
 }
