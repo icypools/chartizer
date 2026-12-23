@@ -99,17 +99,10 @@ fn kept_bars_say_they_are_loading_and_show_no_last_price() {
 /// bars: it awaits its own until the app sends them.
 #[test]
 fn a_named_switch_awaits_its_bars() {
-    use serde_json::json;
     let mut s = Session::new(false);
-    s.mirror_bars(demo_bars(300, 7, Interval::H1), None);
-    s.mirror(&json!({"symbol": "MU", "interval": "1h", "loading": false}));
-    s.mirror(&json!({"symbol": "MU", "interval": "1h", "locked": false}));
-    assert!(!s.awaits_bars());
-    s.mirror(&json!({"symbol": "SNPS"}));
-    assert!(s.awaits_bars());
-    s.mirror(&json!({"symbol": "SNPS", "loading": true}));
+    s.switch_to("SNPS", Interval::H1, demo_bars(300, 7, Interval::H1));
     assert!(s.awaits_bars(), "over kept bars");
-    s.mirror(&json!({"loading": false}));
+    s.loading = false;
     assert!(!s.awaits_bars());
     s.interval = Interval::D1;
     assert!(s.awaits_bars());

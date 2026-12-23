@@ -307,21 +307,6 @@ fn ported_commands() {
     assert!(run(None, &json!({"command": "list_index_feeds", "args": {"symbol": "AAPL"}, "state": state}))["error"].as_str().unwrap().contains("isn't an index or commodity name"));
     assert!(run(None, &json!({"command": "list_crypto_feeds", "args": {"symbol": "AAPL"}, "state": state}))["error"].as_str().unwrap().contains("isn't a crypto symbol"));
 
-    // Export / import through a scratch settings folder.
-    let local = json!({"localDir": dir.display().to_string(), "demo": true});
-    std::fs::write(dir.join("watchlists.json"), r#"{"version":1,"watchlists":[]}"#).unwrap();
-    let out = dir.join("bundle.json");
-    let r = run(None, &json!({"command": "export_settings", "args": {"path": out.display().to_string()}, "state": local}));
-    assert_eq!(r["ok"], true, "{r}");
-    assert!(std::fs::read_to_string(&out).unwrap().contains("watchlists.json"));
-    std::fs::remove_file(dir.join("watchlists.json")).unwrap();
-    let r = run(None, &json!({"command": "import_settings", "args": {"path": out.display().to_string()}, "state": local}));
-    assert_eq!(r["result"]["changed"], json!(["watchlists.json"]), "{r}");
-    assert!(dir.join("watchlists.json").exists());
-    // prefs.json in the folder when the shell passes no text.
-    let r = go(&mut s, &local, "collapse_section", json!({"name": "crypto", "collapsed": true}));
-    assert_eq!(r["ok"], true);
-    assert!(std::fs::read_to_string(dir.join("prefs.json")).unwrap().contains("CRYPTO"));
     let _ = std::fs::remove_dir_all(&dir);
 
     // Agent undo of a prefs.json change hands the old text back.
@@ -357,9 +342,6 @@ fn data_commands_keep_prefs_private() {
         }
         assert!(r["changes"].as_object().map_or(true, |c| c.is_empty()), "{cmd} changed something: {r}");
     }
-    // The checks the Mac asks for answer only with the arguments given.
-    let r = run(None, &json!({"command": "set_setting", "args": {"section": "ai", "key": "ai_control", "value": "true"}, "check": true, "state": st}));
-    assert!(!r.to_string().contains("fakeprivatevalue123"), "{r}");
 }
 
 /// The date fields' quick dates in a given zone.

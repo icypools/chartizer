@@ -126,6 +126,14 @@ fn an_app_only_asks_and_draws() {
     assert_eq!(run("prefsValues", json!({"keys": ["flashTicks"]}))["flashTicks"], true);
     assert!(lists().contains("Mine"), "a reset leaves the lists");
 
+    // A row's price before or after the session, a pick from the source menu that adds a row, and why a row has no price.
+    run("streamInject", json!({"symbol": "MSFT", "price": 101.25, "previousClose": 100.0, "ext": 102.5, "extLabel": "post"}));
+    app.until("the price after the session", |a| a.rows["MSFT"].to_string().contains("102.5"));
+    run("feedPick", json!({"symbol": "NAS100", "id": "addRow:NQ1!"}));
+    run("fredSetKey", json!({"key": null}));
+    run("listApply", json!({"op": {"op": "add", "symbol": "FRED:UNRATE"}}));
+    app.until("the reason", |a| a.rows.contains_key("NQ1!") && a.rows.get("FRED:UNRATE").is_some_and(|r| r["missing"] == "FRED key needed"));
+
     // A search shows what is known, then the rest; Enter opens its first row.
     let first = run("searchView", json!({"q": "msft", "platform": "linux"}));
     assert!(first["status"].as_str().unwrap().starts_with("Search"), "{}", first["status"]);

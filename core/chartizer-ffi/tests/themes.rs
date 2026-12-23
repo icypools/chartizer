@@ -5,7 +5,7 @@ use serde_json::json;
 
 #[test]
 fn theme_calls() {
-    let r = call(&json!({"fn":"themesLoad","file":"[]"}));
+    let r = call(&json!({"fn":"themesList"}));
     assert_eq!(r["themes"].as_array().unwrap().len(), 0);
     assert_eq!(r["colorKeys"].as_array().unwrap().len(), 6);
     let r = call(&json!({"fn":"themeCreate","name":"Mine","from":"solar"}));
@@ -34,7 +34,4 @@ fn theme_calls() {
     let demo = call(&json!({"fn":"themeDemo"}));
     assert_eq!(demo["theme"]["name"], "Sunset");
     assert_eq!(call(&json!({"fn":"themeDemo"}))["theme"]["id"], demo["theme"]["id"], "made once");
-    // Reloading the saved file gives the same themes.
-    let file = demo["file"].as_str().unwrap().to_string();
-    assert_eq!(call(&json!({"fn":"themesLoad","file": file}))["themes"], demo["themes"]);
 }

@@ -39,7 +39,7 @@
 use crate::charts::{self, hold, with, Chart};
 use crate::{docs_call, load, pages, watch};
 use chartizer_core::docs::{self, Doc};
-use chartizer_core::layouts::{GridPreset, GridShares};
+use chartizer_core::layouts::{GridDivider, GridPreset, GridShares};
 use chartizer_core::saved_windows as saved;
 use chartizer_core::session::{sync_grid, Session};
 use chartizer_core::watchlist::{new_id, shown_rows, WatchlistFile};
@@ -72,7 +72,7 @@ struct Open {
     rows: bool,
     card: Value,
     /// The line being dragged, and where the pointer took it last.
-    drag: Option<(Value, bool, f64)>,
+    drag: Option<(GridDivider, f64)>,
     synced: Option<f64>,
 }
 
@@ -414,7 +414,7 @@ pub(crate) fn note_all() {
 }
 
 fn zooms() -> Value {
-    chartizer_core::swift_json::parse_serialization(&docs::text(Doc::Settings)).map(|v| v["zoom"].clone()).filter(Value::is_object).unwrap_or(json!({}))
+    chartizer_core::swift_json::parse(&docs::text(Doc::Settings)).map(|v| v["zoom"].clone()).filter(Value::is_object).unwrap_or(json!({}))
 }
 
 /// The edit history's look at a window: a `step` of what changed, or where the next one starts from.
@@ -635,7 +635,7 @@ pub(crate) fn open(v: &Value) -> Value {
     s.take_prefs();
     let hooks = first.then_some(v).filter(|_| start["cells"].is_null() || hook(v, "symbol").or(hook(v, "interval")).is_some() || hook(v, "grid").is_some());
     if first {
-        let settings = chartizer_core::swift_json::parse_serialization(&docs::text(Doc::Settings)).unwrap_or_default();
+        let settings = chartizer_core::swift_json::parse(&docs::text(Doc::Settings)).unwrap_or_default();
         s.apply_settings(&settings);
         if start["cells"].is_null() && settings["symbol"].is_string() {
             // (Files from before the windows were saved.)
@@ -799,7 +799,7 @@ fn list_width(v: &Value) -> Value {
     if let Some(to) = v["to"].as_f64() {
         docs::edit(Doc::Settings, |t| (Some(chartizer_core::sync::overlay(t, &json!({"watchlistWidth": to.clamp(min, max)}))), ()));
     }
-    let saved = chartizer_core::swift_json::parse_serialization(&docs::text(Doc::Settings)).and_then(|s| s["watchlistWidth"].as_f64());
+    let saved = chartizer_core::swift_json::parse(&docs::text(Doc::Settings)).and_then(|s| s["watchlistWidth"].as_f64());
     json!({"min": min, "max": max, "width": list_width(total, saved_width(saved))})
 }
 
@@ -853,7 +853,9 @@ pub(crate) fn edit(id: &str, op: &Value) -> Value {
         let was = o.active();
         let r = match name {
             "divider" | "even" => {
-                o.divide(&q);
+                if let Some(d) = divider(&q["divider"]) {
+                    o.divide(d, (name == "divider").then(|| q["delta"].as_f64().unwrap_or(0.0)), &q);
+                }
                 Ok(Default::default())
             }
             _ => o.win.run(&mut o.charts, &q),
@@ -888,56 +890,68 @@ pub(crate) fn edit(id: &str, op: &Value) -> Value {
     r
 }
 
+/// A divider as the apps hand it back: `group` -1 is one between rows or columns.
+fn divider_json(d: GridDivider) -> Value {
+    match d {
+        GridDivider::Outer(k) => json!({"group": -1, "index": k}),
+        GridDivider::Inner(g, k) => json!({"group": g, "index": k}),
+    }
+}
+
+fn divider(v: &Value) -> Option<GridDivider> {
+    let k = v["index"].as_u64()? as usize;
+    Some(usize::try_from(v["group"].as_i64()?).map_or(GridDivider::Outer(k), |g| GridDivider::Inner(g, k)))
+}
+
 impl Open {
     fn shares(&self) -> GridShares {
         self.win.shares.fit(&self.win.preset)
     }
-    fn grid(&self, v: &Value, f: &str) -> Value {
-        let s = self.shares();
-        let gap = if self.charts.len() > 1 { v["gap"].as_f64().unwrap_or(GAP) } else { 0.0 };
-        let mut q = v.clone();
-        for (k, x) in [("fn", json!(f)), ("preset", self.win.preset.to_json()), ("outer", json!(s.outer)), ("inner", json!(s.inner)), ("gap", json!(gap)), ("slop", json!(if v["touch"] == true { TOUCH } else { gap / 2.0 + 3.0 }))] {
-            q[k] = x;
-        }
-        crate::grid_call::call(&q)
+    /// The window's room for its charts: width, height and the gap between two.
+    fn room(&self, v: &Value) -> (f64, f64, f64) {
+        let f = |k: &str| v[k].as_f64().unwrap_or(0.0);
+        (f("w"), f("h"), if self.charts.len() > 1 { v["gap"].as_f64().unwrap_or(GAP) } else { 0.0 })
     }
-    /// A line between charts moved by `delta` points ("divider"), or the charts beside it made even ("even").
-    fn divide(&mut self, v: &Value) {
-        let r = self.grid(v, if v["op"] == "even" { "gridEven" } else { "gridDrag" });
-        self.win.shares = GridShares::from_json(&self.win.preset, &r);
+    /// A line between charts moved by `delta` points; None: the charts beside it made even.
+    fn divide(&mut self, d: GridDivider, delta: Option<f64>, v: &Value) {
+        let (p, mut s, (w, h, gap)) = (&self.win.preset, self.shares(), self.room(v));
+        match delta {
+            Some(by) => s = p.drag_divider(&s, d, by, w, h, gap),
+            None => s.even_out(p, d),
+        }
+        self.win.shares = s;
     }
     fn frames(&self, v: &Value) -> Vec<[f64; 4]> {
-        let (s, f) = (self.shares(), |k: &str| v[k].as_f64().unwrap_or(0.0));
-        let gap = if self.charts.len() > 1 { v["gap"].as_f64().unwrap_or(GAP) } else { 0.0 };
-        self.win.preset.frames(f("w"), f("h"), gap, &s.outer, &s.inner).iter().map(|r| [r.0, r.1, r.2.max(1.0), r.3.max(1.0)]).collect()
+        let (s, (w, h, gap)) = (self.shares(), self.room(v));
+        self.win.preset.frames(w, h, gap, &s.outer, &s.inner).iter().map(|r| [r.0, r.1, r.2.max(1.0), r.3.max(1.0)]).collect()
+    }
+    fn dividers(&self, v: &Value) -> Vec<Value> {
+        let (p, (w, h, gap)) = (&self.win.preset, self.room(v));
+        let lines = if self.charts.len() > 1 { p.dividers(w, h, gap, &self.shares()) } else { vec![] };
+        lines.into_iter().map(|(d, frame)| json!({"divider": divider_json(d), "vertical": p.divider_is_vertical(d), "frame": frame})).collect()
     }
     fn pointer(&mut self, v: &Value) -> Value {
         let (x, y) = (v["x"].as_f64().unwrap_or(0.0), v["y"].as_f64().unwrap_or(0.0));
         let under = self.frames(v).iter().position(|f| x >= f[0] && x <= f[0] + f[2] && y >= f[1] && y <= f[1] + f[3]).unwrap_or(self.win.active);
-        if let Some((d, vertical, last)) = self.drag.clone() {
+        if let Some((d, last)) = self.drag {
+            let vertical = self.win.preset.divider_is_vertical(d);
             if v["phase"] == "up" {
                 self.drag = None;
             } else {
                 let to = if vertical { x } else { y };
-                let mut q = v.clone();
-                (q["divider"], q["delta"]) = (d.clone(), json!(to - last));
-                self.divide(&q);
-                self.drag = Some((d, vertical, to));
+                self.divide(d, Some(to - last), v);
+                self.drag = Some((d, to));
             }
             return json!({"divider": {"vertical": vertical}, "dragging": self.drag.is_some(), "moved": true, "chart": under});
         }
-        let hit = if self.charts.len() > 1 { self.grid(v, "gridDivider") } else { Value::Null };
-        if hit.is_null() {
-            return json!({"divider": null, "dragging": false, "chart": under});
-        }
-        let vertical = hit["vertical"] == true;
+        let (w, h, gap) = self.room(v);
+        let near = if v["touch"] == true { TOUCH } else { gap / 2.0 + 3.0 };
+        let hit = (self.charts.len() > 1).then(|| self.win.preset.divider_at(w, h, gap, &self.shares(), x, y, near)).flatten();
+        let Some(d) = hit else { return json!({"divider": null, "dragging": false, "chart": under}) };
+        let vertical = self.win.preset.divider_is_vertical(d);
         match v["phase"].as_str() {
-            Some("down") => self.drag = Some((hit["divider"].clone(), vertical, if vertical { x } else { y })),
-            Some("double") => {
-                let mut q = v.clone();
-                (q["op"], q["divider"]) = (json!("even"), hit["divider"].clone());
-                self.divide(&q);
-            }
+            Some("down") => self.drag = Some((d, if vertical { x } else { y })),
+            Some("double") => self.divide(d, None, v),
             _ => {}
         }
         json!({"divider": {"vertical": vertical}, "dragging": self.drag.is_some(), "moved": v["phase"] == "double", "chart": under})
@@ -1102,7 +1116,7 @@ pub(crate) fn came(changed: &[Doc]) {
         (a.open.first().map(|o| (o.id.clone(), o.active())), a.open.iter().flat_map(|o| o.charts.iter().map(|c| c.0)).collect::<Vec<_>>())
     };
     if let Some((id, c)) = first {
-        let v = chartizer_core::swift_json::parse_serialization(&docs::text(Doc::Settings)).unwrap_or_default();
+        let v = chartizer_core::swift_json::parse(&docs::text(Doc::Settings)).unwrap_or_default();
         with(c, |s| s.apply_settings(&v));
         touched(c, false, false);
         history(&id, false);
@@ -1117,7 +1131,7 @@ pub(crate) fn came(changed: &[Doc]) {
 /// None: not one of these.
 pub(crate) fn call(v: &Value) -> Option<Value> {
     let id = v["window"].as_str().unwrap_or("");
-    Some(match v["fn"].as_str().unwrap_or("").trim_start_matches("swift.") {
+    Some(match v["fn"].as_str().unwrap_or("") {
         "windowSaved" => json!({"windows": to_open()}),
         "windowOpen" => open(v),
         "windowClose" => close(id),
@@ -1141,8 +1155,7 @@ pub(crate) fn call(v: &Value) -> Option<Value> {
             let _held = hold();
             let mut a = all();
             a.at(id).map_or(json!({"frames": [], "dividers": []}), |o| {
-                let lines = if o.charts.len() > 1 { o.grid(v, "gridDividers") } else { json!([]) };
-                json!({"frames": o.frames(v), "dividers": lines})
+                json!({"frames": o.frames(v), "dividers": o.dividers(v)})
             })
         }
         "windowPointer" => {

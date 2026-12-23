@@ -90,8 +90,6 @@ fn prefs_keys_read_as_the_mac_does() {
     assert_eq!(s["favoriteIntervals"], p::default_of("tf.favorites"));
     // The file as JSONSerialization writes it: sorted, two-space indents, %.17g doubles.
     assert_eq!(p::file_text(&m(r#"{"b": 0.1, "a": [], "A": true}"#)), "{\n  \"a\" : [\n\n  ],\n  \"A\" : true,\n  \"b\" : 0.10000000000000001\n}");
-    // JSONSerialization's reading: a trailing comma is fine, a repeated key keeps its first value.
-    assert_eq!(p::read(&m(r#"{"flashTicks": false, "flashTicks": true,}"#), "flashTicks"), json!(false));
     assert!(p::parse_file("{,}").is_none() && p::parse_file(r#"{"a":01}"#).is_none() && p::parse_file(r#"{"a":1e400}"#).is_none());
 }
 

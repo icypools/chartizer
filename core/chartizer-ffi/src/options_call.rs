@@ -3,8 +3,7 @@
 //!
 //! - `optionsDo` {"desk", "op", …, "have"?}: a step of the person's (`OptionsDesk::act`) and the whole view after it.
 //!   Never waits for the network: "load": true in the answer asks for `optionsLoad`.
-//! - `optionsLoad` {"desk"}: loads what the desk is missing (blocks); draw `optionsDo` without an op after it. On the
-//!   Apple apps the broker routing comes along as in every data call.
+//! - `optionsLoad` {"desk"}: loads what the desk is missing (blocks); pages.rs runs it.
 //! - `optionsWords` {"phone"} → {"words", "presets"}: what never changes.
 //! - `optionsState` {"desk", "set"?} → the strategy as an undo step keeps it; "set" puts one back.
 
@@ -97,11 +96,10 @@ pub(crate) fn dispatch(f: &str, v: &Value) -> Option<Value> {
             out
         }
         "optionsLoad" => {
-            let r = crate::swift_data::route_setup(v);
             let was = with_desk(id, |d| d.snapshot());
             load_desk(id);
             crate::control::builder_moved(id, &was, &with_desk(id, |d| d.snapshot()));
-            crate::swift_data::route_reply(json!({}), r)
+            json!({})
         }
         "optionsWords" => json!({"words": ov::words(v["phone"] == true, 100.0), "presets": ov::presets_json()}),
         "optionsState" => with_desk(id, |d| {

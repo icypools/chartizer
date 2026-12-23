@@ -143,9 +143,6 @@ fn saved_per_chart_with_the_key_only_when_removed() {
     assert_eq!(saved["movingAverages"], json!([]));
     let text = sync::overlay(&on, &saved);
     assert!(text.contains("\"volume\" : false"), "{text}");
-    // Read as the Mac reads settings.json, and by another port.
-    let mac = ui_state::settings_load(&text).unwrap();
-    assert_eq!(mac["volume"], false);
     let mut t = Session::new(false);
     t.apply_settings(&serde_json::from_str(&text).unwrap());
     assert!(!t.volume && t.averages.is_empty());
@@ -159,9 +156,9 @@ fn saved_per_chart_with_the_key_only_when_removed() {
 
 #[test]
 fn files_from_before_read_as_they_looked() {
-    // A Mac settings.json from before: read as Swift's decoder reads it, then by the session.
+    // A Mac settings.json from before.
     let mac = fixture("mac-settings.json");
-    let state = ui_state::settings_load(&mac).expect("reads");
+    let state: serde_json::Value = serde_json::from_str(&mac).unwrap();
     assert!(state.get("volume").is_none());
     let mut s = Session::new(false);
     s.apply_settings(&state);
@@ -176,11 +173,6 @@ fn files_from_before_read_as_they_looked() {
     p.apply_settings(&serde_json::from_str(&fixture("port-chart.json")).unwrap());
     assert!(p.volume);
     assert_eq!(p.averages.len(), 1);
-    // The Mac's mirror of the same file (cz_mirror_state's settings).
-    let mut m = Session::new(false);
-    m.volume = false;
-    m.mirror(&json!({"settings": state}));
-    assert!(m.volume);
 }
 
 #[test]

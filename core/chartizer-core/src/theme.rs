@@ -929,14 +929,6 @@ pub fn picker(light: &str, dark: &str, showing: &str, appearance: &str) -> Value
     serde_json::json!({"families": families, "note": note, "appearances": crate::settings_ui::appearance_choices()})
 }
 
-/// The light and dark variants' ids of the family with this id or name, or of the family of the theme with it.
-pub fn family_ids(id: &str) -> Option<(String, String)> {
-    let c = custom();
-    let k = id.to_lowercase();
-    let named = all_themes().into_iter().find(|t| t.id == k || t.name.to_lowercase() == k);
-    c.family_variants(id).or_else(|| c.family_variants(named?.family())).map(|(l, d)| (l.id, d.id))
-}
-
 /// Every theme variant, built-in then custom.
 pub fn all_themes() -> Vec<ChartTheme> {
     let mut v = builtin().to_vec();

@@ -1,24 +1,16 @@
-//! AI control for the desktop ports (Linux, Windows): the command registry the `chartizer-mcp` bridge serves as MCP
-//! tools, and the execution of every command that only needs core state, so the shells don't each reimplement them.
-//! The Mac app's equivalent is Control.swift (`AppCommands.all`); names, parameters and answers follow it.
+//! AI control: the command registry the `chartizer-mcp` bridge serves as MCP tools, and every command that needs only a
+//! chart, the person's files or the network. agent.rs gives them the window they are for and takes what they changed.
 //!
-//! A request is `{"command","args","state"}`. `state` carries what the shell keeps as files and the chart's defaults
-//! for calls made without a chart: `{"watchlists","layouts","portfolios"` (the files' text), `"demo"` (generated data,
-//! no network), `"symbol","interval"}`. The answer is `{"ok":true,"result",…}` or `{"ok":false,"error"}`, plus
-//! `"mutates"` (show the agent toast with Undo) and `"changes"`, what the shell applies after the core edited the chart
-//! in place: `"chart"` (save chart.json, redraw, refresh the header), `"prefs"` (save prefs.json, apply the appearance,
-//! give every chart the same prefs), `"reload"` (fetch bars: the symbol or timeframe changed, or compares are
-//! missing), `"watchlists"` / `"layouts"` / `"portfolios"` (the new files' text), `"applyLayout"` (a layout the shell
-//! applies through its own path, grid included), `"extras"` (load what volume profiles / net dollar volume need:
-//! `loadPlan` with `"only": "extras"`), `"themes"` (themes.json's new text), `"sync"`
-//! (`{"enabled"}` after set_sync_enabled, `{"reload":[files]}` after sync_now: re-read them), `"grid"` (`{"preset"}`,
-//! `{"select": index}` or `{"sync"}`, applied through the shell's grid). `state` may also carry `"localDir"` (the
-//! settings folder, for the sync tools) and `"grid": {"preset","sync"}` (the window's grid, for the grid tools).
+//! A request is `{"command","args","state"}`. `state` has the files' text (docs_call.rs `with_state` fills it in), the
+//! chart's `"symbol"` and `"interval"` for a call made without it, `"grid": {"active","cells"}`, `"desk"` (the window) and
+//! `"demo"` (generated data, no network). The answer is `{"ok":true,"result",…}` or `{"ok":false,"error"}`, plus
+//! `"mutates"` (it changed something the person sees) and `"changes"`: the files' new text, `"applyLayout"` (a layout to
+//! apply to the window), `"window"` (one to put back), `"options"` / `"panel"` (the Options window) and `"sync"`.
 //!
-//! Kinds: `session` commands need the live chart and run on the UI thread; `data` commands only read the network (or
-//! demo data) and the shells run them off the UI thread without a chart; `shell` commands (screenshot, open_panel) are
-//! the shell's to run. Every mutating command snapshots the chart and the files first; `undo` restores the last
-//! snapshot. Not reachable here, as on the Mac: keys, broker sign-ins and the AI-control switch itself.
+//! Kinds: `session` commands need the live chart; `data` commands only read the network (or demo data) and hold no chart;
+//! `shell` commands are about windows and panels: checked here, run by agent.rs or, where only the app can (a
+//! screenshot), by the app. Every mutating command snapshots the chart and the files first; `undo` restores the last
+//! snapshot. Not reachable here: keys, broker sign-ins and the AI-control switch itself.
 
 use chartizer_core::averages_ui;
 use chartizer_core::chart::AXIS_WIDTH;
@@ -34,7 +26,7 @@ use std::sync::Mutex;
 
 mod cells;
 mod lists;
-mod routed;
+mod net_volume;
 mod profile;
 mod portfolios;
 mod saved_layouts;
@@ -286,8 +278,6 @@ pub fn socket_path() -> std::path::PathBuf {
 
 // MARK: - Undo
 
-/// The undo tools, which a shell with its own snapshots runs on the edit history (`shellHistory`).
-const HISTORY: [&str; 3] = ["undo", "undo_edit", "redo_edit"];
 static UNDO: Mutex<Vec<more::Snap>> = Mutex::new(Vec::new());
 const UNDO_DEPTH: usize = 50;
 /// Steps that fell off the bottom of the stack.
@@ -350,9 +340,9 @@ pub fn restore(s: &mut Session, v: &Value) {
 
 fn files_of(state: &Value) -> Value {
     json!({
-        "watchlists": more::file_text(state, "watchlists", "watchlists.json"),
-        "layouts": more::file_text(state, "layouts", "layouts.json"),
-        "portfolios": more::file_text(state, "portfolios", "portfolios.json"),
+        "watchlists": state["watchlists"].as_str().unwrap_or(""),
+        "layouts": state["layouts"].as_str().unwrap_or(""),
+        "portfolios": state["portfolios"].as_str().unwrap_or(""),
     })
 }
 
@@ -526,20 +516,6 @@ fn run_on(s: Option<&mut Session>, req: &Value) -> Value {
     if name == "list" {
         return json!({"ok": true, "result": tools()});
     }
-    if name == "history" {
-        return more::history(&Args(args));
-    }
-    if name == "snapshot" {
-        // The chart as the session holds it (a shell's undo puts it back through the same path as a command's change).
-        return json!({"ok": true, "result": s.map(|s| snapshot(s)).unwrap_or(Value::Null)});
-    }
-    if name == "restore" {
-        // A snapshot put back: a shell's own undo step for a chart of its grid other than the active one.
-        if let Some(s) = s {
-            restore(s, &args["snapshot"]);
-        }
-        return json!({"ok": true, "result": Value::Null, "mutates": false, "changes": {}});
-    }
     if matches!(name.as_str(), "edit_base" | "edit_changed" | "edit_peek") {
         let ctx = Ctx { s, state, changes: Map::new(), demo: false };
         let r = if name == "edit_peek" { more::edit_peek(&ctx, args["redo"] == true) } else { more::edit_noted(&ctx, name == "edit_changed") };
@@ -551,14 +527,6 @@ fn run_on(s: Option<&mut Session>, req: &Value) -> Value {
     let Some(c) = registry().into_iter().find(|c| c.name == name) else {
         return json!({"ok": false, "error": format!("Unknown command {name}")});
     };
-    if req["check"].as_bool() == Some(true) {
-        // Only the parameter check and who runs the command, for a shell that keeps its own undo snapshots (the Mac).
-        let checked = if c.kind == Kind::Shell { validate(&name, args, state["windows"].as_i64()) } else { more::unknown_args(&c, args).map(|_| args.clone()) };
-        return match checked {
-            Ok(a) => json!({"ok": true, "args": a, "kind": if HISTORY.contains(&name.as_str()) { "history" } else { c.kind.name() }, "mutates": c.mutates}),
-            Err(e) => json!({"ok": false, "error": e, "kind": c.kind.name(), "mutates": false, "changes": {}}),
-        };
-    }
     if c.kind == Kind::Shell {
         // The shell runs it with the arguments checked here.
         let none = |a: &Value| {
@@ -575,30 +543,15 @@ fn run_on(s: Option<&mut Session>, req: &Value) -> Value {
     if let Err(e) = more::check_args(&c, args, &req["state"]) {
         return json!({"ok": false, "error": e, "mutates": false, "changes": {}});
     }
-    if HISTORY.contains(&name.as_str()) && state["shellHistory"].as_bool() == Some(true) {
-        // The shell's own history (the Mac's Store): the core keeps its snapshots and hands back the one to restore.
-        let mut ctx = Ctx { s, state, changes: Map::new(), demo: false };
-        let mut out = match more::shell_step(&mut ctx, &name) {
-            Ok(v) => json!({"ok": true, "result": v}),
-            Err(e) => json!({"ok": false, "error": e}),
-        };
-        out["mutates"] = json!(false);
-        out["changes"] = Value::Object(ctx.changes);
-        return out;
-    }
     if c.kind == Kind::Session && s.is_none() && !lists::handles(&name) && !screens::handles(&name) && !saved_layouts::handles(&name) && !portfolios::handles(&name) {
         return json!({"ok": false, "error": format!("{name} needs the chart")});
-    }
-    if let (Kind::Data, Some(p)) = (c.kind, state["prefsFile"].as_str()) {
-        chartizer_data::crypto::load_feeds(p); // the feed picks as the shell holds them
     }
     let mut ctx = Ctx { s, state, changes: Map::new(), demo: state["demo"].as_bool().unwrap_or(false) };
     if name == "undo" {
         return undo(&mut ctx);
     }
     let before = if c.mutates { Some(more::snap_now(&ctx)) } else { None };
-    let with_snapshot = state["withSnapshot"].as_bool() == Some(true);
-    let snapshot_before = if with_snapshot { ctx.s().ok().map(|s| snapshot(s)) } else { None };
+    let own_step = state["ownStep"] == true;
     let r = exec(&mut ctx, &name, &Args(args));
     let mut out = match r {
         Ok(v) => json!({"ok": true, "result": v}),
@@ -610,8 +563,10 @@ fn run_on(s: Option<&mut Session>, req: &Value) -> Value {
             || after.builder != b.builder
             || ["watchlists", "layouts", "portfolios", "strategies", "prefsFile"].iter().any(|k| ctx.changes.get(*k).is_some_and(|v| v != &b.files[*k]))
             || ctx.changes.contains_key("applyLayout");
-        // A shell that keeps its own undo snapshots and edit history (the Mac's Store) says so.
-        if changed && state["shellUndo"].as_bool() != Some(true) {
+        if own_step {
+            // The caller keeps the step: the chart as it was.
+            out["before"] = b.chart.clone();
+        } else if changed {
             more::push_edit(b.clone());
             if let Ok(mut u) = UNDO.lock() {
                 u.push(b);
@@ -626,15 +581,6 @@ fn run_on(s: Option<&mut Session>, req: &Value) -> Value {
     } else {
         out["mutates"] = json!(false);
     }
-    // The chart as the command left it, for a shell that takes it back into its own state (the Mac's Store).
-    // (and before it, so the shell takes only what changed).
-    if with_snapshot {
-        if let Ok(s) = ctx.s() {
-            out["snapshot"] = snapshot(s);
-        }
-        out["before"] = snapshot_before.unwrap_or(Value::Null);
-    }
-    more::write_files(&mut ctx);
     out["changes"] = Value::Object(ctx.changes);
     out
 }
@@ -646,15 +592,13 @@ fn reset_settings(s: Option<&mut Session>, req: &Value) -> Value {
     let Some(s) = s else { return json!({"ok": false, "error": "reset_settings needs the chart"}) };
     let before = more::snap_now(&Ctx { s: Some(&mut *s), state: &req["state"], changes: Map::new(), demo: false });
     let mut state = req["state"].clone();
-    state["shellUndo"] = json!(true);
+    state["ownStep"] = json!(true);
     let r = run_on(Some(s), &json!({"command": "reset_to_defaults", "state": state}));
     if r["ok"] == true {
         more::push_edit(before);
     }
-    if let Some(dir) = state["localDir"].as_str() {
-        crate::sync_call::call(&json!({"fn": "syncSet", "localDir": dir, "reset": true}));
-        crate::broker_call::reset_order(dir);
-    }
+    crate::sync_call::call(&json!({"fn": "syncSet", "reset": true}));
+    crate::broker_call::call(&json!({"fn": "brokerResetOrder"}));
     r
 }
 
@@ -1223,9 +1167,9 @@ fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
             Ok(describe(&sym))
         }
         "get_net_volume" => {
-            routed::check_nv_options(a)?;
+            net_volume::check_options(a)?;
             let sym = ctx.symbol(a);
-            let sym = routed::portfolio_symbol(ctx, &sym).unwrap_or(sym);
+            let sym = net_volume::portfolio_symbol(ctx, &sym).unwrap_or(sym);
             let iv = match a.str("timeframe") {
                 Some(t) => Interval::typed(&t).ok_or_else(|| format!("Unknown timeframe {t}"))?,
                 None => ctx.interval(),
@@ -1248,10 +1192,6 @@ fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
                     d.gross.insert(t, x);
                 }
                 d
-            } else if let Some(r) = routed::routed(ctx) {
-                let d = chartizer_data::extras::net_volume_with(&sym, iv, &o, &|s, i| r.bars(s, i), r.tz);
-                r.finish(ctx);
-                d
             } else {
                 chartizer_data::extras::net_volume(&sym, iv, &o)
             };
@@ -1259,7 +1199,7 @@ fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
             let mut times: Vec<u64> = d.gross.keys().copied().collect();
             times.sort_by(|x, y| f64::from_bits(*x).total_cmp(&f64::from_bits(*y)));
             let times = &times[times.len().saturating_sub(n)..];
-            Ok(routed::net_volume_answer(&sym, iv, &o, &d, times))
+            Ok(net_volume::answer(&sym, iv, &o, &d, times))
         }
         "sync_status" | "sync_now" | "set_sync_enabled" => sync_cmd(ctx, name, a),
         other => more::exec_more(ctx, other, a).unwrap_or_else(|| Err(format!("{other} isn't available here"))),
@@ -1372,13 +1312,6 @@ fn data(ctx: &mut Ctx, name: &str, a: &Args) -> R {
                     let (p, c) = (b[1].close, b[0].close);
                     m.insert(s.clone(), json!({"price": p, "previous_close": c, "change": p - c, "change_percent": (p / c - 1.0) * 100.0}));
                 }
-            } else if let Some(r) = routed::routed(ctx) {
-                // The shell's routing (the Mac): its symbols as given, as its quotes answer them.
-                let given: Vec<String> = chartizer_core::texts(&a.0["symbols"]);
-                for (k, q) in r.quotes(&given) {
-                    m.insert(k, quote_answer(&q));
-                }
-                r.finish(ctx);
             } else {
                 for (k, q) in chartizer_data::quotes(&syms) {
                     m.insert(k, quote_answer(&q));
@@ -1394,12 +1327,8 @@ fn data(ctx: &mut Ctx, name: &str, a: &Args) -> R {
             let n = a.f64("count").unwrap_or(200.0).clamp(1.0, 5000.0) as usize;
             let bars = if demo {
                 session::demo_bars(600, 42, iv)
-            } else if let Some(r) = routed::routed(ctx) {
-                let b = r.bars(&sym, iv);
-                r.finish(ctx);
-                b.map_err(|e| e.to_string())?
             } else {
-                chartizer_data::bars(&sym, iv, true).map_err(|e| e.to_string())?
+                chartizer_data::bars(&sym, iv, more::extended_hours(ctx)).map_err(|e| e.to_string())?
             };
             let b = &bars[bars.len().saturating_sub(n)..];
             Ok(json!({"symbol": sym, "timeframe": iv.name(), "t": b.iter().map(|x| x.time as i64).collect::<Vec<_>>(),
@@ -1602,12 +1531,12 @@ mod tests {
         other.set_bars(session::demo_bars(600, 7, other.interval));
         let was = other.chart.manual_range;
         let depth = undo_depth();
-        let cell = json!({"watchlists": "", "layouts": "", "portfolios": "", "demo": true, "grid": {"active": 1, "cells": 2}, "shellUndo": true, "withSnapshot": true});
+        let cell = json!({"watchlists": "", "layouts": "", "portfolios": "", "demo": true, "grid": {"active": 1, "cells": 2}, "ownStep": true});
         let r = go(&mut other, &cell, "set_price_scale", json!({"chart": 2, "stretch": 2.0}));
         assert_eq!((r["ok"].clone(), r["mutates"].clone()), (json!(true), json!(true)), "{r}");
         assert_ne!(other.chart.manual_range, was);
-        assert_eq!(undo_depth(), depth, "the shell keeps this step");
-        go(&mut other, &cell, "restore", json!({"snapshot": r["before"]}));
+        assert_eq!(undo_depth(), depth, "the caller keeps this step");
+        restore(&mut other, &r["before"]);
         assert_eq!(other.chart.manual_range, was);
     }
 
@@ -1831,24 +1760,23 @@ fn describe(sym: &str) -> Value {
 // MARK: - Sync
 
 fn sync_cmd(ctx: &mut Ctx, name: &str, a: &Args) -> R {
-    let dir = ctx.state["localDir"].as_str().filter(|d| !d.is_empty()).ok_or("The app didn't say where its settings live")?.to_string();
     let r = match name {
-        "sync_status" => crate::sync_call::call(&json!({"fn": "syncStatus", "localDir": dir})),
+        "sync_status" => crate::sync_call::call(&json!({"fn": "syncStatus"})),
         "set_sync_enabled" => {
             let on = a.bool("enabled").ok_or("Give enabled: true or false")?;
-            let st = crate::sync_call::call(&json!({"fn": "syncSet", "localDir": dir, "enabled": on}));
+            let st = crate::sync_call::call(&json!({"fn": "syncSet", "enabled": on}));
             ctx.changes.insert("sync".into(), json!({"enabled": on}));
             st
         }
         "sync_now" => {
-            let st = crate::sync_call::call(&json!({"fn": "syncStatus", "localDir": dir}));
+            let st = crate::sync_call::call(&json!({"fn": "syncStatus"}));
             if st["enabled"] != json!(true) {
                 return Err(chartizer_core::words::w("syncIsOff").into());
             }
             if st["folder"].is_null() {
                 return Err("No sync folder picked yet (Settings > Sync)".into());
             }
-            let r = crate::sync_call::call(&json!({"fn": "syncNow", "localDir": dir}));
+            let r = crate::sync_call::call(&json!({"fn": "syncNow"}));
             // Files another device changed: the shell reads them again.
             ctx.changes.insert("sync".into(), json!({"reload": r["reload"].clone()}));
             r

@@ -95,7 +95,7 @@ fn new_tools() {
     let r = go(&mut s, "add_indicator", json!({"name": "Net Dollar Volume", "mode": "gross"}), st.clone());
     assert_eq!(s.studies[1].net_volume_options().mode, chartizer_core::net_volume::Mode::Gross, "{r}");
     // Custom themes: create (picked), update, export / import, delete; undo restores.
-    chartizer_ffi::call(&json!({"fn": "themesLoad", "file": "[]"}));
+    chartizer_core::theme::set_custom(Default::default());
     let r = go(&mut s, "create_theme", json!({"name": "Agent", "from": "solar", "dark": {"background": "#101010"}}), st.clone());
     assert_eq!(r["ok"], true, "{r}");
     assert!(r["changes"]["themes"].as_str().unwrap().contains("#101010"));
@@ -108,17 +108,6 @@ fn new_tools() {
     assert_eq!(go(&mut s, "delete_theme", json!({"theme": "Agent 2"}), st.clone())["ok"], true);
     let u = go(&mut s, "undo", json!({}), st.clone());
     assert!(u["changes"]["themes"].as_str().unwrap().contains("Agent 2"));
-    // Sync needs the app's folder; with it, status and the switch work (scratch folder).
-    assert_eq!(go(&mut s, "sync_status", json!({}), st.clone())["ok"], false);
-    let dir = std::env::temp_dir().join(format!("cz-sync-test-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    let sst = json!({"demo": true, "localDir": dir.display().to_string()});
-    assert_eq!(go(&mut s, "sync_status", json!({}), sst.clone())["result"]["enabled"], false);
-    assert_eq!(go(&mut s, "sync_now", json!({}), sst.clone())["ok"], false);
-    let r = go(&mut s, "set_sync_enabled", json!({"enabled": true}), sst.clone());
-    assert_eq!(r["result"]["enabled"], true);
-    assert_eq!(r["changes"]["sync"]["enabled"], true);
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -158,58 +147,4 @@ fn mac_arguments() {
     // save_layout without a name on the built-in Default is refused.
     let l = go(&mut s, "save_layout", json!({}), st.clone());
     assert!(l["error"].as_str().unwrap_or("").contains("Default"), "{l}");
-}
-
-/// The edit history for a shell that keeps its own state (the Mac): the core keeps its snapshots, makes bursts one
-/// step, keeps redo and the agent's stack, and hands back the snapshot to restore.
-#[test]
-fn token_history() {
-    let _serial = serial();
-    let h = |args: Value| run(None, &json!({"command": "history", "args": args}))["result"].clone();
-    h(json!({"op": "clear"}));
-    assert_eq!(h(json!({"op": "note", "snap": {"n": 1}}))["pushed"], true);
-    // Within a second: the same step.
-    let r = h(json!({"op": "note", "snap": {"n": 2}}));
-    assert_eq!(r["pushed"], false);
-    assert_eq!(r["can_undo"], true);
-    // Undo puts snapshot 1 back and keeps the state now for redo.
-    let r = h(json!({"op": "undo", "snap": {"n": 3}}));
-    assert_eq!(r["restore"], json!({"n": 1}));
-    assert_eq!((r["can_undo"].clone(), r["can_redo"].clone()), (json!(false), json!(true)));
-    let r = h(json!({"op": "undo", "snap": {"n": 4}}));
-    assert_eq!(r["restore"], Value::Null);
-    let r = h(json!({"op": "redo", "snap": {"n": 5}}));
-    assert_eq!(r["restore"], json!({"n": 3}));
-    assert_eq!(r["can_undo"], true);
-    // A new change after an undo starts a step at once and forgets the redo side.
-    h(json!({"op": "undo", "snap": {"n": 6}}));
-    let r = h(json!({"op": "note"}));
-    assert_eq!(r["pushed"], true);
-    assert_eq!(r["can_redo"], false);
-    // A note without its snapshot asks for it (built only when a step starts).
-    h(json!({"op": "keep", "snap": {"n": 7}}));
-    assert_eq!(h(json!({"op": "undo", "snap": {"n": 8}}))["restore"], json!({"n": 7}));
-    // The agent's stack: 30 deep.
-    for t in 100..135 {
-        h(json!({"op": "agent", "snap": {"n": t}}));
-    }
-    let r = h(json!({"op": "state"}));
-    assert_eq!(r["agent_depth"], 30);
-    assert_eq!(h(json!({"op": "agent_undo"}))["restore"], json!({"n": 134}));
-    assert_eq!(h(json!({"op": "bogus"})), Value::Null);
-    // The undo tools on that history.
-    h(json!({"op": "note", "snap": {"n": 1}}));
-    let st = json!({"shellHistory": true, "shellSnap": {"n": 9}});
-    let r = run(None, &json!({"command": "undo", "args": {}, "state": st}));
-    assert_eq!((r["result"].clone(), r["changes"]["restore"].clone()), (json!("undone"), json!({"n": 133})));
-    let r = run(None, &json!({"command": "undo_edit", "args": {}, "state": st}));
-    assert_eq!(r["changes"]["restore"], json!({"n": 1}), "{r}");
-    assert_eq!(r["result"], json!({"can_undo": false, "can_redo": true}));
-    let r = run(None, &json!({"command": "redo_edit", "args": {}, "state": st}));
-    assert_eq!(r["changes"]["restore"], json!({"n": 9}));
-    h(json!({"op": "clear"}));
-    assert_eq!(h(json!({"op": "agent_undo"}))["restore"], Value::Null);
-    let r = run(None, &json!({"command": "undo", "args": {}, "state": st}));
-    assert_eq!(r["error"], "Nothing to undo");
-    assert_eq!(run(None, &json!({"command": "redo_edit", "args": {}, "state": st}))["error"], "Nothing to redo");
 }

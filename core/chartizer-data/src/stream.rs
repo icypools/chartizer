@@ -5,9 +5,8 @@
 //! Mac's bad-tick guard. Each price change marks a tick flash (green up, red down, at most 4 per second per symbol)
 //! that the shell reads with `poll` and shows as a background flash on the row.
 //!
-//! The sockets: `Link` holds every rule (what to subscribe, pings, silence, reconnecting); a transport only carries it
-//! out. That is tungstenite on Linux, Windows and Android (`venue_thread`), and the app's own on Apple (`set_sockets`:
-//! URLSession, so the Mac and iPhone slices need no TLS stack of their own).
+//! Each venue has a thread with one socket (socket.rs) at most; `Link` holds every rule (what to subscribe, pings,
+//! silence, reconnecting).
 //!
 //! The shells call `set_symbols` with what they show (watchlist, chart, compares, grid) and whether the window is
 //! visible, then `wait` on a background thread: it returns `poll`'s answer as soon as something changed (a price, a
@@ -15,6 +14,7 @@
 //! through `cz_call`). Non-crypto symbols are asked for at the pace pace.rs gives (as often as before while their market
 //! is open, at the next session while it's closed); a hidden window asks for nothing and streams nothing.
 
+use crate::socket::{Heard, Socket};
 use crate::{net, Quote};
 use chartizer_core::crypto::{Pair, Venue};
 use serde_json::{json, Value};
@@ -81,8 +81,8 @@ pub fn subscribe_messages(v: Venue, ids: &[String], on: bool, next_id: &mut u64)
 /// What a venue's connection has to do next, in order.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Act {
-    /// Open a new socket (the one before, if any, is gone); `u64`: its number, told back with what it hears.
-    Open(&'static str, u64),
+    /// Open a new socket (the one before, if any, is gone).
+    Open(&'static str),
     Send(String),
     /// A websocket ping frame (its pong counts as `heard`).
     Ping,
@@ -94,8 +94,6 @@ pub enum Act {
 pub struct Link {
     venue: Venue,
     open: bool,
-    /// The number of the latest socket: news from an earlier one is ignored.
-    id: u64,
     subscribed: HashSet<String>,
     last_msg: f64,
     last_ping: f64,
@@ -111,7 +109,7 @@ impl Link {
     const MAX_BACKOFF: f64 = 30.0;
 
     pub fn new(venue: Venue) -> Link {
-        Link { venue, open: false, id: 0, subscribed: HashSet::new(), last_msg: 0.0, last_ping: 0.0, backoff: 1.0, retry_at: 0.0, next_id: 1 }
+        Link { venue, open: false, subscribed: HashSet::new(), last_msg: 0.0, last_ping: 0.0, backoff: 1.0, retry_at: 0.0, next_id: 1 }
     }
 
     /// What to do now for the markets wanted, and when to ask again (None: when the markets change).
@@ -134,11 +132,10 @@ impl Link {
                 return (acts, Some(self.retry_at));
             }
             self.open = true;
-            self.id += 1;
             self.subscribed.clear();
             self.last_msg = now;
             self.last_ping = now;
-            acts.push(Act::Open(ws_url(self.venue), self.id));
+            acts.push(Act::Open(ws_url(self.venue)));
         }
         for (ids, on) in [(want.difference(&self.subscribed), true), (self.subscribed.difference(want), false)] {
             let mut ids: Vec<String> = ids.cloned().collect();
@@ -161,31 +158,23 @@ impl Link {
         (acts, Some((self.last_ping + Self::PING_SECS).min(self.last_msg + Self::SILENT_SECS + 0.1)))
     }
 
-    /// Socket `id` heard something.
-    pub fn heard(&mut self, id: u64, now: f64) {
-        if self.open && id == self.id {
-            self.last_msg = now;
-            self.backoff = 1.0;
-        }
+    /// The socket heard something.
+    pub fn heard(&mut self, now: f64) {
+        self.last_msg = now;
+        self.backoff = 1.0;
     }
 
-    /// Socket `id` is open (a transport that waits for it): the silence and the pings count from now.
-    pub fn heard_open(&mut self, id: u64, now: f64) {
-        if self.open && id == self.id {
-            self.last_msg = now;
-            self.last_ping = now;
-        }
+    /// The socket is open: the silence and the pings count from now.
+    pub fn opened(&mut self, now: f64) {
+        self.last_msg = now;
+        self.last_ping = now;
     }
 
-    /// Socket `id` failed or couldn't open: the next one after the backoff. Returns whether it was the current one.
-    pub fn failed(&mut self, id: u64, now: f64) -> bool {
-        if !self.open || id != self.id {
-            return false;
-        }
+    /// The socket failed or couldn't open: the next one after the backoff.
+    pub fn failed(&mut self, now: f64) {
         self.open = false;
         self.retry_at = now + self.backoff;
         self.backoff = (self.backoff * 2.0).min(Self::MAX_BACKOFF);
-        true
     }
 
     /// Take the socket for lost (the device woke up): a new one at the next `step`.
@@ -392,8 +381,10 @@ struct Shared {
     answered_at: Option<Instant>,
     /// Bumped by `set_symbols` so the poller runs right away.
     generation: u64,
-    /// Bumped when the shell's sockets have something to do now (new markets, one failed).
+    /// Bumped when the venues' threads have something to do now (new markets, the device woke up).
     sockets: u64,
+    /// How often the device woke up.
+    woke: u64,
 }
 
 fn shared() -> &'static Arc<Mutex<Shared>> {
@@ -496,11 +487,6 @@ pub fn set_symbols(window: &str, symbols: &[String], charts: &[String], active: 
     if !*st {
         *st = true;
         std::thread::spawn(poller);
-        if sockets().get().is_some() {
-            std::thread::spawn(shell_sockets);
-            return;
-        }
-        #[cfg(feature = "native-http")]
         for v in Venue::ALL {
             std::thread::spawn(move || venue_thread(v));
         }
@@ -830,9 +816,25 @@ fn update_subscriptions(syms: &[String]) {
             s.baseline_at = None;
         }
         s.streamed = map;
+    }
+    nudge_sockets();
+}
+
+/// The venues' threads look again now.
+fn nudge_sockets() {
+    if let Ok(mut s) = shared().lock() {
         s.sockets += 1;
     }
     wake().notify_all();
+    crate::socket::wake();
+}
+
+/// The device woke up: its sockets are dead, whatever they say.
+pub fn woke() {
+    if let Ok(mut s) = shared().lock() {
+        s.woke += 1;
+    }
+    nudge_sockets();
 }
 
 fn record(v: Venue, trades: Vec<Trade>) {
@@ -867,189 +869,59 @@ fn wanted(v: Venue) -> HashSet<String> {
     venue_markets().lock().map(|m| m.get(&v).cloned().unwrap_or_default()).unwrap_or_default()
 }
 
-/// Carries out a venue's `Act`s (the app's sockets on Apple).
-pub type Sockets = Box<dyn Fn(Venue, &Act) + Send + Sync>;
-
-fn sockets() -> &'static OnceLock<Sockets> {
-    static S: OnceLock<Sockets> = OnceLock::new();
-    &S
-}
-
-/// The app carries the websockets: `f` opens, sends, pings and closes, and the app answers with `socket_event`. Call it
-/// before the first `set_symbols`.
-pub fn set_sockets(f: Sockets) {
-    let _ = sockets().set(f);
-}
-
-fn links() -> &'static Mutex<HashMap<Venue, Link>> {
-    static L: OnceLock<Mutex<HashMap<Venue, Link>>> = OnceLock::new();
-    L.get_or_init(|| Mutex::new(Venue::ALL.into_iter().map(|v| (v, Link::new(v))).collect()))
-}
-
-pub enum SocketEvent<'a> {
-    Message(&'a str),
-    /// A pong.
-    Alive,
-    Failed,
-}
-
-/// What the app's socket `id` of a venue heard.
-pub fn socket_event(v: Venue, id: u64, e: SocketEvent) {
-    let failed = {
-        let Ok(mut l) = links().lock() else { return };
-        let Some(link) = l.get_mut(&v) else { return };
-        if matches!(e, SocketEvent::Failed) {
-            link.failed(id, net::now())
-        } else {
-            link.heard(id, net::now());
-            false
-        }
-    };
-    if failed {
-        nudge_sockets();
-    }
-    if let SocketEvent::Message(text) = e {
-        record(v, parse_trades(v, text));
-    }
-}
-
-fn nudge_sockets() {
-    if let Ok(mut s) = shared().lock() {
-        s.sockets += 1;
-        wake().notify_all();
-    }
-}
-
-/// The device woke up: its sockets are dead, whatever they say.
-pub fn woke() {
-    if let Ok(mut l) = links().lock() {
-        l.values_mut().for_each(Link::drop_socket);
-    }
-    nudge_sockets();
-}
-
-/// Drives the app's sockets: does what each venue's `Link` says, then sleeps until the next is due or something
-/// changed.
-fn shell_sockets() {
-    let Some(carry) = sockets().get() else { return };
-    loop {
-        let seen = shared().lock().map(|s| s.sockets).unwrap_or(0);
-        let mut next: Option<f64> = None;
-        for v in Venue::ALL {
-            let (acts, due) = match links().lock() {
-                Ok(mut l) => l.get_mut(&v).map(|l| l.step(&wanted(v), net::now())).unwrap_or_default(),
-                Err(_) => return,
-            };
-            for a in &acts {
-                carry(v, a);
-            }
-            next = match (next, due) {
-                (Some(a), Some(b)) => Some(a.min(b)),
-                (a, b) => a.or(b),
-            };
-        }
-        let sleep = Duration::from_secs_f64(next.map_or(3600.0, |t| (t - net::now()).clamp(0.05, 3600.0)));
-        let Ok(g) = shared().lock() else { return };
-        let _ = wake().wait_timeout_while(g, sleep, |s| s.sockets == seen);
-    }
-}
-
-/// One venue's websocket on tungstenite, driven by its `Link`.
-#[cfg(feature = "native-http")]
+/// One venue's connection, driven by its `Link`.
 fn venue_thread(v: Venue) {
-    use std::io::ErrorKind;
-    use tungstenite::Message;
     let mut link = Link::new(v);
-    let mut ws: Option<Ws> = None;
-    let mut id = 0;
+    let mut socket: Option<Socket> = None;
+    let mut awake = 0;
     loop {
+        let (seen, woke) = shared().lock().map(|s| (s.sockets, s.woke)).unwrap_or_default();
+        if woke != awake {
+            awake = woke;
+            link.drop_socket();
+        }
         let (acts, due) = link.step(&wanted(v), net::now());
         for a in acts {
-            let ok = match (a, ws.as_mut()) {
-                (Act::Open(url, n), _) => {
-                    id = n;
-                    ws = connect(url).ok();
-                    // Connecting took a while: the silence counts from here.
-                    link.heard_open(id, net::now());
-                    ws.is_some()
+            let done = match (a, socket.as_mut()) {
+                (Act::Open(url), _) => Socket::open(url).map(|s| {
+                    socket = Some(s);
+                    link.opened(net::now());
+                }),
+                (Act::Send(t), Some(s)) => s.send(&t),
+                (Act::Ping, Some(s)) => s.ping(),
+                (Act::Close, _) => {
+                    socket = None;
+                    Ok(())
                 }
-                (Act::Send(t), Some(w)) => w.send(Message::text(t)).is_ok(),
-                (Act::Ping, Some(w)) => w.send(Message::Ping(Vec::new().into())).is_ok(),
-                (Act::Close, Some(w)) => {
-                    let _ = w.close(None);
-                    ws = None;
-                    true
-                }
-                (_, None) => true,
+                (_, None) => Ok(()),
             };
-            if !ok {
-                link.failed(id, net::now());
-                ws = None;
+            if done.is_err() {
+                link.failed(net::now());
+                socket = None;
                 break;
             }
         }
-        let Some(w) = ws.as_mut() else {
+        let wait = Duration::from_secs_f64(due.map_or(3600.0, |t| (t - net::now()).clamp(0.05, 3600.0)));
+        let Some(s) = socket.as_mut() else {
             // Until the next try, or for as long as there is nothing to stream on this venue.
-            let sleep = Duration::from_secs_f64(due.map_or(3600.0, |t| (t - net::now()).clamp(0.05, 60.0)));
-            let empty = due.is_none();
-            if let Ok(g) = shared().lock() {
-                let _ = wake().wait_timeout_while(g, sleep, |_| !empty || wanted(v).is_empty());
-            }
+            let Ok(g) = shared().lock() else { return };
+            let _ = wake().wait_timeout_while(g, wait, |s| s.sockets == seen);
             continue;
         };
-        match w.read() {
-            Ok(msg) => {
-                link.heard(id, net::now());
-                match &msg {
-                    Message::Text(t) => record(v, parse_trades(v, t.as_str())),
-                    Message::Binary(b) => record(v, parse_trades(v, &String::from_utf8_lossy(b))),
-                    _ => {}
+        match s.read(wait) {
+            Ok(Heard::Nothing) => {}
+            Ok(h) => {
+                link.heard(net::now());
+                if let Heard::Text(t) = h {
+                    record(v, parse_trades(v, &t));
                 }
             }
-            Err(tungstenite::Error::Io(e)) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {}
             Err(_) => {
-                link.failed(id, net::now());
-                ws = None;
+                link.failed(net::now());
+                socket = None;
             }
         }
     }
-}
-
-#[cfg(feature = "native-http")]
-pub(crate) type Ws = tungstenite::WebSocket<tungstenite::stream::MaybeTlsStream<std::net::TcpStream>>;
-
-#[cfg(feature = "native-http")]
-pub(crate) fn connect(url: &str) -> Result<Ws, String> {
-    use std::net::{TcpStream, ToSocketAddrs};
-    let rest = url.strip_prefix("wss://").ok_or("not wss")?;
-    let authority = rest.split('/').next().unwrap_or("");
-    let (host, port) = match authority.rsplit_once(':') {
-        Some((h, p)) => (h.to_string(), p.parse::<u16>().unwrap_or(443)),
-        None => (authority.to_string(), 443),
-    };
-    let addr = (host.as_str(), port).to_socket_addrs().map_err(|e| e.to_string())?.next().ok_or("no address")?;
-    let stream = TcpStream::connect_timeout(&addr, Duration::from_secs(10)).map_err(|e| e.to_string())?;
-    stream.set_read_timeout(Some(Duration::from_secs(10))).ok();
-    let (ws, _) = tungstenite::client_tls_with_config(url, stream, None, Some(tungstenite::Connector::Rustls(tls()))).map_err(|e| e.to_string())?;
-    if let tungstenite::stream::MaybeTlsStream::Rustls(s) = ws.get_ref() {
-        s.sock.set_read_timeout(Some(Duration::from_millis(500))).ok();
-    }
-    Ok(ws)
-}
-
-#[cfg(feature = "native-http")]
-fn tls() -> Arc<rustls::ClientConfig> {
-    let mut roots = rustls::RootCertStore::empty();
-    roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-    #[allow(deprecated)]
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
-    Arc::new(
-        rustls::ClientConfig::builder_with_provider(provider)
-            .with_safe_default_protocol_versions()
-            .expect("TLS versions")
-            .with_root_certificates(roots)
-            .with_no_client_auth(),
-    )
 }
 
 #[cfg(test)]

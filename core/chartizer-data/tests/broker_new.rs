@@ -319,7 +319,7 @@ fn connected_brokers_are_listed_first() {
 
     // Quotes come from the first connected broker in the person's order that has the symbol.
     let q = broker::route_quotes(&["AAPL".into()]);
-    assert_eq!(q["AAPL"].price, 251.2);
+    assert_eq!(q["AAPL"].1.price, 251.2);
 
     // Disconnected: back down the list.
     broker::disconnect(BrokerId::Tradestation);

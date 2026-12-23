@@ -252,7 +252,7 @@ fn stocks_quotes(syms: &[String], r: Route) -> HashMap<String, Quote> {
     }
     // The brokers' quotes, then Yahoo's for the rest and, where a broker answered, Yahoo's too (unless Yahoo is
     // backing off for that symbol): the freshest wins (fresh.rs).
-    let brokered = if r.brokers { broker::route_quotes_by(syms) } else { HashMap::new() };
+    let brokered = if r.brokers { broker::route_quotes(syms) } else { HashMap::new() };
     // Yahoo's second opinion on a symbol a broker is quoting live comes at most every `YAHOO_CHECK_SECS` (the broker
     // is asked every second for the chart in front; Yahoo isn't): its last quote stands in between. A broker that
     // says closed, or whose price is older than the tolerance, is checked against Yahoo on every poll.
@@ -303,7 +303,7 @@ fn stocks_quotes(syms: &[String], r: Route) -> HashMap<String, Quote> {
                 continue;
             }
         };
-        // The broker's answer was noted when it was asked (broker::route_quotes_by); Yahoo's is noted here.
+        // The broker's answer was noted when it was asked (broker::route_quotes); Yahoo's is noted here.
         let y = asked.contains(s).then(|| yahoo.get(s).copied());
         let (source, mut q) = match fresh::with(|t| fresh::decide(t, s, &[(b.title(), answer), (YAHOO, y)])) {
             Some((1, q)) => (YAHOO, q),

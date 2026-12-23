@@ -311,8 +311,7 @@ fn no_requests_while_ended_and_back_on_after_a_gateway_reconnect() {
     // A key broker's new key (Settings' Connect) clears its end and switches it on.
     connect(BrokerId::Tradier, serde_json::json!({"token": "dummy-tradier-2"}).as_object().unwrap()).unwrap();
     assert!(is_on(BrokerId::Tradier));
-    assert_eq!(route_quotes(&["AAPL".into()]).len(), 1);
-    assert_eq!(sources("AAPL")["quotes"], "Tradier");
+    assert_eq!(route_quotes(&["AAPL".into()])["AAPL"].0, BrokerId::Tradier);
     fresh_hub();
     broker::set_transport(None);
 }

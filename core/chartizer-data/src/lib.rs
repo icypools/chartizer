@@ -35,6 +35,7 @@ pub mod portfolio;
 pub mod router;
 pub mod screener;
 pub mod shelf;
+pub mod socket;
 pub mod source;
 pub mod stream;
 pub mod wti;

@@ -172,18 +172,13 @@ fn theme_colors_and_the_debug_hook() {
     // Kept over live quotes until the hook is gone.
     s.set_live_quote("AVGO", None);
     assert!(ext_tag(&render(&mut s)).is_some());
-    // The Mac's mirror hands the quote over in its state.
-    let mut m = session(Interval::D1);
-    m.mirror(&json!({"quote": {"price": 349.95, "time": T, "ext": 350.5, "extTime": T + 60.0, "session": "pre"}}));
-    assert_eq!(m.extended_json()["session"], json!("pre"));
-    m.mirror(&json!({"quote": null}));
-    assert_eq!(m.extended_json(), serde_json::Value::Null);
-    // The mirrored chart draws the theme its prefs pick; a file without a pick is back at the shipped one.
+    // The chart draws the theme its prefs pick; a file without a pick is back at the shipped one.
     let classic = serde_json::to_value(chartizer_core::theme::named("classic")).unwrap();
     assert!(classic.get("extended").is_none(), "not written: theme answers and custom themes keep their shape");
-    m.mirror(&json!({"systemDark": false, "prefs": {"lightTheme": "classic"}}));
+    let mut m = session(Interval::D1);
+    m.command(&json!({"cmd": "readPrefs", "text": r#"{"lightTheme": "classic"}"#}));
     assert_eq!(m.chart.theme.extended_color(), "#FF9800");
-    m.mirror(&json!({"prefs": {}}));
+    m.command(&json!({"cmd": "readPrefs", "text": "{}"}));
     assert_eq!(m.chart.theme.id, "paper");
 }
 

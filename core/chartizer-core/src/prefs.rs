@@ -393,18 +393,9 @@ pub fn read(map: &Map<String, Value>, key: &str) -> Value {
     got.unwrap_or_else(|| default_of(key))
 }
 
-/// Every known key as the app reads it (unknown keys as saved).
-pub fn resolved(map: &Map<String, Value>) -> Map<String, Value> {
-    let mut out = Map::new();
-    for (k, _) in KEYS {
-        out.insert(k.to_string(), read(map, k));
-    }
-    out
-}
-
 /// prefs.json's contents; None when the file is unreadable or not an object (the app then starts empty).
 pub fn parse_file(text: &str) -> Option<Map<String, Value>> {
-    match crate::swift_json::parse_serialization(text)? {
+    match crate::swift_json::parse(text)? {
         Value::Object(m) => Some(m),
         _ => None,
     }

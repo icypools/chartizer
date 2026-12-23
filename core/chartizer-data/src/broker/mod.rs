@@ -54,7 +54,6 @@ use http::Transport;
 pub use reconnect::{begin_reconnect, disconnected_warning, dismiss_prompt, reconnect_prompt, sign_in_state, tick, SignIn};
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::path::Path;
 use std::sync::{Arc, Mutex, OnceLock};
 
 // MARK: - Brokers
@@ -919,13 +918,11 @@ fn transport(b: BrokerId) -> Arc<dyn Transport> {
     if let Some(t) = TRANSPORT.lock().ok().and_then(|g| g.clone()) {
         return t;
     }
-    static NET: OnceLock<Arc<http::Net>> = OnceLock::new();
-    static LOCAL: OnceLock<Arc<http::LocalGateway>> = OnceLock::new();
     // moomoo's OpenD isn't HTTP: its adapter opens its own connection to this computer and ignores this.
     if b == BrokerId::Ibkr {
-        LOCAL.get_or_init(|| Arc::new(http::LocalGateway::new())).clone()
+        Arc::new(http::LocalGateway)
     } else {
-        NET.get_or_init(|| Arc::new(http::Net::new())).clone()
+        Arc::new(http::Net)
     }
 }
 
@@ -1156,11 +1153,6 @@ pub fn ranked() -> Vec<BrokerId> {
 pub const ORDER_KEY: &str = "data.sources";
 pub const OFF_KEY: &str = "data.sources.off";
 
-/// Reads the order and on / off from prefs.json in `dir`.
-pub fn load_order(dir: &Path) {
-    take_order(&std::fs::read_to_string(dir.join("prefs.json")).unwrap_or_default());
-}
-
 /// The order and on / off as prefs.json's text has them.
 pub fn take_order(prefs: &str) {
     let v: Value = serde_json::from_str(prefs).unwrap_or_default();
@@ -1176,26 +1168,6 @@ pub fn order_prefs() -> Map<String, Value> {
     ids.sort();
     let order = if o == DEFAULT_ORDER.to_vec() { Value::Null } else { json!(o.iter().map(|b| b.id()).collect::<Vec<_>>()) };
     Map::from_iter([(ORDER_KEY.to_string(), order), (OFF_KEY.to_string(), if ids.is_empty() { Value::Null } else { json!(ids) })])
-}
-
-/// Writes the order and on / off to prefs.json in `dir` (the shipped order and nothing switched off remove the keys),
-/// whole (`userfile::save`). A prefs.json that doesn't read is moved aside first, never written over.
-pub fn save_order(dir: &Path) -> std::io::Result<()> {
-    use chartizer_core::userfile;
-    let path = dir.join("prefs.json");
-    let mut m: Map<String, Value> = match userfile::load(&path) {
-        userfile::Loaded::Text(t) => serde_json::from_str::<Value>(&t).ok().and_then(|v| v.as_object().cloned()).unwrap_or_default(),
-        userfile::Loaded::Missing | userfile::Loaded::Damaged(Some(_)) => Map::new(),
-        userfile::Loaded::Damaged(None) => return Err(std::io::Error::other("prefs.json didn't read, so it is left as it is")),
-    };
-    for (k, v) in order_prefs() {
-        if v.is_null() {
-            m.remove(&k);
-        } else {
-            m.insert(k, v);
-        }
-    }
-    userfile::save(&path, &serde_json::to_string_pretty(&Value::Object(m)).unwrap_or_default())
 }
 
 /// Connected, switched-on brokers offering `cap`, in the person's order, each with its call context.
@@ -1295,22 +1267,10 @@ pub fn label(symbol: &str) -> String {
     }
 }
 
-/// Quotes from the brokers, in order, for the symbols they carry (chart symbol → quote). Symbols left out go to the
-/// free feeds. (The router picks between these and Yahoo by freshness, `route_quotes_by` and fresh.rs.)
-pub fn route_quotes(symbols: &[String]) -> HashMap<String, Quote> {
-    route_quotes_by(symbols)
-        .into_iter()
-        .map(|(s, (b, q))| {
-            record(&s, Capability::Quotes, b.title());
-            (s, q)
-        })
-        .collect()
-}
-
 /// Quotes from the brokers, in order, with the broker that gave each: for each symbol the first broker that carries
 /// it and answers. A broker backing off for a symbol whose timestamp has stopped moving (fresh.rs) isn't asked and
 /// its last quote stands in; one that fails gives way to the next broker, then Yahoo.
-pub fn route_quotes_by(symbols: &[String]) -> HashMap<String, (BrokerId, Quote)> {
+pub fn route_quotes(symbols: &[String]) -> HashMap<String, (BrokerId, Quote)> {
     let mut out: HashMap<String, (BrokerId, Quote)> = HashMap::new();
     let act = active(Capability::Quotes);
     if act.is_empty() {

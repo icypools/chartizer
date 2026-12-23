@@ -337,7 +337,6 @@ fn tastytrade_parsers() {
     let bars = tastytrade::dxlink::parse_compact(&fx("dxlink_feed.json")["data"]);
     assert_eq!(bars.len(), 2, "NaN prices are skipped");
     assert_eq!(bars[1].volume, 0.0, "a NaN volume becomes 0 (on every platform, the Mac included)");
-    assert!(tastytrade::dxlink_rows(&[json!({"type": "FEED_DATA", "data": fx("dxlink_feed.json")["data"]}).to_string()]).iter().all(|b| b.volume.is_finite()));
     let m = tastytrade::dxlink::messages("dummy-quote-token", "AAPL{=1d}", 1.0);
     assert_eq!(m[1]["token"], "dummy-quote-token");
     assert_eq!(m[4]["add"][0]["fromTime"], 1000);
@@ -385,7 +384,7 @@ fn ibkr_parsers_and_local_only() {
     assert!(f.requests().is_empty());
     let (c, _) = ctx(Fake::new().on("/iserver/auth/status", 200, r#"{"authenticated": false}"#), Creds::default().with("gateway", "https://localhost:5000"));
     assert!(matches!(ibkr::check_sign_in(&c), Err(BrokerError::Auth(_))));
-    assert!(chartizer_data::broker::http::LocalGateway::new().send(&chartizer_data::broker::http::Req::get("https://example.com/")).is_err());
+    assert!(chartizer_data::broker::http::LocalGateway.send(&chartizer_data::broker::http::Req::get("https://example.com/")).is_err());
 }
 
 #[test]
@@ -481,7 +480,8 @@ fn hub_routing_status_and_order() {
     assert_eq!(status(BrokerId::Tradier), Status::Connected { until: None });
     let q = route_quotes(&["AAPL".into(), "TSX:SHOP".into(), "SPY".into()]);
     assert_eq!(q.len(), 2, "Tradier doesn't carry TSX listings");
-    assert_eq!(q["AAPL"].price, 251.25);
+    assert_eq!(q["AAPL"].1.price, 251.25);
+    broker::note_quote("AAPL", q["AAPL"].0.title(), None);
     assert_eq!(label("AAPL"), "Tradier · Yahoo history", "no history served yet");
     let bars = route_bars("AAPL", Interval::D1).unwrap();
     assert_eq!(bars.len(), 2);
@@ -526,26 +526,18 @@ fn hub_routing_status_and_order() {
     assert_eq!(status(BrokerId::Tradier), Status::NotSetUp);
     assert_eq!(label("AAPL"), "Yahoo", "its records gone: the free feed");
 
-    // Order and on / off in prefs.json, other keys kept.
-    let dir = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("broker-order-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join("prefs.json"), r#"{"chart.eth": false}"#).unwrap();
+    // Order and on / off as prefs.json has them.
     let off: std::collections::HashSet<BrokerId> = [BrokerId::Alpaca].into_iter().collect();
     set_order(normalize_order(&["schwab".into(), "bogus".into()]), off);
-    save_order(&dir).unwrap();
-    let saved: Value = serde_json::from_str(&std::fs::read_to_string(dir.join("prefs.json")).unwrap()).unwrap();
-    assert_eq!(saved["chart.eth"], false);
+    let saved = json!(order_prefs());
     assert_eq!(saved["data.sources"], json!(["schwab", "ibkr", "etrade", "tastytrade", "tradier", "alpaca", "public", "webull", "tradestation", "moomoo"]));
     assert_eq!(saved["data.sources.off"], json!(["alpaca"]));
     set_order(DEFAULT_ORDER.to_vec(), Default::default());
-    load_order(&dir);
+    take_order(&saved.to_string());
     assert_eq!(order()[0], BrokerId::Schwab);
     assert!(disabled().contains(&BrokerId::Alpaca));
     set_order(DEFAULT_ORDER.to_vec(), Default::default());
-    save_order(&dir).unwrap();
-    let saved: Value = serde_json::from_str(&std::fs::read_to_string(dir.join("prefs.json")).unwrap()).unwrap();
-    assert!(saved.get("data.sources").is_none() && saved.get("data.sources.off").is_none(), "defaults remove the keys");
+    assert_eq!(json!(order_prefs()), json!({"data.sources": null, "data.sources.off": null}), "defaults remove the keys");
 
     // Connect returns the credential for the secure store; begin/finish keep the sign-in state in memory.
     let m = json!({"token": "  dummy-tradier-token \n"});
@@ -637,21 +629,16 @@ fn unconnected_brokers_make_no_requests() {
 }
 
 /// On / off: off until connected; a connection switches it on; only a connected broker can be switched on; earlier
-/// versions' prefs.json (an off list where an unconnected broker is "on") reads as off; Reset switches every broker off;
-/// prefs.json is written whole and one that doesn't read is moved aside, not written over.
+/// versions' prefs.json (an off list where an unconnected broker is "on") reads as off; Reset switches every broker off.
 #[test]
 fn switches_follow_the_connection() {
     let _serial = serial();
     fresh_hub();
     let fake = Arc::new(Fake::new().on("api.tradier.com/v1/markets/quotes", 200, &fixture("tradier_quotes.json")));
     broker::set_transport(Some(fake.clone()));
-    let dir = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("broker-switch-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
 
     // An earlier version's prefs.json: Alpaca switched off, everything else "on" but nothing connected.
-    std::fs::write(dir.join("prefs.json"), r#"{"chart.eth": false, "data.sources.off": ["alpaca"]}"#).unwrap();
-    load_order(&dir);
+    take_order(r#"{"chart.eth": false, "data.sources.off": ["alpaca"]}"#);
     assert!(BrokerId::ALL.iter().all(|b| !is_on(*b)), "not connected: off");
     assert_eq!(off_now().len(), BrokerId::ALL.len());
 
@@ -677,13 +664,8 @@ fn switches_follow_the_connection() {
     assert!(e.contains("isn't connected"), "{e}");
     assert!(!is_on(BrokerId::Alpaca));
 
-    // Saved whole, other keys kept; only the switched-off list ("data.sources.off") is written, as before.
-    save_order(&dir).unwrap();
-    let saved: Value = serde_json::from_str(&std::fs::read_to_string(dir.join("prefs.json")).unwrap()).unwrap();
-    assert_eq!(saved["chart.eth"], false);
-    assert_eq!(saved["data.sources.off"], json!(["alpaca"]));
-    let names: Vec<String> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
-    assert_eq!(names, vec!["prefs.json".to_string()], "no temporary file left");
+    // Only the switched-off list is written, as before.
+    assert_eq!(json!(order_prefs()), json!({"data.sources": null, "data.sources.off": ["alpaca"]}));
 
     // Disconnecting turns it off (nothing to switch: it isn't connected any more); connecting again turns it on.
     disconnect(BrokerId::Tradier);
@@ -698,20 +680,8 @@ fn switches_follow_the_connection() {
     assert_eq!(order(), DEFAULT_ORDER.to_vec());
     assert!(BrokerId::ALL.iter().all(|b| !is_on(*b)));
     assert!(is_connected(BrokerId::Tradier), "the connection is kept");
-    save_order(&dir).unwrap();
-    load_order(&dir);
+    take_order(&json!(order_prefs()).to_string());
     assert!(!is_on(BrokerId::Tradier), "still off after a restart");
-
-    // A prefs.json that doesn't read is moved aside, never written over.
-    std::fs::write(dir.join("prefs.json"), "{\"chart.eth\": fal").unwrap();
-    save_order(&dir).unwrap();
-    let names: Vec<String> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
-    let aside: Vec<&String> = names.iter().filter(|n| n.starts_with("prefs-damaged-")).collect();
-    assert_eq!(aside.len(), 1, "{names:?}");
-    assert_eq!(std::fs::read_to_string(dir.join(aside[0])).unwrap(), "{\"chart.eth\": fal");
-    let _ = chartizer_core::userfile::take_notices();
-
-    let _ = std::fs::remove_dir_all(&dir);
     fresh_hub();
     broker::set_transport(None);
 }
@@ -750,7 +720,7 @@ fn broker_modules_name_no_order_or_account_endpoints() {
     let mut files: Vec<std::path::PathBuf> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().path()).collect();
     // The C ABI's broker calls and the Mac / iPhone shell's broker code (thin wrappers over this module).
     let repo = root.join("../..");
-    for f in ["core/chartizer-ffi/src/swift_broker.rs", "core/chartizer-ffi/src/broker_call.rs", "apps/apple/Sources/ChartizerCore/Transport.swift", "apps/apple/Sources/ChartizerCore/Secrets.swift",
+    for f in ["core/chartizer-ffi/src/transport.rs", "core/chartizer-ffi/src/broker_call.rs", "apps/apple/Sources/ChartizerCore/Transport.swift", "apps/apple/Sources/ChartizerCore/Secrets.swift",
               "apps/apple/Sources/ChartizerCore/DataSourcesView.swift", "apps/apple/Sources/ChartizerCore/BrokerReconnect.swift"] {
         files.push(repo.join(f));
     }

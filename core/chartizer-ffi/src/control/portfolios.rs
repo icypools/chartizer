@@ -1,6 +1,6 @@
 //! The portfolio commands: `state.portfolios` is portfolios.json's text, the edited one comes back as
 //! `changes.portfolios` (the shell saves it, and its watchlists and charts follow: portfolios.rs `follow`), a portfolio to
-//! chart goes on the chart, or without one as `changes.selectSymbol`.
+//! chart goes on the chart.
 
 use super::*;
 use chartizer_core::portfolio::{Holding, Rebalance};
@@ -109,18 +109,10 @@ fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
             }
             apply(a, &mut p)?;
             let out = info(&p);
-            if a.bool("chart") == Some(true) {
-                // The Mac's Store takes the file before the symbol.
-                match ctx.s.as_deref_mut() {
-                    Some(s) if ctx.state["shellUndo"] != true => {
-                        s.symbol = p.symbol();
-                        ctx.chart_changed();
-                        ctx.reload();
-                    }
-                    _ => {
-                        ctx.changes.insert("selectSymbol".into(), json!(p.symbol()));
-                    }
-                }
+            if let (Some(true), Some(s)) = (a.bool("chart"), ctx.s.as_deref_mut()) {
+                s.symbol = p.symbol();
+                ctx.chart_changed();
+                ctx.reload();
             }
             f.portfolios.push(p);
             out

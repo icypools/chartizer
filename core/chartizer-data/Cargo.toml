@@ -12,7 +12,7 @@ chartizer-core = { path = "../chartizer-core" }
 ureq = { version = "2", default-features = false, features = ["tls", "json", "cookies"], optional = true }
 # float_roundtrip: numbers read exactly as Foundation reads them (the default parser can be one bit off on 17-digit
 # prices, so bars would differ from the Mac and iOS apps' in the last bit).
-serde_json = { version = "1", features = ["float_roundtrip"] }
+serde_json = "1"
 chrono-tz = { version = "0.10", default-features = false }
 chrono = { version = "0.4", default-features = false, features = ["std"] }
 # Broker market-data sources (src/broker): OAuth 1 signing and PKCE (ring, already in the tree through rustls),

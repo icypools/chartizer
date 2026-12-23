@@ -80,7 +80,7 @@ fn a_new_credential_ends_the_back_off() {
     let creds = || Some(Creds::parse(r#"{"token": "dummy-tradier-token-2"}"#));
     set_credential(BrokerId::Tradier, creds());
     let syms = ["MSFT".to_string()];
-    let ask = || broker::route_quotes_by(&syms);
+    let ask = || broker::route_quotes(&syms);
     let f2 = Arc::new(Fake::new().on("api.tradier.com/v1/markets/quotes", 200, &tradier(1_797_022_799_000).replace("AAPL", "MSFT")));
     broker::set_transport(Some(f2.clone()));
     for _ in 0..6 {

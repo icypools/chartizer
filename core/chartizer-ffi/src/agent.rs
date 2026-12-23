@@ -114,7 +114,7 @@ fn on_other_chart(window: &str, k: usize, name: &str, args: &Value) -> Value {
     let _held = hold();
     let (Some(chart), Some((_, mut state))) = (w::chart_at(window, k), w::chart_state(window)) else { return fail(word("appNotReady")) };
     state["grid"]["active"] = json!(k);
-    (state["shellUndo"], state["withSnapshot"]) = (json!(true), json!(true));
+    state["ownStep"] = json!(true);
     let Some(r) = with(chart, |s| c::run(Some(s), &json!({"command": name, "args": args, "state": state}))) else { return fail(word("noAnswer")) };
     if r["mutates"] == true {
         c::note_cell(window, k, &r["before"]);
@@ -199,7 +199,6 @@ fn take(window: &str, name: &str, r: &mut Value) {
     if ch["window"].is_object() {
         w::edit(window, &json!({"op": "restore", "snapshot": ch["window"]}));
     }
-    crate::watch::keep(ch["hub"]["saves"].as_array().cloned().unwrap_or_default());
     if ch["panel"].is_string() || ch["options"] == true {
         left.insert("panel".into(), json!("options"));
         left.insert("open".into(), json!(ch["panel"] == "options"));
@@ -276,7 +275,7 @@ fn reset(window: &str) -> Value {
 
 /// None: not one of these.
 pub(crate) fn call(v: &Value) -> Option<Value> {
-    Some(match v["fn"].as_str().unwrap_or("").trim_start_matches("swift.") {
+    Some(match v["fn"].as_str().unwrap_or("") {
         "control" => control(v),
         "undo" => step(v["window"].as_str().unwrap_or(""), v["redo"] == true),
         "reset" => reset(v["window"].as_str().unwrap_or("")),

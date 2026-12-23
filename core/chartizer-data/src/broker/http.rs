@@ -2,11 +2,8 @@
 //! network. Secrets travel only in headers or POST bodies, never in a URL, so a URL in an error message or log is safe.
 
 use super::BrokerError;
+use crate::{net, DataError};
 use serde_json::Value;
-#[cfg(feature = "native-http")]
-use crate::net;
-#[cfg(feature = "native-http")]
-use std::sync::Arc;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Req {
@@ -44,51 +41,23 @@ pub trait Transport: Send + Sync {
     fn send(&self, r: &Req) -> Result<Resp, String>;
 }
 
-/// The internet, through ureq with the system's usual certificate checks (without the `native-http` feature, as in
-/// the Mac and iOS slices, nothing: their shells always pass their own transport).
-pub struct Net {
-    #[cfg(feature = "native-http")]
-    agent: ureq::Agent,
-}
+/// The brokers' requests, sent as every request of the core is (net.rs).
+pub struct Net;
 
-#[cfg(not(feature = "native-http"))]
-impl Net {
-    pub fn new() -> Net {
-        Net {}
+fn send(session: &str, r: &Req) -> Result<Resp, String> {
+    let mut headers: Vec<(&str, &str)> = r.headers.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+    headers.push(("User-Agent", "Chartizer"));
+    let req = net::Request { method: r.method, url: &r.url, headers: &headers, body: r.body.as_ref().map(|b| b.clone().into_bytes()), timeout: 15 };
+    match net::send_in(session, false, &req) {
+        Ok((status, body)) => Ok(Resp { status, body: String::from_utf8_lossy(&body).into_owned() }),
+        Err(DataError::Network(e)) => Err(e),
+        Err(e) => Err(e.to_string()),
     }
 }
 
-#[cfg(not(feature = "native-http"))]
-impl Transport for Net {
-    fn send(&self, _: &Req) -> Result<Resp, String> {
-        Err("no HTTP transport set".into())
-    }
-}
-
-#[cfg(feature = "native-http")]
-impl Net {
-    pub fn new() -> Net {
-        Net { agent: ureq::AgentBuilder::new().user_agent("Chartizer").build() }
-    }
-    fn with_agent(agent: ureq::Agent) -> Net {
-        Net { agent }
-    }
-}
-
-impl Default for Net {
-    fn default() -> Self {
-        Net::new()
-    }
-}
-
-#[cfg(feature = "native-http")]
 impl Transport for Net {
     fn send(&self, r: &Req) -> Result<Resp, String> {
-        let headers: Vec<(&str, &str)> = r.headers.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
-        let req = net::Request { method: r.method, url: &r.url, headers: &headers, body: r.body.as_ref().map(|b| b.clone().into_bytes()), timeout: 15 };
-        // (The kind of failure only: an address never reaches a message.)
-        let (status, body) = net::logged(&req, || net::exchange(&self.agent, &req).map_err(|e| e.kind().to_string()))?;
-        Ok(Resp { status, body: String::from_utf8_lossy(&body).into_owned() })
+        send("brokers", r)
     }
 }
 
@@ -108,91 +77,16 @@ pub fn is_loopback_url(url: &str) -> bool {
 }
 
 /// HTTPS to IBKR's Client Portal Gateway running on this computer. Its certificate is self-signed, so any certificate
-/// is accepted, but only for loopback hosts: a request to any other host is refused before it is sent, and the TLS
-/// verifier refuses other server names too.
-pub struct LocalGateway {
-    inner: Net,
-}
-
-impl LocalGateway {
-    #[cfg(feature = "native-http")]
-    pub fn new() -> LocalGateway {
-        #[allow(deprecated)] // ring has no post-quantum key exchange; fine for market data and a local gateway.
-        let provider = Arc::new(rustls::crypto::ring::default_provider());
-        let cfg = rustls::ClientConfig::builder_with_provider(provider.clone())
-            .with_safe_default_protocol_versions()
-            .expect("TLS versions")
-            .dangerous()
-            .with_custom_certificate_verifier(Arc::new(LoopbackOnly(provider)))
-            .with_no_client_auth();
-        let agent = ureq::AgentBuilder::new().user_agent("Chartizer").tls_config(Arc::new(cfg)).build();
-        LocalGateway { inner: Net::with_agent(agent) }
-    }
-    /// Without `native-http` the shell's transport sends (and checks) everything.
-    #[cfg(not(feature = "native-http"))]
-    pub fn new() -> LocalGateway {
-        LocalGateway { inner: Net::new() }
-    }
-}
-
-impl Default for LocalGateway {
-    fn default() -> Self {
-        LocalGateway::new()
-    }
-}
+/// is accepted (`net::GATEWAY`), but only for loopback hosts: a request to any other host is refused before it is sent,
+/// and the certificate check refuses other server names too.
+pub struct LocalGateway;
 
 impl Transport for LocalGateway {
     fn send(&self, r: &Req) -> Result<Resp, String> {
         if !is_loopback_url(&r.url) {
             return Err("the IBKR gateway must run on this computer (localhost)".into());
         }
-        self.inner.send(r)
-    }
-}
-
-#[derive(Debug)]
-#[cfg(feature = "native-http")]
-struct LoopbackOnly(Arc<rustls::crypto::CryptoProvider>);
-
-#[cfg(feature = "native-http")]
-impl rustls::client::danger::ServerCertVerifier for LoopbackOnly {
-    fn verify_server_cert(
-        &self,
-        _end_entity: &rustls::pki_types::CertificateDer<'_>,
-        _intermediates: &[rustls::pki_types::CertificateDer<'_>],
-        server_name: &rustls::pki_types::ServerName<'_>,
-        _ocsp_response: &[u8],
-        _now: rustls::pki_types::UnixTime,
-    ) -> Result<rustls::client::danger::ServerCertVerified, rustls::Error> {
-        let local = match server_name {
-            rustls::pki_types::ServerName::DnsName(d) => d.as_ref().eq_ignore_ascii_case("localhost"),
-            rustls::pki_types::ServerName::IpAddress(ip) => std::net::IpAddr::from(*ip).is_loopback(),
-            _ => false,
-        };
-        if local {
-            Ok(rustls::client::danger::ServerCertVerified::assertion())
-        } else {
-            Err(rustls::Error::General("not a local gateway".into()))
-        }
-    }
-    fn verify_tls12_signature(
-        &self,
-        message: &[u8],
-        cert: &rustls::pki_types::CertificateDer<'_>,
-        dss: &rustls::DigitallySignedStruct,
-    ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
-        rustls::crypto::verify_tls12_signature(message, cert, dss, &self.0.signature_verification_algorithms)
-    }
-    fn verify_tls13_signature(
-        &self,
-        message: &[u8],
-        cert: &rustls::pki_types::CertificateDer<'_>,
-        dss: &rustls::DigitallySignedStruct,
-    ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
-        rustls::crypto::verify_tls13_signature(message, cert, dss, &self.0.signature_verification_algorithms)
-    }
-    fn supported_verify_schemes(&self) -> Vec<rustls::SignatureScheme> {
-        self.0.signature_verification_algorithms.supported_schemes()
+        send(net::GATEWAY, r)
     }
 }
 

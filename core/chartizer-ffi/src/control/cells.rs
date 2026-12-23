@@ -114,14 +114,14 @@ mod tests {
     use chartizer_core::session::{self, Session};
     use serde_json::{json, Value};
 
-    // `shellUndo`: the undo stack is the process's, and round_trip walks it in parallel.
+    // `ownStep`: the undo stack is the process's, and round_trip walks it in parallel.
     #[test]
     fn saves_zoom_and_price_scale_per_chart() {
         let _state = crate::test_state();
         let mut s = Session::new(true);
         s.set_bars(session::demo_bars(300, 7, s.interval));
         let cells = json!({"zoom": {"*|w": 5.0, "B|ps": 2.0}, "ids": ["A", "B"], "active": 0});
-        let mut go = |c: &str, a: Value| control(Some(&mut s), &json!({"command": c, "args": a, "state": {"cells": cells, "shellUndo": true}}));
+        let mut go = |c: &str, a: Value| control(Some(&mut s), &json!({"command": c, "args": a, "state": {"cells": cells, "ownStep": true}}));
         let r = go("get_zoom", json!({}));
         assert_eq!(r["result"]["candle_width"], 5.0, "{r}");
         let r = go("set_zoom", json!({"width": 6.123}));
@@ -140,10 +140,10 @@ mod tests {
 
         // An indicator pane's stretch, with or without the grid's state.
         let id = s.add_study(chartizer_core::indicators::StudyKind::Rsi);
-        let r = control(Some(&mut s), &json!({"command": "set_price_scale", "args": {"indicator": id, "stretch": 2.5}, "state": {"shellUndo": true}}));
+        let r = control(Some(&mut s), &json!({"command": "set_price_scale", "args": {"indicator": id, "stretch": 2.5}, "state": {"ownStep": true}}));
         assert_eq!(r["result"]["stretch"], 2.5, "{r}");
         assert_eq!(s.studies[0].extra["paneScale"], 2.5);
-        let r = control(Some(&mut s), &json!({"command": "set_price_scale", "args": {"indicator": id, "auto": true}, "state": {"shellUndo": true}}));
+        let r = control(Some(&mut s), &json!({"command": "set_price_scale", "args": {"indicator": id, "auto": true}, "state": {"ownStep": true}}));
         assert_eq!(r["result"]["stretch"], 1.0);
         assert!(s.studies[0].extra.get("paneScale").is_none());
     }
@@ -153,7 +153,7 @@ mod tests {
     fn a_chart_of_its_own_and_an_indicators_reset() {
         let mut s = Session::new(false);
         s.set_bars(session::demo_bars(300, 1, s.interval));
-        let state = json!({"shellUndo": true, "prefsFile": "{}"});
+        let state = json!({"ownStep": true, "prefsFile": "{}"});
         let mut go = |c: &str, a: Value| control(Some(&mut s), &json!({"command": c, "args": a, "state": state}));
         assert_eq!(go("get_price_scale", json!({}))["result"], json!({"auto": true, "stretch": null, "shift": null}));
         let r = go("set_price_scale", json!({"stretch": 50, "shift": 0.25}));

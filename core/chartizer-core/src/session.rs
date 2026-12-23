@@ -13,9 +13,6 @@ use crate::symbols::display;
 use crate::theme::{self, is_close_only, ChartType};
 use crate::{Bar, Interval};
 
-#[path = "session_mirror.rs"]
-mod mirror;
-pub use mirror::MirrorView;
 #[path = "pointer.rs"]
 mod pointer;
 #[path = "menu_run.rs"]
@@ -170,8 +167,6 @@ pub struct Session {
     pub locked: bool,
     /// The key that turns the magnet the other way is down (⌘ on the Mac).
     pub magnet_held: bool,
-    /// The Mac or iPhone has told what its chart shows (`mirror`).
-    pub mirrored: bool,
     /// Earnings and dividends of `events_symbol` (Store.events), and its next earnings date.
     pub events: Vec<crate::events::ChartEvent>,
     pub events_symbol: String,
@@ -255,7 +250,6 @@ impl Session {
             percent_from_compare: false,
             locked: false,
             magnet_held: false,
-            mirrored: false,
             events: vec![],
             events_symbol: String::new(),
             prefs: Default::default(),

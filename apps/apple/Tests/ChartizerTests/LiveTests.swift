@@ -51,4 +51,13 @@ import XCTest
         let from = store.head.flash.seq
         try await until("trades") { store.head.flash.seq >= from + 3 }
     }
+
+    /// A broker's request goes out and its refusal comes back.
+    func testBrokerRequest() {
+        func broker(_ act: String) -> String { store.here("brokerDo", ["broker": "tradier", "act": act, "values": ["token": "none"]]).text("message") }
+        _ = broker("connect")
+        let said = broker("test")
+        XCTAssertTrue(said.contains("401"), said)
+        _ = broker("disconnect")
+    }
 }

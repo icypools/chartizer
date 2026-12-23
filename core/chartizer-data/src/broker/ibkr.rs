@@ -30,11 +30,11 @@ fn base(ctx: &Ctx) -> Result<String, BrokerError> {
 
 fn get(ctx: &Ctx, path: &str, q: &[(&str, String)]) -> Result<Value, BrokerError> {
     let url = format!("{}{path}{}", base(ctx)?, sorted_query(q));
-    json(ctx.http.as_ref(), &Req::get(url).header("Accept", "application/json").header("User-Agent", "Chartizer"))
+    json(ctx.http.as_ref(), &Req::get(url).header("Accept", "application/json"))
 }
 
 fn post(ctx: &Ctx, path: &str) -> Result<Value, BrokerError> {
-    json(ctx.http.as_ref(), &Req::post(format!("{}{path}", base(ctx)?), None).header("User-Agent", "Chartizer"))
+    json(ctx.http.as_ref(), &Req::post(format!("{}{path}", base(ctx)?), None))
 }
 
 /// Signed in to the gateway in the browser?

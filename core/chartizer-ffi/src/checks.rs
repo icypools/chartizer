@@ -88,7 +88,7 @@ fn probe(window: &str) -> Value {
     p["sections"] = json!(sections);
     p["layout"] = layouts["name"].clone();
     p["layouts"] = layouts["layouts"].as_array().into_iter().flatten().map(|l| l["name"].clone()).collect();
-    p["zoom"] = chartizer_core::swift_json::parse_serialization(&docs::text(Doc::Settings)).map_or(json!({}), |s| s["zoom"].clone());
+    p["zoom"] = chartizer_core::swift_json::parse(&docs::text(Doc::Settings)).map_or(json!({}), |s| s["zoom"].clone());
     p["legs"] = json!(strategy["legs"].as_array().map_or(0, Vec::len));
     p["payoff"] = if strategy["view"].is_object() { json!({"lo": strategy["view"]["lo"], "hi": strategy["view"]["hi"]}) } else { json!({}) };
     p

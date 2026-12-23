@@ -230,14 +230,30 @@ pub(crate) fn perp_due(symbol: &str) -> Option<f64> {
     let sym = symbol.to_string();
     let demo = crate::demo();
     run(&format!("perp:{symbol}"), move || {
-        let r = crate::swift_call::call(&json!({"fn": "swift.perpLine", "symbol": sym, "demo": demo}));
-        let line = if r["perp"] == true { r["line"].clone() } else { json!(false) };
+        let line = perp_line(&sym, demo);
         let was = lock(&PERPS).insert(sym.clone(), (net::now() + every, line.clone()));
         if was.is_none_or(|w| w.1 != line) && line != false {
             windows::redraw(&sym);
         }
     });
     Some(every)
+}
+
+/// The funding and open interest under a perpetual's chart: the symbol's own, the picked feed's or the one an index name
+/// is shown from (null: not known; false: not a perpetual's). Blocks.
+fn perp_line(symbol: &str, demo: bool) -> Value {
+    use chartizer_data::{crypto, index};
+    let picked = index::perp_of(symbol).map(str::to_string).or_else(|| crypto::feed(symbol));
+    let perp = picked.as_deref().unwrap_or(symbol);
+    if !chartizer_core::symbols::is_perp(perp) && !crypto::pair(perp).is_some_and(|p| p.perp) {
+        return json!(false);
+    }
+    let stats = if demo {
+        Some(crate::control::run(None, &json!({"command": "get_perp_stats", "args": {"symbol": perp}, "state": {"demo": true}}))["result"].clone())
+    } else {
+        crypto::perp_stats(perp)
+    };
+    json!(stats.map(|s| index::perp_line(&s)))
 }
 
 /// The sources were picked anew: what was known of them isn't true any more.

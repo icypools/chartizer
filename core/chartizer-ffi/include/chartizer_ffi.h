@@ -1,7 +1,8 @@
-/* C ABI of the Chartizer Rust core (core/chartizer-ffi/src). Hand-written, kept in sync with every
- * `pub extern "C" fn` there: scripts/build-rust-core.sh refuses to build when a function is missing from this file
- * (cbindgen isn't required). Strings are UTF-8; every returned string is released with cz_free. Flags are int32
- * (0 / 1). Data calls block: call them off the UI thread. A chart handle is not thread-safe. */
+/* C ABI of the Chartizer Rust core (core/chartizer-ffi/src), as the Mac and iPhone link it (Windows and Android name
+ * the same functions in Native.cs and Native.kt). Hand-written, kept in step with every `pub extern "C" fn` there:
+ * scripts/build-rust-core.sh refuses to build when one is missing here. Strings are UTF-8; every returned string is
+ * released with cz_free. Flags are int32 (0 / 1). A chart is known by the id the core's window calls give; any thread
+ * may use it. */
 #ifndef CHARTIZER_FFI_H
 #define CHARTIZER_FFI_H
 
@@ -12,69 +13,42 @@
 extern "C" {
 #endif
 
-typedef struct CzChart CzChart; /* opaque: chartizer_core::session::Session */
-
-void cz_free(char *p);
-
-/* A chart: load, view, studies, draw list. */
-size_t cz_chart_new(int32_t dark);
-void cz_chart_free(size_t h);
-/* A window's edit or read on its charts (window.rs): room for 32 handles, both come back changed; the core makes and
-   frees the charts that come and go. */
-char *cz_window(size_t *charts, int32_t *n, const char *request);
-void cz_chart_set_dark(size_t h, int32_t dark);
-char *cz_chart_symbol(size_t h);
-char *cz_chart_interval(size_t h);
-void cz_chart_set_studies(size_t h, const char *shorts);
-void cz_chart_hover(size_t h, double x, double y);
-char *cz_chart_command(size_t h, const char *json);
-double cz_grid_sync(const size_t *charts, size_t n, size_t active, int crosshair, int time);
-char *cz_chart_render(size_t h, double width, double height);
-/* The same as a draw list in memory (swift_chart.rs), for the Swift apps; NULL when the chart is gone. */
-struct CzDrawList *cz_chart_draw(size_t h, double width, double height);
-
-/* AI control commands on a chart (h may be NULL for data commands). */
-char *cz_control(size_t h, const char *json);
-
-/* Stateless helpers, JSON in and out: {"fn": …}. The Swift apps' bridge uses the "swift.*" functions
- * (core/chartizer-ffi/src/swift_call.rs). */
+/* Everything but a chart's own drawing: {"fn": …} in, JSON out. */
 char *cz_call(const char *json);
-
-/* A symbol's short name (cz_free), for the Swift apps (swift_fast.rs). */
+void cz_free(char *p);
+/* A symbol's short name. */
 char *cz_symbol_name(const char *raw);
 
-/* The Swift apps' chart (swift_chart.rs): the bars, the settings (JSON) and the view (width, height, pointer x and y,
- * another chart's crosshair time, NaN for none, then x, y, w, h of each box labels keep clear of) go to the session,
- * its draw list comes back. */
-typedef struct CzDrawList CzDrawList; /* opaque: swift_chart.rs DrawList */
-int32_t cz_mirror_bars(size_t h, const double *bars, size_t n, const char *compare);
-int32_t cz_mirror_state(size_t h, const char *json);
-int32_t cz_mirror_view(size_t h, const double *v, size_t n);
-CzDrawList *cz_mirror_render(size_t h);
+/* A chart: a command (JSON), the pointer, light or dark, its draw list as JSON. */
+char *cz_chart_command(size_t h, const char *json);
+void cz_chart_hover(size_t h, double x, double y);
+void cz_chart_set_dark(size_t h, int32_t dark);
+char *cz_chart_render(size_t h, double width, double height);
+
+/* A draw list as numbers and text in memory (draw_list.rs has the layout): a chart's (NULL: it is gone), or a window's
+ * from the "ops" text its call answered. */
+typedef struct CzDrawList CzDrawList;
+CzDrawList *cz_chart_draw(size_t h, double width, double height);
+CzDrawList *cz_drawlist_from_ops(const char *ops);
 const double *cz_drawlist_nums(const CzDrawList *d, size_t *n);
 const uint8_t *cz_drawlist_text(const CzDrawList *d, size_t *n);
-/* A window's chart from the "ops" text its core call answered, as a draw list. */
-CzDrawList *cz_drawlist_from_ops(const char *ops);
 void cz_drawlist_free(CzDrawList *d);
+
 /* How labels are measured (width, height); NULL: the core's estimate. */
 typedef void (*CzMeasure)(const uint8_t *text, size_t len, double size, int32_t weight, int32_t face, double *out);
 void cz_set_text_measure(CzMeasure cb);
-/* cz_call's "swift.*" functions alone (the apps link only these, not the rest of cz_call). */
-char *cz_swift_call(const char *json);
-/* The shell's HTTP sender for the brokers' requests (swift_broker.rs): takes a request as JSON, answers
-   {"status","body"} or {"error"} in a string from malloc (the core frees it). NULL forgets it. */
-typedef char *(*CzHttpCallback)(const char *request);
-void cz_broker_set_http(CzHttpCallback cb);
-/* chartizer-data's HTTP through the app: the handler performs the request (JSON: method, url, headers, body (base64),
-   timeout) and calls cz_http_reply with the slot before it returns; status < 0 for an error (its text in error). */
+
+/* The core's requests through the app: the handler performs one (JSON: method, url, headers, body (base64), timeout) and
+ * calls cz_http_reply with the slot before it returns; status < 0 for an error (its text in error). */
 typedef void (*CzHttp)(void *slot, const char *request);
 void cz_set_http(CzHttp handler);
-/* The live trades' websockets, carried by the app: op 0 open text (a URL) as socket id, 1 send text, 2 ping, 3 close.
-   It answers with cz_socket_event: kind 0 a message, 1 a pong, 2 the socket failed. */
-typedef void (*CzSocket)(const char *venue, int32_t op, uint64_t id, const char *text);
-void cz_set_sockets(CzSocket handler);
-void cz_socket_event(const char *venue, uint64_t id, int32_t kind, const char *text);
 void cz_http_reply(void *slot, int32_t status, const uint8_t *body, size_t len, const char *error);
+
+/* The core's websockets through the app: op 0 open text (a URL) as socket id, 1 send text, 2 ping, 3 close. It answers
+ * with cz_socket_event: kind 0 a message, 1 a pong, 2 the socket failed. */
+typedef void (*CzSocket)(int32_t op, uint64_t id, const char *text);
+void cz_set_sockets(CzSocket handler);
+void cz_socket_event(uint64_t id, int32_t kind, const char *text);
 
 #ifdef __cplusplus
 }

@@ -1,10 +1,8 @@
 //! The commands on settings, data sources, options, screens, files and the edit history.
 //!
 //! What they keep beside the chart:
-//! - prefs.json (`state.prefsFile`, else `<localDir>/prefs.json`, else memory): the visual order (`chart.layers`),
-//!   collapsed watchlist sections, the options chain's columns and strikes, crypto and index feed choices, the brokers'
-//!   order and on / off. The new text comes back as `changes.prefsFile` (also written to `<localDir>` when the shell
-//!   didn't pass the text).
+//! - prefs.json (`state.prefsFile`, `changes.prefsFile`): the visual order (`chart.layers`), collapsed watchlist sections,
+//!   the options chain's columns and strikes, crypto and index feed choices, the brokers' order and on / off.
 //! - strategies.json (`state.strategies`, `changes.strategies`): saved option strategies.
 //! - The options builder's strategy: the Options window's own desk (options_call.rs; `state.desk` names the window's).
 //!   `changes.options` says it, the chain's settings or the saved list changed, `changes.panel` that it should be open.
@@ -272,21 +270,14 @@ pub(super) fn unknown_args(c: &Command, args: &Value) -> Result<(), String> {
 
 // MARK: - prefs.json and strategies.json
 
-static PREFS_MEM: Mutex<String> = Mutex::new(String::new());
-
-fn local_dir(ctx: &Ctx) -> Option<PathBuf> {
-    ctx.state["localDir"].as_str().filter(|d| !d.is_empty()).map(PathBuf::from)
+/// Whether the charts show extended hours.
+pub(super) fn extended_hours(ctx: &Ctx) -> bool {
+    chartizer_core::prefs::values(&prefs_text(ctx), &["chart.eth"])["chart.eth"] == true
 }
 
 /// prefs.json's text as this command sees it.
 pub(super) fn prefs_text(ctx: &Ctx) -> String {
-    if let Some(t) = ctx.changes.get("prefsFile").and_then(Value::as_str).or_else(|| ctx.state["prefsFile"].as_str()) {
-        return t.to_string();
-    }
-    if let Some(d) = local_dir(ctx) {
-        return chartizer_core::userfile::read(&d.join("prefs.json")).unwrap_or_default();
-    }
-    PREFS_MEM.lock().map(|m| m.clone()).unwrap_or_default()
+    ctx.changes.get("prefsFile").unwrap_or(&ctx.state["prefsFile"]).as_str().unwrap_or("").to_string()
 }
 
 pub(super) fn prefs_map(ctx: &Ctx) -> Map<String, Value> {
@@ -294,15 +285,6 @@ pub(super) fn prefs_map(ctx: &Ctx) -> Map<String, Value> {
 }
 
 pub(super) fn set_prefs_text(ctx: &mut Ctx, text: String) {
-    if !ctx.state["prefsFile"].is_string() {
-        if let Some(d) = local_dir(ctx) {
-            let _ = chartizer_core::userfile::save(&d.join("prefs.json"), &text);
-        }
-    }
-    if let Ok(mut m) = PREFS_MEM.lock() {
-        *m = text.clone();
-    }
-    chartizer_data::crypto::load_feeds(&text);
     ctx.changes.insert("prefsFile".into(), json!(text));
 }
 
@@ -325,17 +307,8 @@ pub(super) fn set_or_remove(m: &mut Map<String, Value>, k: &str, v: Value) {
     }
 }
 
-/// A file's text as the shell hands it over (`state.<key>`), else as it is in the app's folder (`state.localDir`).
-pub(super) fn file_text(state: &Value, key: &str, name: &str) -> String {
-    match (state[key].as_str(), state["localDir"].as_str().filter(|d| !d.is_empty())) {
-        (Some(t), _) => t.to_string(),
-        (None, Some(d)) => chartizer_core::userfile::read(&PathBuf::from(d).join(name)).unwrap_or_default(),
-        _ => String::new(),
-    }
-}
-
 pub(super) fn strategies_text(ctx: &Ctx) -> String {
-    ctx.changes.get("strategies").and_then(Value::as_str).map(String::from).unwrap_or_else(|| file_text(ctx.state, "strategies", "strategies.json"))
+    ctx.changes.get("strategies").and_then(Value::as_str).map(String::from).unwrap_or_else(|| ctx.state["strategies"].as_str().unwrap_or("").to_string())
 }
 
 // MARK: - Edit history (undo_edit / redo_edit)
@@ -423,7 +396,6 @@ pub(super) fn restore_snap(ctx: &mut Ctx, snap: &Snap) -> Value {
     if snap.files["prefsFile"] != now["prefsFile"] {
         let t = snap.files["prefsFile"].as_str().unwrap_or("").to_string();
         set_prefs_text(ctx, t.clone());
-        apply_prefs_side_effects(ctx, &t);
         ch["prefsFile"] = json!(t);
     }
     // The visual order lives in prefs.json: the live chart takes the restored one (removed key: the shipped order).
@@ -444,13 +416,6 @@ fn whole_file(k: &str, v: &Value) -> Value {
         ("layouts", Some("")) => json!(chartizer_core::layouts::LayoutFile::parse("").to_json().to_string()),
         ("portfolios" | "strategies", Some("")) => json!("[]"),
         _ => v.clone(),
-    }
-}
-
-fn apply_prefs_side_effects(ctx: &Ctx, text: &str) {
-    chartizer_data::crypto::load_feeds(text);
-    if let Some(d) = local_dir(ctx) {
-        chartizer_data::broker::load_order(&d);
     }
 }
 
@@ -574,9 +539,6 @@ pub(crate) fn synced(files: &[(&'static str, Option<String>, String)]) {
         if let Ok(mut u) = super::UNDO.lock() {
             u.iter_mut().for_each(|s| snap_takes(s, f));
         }
-        if let Ok(mut t) = TOKENS.lock() {
-            t.snaps.values_mut().for_each(|s| shell_takes(s, f));
-        }
     }
 }
 
@@ -610,12 +572,12 @@ pub(crate) fn builder_moved(id: &str, was: &Value, is: &Value) {
     }
 }
 
-/// The keys of `o` (its names → the file's) that hold values of prefs.json or settings.json.
-fn keys_take(o: &mut Value, keys: &[(&str, &str)], (name, from, now): &(&'static str, Option<String>, String)) {
+/// The keys of `o` that hold values of prefs.json or settings.json.
+fn keys_take(o: &mut Value, keys: &[&str], (name, from, now): &(&'static str, Option<String>, String)) {
     let read = |t: &str| serde_json::from_str::<Value>(t).unwrap_or(Value::Null);
     let (from, now) = (read(from.as_deref().unwrap_or("")), read(now));
-    for (mine, key) in keys {
-        let Some(v) = o.get_mut(*mine) else { continue };
+    for key in keys {
+        let Some(v) = o.get_mut(*key) else { continue };
         // A key the file doesn't have is at its default.
         let whole = |f: &Value| match &f[*key] {
             Value::Null => match chartizer_core::prefs::default_of(key) {
@@ -649,54 +611,10 @@ fn snap_takes(s: &mut Snap, f: &(&'static str, Option<String>, String)) {
     }
     match f.0 {
         "themes.json" if s.chart.is_object() => text_takes(&mut s.chart["themes"], f),
-        "settings.json" if s.chart["settings"].is_object() => keys_take(&mut s.chart["settings"], &[("drawings", "drawings")], f),
+        "settings.json" if s.chart["settings"].is_object() => keys_take(&mut s.chart["settings"], &["drawings"], f),
         "prefs.json" if s.chart["prefs"].is_object() => {
             let keys: Vec<String> = s.chart["prefs"].as_object().map(|o| o.keys().cloned().collect()).unwrap_or_default();
-            keys_take(&mut s.chart["prefs"], &keys.iter().map(|k| (k.as_str(), k.as_str())).collect::<Vec<_>>(), f);
-        }
-        _ => {}
-    }
-}
-
-/// A snapshot of the Mac's or the iPhone's Store (AgentState.swift `undoSnapshot`): the chart's state as text, whose
-/// "prefs" is the whole file, and the Store's own copies.
-fn shell_takes(s: &mut Value, f: &(&'static str, Option<String>, String)) {
-    if f.0 == "prefs.json" {
-        if let Some(mut c) = s["chart"].as_str().and_then(|t| serde_json::from_str::<Value>(t).ok()) {
-            let mut t = json!(c["prefs"].to_string());
-            text_takes(&mut t, f);
-            c["prefs"] = serde_json::from_str(t.as_str().unwrap_or("")).unwrap_or(Value::Null);
-            s["chart"] = json!(c.to_string());
-        }
-    }
-    let shell = &mut s["shell"];
-    if !shell.is_object() {
-        return;
-    }
-    match f.0 {
-        "layouts.json" => text_takes(&mut shell["layouts"], f),
-        "portfolios.json" => text_takes(&mut shell["portfolios"], f),
-        "strategies.json" => text_takes(&mut shell["strategies"], f),
-        "themes.json" => text_takes(&mut shell["customThemes"], f),
-        "watchlists.json" => keys_take(shell, &[("watchlists", "watchlists")], f),
-        "settings.json" => keys_take(shell, &[("drawings", "drawings")], f),
-        "prefs.json" => {
-            keys_take(shell, &[("cryptoFeeds", "crypto.feeds"), ("indexFeeds", "index.feeds"), ("flags", "watchlist.flags"),
-                ("flagColors", "watchlist.flagColors"), ("screens", "screener.screens"), ("layers", "chart.layers"),
-                ("brokerOrder", chartizer_data::broker::ORDER_KEY), ("brokersOff", chartizer_data::broker::OFF_KEY)], f);
-            if let Some(mut o) = shell["optionPrefs"].as_str().and_then(|t| serde_json::from_str::<Value>(t).ok()) {
-                let keys: Vec<String> = o.as_object().map(|o| o.keys().cloned().collect()).unwrap_or_default();
-                keys_take(&mut o, &keys.iter().map(|k| (k.as_str(), k.as_str())).collect::<Vec<_>>(), f);
-                // One the step hasn't, set elsewhere.
-                let read = |t: &str| serde_json::from_str::<Value>(t).unwrap_or(Value::Null);
-                let had = read(f.1.as_deref().unwrap_or(""));
-                for (k, v) in read(&f.2).as_object().into_iter().flatten().filter(|(k, _)| k.starts_with("options.") && had[k.as_str()].is_null()) {
-                    if o[k.as_str()].is_null() {
-                        o[k.as_str()] = v.clone();
-                    }
-                }
-                shell["optionPrefs"] = json!(o.to_string());
-            }
+            keys_take(&mut s.chart["prefs"], &keys.iter().map(String::as_str).collect::<Vec<_>>(), f);
         }
         _ => {}
     }
@@ -710,167 +628,6 @@ pub(super) fn edit_peek(ctx: &Ctx, redo: bool) -> Value {
     HISTORY.lock().ok().and_then(|h| if redo { h.redo.last() } else { h.undo.last() }.map(|s| json!({"cell": s.cell, "desk": s.desk}))).unwrap_or(Value::Null)
 }
 
-/// The files an answer's `changes` hold, by their name on disk.
-const CHANGED_FILES: [(&str, &str); 6] = [("watchlists", "watchlists.json"), ("layouts", "layouts.json"), ("portfolios", "portfolios.json"),
-    ("strategies", "strategies.json"), ("themes", "themes.json"), ("prefsFile", "prefs.json")];
-
-/// `state.writeFiles`: the core saves the changed files in the app's folder itself and answers their names (`files`),
-/// for the app to read again as after a sync.
-pub(super) fn write_files(ctx: &mut Ctx) {
-    let Some(dir) = local_dir(ctx).filter(|_| ctx.state["writeFiles"] == true) else { return };
-    let mut names = vec![];
-    for (k, name) in CHANGED_FILES {
-        if let Some(Value::String(t)) = ctx.changes.remove(k) {
-            let _ = chartizer_core::userfile::save(&dir.join(name), &t);
-            names.push(name);
-        }
-    }
-    ctx.changes.insert("files".into(), json!(names));
-}
-
-/// The edit history for a shell that keeps its own state (the Mac's and the iPhone's Store): the core keeps the
-/// snapshots the shell hands it (JSON, the shell's own encoding of what it puts back), decides what is a step (a burst
-/// within a second is one), what an undo or redo puts back, and when a snapshot is forgotten. The hidden command
-/// `history`: `{"op":"note","snap"}` before the person's change (`pushed`: it started a step and kept `snap`),
-/// `{"op":"undo" | "redo","snap"}` with the state now (`restore`: the snapshot to put back, null when there is
-/// nothing), `{"op":"agent","snap"}` before an agent's change and `{"op":"agent_undo"}` (the toast's Undo and the undo
-/// tool), `{"op":"state"}`, `{"op":"clear"}`. `snap` may be left out of note: then `pushed` asks for it, sent with
-/// `{"op":"keep","snap"}` (a snapshot is only built when a step starts). Every answer has `can_undo`, `can_redo` and
-/// `agent_depth`.
-struct Tokens {
-    undo: Vec<u64>,
-    redo: Vec<u64>,
-    agent: Vec<u64>,
-    last_note: f64,
-    next: u64,
-    /// The snapshot behind each token a stack holds; `pending`: a note's token waiting for its snapshot.
-    snaps: std::collections::BTreeMap<u64, Value>,
-    pending: Option<u64>,
-}
-
-static TOKENS: Mutex<Tokens> =
-    Mutex::new(Tokens { undo: vec![], redo: vec![], agent: vec![], last_note: 0.0, next: 1, snaps: std::collections::BTreeMap::new(), pending: None });
-/// How many of an agent's steps the Mac keeps (of the person's: `UNDO_DEPTH`).
-const AGENT_TOKEN_DEPTH: usize = 30;
-
-pub(super) fn history(a: &Args) -> Value {
-    match history_op(a.str("op").as_deref().unwrap_or(""), a.0.get("snap").filter(|v| !v.is_null()).cloned()) {
-        Ok(m) => json!({"ok": true, "result": m}),
-        Err(e) => json!({"ok": false, "error": e}),
-    }
-}
-
-fn whole_files(snap: Option<Value>) -> Value {
-    let mut s = snap.unwrap_or(Value::Null);
-    for k in ["layouts", "portfolios", "strategies"] {
-        if let Some(v) = s.get_mut("shell").and_then(|s| s.get_mut(k)) {
-            *v = whole_file(k, v);
-        }
-    }
-    s
-}
-
-/// One step of the history (see `history`).
-pub(super) fn history_op(op: &str, snap: Option<Value>) -> Result<Map<String, Value>, String> {
-    let Ok(mut guard) = TOKENS.lock() else { return Err("Busy".into()) };
-    let t = &mut *guard;
-    let mut dropped: Vec<u64> = vec![];
-    let mut out = Map::new();
-    let trim = |v: &mut Vec<u64>, depth: usize, dropped: &mut Vec<u64>| {
-        let n = v.len();
-        if n > depth {
-            dropped.extend(v.drain(..n - depth));
-        }
-    };
-    let fresh = |t: &mut Tokens, snap: Option<Value>| {
-        let tok = t.next;
-        t.next += 1;
-        if let Some(v) = snap {
-            t.snaps.insert(tok, v);
-        }
-        tok
-    };
-    match op {
-        "note" => {
-            let n = now();
-            let start = n - t.last_note > 1.0;
-            if start {
-                let has = snap.is_some();
-                let tok = fresh(t, snap);
-                if !has {
-                    t.pending = Some(tok);
-                }
-                t.undo.push(tok);
-                trim(&mut t.undo, UNDO_DEPTH, &mut dropped);
-                dropped.append(&mut t.redo);
-            }
-            t.last_note = n;
-            out.insert("pushed".into(), json!(start));
-        }
-        "keep" => {
-            if let (Some(tok), Some(v)) = (t.pending.take(), snap) {
-                t.snaps.insert(tok, v);
-            }
-        }
-        "undo" | "redo" => {
-            let redo = op == "redo";
-            let popped = if redo { t.redo.pop() } else { t.undo.pop() };
-            let back = popped.map(|p| whole_files(t.snaps.remove(&p)));
-            if back.is_some() {
-                let tok = fresh(t, snap);
-                if redo { t.undo.push(tok) } else { t.redo.push(tok) }
-            }
-            out.insert("restore".into(), back.unwrap_or(Value::Null));
-            t.last_note = 0.0; // the next change is a new step
-        }
-        "agent" => {
-            let tok = fresh(t, snap);
-            t.agent.push(tok);
-            trim(&mut t.agent, AGENT_TOKEN_DEPTH, &mut dropped);
-        }
-        "agent_undo" => {
-            let back = t.agent.pop().map(|p| whole_files(t.snaps.remove(&p)));
-            out.insert("restore".into(), back.unwrap_or(Value::Null));
-        }
-        "state" => {}
-        "clear" => {
-            dropped.append(&mut t.undo);
-            dropped.append(&mut t.redo);
-            dropped.append(&mut t.agent);
-            t.last_note = 0.0;
-        }
-        other => return Err(format!("Unknown history op {other}")),
-    }
-    for d in dropped {
-        t.snaps.remove(&d);
-        if t.pending == Some(d) {
-            t.pending = None;
-        }
-    }
-    out.insert("can_undo".into(), json!(!t.undo.is_empty()));
-    out.insert("can_redo".into(), json!(!t.redo.is_empty()));
-    out.insert("agent_depth".into(), json!(t.agent.len()));
-    Ok(out)
-}
-
-/// undo, undo_edit and redo_edit for a shell whose history is the token one (`state.shellSnap`: the state now, for
-/// the redo / undo stack): the snapshot to put back comes back as `changes.restore`.
-pub(super) fn shell_step(ctx: &mut Ctx, name: &str) -> R {
-    let op = match name {
-        "undo" => "agent_undo",
-        "redo_edit" => "redo",
-        _ => "undo",
-    };
-    let snap = if op == "agent_undo" { None } else { Some(ctx.state["shellSnap"].clone()) };
-    let m = history_op(op, snap)?;
-    let back = m.get("restore").cloned().unwrap_or(Value::Null);
-    if back.is_null() {
-        return Err(if op == "redo" { "Nothing to redo" } else { "Nothing to undo" }.into());
-    }
-    ctx.changes.insert("restore".into(), back);
-    Ok(if op == "agent_undo" { json!("undone") } else { json!({"can_undo": m["can_undo"], "can_redo": m["can_redo"]}) })
-}
-
 /// Forgets the edit history and the builder (tests).
 pub fn clear_history() {
     if let Ok(mut h) = HISTORY.lock() {
@@ -882,9 +639,6 @@ pub fn clear_history() {
         b.clear();
     }
     crate::options_call::clear();
-    if let Ok(mut m) = PREFS_MEM.lock() {
-        m.clear();
-    }
 }
 
 // MARK: - Dispatch
@@ -1104,14 +858,7 @@ fn setting_value(ctx: &Ctx, key: &str) -> Value {
         "extended_price_line" => json!(p.ext_price_line),
         "event_bubbles" => json!(p.events),
         "broker_order" | "brokers_off" | "broker_status" | "fred_key_set" => data_value(key),
-        "icloud_sync" => {
-            let dir = ctx.state["localDir"].as_str().unwrap_or("");
-            if dir.is_empty() {
-                json!(m.get("sync.enabled").and_then(Value::as_bool).unwrap_or(false))
-            } else {
-                crate::sync_call::call(&json!({"fn": "syncStatus", "localDir": dir}))["enabled"].clone()
-            }
-        }
+        "icloud_sync" => crate::sync_call::call(&json!({"fn": "syncStatus"}))["enabled"].clone(),
         // Read only: whether the person turned it on (they did, or this command wouldn't run).
         "ai_control" => json!(m.get("aiControl").and_then(Value::as_bool).unwrap_or(true)),
         _ => Value::Null,
@@ -1187,14 +934,13 @@ fn settings(ctx: &mut Ctx, name: &str, a: &Args) -> R {
             p["chart.rightMargin"] = json!(n as i64);
         }
         "broker_order" | "brokers_off" => {
-            set_broker_setting(ctx, &key, a)?;
+            set_broker_setting(&key, a)?;
             save_broker_order(ctx);
             return Ok(settings_values(ctx, Some(sec)));
         }
         "icloud_sync" => {
             let on = truthy(a)?;
-            let dir = local_dir(ctx).ok_or("The app didn't say where its settings live")?;
-            crate::sync_call::call(&json!({"fn": "syncSet", "localDir": dir.display().to_string(), "enabled": on}));
+            crate::sync_call::call(&json!({"fn": "syncSet", "enabled": on}));
             ctx.changes.insert("sync".into(), json!({"enabled": on}));
             return Ok(settings_values(ctx, Some(sec)));
         }
@@ -1207,7 +953,7 @@ fn settings(ctx: &mut Ctx, name: &str, a: &Args) -> R {
 }
 
 /// "broker_order" and "brokers_off", in the core's hub.
-pub(super) fn set_broker_setting(ctx: &mut Ctx, key: &str, a: &Args) -> Result<(), String> {
+pub(super) fn set_broker_setting(key: &str, a: &Args) -> Result<(), String> {
     use chartizer_data::broker;
     let ids = broker_ids(&value_list(a))?;
     if key == "broker_order" {
@@ -1219,13 +965,7 @@ pub(super) fn set_broker_setting(ctx: &mut Ctx, key: &str, a: &Args) -> Result<(
     } else {
         broker::set_order(broker::order(), ids.into_iter().collect());
     }
-    hub_changed(ctx);
     Ok(())
-}
-
-/// The brokers' state for the shell: the secrets to save, and the Mac's order and on / off (broker_call.rs `state`).
-fn hub_changed(ctx: &mut Ctx) {
-    ctx.changes.insert("hub".into(), Value::Object(crate::broker_call::state(&Value::Null)));
 }
 
 /// get_settings' values the core has itself.
@@ -1263,9 +1003,6 @@ fn sign_in_id(s: chartizer_data::broker::SignIn) -> &'static str {
 
 fn brokers(ctx: &mut Ctx, name: &str, a: &Args) -> R {
     use chartizer_data::broker::{self, BrokerId};
-    if let Some(d) = local_dir(ctx) {
-        broker::load_order(&d);
-    }
     match name {
         "list_data_sources" => {
             let sym = ctx.symbol(a);
@@ -1319,15 +1056,14 @@ fn brokers(ctx: &mut Ctx, name: &str, a: &Args) -> R {
             }
             broker::set_order(order, d);
             save_broker_order(ctx);
-            hub_changed(ctx);
             let off: Vec<&str> = broker::off_now().iter().map(|b| b.id()).collect();
             Ok(json!({"order": broker::order().iter().map(|b| b.id()).collect::<Vec<_>>(), "off": off}))
         }
         _ => {
             let b = BrokerId::from_id(&a.need("broker")?.to_lowercase().replace('*', "")).ok_or("Unknown broker")?;
             let r = crate::broker_call::call(&json!({"fn": "brokerDo", "act": "disconnect", "broker": b.id()}));
-            // The shell deletes the secure-store item (Keychain, libsecret, Credential Manager).
-            ctx.changes.insert("hub".into(), r);
+            // The app deletes the secure-store item (Keychain, libsecret, Credential Manager).
+            crate::watch::keep(r["saves"].as_array().cloned().unwrap_or_default());
             Ok(json!({"broker": b.id(), "status": broker::status(b).label(now())}))
         }
     }
@@ -1429,19 +1165,13 @@ fn portfolio_series(ctx: &mut Ctx, a: &Args) -> R {
     let iv = a.str("timeframe").and_then(|t| Interval::from_name(&t)).unwrap_or(Interval::D1);
     let res = if ctx.demo {
         chartizer_data::portfolio::series(&p, iv, &DemoLeaf)
-    } else if let Some(r) = super::routed::routed(ctx) {
-        // The shell's routing (the Mac's charts: brokers first, its extended-hours setting).
-        let leaf = chartizer_data::router::RouteLeaf { route: r.r, tz: r.tz };
-        let res = chartizer_data::portfolio::series(&p, iv, &leaf);
-        r.finish(ctx);
-        res
     } else {
-        chartizer_data::portfolio::series(&p, iv, &chartizer_data::portfolio::Net { extended: false })
+        chartizer_data::portfolio::series(&p, iv, &chartizer_data::portfolio::Net { extended: extended_hours(ctx) })
     }
     .map_err(|e| e.to_string())?;
     let count = a.f64("count").unwrap_or(30.0).max(1.0) as usize;
     let nv = if a.bool("net_volume") == Some(true) || a.str("mode").is_some() {
-        let q = json!({"command": "get_net_volume", "args": {"symbol": p.symbol(), "timeframe": iv.name(), "count": count}, "state": {"demo": ctx.demo, "portfolios": ctx.portfolios_text(), "route": ctx.state["route"]}});
+        let q = json!({"command": "get_net_volume", "args": {"symbol": p.symbol(), "timeframe": iv.name(), "count": count}, "state": {"demo": ctx.demo, "portfolios": ctx.portfolios_text()}});
         let mut q = q;
         if let Value::Object(m) = &a.0 {
             for k in ["mode", "all_venues", "perps", "filter_outliers", "exclude_venues"] {
@@ -1489,20 +1219,18 @@ fn portfolio_series(ctx: &mut Ctx, a: &Args) -> R {
 // MARK: - Export / import settings
 
 fn bundle(ctx: &mut Ctx, name: &str, a: &Args) -> R {
-    use chartizer_core::sync;
-    let dir = local_dir(ctx).ok_or("The app didn't say where its settings live")?;
     let path = expand(&a.need("path")?);
+    let text = if name == "import_settings" { std::fs::read_to_string(&path).map_err(|e| e.to_string())? } else { String::new() };
+    let r = crate::sync_call::call(&json!({"fn": if name == "import_settings" { "syncImport" } else { "syncExport" }, "text": text}));
+    if let Some(e) = r["error"].as_str() {
+        return Err(e.into());
+    }
     if name == "export_settings" {
-        sync::write_atomic(&path, &sync::export_dir(&dir, false)).map_err(|e| e.to_string())?;
+        chartizer_core::sync::write_atomic(&path, r["text"].as_str().unwrap_or("")).map_err(|e| e.to_string())?;
         return Ok(json!({"path": path.display().to_string()}));
     }
-    let text = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
-    let changed = sync::import_dir(&dir, &text, false)?;
-    crate::sync_call::feeds_follow(&dir, &changed);
-    // The files as they are named here, to read again.
-    let reload: Vec<&str> = changed.iter().map(|f| sync::local_name(f)).collect();
-    ctx.changes.insert("sync".into(), json!({"reload": reload}));
-    Ok(json!({"changed": changed}))
+    ctx.changes.insert("sync".into(), json!({}));
+    Ok(json!({"changed": r["changed"]}))
 }
 
 fn expand(p: &str) -> PathBuf {
@@ -1886,10 +1614,5 @@ mod synced_tests {
         let v: Value = serde_json::from_str(s.files["layouts"].as_str().unwrap()).unwrap();
         assert_eq!(v["layouts"].as_array().unwrap().iter().map(|l| l["id"].clone()).collect::<Vec<_>>(), ["B"]);
 
-        let mut m = json!({"chart": "{\"prefs\":{}}", "shell": {"watchlists": [{"id": "A", "name": "Tech", "symbols": ["AAPL"]}], "flags": {"AAPL": "red"}}});
-        shell_takes(&mut m, &f);
-        shell_takes(&mut m, &("prefs.json", Some(r#"{"watchlist.flags":{"AAPL":"red","AMD":"red"}}"#.into()), r#"{"watchlist.flags":{"AAPL":"red","AMD":"red","NVDA":"blue"}}"#.into()));
-        assert_eq!(m["shell"]["watchlists"][0]["symbols"], json!(["AAPL", "NVDA"]));
-        assert_eq!(m["shell"]["flags"], json!({"AAPL": "red", "NVDA": "blue"}));
     }
 }

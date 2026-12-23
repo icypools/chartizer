@@ -43,7 +43,7 @@ fn files_of(f: &str) -> &'static [(&'static str, Doc, bool)] {
 /// Runs `answer` on `v` with the files it is about, and saves what it changed of them. A text the caller gave stands, and
 /// what comes of it is the caller's.
 pub(crate) fn with_files(v: &Value, answer: impl FnOnce(&Value) -> Value) -> Value {
-    let files = files_of(v["fn"].as_str().unwrap_or("").trim_start_matches("swift."));
+    let files = files_of(v["fn"].as_str().unwrap_or(""));
     if files.is_empty() || docs::dir().is_none() {
         return answer(v);
     }
@@ -55,7 +55,7 @@ pub(crate) fn with_files(v: &Value, answer: impl FnOnce(&Value) -> Value) -> Val
     if q["demo"].is_null() {
         q["demo"] = json!(crate::demo());
     }
-    crate::effects::fill(v["fn"].as_str().unwrap_or("").trim_start_matches("swift."), v, &mut q);
+    crate::effects::fill(v["fn"].as_str().unwrap_or(""), v, &mut q);
     let mut r = answer(&q);
     let mut new = false;
     for (k, d, gives) in ours {
@@ -82,7 +82,9 @@ const STATE: [(&str, Doc); 6] =
 /// `with_files` for AI control and the edit history: every file goes in with the state, and what a command changed is
 /// saved and named in `changes.files`.
 pub(crate) fn with_state(mut s: Option<&mut Session>, req: &Value, run: impl FnOnce(Option<&mut Session>, &Value) -> Value) -> Value {
-    let Some(dir) = docs::dir() else { return run(s, req) };
+    if docs::dir().is_none() {
+        return run(s, req);
+    }
     let was = s.as_deref_mut().map(|s| {
         s.take_prefs();
         s.prefs.clone()
@@ -94,9 +96,6 @@ pub(crate) fn with_state(mut s: Option<&mut Session>, req: &Value, run: impl FnO
     }
     for (k, d) in ours.iter().filter(|k| k.0 != "themes") {
         q["state"][*k] = json!(docs::text(*d));
-    }
-    if q["state"]["localDir"].is_null() {
-        q["state"]["localDir"] = json!(dir);
     }
     let mut r = run(s.as_deref_mut(), &q);
     let mut names = vec![];
@@ -217,7 +216,7 @@ pub(crate) fn changed() -> Vec<&'static str> {
 
 /// None: not one of these.
 pub(crate) fn call(v: &Value) -> Option<Value> {
-    Some(match v["fn"].as_str().unwrap_or("").trim_start_matches("swift.") {
+    Some(match v["fn"].as_str().unwrap_or("") {
         "open" => open(v),
         "changed" => json!({"changed": changed()}),
         "restore" => {

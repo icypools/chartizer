@@ -185,21 +185,6 @@ pub fn bars_due(symbol: &str, interval: chartizer_core::Interval, age: f64, now:
     Some((every - age).max(0.0))
 }
 
-/// An app that sleeps between its charts' refreshes: whether to load `chart`'s bars (symbol, timeframe, seconds since
-/// the last load) again now, and how long to sleep then. `others`: more charts are shown, looked at each minute.
-/// `showing`: any chart can be seen; a change of what is shown wakes the app itself.
-pub fn next_pass(chart: Option<(&str, chartizer_core::Interval, f64)>, others: bool, showing: bool, now: f64) -> (bool, f64) {
-    if !showing {
-        return (false, 3600.0);
-    }
-    let wait = chart.and_then(|(s, i, age)| bars_due(s, i, age, now));
-    let due = wait == Some(0.0);
-    // Half a second past the minute, so the source has the new bar.
-    let again = chart.and_then(|(s, i, _)| retry_after(s, i)).unwrap_or(60.0);
-    let next = wait.map_or(3600.0, |w| if due { again } else { w + 0.5 });
-    (due, if others { next.min(60.0) } else { next })
-}
-
 /// Whether bars loaded `age` seconds ago can't have changed since, so a chart shows them again without asking: every
 /// ticker's market was closed from then to `now` by its source's periods. For `CLOSED_RECHECK` at most, as those periods
 /// themselves roll to the next day; unknown periods: never.

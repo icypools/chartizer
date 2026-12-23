@@ -42,7 +42,7 @@ fn host(url: &str) -> &str {
 
 /// One request through `agent`: its status and body, whatever the status, or why no answer came.
 #[cfg(feature = "native-http")]
-pub(crate) fn exchange(agent: &ureq::Agent, r: &Request) -> Result<(u16, Vec<u8>), ureq::Error> {
+fn exchange(agent: &ureq::Agent, r: &Request) -> Result<(u16, Vec<u8>), ureq::Error> {
     let mut req = agent.request(r.method, r.url).timeout(Duration::from_secs(r.timeout));
     for (k, v) in r.headers {
         req = req.set(k, v);
@@ -64,32 +64,102 @@ static AGENTS: Mutex<std::collections::BTreeMap<String, (ureq::Agent, f64)>> = M
 #[cfg(feature = "native-http")]
 const IDLE: f64 = 30.0;
 
+/// The session of the brokers' gateway on this computer (IBKR's), whose certificate is self-signed: the only one that
+/// takes any certificate, and only from this computer.
+pub const GATEWAY: &str = "gateway";
+
+#[cfg(feature = "native-http")]
+fn agent_for(session: &str) -> ureq::AgentBuilder {
+    let b = ureq::AgentBuilder::new().max_idle_connections_per_host(6);
+    if session != GATEWAY {
+        return b;
+    }
+    #[allow(deprecated)] // ring has no post-quantum key exchange; fine for a local gateway.
+    let provider = std::sync::Arc::new(rustls::crypto::ring::default_provider());
+    let cfg = rustls::ClientConfig::builder_with_provider(provider.clone())
+        .with_safe_default_protocol_versions()
+        .expect("TLS versions")
+        .dangerous()
+        .with_custom_certificate_verifier(std::sync::Arc::new(LoopbackOnly(provider)))
+        .with_no_client_auth();
+    b.tls_config(std::sync::Arc::new(cfg))
+}
+
+/// Any certificate, for this computer only.
+#[derive(Debug)]
+#[cfg(feature = "native-http")]
+struct LoopbackOnly(std::sync::Arc<rustls::crypto::CryptoProvider>);
+
+#[cfg(feature = "native-http")]
+impl rustls::client::danger::ServerCertVerifier for LoopbackOnly {
+    fn verify_server_cert(
+        &self,
+        _end_entity: &rustls::pki_types::CertificateDer<'_>,
+        _intermediates: &[rustls::pki_types::CertificateDer<'_>],
+        server_name: &rustls::pki_types::ServerName<'_>,
+        _ocsp_response: &[u8],
+        _now: rustls::pki_types::UnixTime,
+    ) -> Result<rustls::client::danger::ServerCertVerified, rustls::Error> {
+        let local = match server_name {
+            rustls::pki_types::ServerName::DnsName(d) => d.as_ref().eq_ignore_ascii_case("localhost"),
+            rustls::pki_types::ServerName::IpAddress(ip) => std::net::IpAddr::from(*ip).is_loopback(),
+            _ => false,
+        };
+        if local {
+            Ok(rustls::client::danger::ServerCertVerified::assertion())
+        } else {
+            Err(rustls::Error::General("not a local gateway".into()))
+        }
+    }
+    fn verify_tls12_signature(
+        &self,
+        message: &[u8],
+        cert: &rustls::pki_types::CertificateDer<'_>,
+        dss: &rustls::DigitallySignedStruct,
+    ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
+        rustls::crypto::verify_tls12_signature(message, cert, dss, &self.0.signature_verification_algorithms)
+    }
+    fn verify_tls13_signature(
+        &self,
+        message: &[u8],
+        cert: &rustls::pki_types::CertificateDer<'_>,
+        dss: &rustls::DigitallySignedStruct,
+    ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
+        rustls::crypto::verify_tls13_signature(message, cert, dss, &self.0.signature_verification_algorithms)
+    }
+    fn supported_verify_schemes(&self) -> Vec<rustls::SignatureScheme> {
+        self.0.signature_verification_algorithms.supported_schemes()
+    }
+}
+
 /// `exchange` over the session's open connections, as URLSession does it: a new one costs three round trips. One the
 /// server closed meanwhile is opened again, once.
 #[cfg(feature = "native-http")]
 fn own_send(session: &str, reset: bool, r: &Request) -> Result<(u16, Vec<u8>), String> {
     let agent = |fresh: bool| {
         let mut g = AGENTS.lock().unwrap_or_else(|e| e.into_inner());
-        let new = || ureq::AgentBuilder::new().max_idle_connections_per_host(6).build();
+        let new = || agent_for(session).build();
         let e = g.entry(session.to_string()).or_insert_with(|| (new(), now()));
         let old = now() - e.1 > IDLE;
         if fresh || old {
             // (A named session keeps its cookies.)
             let jar = (!reset && !session.is_empty()).then(|| e.0.cookie_store().clone());
             e.0 = match jar {
-                Some(c) => ureq::AgentBuilder::new().max_idle_connections_per_host(6).cookie_store(c).build(),
+                Some(c) => agent_for(session).cookie_store(c).build(),
                 None => new(),
             };
         }
         e.1 = now();
         e.0.clone()
     };
+    // (A named session's POST, such as a broker's sign-in, may count only once: it isn't sent again.)
+    let again = session.is_empty() || r.method == "GET";
     let begun = now();
     match exchange(&agent(reset), r) {
-        Err(ureq::Error::Transport(t)) if t.kind() == ureq::ErrorKind::Io && now() - begun < 1.0 => exchange(&agent(true), r),
+        Err(ureq::Error::Transport(t)) if again && t.kind() == ureq::ErrorKind::Io && now() - begun < 1.0 => exchange(&agent(true), r),
         x => x,
     }
-    .map_err(|e| e.to_string())
+    .map_err(|e| e.kind().to_string())
 }
 
 #[cfg(not(feature = "native-http"))]
@@ -129,8 +199,8 @@ pub fn send(r: &Request) -> Result<(u16, Vec<u8>), DataError> {
     send_in("", false, r)
 }
 
-/// What `send` answers to `r`, with the debug hooks every request of the core goes through (the brokers' too).
-pub(crate) fn logged(r: &Request, send: impl FnOnce() -> Result<(u16, Vec<u8>), String>) -> Result<(u16, Vec<u8>), String> {
+/// What `send` answers to `r`, with the debug hooks every request of the core goes through.
+fn logged(r: &Request, send: impl FnOnce() -> Result<(u16, Vec<u8>), String>) -> Result<(u16, Vec<u8>), String> {
     let out = if offline() { Err("offline (CHARTIZER_OFFLINE)".into()) } else { send() };
     log_request(r, &out);
     out
@@ -181,9 +251,9 @@ pub fn post_json(url: &str, payload: &Value, timeout: u64) -> Result<Vec<u8>, Da
     ok(&Request { method: "POST", url, headers: &headers, body: Some(payload.to_string().into_bytes()), timeout })
 }
 
-/// Bytes read as Foundation's `JSONSerialization` reads them.
+/// An answer read as JSON.
 pub fn json(bytes: &[u8]) -> Option<Value> {
-    chartizer_core::swift_json::parse_serialization(std::str::from_utf8(bytes).ok()?)
+    chartizer_core::swift_json::parse(bytes)
 }
 
 fn dir_override() -> &'static Mutex<Option<PathBuf>> {

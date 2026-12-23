@@ -8,9 +8,12 @@ fn data_sources_page() {
     let dir = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("broker-call-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    let d = dir.display().to_string();
+    chartizer_core::docs::open(&dir, false);
+    // What the app is told to keep in the OS's secure store.
+    let secrets = || call(&json!({"fn": "wait", "ms": 0}))["secrets"].take();
+    secrets();
 
-    let l = call(&json!({"fn": "brokerLoad", "localDir": d, "stored": {}}));
+    let l = call(&json!({"fn": "brokerLoad", "stored": {}}));
     let rows = l["sources"].as_array().unwrap();
     assert_eq!(rows.len(), 10);
     assert_eq!(rows[0]["id"], "ibkr");
@@ -21,26 +24,26 @@ fn data_sources_page() {
     assert_eq!(schwab["fields"][1]["kind"], "secret");
 
     // Not connected: no rank, so nothing to move.
-    let m = call(&json!({"fn": "brokerMove", "localDir": d, "broker": "schwab", "delta": -1}));
+    let m = call(&json!({"fn": "brokerMove", "broker": "schwab", "delta": -1}));
     assert_eq!((m["sources"][0]["id"].clone(), m["sources"][0]["position"].clone(), m["ranked"].clone()), (json!("ibkr"), json!(null), json!(0)));
     assert_eq!(m["sources"][0]["heading"], "Not Connected");
-    let e = call(&json!({"fn": "brokerSetEnabled", "localDir": d, "broker": "alpaca", "enabled": false}));
+    let e = call(&json!({"fn": "brokerSetEnabled", "broker": "alpaca", "enabled": false}));
     assert_eq!(e["sources"][5]["enabled"], false);
     let prefs = std::fs::read_to_string(dir.join("prefs.json")).unwrap();
     assert!(prefs.contains("\"data.sources.off\""));
-    let r = call(&json!({"fn": "brokerResetOrder", "localDir": d}));
+    let r = call(&json!({"fn": "brokerResetOrder"}));
     assert_eq!(r["sources"][0]["id"], "ibkr");
 
     // Off until connected: every switch off and disabled; switching on one that isn't connected is refused.
     assert!(rows.iter().all(|r| r["enabled"] == false && r["switchable"] == false));
-    let e = call(&json!({"fn": "brokerSetEnabled", "localDir": d, "broker": "tradier", "enabled": true}));
+    let e = call(&json!({"fn": "brokerSetEnabled", "broker": "tradier", "enabled": true}));
     assert!(e["problem"].as_str().unwrap().contains("isn't connected"), "{e}");
     let row = e["sources"].as_array().unwrap().iter().find(|r| r["id"] == "tradier").unwrap();
     assert_eq!((&row["message"], row["refused"] == true), (&e["problem"], true), "in its row, which opens");
     assert!(e["sources"].as_array().unwrap().iter().all(|r| r["enabled"] == false));
     // Connecting switches it on and saves that (Reset left every broker switched off in prefs.json).
-    let c = call(&json!({"fn": "brokerDo", "act": "connect", "localDir": d, "broker": "tradier", "values": {"token": "dummy-token"}}));
-    assert_eq!((c["done"].clone(), c["saves"][0]["account"].clone()), (json!(true), json!("broker.tradier")), "{c}");
+    let c = call(&json!({"fn": "brokerDo", "act": "connect", "broker": "tradier", "values": {"token": "dummy-token"}}));
+    assert_eq!((c["done"].clone(), secrets()[0]["account"].clone()), (json!(true), json!("broker.tradier")), "{c}");
     let l = c["list"].clone();
     assert!(l["sources"].as_array().unwrap().iter().any(|r| r["message"] == "Saved."), "the answer beside its broker");
     let tr = l["sources"].as_array().unwrap().iter().find(|r| r["id"] == "tradier").unwrap().clone();
@@ -50,20 +53,20 @@ fn data_sources_page() {
     // Two set up: the "Connected" section, in the person's order (Tradier before Alpaca), and the arrows swap them.
     let alpaca = l["sources"].as_array().unwrap().iter().find(|r| r["id"] == "alpaca").unwrap().clone();
     let values: serde_json::Map<String, serde_json::Value> = alpaca["fields"].as_array().unwrap().iter().map(|f| (f["key"].as_str().unwrap().to_string(), json!("dummy"))).collect();
-    assert_eq!(call(&json!({"fn": "brokerDo", "act": "connect", "localDir": d, "broker": "alpaca", "values": values}))["done"], true);
-    let l = call(&json!({"fn": "brokerList", "localDir": d}));
+    assert_eq!(call(&json!({"fn": "brokerDo", "act": "connect", "broker": "alpaca", "values": values}))["done"], true);
+    let l = call(&json!({"fn": "brokerList"}));
     let top = |l: &serde_json::Value| (l["sources"][0]["id"].clone(), l["sources"][1]["id"].clone(), l["sources"][2]["heading"].clone(), l["ranked"].clone());
     assert_eq!(top(&l), (json!("tradier"), json!("alpaca"), json!("Not Connected"), json!(2)));
     assert_eq!((&l["sources"][0]["name"], &l["sources"][0]["canUp"], &l["sources"][0]["canDown"], &l["sources"][1]["canDown"]), (&json!("1. Tradier"), &json!(false), &json!(true), &json!(false)));
-    let m = call(&json!({"fn": "brokerMove", "localDir": d, "broker": "alpaca", "delta": -1}));
+    let m = call(&json!({"fn": "brokerMove", "broker": "alpaca", "delta": -1}));
     assert_eq!(top(&m), (json!("alpaca"), json!("tradier"), json!("Not Connected"), json!(2)));
     assert!(std::fs::read_to_string(dir.join("prefs.json")).unwrap().contains("\"data.sources\""), "the order is saved");
-    assert_eq!(call(&json!({"fn": "brokerMove", "localDir": d, "broker": "tradier", "delta": 1}))["sources"][1]["id"], "tradier", "the last of the section stays");
+    assert_eq!(call(&json!({"fn": "brokerMove", "broker": "tradier", "delta": 1}))["sources"][1]["id"], "tradier", "the last of the section stays");
     call(&json!({"fn": "brokerDo", "act": "disconnect", "broker": "alpaca"}));
     call(&json!({"fn": "brokerDo", "act": "disconnect", "broker": "tradier"}));
-    let l = call(&json!({"fn": "brokerList", "localDir": d}));
+    let l = call(&json!({"fn": "brokerList"}));
     assert!(l["sources"].as_array().unwrap().iter().all(|r| r["enabled"] == false), "disconnected: off");
-    call(&json!({"fn": "brokerResetOrder", "localDir": d}));
+    call(&json!({"fn": "brokerResetOrder"}));
 
     let mobile = call(&json!({"fn": "brokerList", "platform": "android"}));
     assert_eq!(mobile["sources"][8]["id"], "ibkr");
@@ -73,8 +76,7 @@ fn data_sources_page() {
     let stores = call(&json!({"fn": "brokerStores"}));
     assert_eq!((stores["service"].as_str(), stores["accounts"].as_array().unwrap().len()), (Some("Chartizer"), 12));
     let go = |act: &str, broker: &str, more: serde_json::Value| {
-        let mut v = json!({"fn": "brokerDo", "act": act, "broker": broker, "values": more["values"], "code": more["code"]});
-        v["localDir"] = json!(d);
+        let v = json!({"fn": "brokerDo", "act": act, "broker": broker, "values": more["values"], "code": more["code"]});
         let r = call(&v);
         assert_eq!(r["failed"], true, "{r}");
         r["message"].as_str().unwrap().to_string()
@@ -85,7 +87,9 @@ fn data_sources_page() {
     assert!(go("connect", "schwab", json!({"values": {}})).contains("Enter"));
     let page = call(&json!({"fn": "brokerDo", "act": "connect", "broker": "schwab", "values": {"appKey": "k", "appSecret": "s"}}));
     assert!(page["open"].as_str().unwrap().starts_with("https://") && page["paste"] == true && page["done"].is_null(), "{page}");
-    assert_eq!(call(&json!({"fn": "brokerDo", "act": "disconnect", "broker": "tradier"}))["saves"][0], json!({"account": "broker.tradier", "secret": null}));
+    secrets();
+    call(&json!({"fn": "brokerDo", "act": "disconnect", "broker": "tradier"}));
+    assert_eq!(secrets()[0], json!({"account": "broker.tradier", "secret": null}));
     // No broker: the chart's source label still says where the prices come from.
     assert!(call(&json!({"fn": "sourceLabel", "symbol": "AAPL"}))["label"].as_str().unwrap().starts_with("Yahoo"));
     assert!(call(&json!({"fn": "sourceLabel", "symbol": "AAPL/MSFT"}))["label"].as_str().unwrap().starts_with("Yahoo"), "a formula names its symbols' source");
@@ -94,19 +98,17 @@ fn data_sources_page() {
     // for the secure store), the keep-alive asks nothing of it, Reconnect for a key broker is Settings' form.
     let ended = r#"{"token":"dummy-token","signInEnded":"1"}"#;
     // (Reset above switched every broker off, and a broker switched off gets no prompt: start from the shipped prefs.)
-    std::fs::write(dir.join("prefs.json"), "{}").unwrap();
-    let l = call(&json!({"fn": "brokerLoad", "localDir": d, "stored": {"broker.tradier": ended}}));
+    call(&json!({"fn": "prefsEdit", "set": {"data.sources.off": null}}));
+    let l = call(&json!({"fn": "brokerLoad", "stored": {"broker.tradier": ended}}));
     let row = l["sources"].as_array().unwrap().iter().find(|r| r["id"] == "tradier").unwrap().clone();
     assert_eq!((row["reconnect"].as_bool(), row["enabled"].as_bool()), (Some(true), Some(false)));
     let p = call(&json!({"fn": "brokerPrompt"}));
     assert_eq!(p["prompt"]["broker"], "tradier", "{p}");
-    let t = call(&json!({"fn": "brokerTick", "localDir": d}));
-    assert_eq!(t["nextTick"], 60.0);
-    assert_eq!(t["prompt"]["broker"], "tradier");
+    secrets();
     assert_eq!(call(&json!({"fn": "brokerDo", "act": "reconnect", "broker": "tradier"}))["form"], true);
     let p = call(&json!({"fn": "brokerDismissPrompt", "broker": "tradier"}));
     assert!(p["prompt"].is_null(), "{p}");
-    let saved = &p["saves"][0];
+    let saved = secrets()[0].take();
     assert_eq!(saved["account"], "broker.tradier");
     let c: serde_json::Value = serde_json::from_str(saved["secret"].as_str().unwrap()).unwrap();
     assert_eq!((c["signInEnded"].as_str(), c["reconnectDismissed"].as_str()), (Some("1"), Some("1")));
@@ -114,14 +116,17 @@ fn data_sources_page() {
     assert!(go("test", "tradier", json!({})).contains("reconnect Tradier"));
     call(&json!({"fn": "brokerDo", "act": "disconnect", "broker": "tradier"}));
     assert!(go("reconnect", "tradier", json!({})).contains("Not connected"));
-    let f = call(&json!({"fn": "brokerSaveFailed", "broker": "tradier", "reason": "locked", "platform": "linux"}));
-    assert_eq!((f["failed"].clone(), f["message"].as_str()), (json!(true), Some("Couldn't save to this computer's keyring: locked")));
+    // Refused by the store: said in its row.
+    call(&json!({"fn": "secretFailed", "account": "broker.tradier", "reason": "locked"}));
+    let l = call(&json!({"fn": "brokerList"}));
+    let row = l["sources"].as_array().unwrap().iter().find(|r| r["id"] == "tradier").unwrap();
+    assert!(row["message"].as_str().unwrap().ends_with(": locked"), "{row}");
     // The debug hook's sign-in that ended, its prompt open or closed.
-    call(&json!({"fn": "brokerLoad", "localDir": d, "stored": {}, "fakeEnded": "etrade"}));
+    call(&json!({"fn": "brokerLoad", "stored": {}, "fakeEnded": "etrade"}));
     assert_eq!(call(&json!({"fn": "brokerPrompt"}))["prompt"]["button"], "Reconnect E*TRADE");
-    call(&json!({"fn": "brokerLoad", "localDir": d, "stored": {}, "fakeEnded": "etrade:dismissed"}));
+    call(&json!({"fn": "brokerLoad", "stored": {}, "fakeEnded": "etrade:dismissed"}));
     let p = call(&json!({"fn": "brokerPrompt"}));
     assert_eq!((p["prompt"].is_null(), p["warning"].as_str()), (true, Some("E*TRADE not connected")));
-    call(&json!({"fn": "brokerLoad", "localDir": d, "stored": {}}));
+    call(&json!({"fn": "brokerLoad", "stored": {}}));
     let _ = std::fs::remove_dir_all(&dir);
 }

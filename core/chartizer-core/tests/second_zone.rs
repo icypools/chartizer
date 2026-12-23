@@ -56,11 +56,4 @@ fn a_session_draws_the_second_row() {
 
     // Its dates stay the session's own: the exchange's zone, whatever the setting.
     assert_eq!(s.chart.tz, America::New_York);
-
-    // The Mac's and iPhone's charts, mirrored, go by the same rule.
-    let mut m = Session::new(false);
-    m.mirror(&json!({"symbol": "AAPL", "interval": "15m", "prefs": {"chart.timeZone": chart_zone, "chart.showLocalTime": true}}));
-    m.set_bars(demo_bars(200, 3, Interval::M15));
-    m.render(900.0, 500.0);
-    assert_eq!(m.chart.second_zone, Some(mine));
 }
