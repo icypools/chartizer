@@ -447,6 +447,22 @@ mod tests {
     }
 
     #[test]
+    fn a_holding_is_priced_in_what_its_quotes_say_or_what_is_picked() {
+        let mut d = open();
+        let on = |l: &Value| l.as_array().unwrap().iter().filter(|c| c["checked"] == true).map(|c| c["id"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+        let e = d.view(&Nothing)["editor"].take();
+        assert_eq!((&e["holdings"][0]["shown"], &e["holdings"][0]["currencies"][0]["label"]), (&json!("USD"), &json!("Automatic (USD)")));
+        assert_eq!((&e["holdings"][1]["shown"], &e["holdings"][1]["currencies"][0]["label"]), (&json!("…"), &json!("Automatic")), "no quote yet");
+        assert_eq!((on(&e["holdings"][0]["currencies"]), on(&e["currencies"])), (vec!["".into()], vec!["USD".into()]));
+        d.act(&json!({"op": "holding", "i": 0, "currency": "EUR"}));
+        d.act(&json!({"op": "set", "base": "GBP"}));
+        let e = d.view(&Nothing)["editor"].take();
+        assert_eq!((on(&e["holdings"][0]["currencies"]), on(&e["currencies"])), (vec!["EUR".into()], vec!["GBP".into()]));
+        d.act(&json!({"op": "holding", "i": 0, "currency": ""}));
+        assert_eq!(on(&d.view(&Nothing)["editor"]["holdings"][0]["currencies"]), [""]);
+    }
+
+    #[test]
     fn a_new_one_is_edited_saved_and_charted() {
         let mut d = open();
         let v = d.view(&Nothing);

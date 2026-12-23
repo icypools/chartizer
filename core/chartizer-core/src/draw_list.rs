@@ -103,6 +103,8 @@ impl DrawList {
                 Op::Unclip => n.push(6.0),
             }
         }
+        // (A painter can fail on what isn't a number.)
+        n.iter_mut().filter(|v| !v.is_finite()).for_each(|v| *v = 0.0);
         DrawList { nums: n, text }
     }
 
@@ -136,8 +138,7 @@ impl DrawList {
 
     /// The text "ops" of a page's chart, to four decimals.
     pub fn json(&self) -> String {
-        let short = |v: &f64| if v.is_finite() { (v * 1e4).round() / 1e4 } else { 0.0 };
-        serde_json::to_string(&(self.nums.iter().map(short).collect::<Vec<_>>(), &self.text)).unwrap_or_default()
+        serde_json::to_string(&(self.nums.iter().map(|v| (v * 1e4).round() / 1e4).collect::<Vec<_>>(), &self.text)).unwrap_or_default()
     }
 
     /// `json` read back; "": an empty drawing.
@@ -178,6 +179,6 @@ mod tests {
         assert_eq!(DrawList::read(&json(&ops)).ops(), ops);
         // Nothing, or not one: an empty drawing.
         assert!(DrawList::read("").ops().is_empty() && DrawList::read("[[4,1],\"\"]").ops().len() == 1);
-        assert_eq!(DrawList { nums: vec![f64::NAN, 1.23456], text: String::new() }.json(), "[[0.0,1.2346],\"\"]");
+        assert_eq!(json(&[Op::Clip(Rect { x: f64::NAN, y: 1.23456, w: f64::INFINITY, h: 4.0 })]), "[[5.0,0.0,1.2346,0.0,4.0],\"\"]");
     }
 }

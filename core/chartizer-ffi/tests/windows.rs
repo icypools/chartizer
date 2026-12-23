@@ -126,7 +126,15 @@ fn pointer(main: &str, charts: &[usize; 2]) {
     let m = menu(json!({"menu": "main", "platform": "linux"}));
     assert!(m.iter().any(|i| i["id"] == "newTab"), "{m:?}");
     assert_eq!(menu(json!({"menu": "layouts", "platform": "windows"})).last().unwrap()["id"], "shortcuts");
-    let m = menu(json!({"menu": "phone", "platform": "android", "wide": true}));
+    // A phone's menu offers charts side by side once the window has room for the list beside the chart.
+    let grids = |w: f64, h: f64| {
+        window("screenLayout", main, json!({"width": w, "height": h}));
+        let m = menu(json!({"menu": "phone", "platform": "android"}));
+        m.iter().find(|i| i["id"] == "charts").unwrap()["items"].as_array().unwrap().iter().filter(|i| i["id"].as_str().is_some_and(|s| s.starts_with("grid:"))).count()
+    };
+    let (narrow, wide) = (grids(402.0, 874.0), grids(820.0, 1180.0));
+    assert!(narrow > 0 && narrow < wide, "{narrow} {wide}");
+    let m = menu(json!({"menu": "phone", "platform": "android"}));
     let arrange = m.iter().find(|i| i["id"] == "arrange").unwrap();
     assert!(arrange["items"].is_null() && ids(&m).contains(&"undo".into()), "{m:?}");
     assert_eq!((run("arrange"), run("style"), run("studies")), (json!({"open": "arrange"}), json!({"open": "style"}), json!({"open": "studies"})));
