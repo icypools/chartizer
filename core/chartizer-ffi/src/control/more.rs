@@ -90,6 +90,19 @@ fn option_column_ids() -> Vec<String> {
 
 // MARK: - Shell commands
 
+fn kind_name(kind: Option<&str>) -> &'static str {
+    match kind {
+        Some("dividend") => "dividend",
+        Some("upcoming") => "next earnings",
+        _ => "earnings",
+    }
+}
+
+/// A bubble as AI control reads it: "earnings 2026-01-29".
+pub(crate) fn event_name(spot: &Value) -> Option<String> {
+    Some(format!("{} {}", kind_name(spot["kind"].as_str()), day(spot["time"].as_f64()?)))
+}
+
 /// show_event_card on a shell: the bubble meant among the active chart's `eventSpots` (the session's; the Mac passes
 /// its own chart's bubbles the same way), of the type asked, the nearest to the date, within 4 days; next_earnings
 /// without a date: the next-earnings bubble wherever it is in view. `args` are the checked ones (`validate`). Answers
@@ -104,11 +117,6 @@ pub fn event_card(spots: &Value, args: &Value, now: f64) -> Value {
     let dated = args["date"].as_str().is_some();
     // The Mac reads the date as midnight UTC.
     let at = args["date"].as_str().and_then(|d| parse_time(&json!(d))).unwrap_or(now);
-    let name = |k: Option<&str>| match k {
-        Some("dividend") => "dividend",
-        Some("upcoming") => "next earnings",
-        _ => "earnings",
-    };
     let all: Vec<(&Value, f64)> = spots.as_array().into_iter().flatten().filter_map(|s| s["time"].as_f64().map(|t| (s, t))).collect();
     let best = all
         .iter()
@@ -116,14 +124,14 @@ pub fn event_card(spots: &Value, args: &Value, now: f64) -> Value {
         .min_by(|a, b| (a.1 - at).abs().total_cmp(&(b.1 - at).abs()))
         .filter(|(_, t)| (kind == Some("upcoming") && !dated) || (t - at).abs() < 4.0 * 86_400.0 || day(*t) == day(at));
     match best {
-        Some((s, t)) => json!({"spot": s, "shown": format!("{} {}", name(s["kind"].as_str()), day(*t))}),
+        Some((s, _)) => json!({"spot": s, "shown": event_name(s)}),
         None => {
             let what = match kind {
-                Some(k) => format!("{} bubble", name(Some(k))),
+                Some(k) => format!("{} bubble", kind_name(Some(k))),
                 None => "earnings or dividend bubble".into(),
             };
             let near = if kind == Some("upcoming") && !dated { String::new() } else { format!(" within 4 days of {}", day(at)) };
-            let mut seen: Vec<String> = all.iter().map(|(s, t)| format!("{} {}", name(s["kind"].as_str()), day(*t))).collect();
+            let mut seen: Vec<String> = all.iter().filter_map(|(s, _)| event_name(s)).collect();
             seen.dedup();
             let shown = if seen.is_empty() {
                 "none is in view (scroll or zoom the chart, or check get_events)".to_string()

@@ -1,33 +1,34 @@
 //! Earnings and dividend markers: the core draws the E / D bubbles; a click on one opens its card (ChartView
 //! eventCard).
 
-use crate::{env, Shared, Ui};
+use crate::Ui;
 use adw::prelude::*;
 use gtk::{gdk, glib};
 use serde_json::{json, Value};
 use std::rc::Rc;
 
-/// The event's card, pointing at its bubble: the core's words and numbers (fin_view.rs event_card), what is known at
-/// once, then with the company's financials loaded. `x0`, `y0`: the chart's top left corner in the area.
-pub fn card(ui: &Rc<Ui>, symbol: &str, spot: &Value, x0: f64, y0: f64) -> gtk::Popover {
-    let (x, y) = (x0 + spot["x"].as_f64().unwrap_or(0.0), y0 + spot["y"].as_f64().unwrap_or(0.0));
+/// The event's card, pointing at its bubble on the active chart: the core's words and numbers (`eventDetail`), what is
+/// known at once, then with the company's financials.
+pub fn card(ui: &Rc<Ui>, spot: &Value) -> gtk::Popover {
+    let at = ui.grid.borrow().frame(ui.active());
+    let (x, y) = (at.0 + spot["x"].as_f64().unwrap_or(0.0), at.1 + spot["y"].as_f64().unwrap_or(0.0));
     let pop = gtk::Popover::new();
     pop.set_parent(&ui.area);
     pop.set_pointing_to(Some(&gdk::Rectangle::new(x as i32 - 8, y as i32 - 8, 16, 16)));
     pop.set_position(gtk::PositionType::Top);
-    let ask = json!({"fn": "eventDetail", "symbol": symbol, "spot": spot, "demo": env("CHARTIZER_DEMO").is_some()});
-    pop.set_child(Some(&card_body(&chartizer_ffi::call(&ask))));
+    let ask = json!({"fn": "eventDetail", "symbol": ui.symbol(), "spot": spot});
     let weak = pop.downgrade();
-    glib::spawn_future_local(async move {
-        let mut ask = ask;
-        ask["load"] = json!(true);
-        if let (Ok(v), Some(pop)) = (crate::ci::blocking(move || chartizer_ffi::call(&ask)).await, weak.upgrade()) {
-            pop.set_child(Some(&card_body(&v)));
-        }
-    });
-    pop.connect_closed(|p| {
+    let show = move || if let Some(p) = weak.upgrade() { p.set_child(Some(&card_body(&chartizer_ffi::call(&ask)))) };
+    show();
+    crate::app::follow(&pop, "event", show);
+    ui.here(json!({"fn": "windowPlace", "card": spot}));
+    let (tab, spot) = (Rc::downgrade(ui), spot.clone());
+    pop.connect_closed(move |p| {
         let p = p.clone();
         glib::idle_add_local_once(move || p.unparent());
+        if let Some(ui) = tab.upgrade() {
+            ui.here(json!({"fn": "windowPlace", "cardClosed": spot}));
+        }
     });
     if pop.parent().is_some_and(|w| w.is_mapped()) {
         pop.popup();
@@ -70,16 +71,4 @@ fn card_body(v: &Value) -> gtk::Box {
         b.append(&text(n.as_str().unwrap_or(""), &["dim-label", "caption"]));
     }
     b
-}
-
-/// Debug hook CHARTIZER_EVENTS=card: the card of the latest earnings bubble on screen.
-pub fn debug_card(state: &Shared, ui: &Rc<Ui>) {
-    if env("CHARTIZER_EVENTS").as_deref() != Some("card") {
-        return;
-    }
-    let spot = state.borrow_mut().s.command(&json!({"cmd": "eventSpots", "last": "earnings"}));
-    if spot.is_object() {
-        let symbol = state.borrow().s.symbol.clone();
-        card(ui, &symbol, &spot, 0.0, 0.0);
-    }
 }

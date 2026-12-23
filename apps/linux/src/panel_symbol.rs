@@ -4,21 +4,21 @@
 //! lists the current watchlist. Compare, the watchlist's + and a portfolio's holdings use it too.
 
 use crate::search::Matches;
-use crate::{Shared, Ui};
+use crate::Ui;
 use adw::prelude::*;
 use gtk::glib;
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::rc::Rc;
 
 /// A field for `suggest`.
 pub fn entry(hint: &str) -> gtk::SearchEntry {
-    gtk::SearchEntry::builder().placeholder_text(hint).search_delay(chartizer_core::list_ui::SEARCH_PAUSE_MS as u32).build()
+    gtk::SearchEntry::builder().placeholder_text(hint).search_delay(0).build()
 }
 
 /// The matches of `entry`, to put under it, and what asks for those of a text. `pick` gets the symbol chosen;
 /// `shown` runs after each update (are there rows?). `current`: a panel's symbol, for a switcher: marked, with the
 /// watchlist listed before typing.
-pub fn suggest(state: &Shared, entry: &gtk::SearchEntry, current: Option<&str>, pick: impl Fn(String) + 'static, shown: impl Fn(bool) + 'static) -> (gtk::Box, Rc<Matches>) {
+pub fn suggest(entry: &gtk::SearchEntry, current: Option<&str>, pick: impl Fn(String) + 'static, shown: impl Fn(bool) + 'static) -> (gtk::Box, Rc<Matches>) {
     let listed = current.is_some();
     let current = current.unwrap_or("").to_string();
     let caption = gtk::Label::builder().css_classes(["caption", "dim-label"]).xalign(0.0).wrap(true).max_width_chars(36).visible(false).build();
@@ -49,7 +49,7 @@ pub fn suggest(state: &Shared, entry: &gtk::SearchEntry, current: Option<&str>, 
         }
         gtk::ListBoxRow::builder().child(&row).name(text("symbol")).build()
     };
-    let matches = Matches::new(state, &results, true, row, move |v| {
+    let matches = Matches::new(&results, true, row, move |v| {
         let any = crate::widgets::list(v, "hits").next().is_some();
         scroll.set_visible(any || listed);
         // The list's name, what a formula is, or why there are no matches.
@@ -89,7 +89,7 @@ pub fn suggest(state: &Shared, entry: &gtk::SearchEntry, current: Option<&str>, 
 }
 
 /// The title button: `label` with a chevron; `pick` switches the panel (after the chart has switched).
-pub fn switcher(state: &Shared, ui: &Rc<Ui>, symbol: &str, label: &impl IsA<gtk::Widget>, pick: impl Fn(String) + 'static) -> gtk::MenuButton {
+pub fn switcher(ui: &Rc<Ui>, symbol: &str, label: &impl IsA<gtk::Widget>, pick: impl Fn(String) + 'static) -> gtk::MenuButton {
     let inner = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).spacing(6).build();
     inner.append(label);
     inner.append(&gtk::Image::from_icon_name("pan-down-symbolic"));
@@ -98,15 +98,15 @@ pub fn switcher(state: &Shared, ui: &Rc<Ui>, symbol: &str, label: &impl IsA<gtk:
     let pop = gtk::Popover::builder().child(&body).build();
     let button = gtk::MenuButton::builder().child(&inner).popover(&pop).css_classes(["flat"]).tooltip_text(crate::w("switchSymbol")).build();
     let (list, matches) = {
-        let (state2, ui, pop) = (state.clone(), ui.clone(), pop.clone());
+        let (ui, pop) = (ui.clone(), pop.clone());
         let pick = move |s: String| {
             pop.popdown();
-            if state2.borrow().s.symbol != s {
-                crate::lists::show_symbol(&state2, &ui, &s);
+            if ui.symbol() != s {
+                ui.does(json!({"op": "symbol", "symbol": s}));
             }
             pick(s);
         };
-        suggest(state, &entry, Some(symbol), pick, |_| ())
+        suggest(&entry, Some(symbol), pick, |_| ())
     };
     body.append(&entry);
     body.append(&list);

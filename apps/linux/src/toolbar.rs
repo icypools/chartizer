@@ -6,10 +6,12 @@
 //! (Curve first), as GNOME apps move what doesn't fit into the main menu, which lists every panel, and last the chart
 //! type picker (Style has it too). What still doesn't fit scrolls sideways.
 
-use crate::{lists, logos, Shared, Ui};
+use crate::widgets::{list, text};
+use crate::{lists, logos, Ui};
 use adw::prelude::*;
 use chartizer_core::symbols::display;
 use gtk::glib;
+use serde_json::json;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
@@ -244,60 +246,55 @@ pub fn search_done(ui: &Ui) {
 }
 
 /// The symbol button, the panels a symbol has and the quote, for the active chart.
-pub fn refresh(state: &Shared, ui: &Rc<Ui>) {
-    let symbol = state.borrow().s.symbol.clone();
+pub fn refresh(ui: &Rc<Ui>) {
+    let symbol = ui.symbol();
     let bar = &ui.bar;
-    let charts = state.borrow().grid.preset.count();
+    let charts = ui.charts().len();
     bar.charts.set_label(&charts.to_string());
     bar.charts.set_visible(charts > 1);
     if *bar.shown.borrow() != symbol {
         crate::widgets::clear(&bar.logo);
         bar.logo.append(&logos::widget(&symbol, 18));
         bar.name.set_label(&display(&symbol));
-        lists::set_badge(&bar.badge, &lists::feed_delays(std::slice::from_ref(&symbol))[symbol.as_str()]["delay"]);
         // A future: its contract menu beside the symbol, the chart's own contract marked.
-        let contracts = lists::contract_menu(state, ui, &symbol);
+        let contracts = lists::contract_menu(ui, &symbol);
         bar.contract.set_visible(contracts.is_some());
         if contracts.is_some() {
             bar.contract.set_menu_model(contracts.as_ref());
         }
         // As on the Mac: Financials and Options greyed out where they don't apply, the curve only for a future with one.
         // The window's actions, so the main menu and the shortcuts follow too (the buttons take their state).
-        let panels = chartizer_ffi::call(&serde_json::json!({"fn": "panelsFor", "symbol": symbol}));
-        for p in panels["items"].as_array().into_iter().flatten() {
-            let id = p["id"].as_str().unwrap_or("");
-            if let Some(a) = ui.actions.lookup_action(id).and_downcast::<gtk::gio::SimpleAction>() {
+        let panels = chartizer_ffi::call(&json!({"fn": "panelsFor", "symbol": symbol}));
+        for p in list(&panels, "items") {
+            if let Some(a) = ui.actions.lookup_action(text(p, "id")).and_downcast::<gtk::gio::SimpleAction>() {
                 a.set_enabled(p["enabled"] == true);
             }
         }
         bar.has_curve.set(panels["curve"] == true);
         apply_panels(&bar.panel_buttons, bar.has_curve.get(), bar.level.get());
-        *bar.shown.borrow_mut() = symbol;
-        lists::select_current(state, ui);
+        bar.shown.replace(symbol);
         refit(ui);
     }
-    quote(state, ui);
+    quote(ui);
 }
 
 /// The quote at the bar's right: the last price, the day's change and percent in the up / down color, and the pre /
-/// post-market or overnight price with its own change where there is room.
-pub fn quote(state: &Shared, ui: &Rc<Ui>) {
+/// post-market or overnight price with its own change where there is room; and the delayed mark at the symbol.
+pub fn quote(ui: &Rc<Ui>) {
     let bar = &ui.bar;
-    let shown = {
-        let st = state.borrow();
-        st.quotes.get(&st.s.symbol).map(|q| (lists::quote_text(q), st.s.chart.theme.dark))
-    };
+    lists::set_badge(&bar.badge, &crate::app::row(&ui.symbol()).unwrap_or_default()["delay"]);
+    let t = chartizer_ffi::call(&json!({"fn": "chartQuote", "chart": ui.chart()}))["quote"].take();
     let had = (bar.quote.is_visible(), bar.has_ext.get());
-    bar.quote.set_visible(shown.is_some());
-    if let Some((t, dark)) = shown {
-        let s = |k: &str| t[k].as_str().unwrap_or("");
-        let colored = |text: &str, dir: &str| format!("<span foreground=\"{}\">{text}</span>", lists::move_color(t[dir].as_i64().unwrap_or(0), dark));
-        let mut change = colored(s(if bar.level.get() <= 1 { "move" } else { "change" }), "dir");
+    bar.quote.set_visible(t.is_object());
+    if t.is_object() {
+        let dark = adw::StyleManager::default().is_dark();
+        let colored = |words: &str, dir: &str| format!("<span foreground=\"{}\">{words}</span>", lists::move_color(t[dir].as_i64().unwrap_or(0), dark));
+        let mut change = colored(text(&t, if bar.level.get() <= 1 { "move" } else { "change" }), "dir");
         bar.has_ext.set(t["ext"].is_string());
         if bar.has_ext.get() && bar.ext_fits.get() {
-            change += &format!("  <small>{} {}</small>", s("ext"), colored(s("extChange"), "extDir"));
+            change += &format!("  <small>{} {}</small>", text(&t, "ext"), colored(text(&t, "extChange"), "extDir"));
         }
-        bar.price.set_label(s("price"));
+        bar.price.set_label(text(&t, "price"));
         bar.change.set_markup(&change);
     }
     if had != (bar.quote.is_visible(), bar.has_ext.get()) {
@@ -306,28 +303,17 @@ pub fn quote(state: &Shared, ui: &Rc<Ui>) {
 }
 
 /// Wires the buttons and follows the header's width.
-pub fn install(state: &Shared, ui: &Rc<Ui>, ruler: &gtk::DrawingArea) {
-    {
-        let (state, ui) = (state.clone(), ui.clone());
-        ui.clone().bar.reload.connect_clicked(move |_| crate::reload(&state, &ui));
-    }
-    {
-        let (state, ui2) = (state.clone(), ui.clone());
-        ui.bar.watch.connect_toggled(move |b| {
-            if ui2.split.shows_sidebar() != b.is_active() {
-                ui2.split.set_show_sidebar(b.is_active());
-                // The person's choice: the window comes back with it.
-                state.borrow_mut().grid.show_watchlist = b.is_active();
-                crate::grid::save_windows();
-            }
-        });
-        let ui2 = ui.clone();
-        ui.split.connect_show_sidebar_notify(move |s| {
-            if ui2.bar.watch.is_active() != s.shows_sidebar() {
-                ui2.bar.watch.set_active(s.shows_sidebar());
-            }
-        });
-    }
+pub fn install(ui: &Rc<Ui>, ruler: &gtk::DrawingArea) {
+    ui.bar.reload.set_action_name(Some("win.reload"));
+    let u = ui.clone();
+    ui.bar.watch.connect_toggled(move |b| if u.split.shows_sidebar() != b.is_active() {
+        u.does(json!({"op": "watchlist", "shown": b.is_active()}));
+    });
+    // (A narrow window's overlay closes by itself too.)
+    let u = ui.clone();
+    ui.split.connect_show_sidebar_notify(move |s| if u.bar.watch.is_active() != s.shows_sidebar() {
+        u.bar.watch.set_active(s.shows_sidebar());
+    });
     // The ruler is as wide as the header: a new width fits the bar again.
     {
         let ui2 = Rc::downgrade(ui);
@@ -348,7 +334,7 @@ pub fn refit(ui: &Rc<Ui>) {
     let ui = ui.clone();
     glib::idle_add_local_once(move || {
         ui.bar.queued.set(false);
-        lists::fit_width(&ui.split);
+        lists::fit_width(&ui.split, None);
         fit(&ui);
     });
 }
@@ -359,7 +345,6 @@ fn fit(ui: &Rc<Ui>) {
     if width <= 0 {
         return;
     }
-    let state = crate::windows::all().into_iter().find(|(_, u)| Rc::ptr_eq(u, ui)).map(|(s, _)| s);
     // The header's own natural width is no guide: it keeps its two sides equal around the (empty) title.
     let nat = |w: &gtk::Widget| if w.is_visible() { w.measure(gtk::Orientation::Horizontal, -1).1 } else { 0 };
     // The header's end as it is (the quote, reload, the main menu and the window's own buttons, which the desktop's
@@ -376,9 +361,7 @@ fn fit(ui: &Rc<Ui>) {
     ui.bar.ext_fits.set(true);
     loop {
         apply(ui, level);
-        if let Some(state) = &state {
-            quote(state, ui);
-        }
+        quote(ui);
         if level == MAX_LEVEL || fits() {
             break;
         }

@@ -10,8 +10,12 @@
 //!   "interval","grid","sizes","studies","settings"}: a debug hook for the first window (else CHARTIZER_SYMBOL, …).
 //! - `windowClose` {"window"} → {"last", "show"?}: the last one stays saved for the next start; `show` is the tab that
 //!   comes to the front in its place.
-//! - `windowPlace` {"window","frame"?,"tabGroup"?,"tabShown"?,"front"?,"visible"?,"rows"?,"card"?}: what the app knows of
-//!   it: where it is, whether it is in front, can be seen and shows its watchlist, and the event card that is open.
+//! - `windowPlace` {"window","frame"?,"tabGroup"?,"tabShown"?,"tabs"?,"front"?,"visible"?,"rows"?,"card"?,
+//!   "cardClosed"?}: what the app
+//!   knows of it: where it is, the order the person dragged its tabs into (their ids), whether it is in front, can be seen
+//!   and shows its watchlist, and the event bubble whose card opened or closed.
+//! - `watchlistWidth` {"total","to"?} → {"width","min","max"}: how wide the watchlist is beside the charts of a window
+//!   `total` wide; `to`: as the person dragged it, for every window of this device.
 //! - `windowDo` {"window","op",…}: an edit (window.rs `Window::run`) → the view, with "ask" (a name to ask for) or
 //!   "result"; or {"error"}. Also "reload", "divider" {"divider","delta","w","h"} and "even" {"divider"}.
 //! - `windowRead` {"window","op",…} → {"result"} (window.rs `Window::read`).
@@ -435,15 +439,15 @@ pub(crate) fn chart_state(id: &str) -> Option<(usize, Value)> {
 // MARK: Charts
 
 /// Commands that only read.
-const READS: [&str; 42] = [
+const READS: [&str; 41] = [
     "averagesPage", "builtins", "candleWidth", "chartMenu", "chartType", "choices", "compares", "cursorAt", "drawState", "eventSpots", "extrasRequest", "failedLoad",
     "hoverTime", "icons", "indicatorPicker", "keepouts", "layers", "layout", "legendInset", "legendLines", "legendMenu", "legendRows", "parts", "plotRect", "prefs",
     "readPrefs", "scale", "selection", "seriesSpot", "seriesTitle", "setCandleWidth", "settings", "showTimes", "sourceLabelBottom", "spoken", "studies", "studyPage",
-    "stylePage", "timeframes", "tools", "viewTimes", "zoneCorner",
+    "stylePage", "timeframes", "tools", "viewTimes",
 ];
 
 /// A command on a chart (`Session::command`), and what follows from it in its window.
-pub(crate) fn command(chart: usize, v: &Value) -> Option<Value> {
+pub fn command(chart: usize, v: &Value) -> Option<Value> {
     let name = v["cmd"].as_str().unwrap_or("");
     let _held = hold();
     let shows = |s: &Session| (s.symbol.clone(), s.interval);
@@ -734,7 +738,7 @@ pub(crate) fn close(id: &str) -> Value {
     json!({"last": false, "show": show})
 }
 
-fn placed(v: &Value) -> Value {
+pub(crate) fn placed(v: &Value) -> Value {
     let _held = hold();
     let id = v["window"].as_str().unwrap_or("").to_string();
     let mut a = all();
@@ -749,16 +753,30 @@ fn placed(v: &Value) -> Value {
     o.shown = v["tabShown"].as_bool().unwrap_or(o.shown);
     o.rows = v["rows"].as_bool().unwrap_or(o.rows);
     o.visible = v["visible"].as_bool().unwrap_or(o.visible);
-    if let Some(c) = v.get("card") {
-        o.card = c.clone();
+    if v["card"].is_object() {
+        o.card = v["card"].clone();
+    } else if v["cardClosed"].is_object() && ["kind", "time"].iter().all(|k| v["cardClosed"][k] == o.card[k]) {
+        o.card = Value::Null;
     }
     let new = was != (o.frame.clone(), o.group.clone(), o.shown);
+    let tabs = chartizer_core::texts(&v["tabs"]);
     o.front = v["front"].as_bool().unwrap_or(o.front);
     if o.front {
         a.last = id.clone();
     }
     let front = a.open.iter().any(|o| o.front);
+    // The tabs keep the places the group has among the windows.
+    let places: Vec<usize> = (0..a.open.len()).filter(|k| tabs.contains(&a.open[*k].id)).collect();
+    for (k, tab) in places.into_iter().zip(tabs.iter().filter(|t| a.number(t) > 0).cloned().collect::<Vec<_>>()) {
+        if let Some(at) = a.open.iter().position(|o| o.id == tab) {
+            a.open.swap(k, at);
+        }
+    }
+    let order: Vec<String> = a.open.iter().map(|o| o.id.clone()).collect();
     drop(a);
+    if !tabs.is_empty() {
+        docs::edit(Doc::Windows, |t| (saved::order(t, &order), ()));
+    }
     if front && !stream::front() {
         watch::front();
     }
@@ -769,6 +787,17 @@ fn placed(v: &Value) -> Value {
     streams();
     wake();
     json!({})
+}
+
+fn list_width(v: &Value) -> Value {
+    use chartizer_core::ui_state::{list_limits, list_width, saved_width};
+    let total = v["total"].as_f64().unwrap_or(0.0);
+    let (min, max) = list_limits(total);
+    if let Some(to) = v["to"].as_f64() {
+        docs::edit(Doc::Settings, |t| (Some(chartizer_core::sync::overlay(t, &json!({"watchlistWidth": to.clamp(min, max)}))), ()));
+    }
+    let saved = chartizer_core::swift_json::parse_serialization(&docs::text(Doc::Settings)).and_then(|s| s["watchlistWidth"].as_f64());
+    json!({"min": min, "max": max, "width": list_width(total, saved_width(saved))})
 }
 
 /// Tab `id` comes to the front of its group.
@@ -1017,9 +1046,10 @@ pub(crate) fn capture(id: &str) -> Value {
     all().at(id).map_or(Value::Null, |o| o.win.capture(&o.charts, "", true))
 }
 
+/// The event whose card is open ("earnings 2026-01-29"), or null.
 pub(crate) fn card(id: &str) -> Value {
     let _held = hold();
-    all().at(id).map_or(Value::Null, |o| o.card.clone())
+    json!(all().at(id).and_then(|o| crate::control::event_name(&o.card)))
 }
 
 /// The groups of tabs (a window without tabs is one of its own) and the tab in front of each.
@@ -1110,6 +1140,7 @@ pub(crate) fn call(v: &Value) -> Option<Value> {
             r
         }
         "windowSync" => sync(id),
+        "watchlistWidth" => list_width(v),
         "wait" => wait(v["ms"].as_u64().unwrap_or(30_000), v["anew"] == true),
         _ => return None,
     })

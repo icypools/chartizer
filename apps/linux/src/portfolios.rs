@@ -1,68 +1,17 @@
 //! Portfolios: the saved ones (a click charts one, the pencil edits it) and the editor: name, start, holdings, rules,
 //! the weights check and what it's worth now. Its state and every rule are the core's (portfolio_desk.rs): the window
-//! sends what was done and draws the answer. portfolios.json is in the shape every platform shares.
+//! sends what was done and draws the answer.
 
 use crate::widgets::{list, text};
-use crate::{config_dir, load, Shared, Ui};
+use crate::{app, Ui};
 use adw::prelude::*;
 use gtk::{gio, glib, pango};
 use serde_json::{json, Value};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-fn path() -> std::path::PathBuf {
-    config_dir().join("portfolios.json")
-}
-
-pub fn read() -> String {
-    crate::user_read(path()).unwrap_or_default()
-}
-
-/// At start: the data layer learns the saved portfolios, so "PF:NAME" charts and quotes.
-pub fn init() {
-    chartizer_ffi::call(&json!({"fn": "portfoliosChanged", "new": read()}));
-}
-
-/// The portfolios' new text, saved; the watchlists, the layouts and the chart follow (portfolios.rs `follow`).
-pub fn save(state: &Shared, ui: &Rc<Ui>, text: &str) {
-    let layouts = state.borrow().grid.layouts.text();
-    let r = chartizer_ffi::call(&json!({"fn": "portfoliosChanged", "old": read(), "new": text, "layouts": layouts}));
-    crate::user_write(path(), text);
-    if let Some(l) = r["layouts"].as_str() {
-        crate::user_write(config_dir().join("layouts.json"), l);
-        state.borrow_mut().grid.layouts = chartizer_core::layouts::LayoutFile::parse(l);
-        crate::windows::layouts_changed(state);
-    }
-    crate::undo::changed();
-    crate::lists::edit(state, ui, r["listEdit"].clone());
-    if r["chart"].is_object() {
-        chart(state, ui, r["chart"].clone());
-    }
-}
-
-/// What the portfolios do to the chart (the session's "portfolio").
-fn chart(state: &Shared, ui: &Rc<Ui>, mut v: Value) {
-    v["cmd"] = json!("portfolio");
-    let r = state.borrow_mut().s.command(&v);
-    let to = r["load"].as_str();
-    if let Some(sym) = to {
-        state.borrow_mut().s.symbol = sym.to_string();
-    }
-    crate::settings::save(state);
-    crate::compare::refresh(state, ui);
-    if to.is_some() {
-        load(state, ui);
-    } else {
-        crate::load::active(state, ui, "compares");
-        crate::load::active(state, ui, "extras");
-        ui.area.queue_draw();
-    }
-}
-
 struct Desk {
-    state: Shared,
     ui: Rc<Ui>,
-    id: String,
     win: adw::Dialog,
     title: adw::WindowTitle,
     running: gtk::Spinner,
@@ -96,41 +45,21 @@ struct Live {
 }
 
 impl Desk {
-    /// A step (portfolio_desk.rs `act`) and its answer drawn; what it needs from the network follows in the background.
-    fn act(self: &Rc<Self>, op: &str, args: Value) {
+    /// A step (portfolio_desk.rs `act`) and its answer drawn, and again when what it needs from the network is in.
+    fn act(self: &Rc<Self>, op: &str, mut args: Value) {
         if self.syncing.get() {
             return;
         }
-        let mut req = json!({"fn": "portfolioDo", "desk": self.id, "op": op, "file": read(), "lists": self.state.borrow().lists.to_json()});
-        if let (Some(r), Some(a)) = (req.as_object_mut(), args.as_object()) {
-            r.extend(a.clone());
-        }
-        let r = chartizer_ffi::call(&req);
-        if let Some(f) = r["file"].as_str() {
-            save(&self.state, &self.ui, f);
-        }
-        if r["listEdit"].is_object() {
-            crate::lists::edit(&self.state, &self.ui, r["listEdit"].clone());
-            return self.act("", json!({}));
-        }
-        if r["chart"].is_object() {
-            chart(&self.state, &self.ui, json!({"chart": r["chart"]}));
+        (args["fn"], args["op"]) = (json!("portfolioDo"), json!(op));
+        let r = self.ui.here(args);
+        // It went to the chart.
+        if r["open"].is_string() {
             self.win.close();
             return;
         }
         self.syncing.set(true);
         self.show(&r);
         self.syncing.set(false);
-        if r["load"] == true {
-            let d = self.clone();
-            glib::spawn_future_local(async move {
-                let req = json!({"fn": "portfolioRun", "desk": d.id});
-                let _ = crate::ci::blocking(move || chartizer_ffi::call(&req)).await;
-                if d.win.root().is_some() {
-                    d.act("", json!({}));
-                }
-            });
-        }
         let d = self.clone();
         crate::lists::ask_step(&self.ui, &r, move |op, args| d.act(op, args));
     }
@@ -362,7 +291,7 @@ impl Desk {
                 }
             }
         };
-        let (matches, _) = crate::panel_symbol::suggest(&self.state, &f, None, pick, shown);
+        let (matches, _) = crate::panel_symbol::suggest(&f, None, pick, shown);
         pop.set_child(Some(&matches));
         let focus = gtk::EventControllerFocus::new();
         let p = pop.downgrade();
@@ -464,7 +393,7 @@ fn now_group(n: &Value) -> adw::PreferencesGroup {
     g
 }
 
-pub fn open(state: &Shared, ui: &Rc<Ui>) {
+pub fn open(ui: &Rc<Ui>) {
     let win = crate::panel_dialog(ui, crate::w("portfolios"), 980, 720);
     let tb = adw::ToolbarView::new();
     let header = adw::HeaderBar::new();
@@ -500,9 +429,7 @@ pub fn open(state: &Shared, ui: &Rc<Ui>) {
     win.set_child(Some(&tb));
 
     let desk = Rc::new(Desk {
-        state: state.clone(),
         ui: ui.clone(),
-        id: crate::windows::key(state).to_string(),
         win: win.clone(),
         title,
         running,
@@ -542,14 +469,10 @@ pub fn open(state: &Shared, ui: &Rc<Ui>) {
         win.insert_action_group("pf", Some(&group));
     }
     {
-        let id = desk.id.clone();
-        win.connect_closed(move |_| {
-            chartizer_ffi::call(&json!({"fn": "portfolioDo", "desk": id, "op": "close"}));
-        });
+        let ui = ui.clone();
+        win.connect_closed(move |_| _ = ui.here(json!({"fn": "portfolioDo", "op": "close"})));
     }
     win.present(Some(&ui.window));
-    // Opened on a portfolio's chart: that one.
-    let mut at = state.borrow_mut().s.command(&json!({"cmd": "portfolio"}))["now"].take();
-    at["demo"] = json!(crate::env("CHARTIZER_DEMO").is_some());
-    desk.act("open", at);
+    desk.act("open", json!({}));
+    app::follow(&tb, &format!("portfolios/{}", ui.id), move || desk.act("", json!({})));
 }

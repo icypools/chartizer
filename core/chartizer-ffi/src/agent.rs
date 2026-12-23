@@ -2,8 +2,8 @@
 //! changed is shown, loaded, saved and one step to undo, and only what needs a native window or dialog is left to the app.
 //!
 //! - `{"fn":"control","command","args"}` → {"ok","result" | "error","app"?}: one line of the control socket. `app` is what
-//!   the app does then, before it answers: {"command","args","window"} (open_settings, open_panel, show_event_card,
-//!   screenshot: the app's own answer replaces "result") or {"panel": "options"}. Blocks.
+//!   the app does then, before it answers: {"command","args","window"} (open_settings, open_panel, show_event_card with the
+//!   bubble's "spot" or null to close it, screenshot, whose picture replaces "result") or {"panel": "options"}. Blocks.
 //! - `{"fn":"undo","window","redo"?}` → {"window"} to bring to the front, or {"text"}: nothing to undo.
 //! - `{"fn":"reset","window"}`: Settings' Reset to Defaults, once the person said yes (one step to undo). AI control is the
 //!   app's to switch off.
@@ -164,6 +164,18 @@ fn shell(window: &str, name: &str, args: &Value) -> Value {
             }
             app(name, args, window, args["panel"].clone())
         }
+        "show_event_card" => {
+            let pick = match w::chart_state(window) {
+                _ if args["hide"] == true => json!({"shown": "closed"}),
+                Some((chart, _)) => c::event_card(&with(chart, |s| s.command(&json!({"cmd": "eventSpots"}))).unwrap_or_default(), args, chartizer_core::unix_now()),
+                None => Value::Null,
+            };
+            // None meant: why, and which bubbles are in view.
+            if let Some(why) = pick["missing"].as_str() {
+                return fail(why);
+            }
+            app(name, &json!({"spot": pick["spot"]}), window, pick["shown"].clone())
+        }
         _ => app(name, args, window, Value::Null),
     }
 }
@@ -254,7 +266,7 @@ fn reset(window: &str) -> Value {
     let _held = hold();
     w::note_all();
     on_chart(window, "reset_settings", &json!({}), false);
-    edit(Doc::Settings, |t| (Some(chartizer_core::sync::overlay(t, &json!({"zoom": {}}))), ()));
+    edit(Doc::Settings, |t| (Some(chartizer_core::sync::overlay(t, &json!({"zoom": {}, "watchlistWidth": null}))), ()));
     let r = w::edit(window, &json!({"op": "defaults"}));
     w::history(window, false);
     chartizer_data::stream::poke();

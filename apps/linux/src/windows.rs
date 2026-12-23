@@ -1,76 +1,88 @@
-//! Several windows and window tabs (File ▸ New Window / New Tab on the Mac: Ctrl+N, Ctrl+T and the main menu here,
-//! and the AI's new_window / new_tab). Each tab has its own chart (or grid of charts), starting as a copy of the one
-//! it was opened from; a window's tabs are an AdwTabView with a tab bar from two tabs. The watchlists, prefs.json
-//! and the quote stream are shared: an edit in one tab shows in the others. The windows still open when the app
-//! quits come back with their tabs (grid.json, core saved_windows.rs). AI control, the undo shortcuts and the keyboard
-//! shortcuts follow the tab in front. Tabs and windows are numbered together, in the order they opened.
+//! The app's windows and their tabs. The core has them (chartizer-ffi windows.rs: which are open, their charts, their size,
+//! which share a tab strip and which tab is in front); each is a page of an AdwTabView here, those of a group in one
+//! native window with a tab bar from two tabs (`arrange`).
 
-use crate::{Shared, Ui};
+use crate::Ui;
 use adw::prelude::*;
 use gtk::glib;
-use std::cell::RefCell;
+use serde_json::{json, Value};
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 thread_local! {
-    static WINDOWS: RefCell<Vec<(Shared, Rc<Ui>)>> = const { RefCell::new(Vec::new()) };
+    /// The open tabs, in the core's order (AI control's window numbers).
+    static OPEN: RefCell<Vec<Rc<Ui>>> = const { RefCell::new(Vec::new()) };
+    /// The tab last in front.
+    static LAST: RefCell<String> = const { RefCell::new(String::new()) };
+    /// The pages move by the core's word: it isn't told of it.
+    static ARRANGING: Cell<bool> = const { Cell::new(false) };
 }
 
-/// A tab's key (its state's address), for per-tab tables.
-pub fn key(state: &Shared) -> usize {
-    Rc::as_ptr(state) as usize
+pub fn all() -> Vec<Rc<Ui>> {
+    OPEN.with_borrow(|w| w.clone())
 }
 
-/// Every open tab, in the order they were opened (window numbers for AI control are 1-based in this order).
-pub fn all() -> Vec<(Shared, Rc<Ui>)> {
-    WINDOWS.with(|w| w.borrow().clone())
+pub fn find(id: &str) -> Option<Rc<Ui>> {
+    OPEN.with_borrow(|w| w.iter().find(|u| u.id == id).cloned())
 }
 
-/// The tabs other than this one.
-pub fn others(state: &Shared) -> Vec<(Shared, Rc<Ui>)> {
-    all().into_iter().filter(|(s, _)| !Rc::ptr_eq(s, state)).collect()
+/// The tab in front, or last there.
+pub fn front() -> Option<Rc<Ui>> {
+    LAST.with_borrow(|id| find(id)).or_else(|| all().first().cloned())
 }
 
-/// Window number (1-based) of a state.
-pub fn number(state: &Shared) -> usize {
-    all().iter().position(|(s, _)| Rc::ptr_eq(s, state)).map(|i| i + 1).unwrap_or(1)
-}
-
-/// A tab by number.
-pub fn get(n: usize) -> Option<(Shared, Rc<Ui>)> {
-    all().get(n.checked_sub(1)?).cloned()
-}
-
-/// The tab shown in a window.
-fn shown_in(tabs: &adw::TabView) -> Option<(Shared, Rc<Ui>)> {
-    let child = tabs.selected_page()?.child();
-    all().into_iter().find(|(_, u)| u.root.upcast_ref::<gtk::Widget>() == &child)
-}
-
-/// The tabs of one window, in tab-bar order.
-pub fn tabs_of(ui: &Ui) -> Vec<(Shared, Rc<Ui>)> {
-    let pages = ui.tabs.pages();
-    let mut v = vec![];
-    for i in 0..pages.n_items() {
-        if let Some(p) = pages.item(i).and_downcast::<adw::TabPage>() {
-            if let Some(t) = all().into_iter().find(|(_, u)| u.root.upcast_ref::<gtk::Widget>() == &p.child()) {
-                v.push(t);
-            }
-        }
+/// The native windows as the core has them now: a new tab opens, a closed one goes, each window shows the tab in front.
+pub fn arrange(open: &[Value]) {
+    let id = |o: &Value| o["id"].as_str().unwrap_or("").to_string();
+    let was = ARRANGING.replace(true);
+    for gone in all().into_iter().filter(|u| open.iter().all(|o| id(o) != u.id)) {
+        forget(&gone);
+        if gone.tabs.n_pages() > 1 { gone.tabs.close_page(&gone.page()) } else { gone.window.close() }
     }
-    v
+    for o in open {
+        let group = o["tabGroup"].as_str().map(String::from);
+        let ui = find(&id(o)).unwrap_or_else(|| {
+            let beside = all().into_iter().find(|u| group.is_some() && *u.group.borrow() == group);
+            let ui = crate::build_tab(&id(o), beside.as_ref());
+            if beside.is_none() {
+                wire(&ui);
+            }
+            OPEN.with_borrow_mut(|w| w.push(ui.clone()));
+            ui
+        });
+        ui.group.replace(group);
+    }
+    OPEN.set(open.iter().filter_map(|o| find(&id(o))).collect());
+    for o in open {
+        let Some(ui) = find(&id(o)) else { continue };
+        let place = all().iter().filter(|u| u.tabs == ui.tabs).position(|u| Rc::ptr_eq(u, &ui)).unwrap_or(0) as i32;
+        if ui.tabs.page_position(&ui.page()) != place {
+            ui.tabs.reorder_page(&ui.page(), place);
+        }
+        let comes = o["tabShown"] != false && !is_shown(&ui);
+        if comes {
+            ui.tabs.set_selected_page(&ui.page());
+        }
+        if comes || !ui.window.is_visible() {
+            ui.window.present();
+        }
+        follow_shown(&ui.tabs);
+    }
+    ARRANGING.set(was);
 }
 
-/// Forgets the tabs that are `gone`, and their live prices.
-fn forget(gone: impl Fn(&Rc<Ui>) -> bool) {
-    WINDOWS.with(|w| {
-        w.borrow_mut().retain(|(s, u)| {
-            let closed = gone(u);
-            if closed {
-                chartizer_ffi::call(&serde_json::json!({"fn": "streamClose", "window": key(s).to_string()}));
-            }
-            !closed
-        })
-    });
+fn forget(ui: &Rc<Ui>) {
+    OPEN.with_borrow_mut(|w| w.retain(|u| !Rc::ptr_eq(u, ui)));
+}
+
+/// The tabs of a native window, in the strip's order.
+fn tabs_of(tabs: &adw::TabView) -> Vec<Rc<Ui>> {
+    (0..tabs.n_pages()).filter_map(|k| of(&tabs.nth_page(k))).collect()
+}
+
+fn of(page: &adw::TabPage) -> Option<Rc<Ui>> {
+    let child = page.child();
+    all().into_iter().find(|u| u.root.upcast_ref::<gtk::Widget>() == &child)
 }
 
 /// Whether this tab is the one its window shows.
@@ -78,134 +90,101 @@ pub fn is_shown(ui: &Ui) -> bool {
     ui.tabs.selected_page().is_some_and(|p| p.child() == *ui.root.upcast_ref::<gtk::Widget>())
 }
 
-/// The tab in front follows AI control and the undo shortcuts; only the shown tab's keyboard shortcuts are live.
-pub fn focus(state: &Shared, ui: &Rc<Ui>) {
-    crate::control::set_ctx(state, ui);
-    crate::undo::set_app(state, ui);
+/// What only the app knows of a tab, told to the core.
+fn place(ui: &Ui, mut v: Value) {
+    v["fn"] = json!("windowPlace");
+    ui.here(v);
 }
 
-fn sync_shortcuts(tabs: &adw::TabView) {
-    let shown = shown_in(tabs);
-    for (s, u) in all() {
-        if u.tabs == *tabs {
-            let on = shown.as_ref().is_some_and(|(s2, _)| Rc::ptr_eq(s2, &s));
-            u.shortcuts.set_scope(if on { gtk::ShortcutScope::Global } else { gtk::ShortcutScope::Local });
+/// Which tab of a window is on the screen and in front; only its keyboard shortcuts are live.
+fn follow_shown(tabs: &adw::TabView) {
+    for ui in tabs_of(tabs) {
+        let shown = is_shown(&ui);
+        ui.shortcuts.set_scope(if shown { gtk::ShortcutScope::Global } else { gtk::ShortcutScope::Local });
+        let front = shown && ui.window.is_active();
+        if front {
+            LAST.with_borrow_mut(|l| *l = ui.id.clone());
+        }
+        let now = (front, shown && !ui.window.is_suspended());
+        if ui.seen.replace(Some(now)) != Some(now) {
+            place(&ui, json!({"front": now.0, "visible": now.1}));
         }
     }
 }
 
-/// A new tab is registered: it is in front. The first tab of a window wires the window: the tab shown follows
-/// selection and focus; closing the last tab closes the window.
-pub fn add(state: &Shared, ui: &Rc<Ui>) {
-    WINDOWS.with(|w| w.borrow_mut().push((state.clone(), ui.clone())));
-    if ui.tabs.n_pages() == 1 {
-        let tabs = ui.tabs.clone();
-        ui.tabs.connect_selected_page_notify(move |t| {
-            sync_shortcuts(t);
-            if let Some((s, u)) = shown_in(t) {
-                focus(&s, &u);
+/// A native window tells the core what the person does with it and its tabs.
+fn wire(ui: &Rc<Ui>) {
+    let (tabs, window) = (&ui.tabs, &ui.window);
+    tabs.connect_selected_page_notify(|t| {
+        follow_shown(t);
+        if let Some(ui) = t.selected_page().and_then(|p| of(&p)).filter(|_| !ARRANGING.get()) {
+            ui.here(json!({"fn": "windowShow"}));
+        }
+    });
+    tabs.connect_page_reordered(|t, _, _| {
+        if let (Some(ui), false) = (tabs_of(t).first(), ARRANGING.get()) {
+            place(ui, json!({"tabs": tabs_of(t).iter().map(|u| u.id.clone()).collect::<Vec<_>>()}));
+        }
+    });
+    tabs.connect_close_page(|t, page| {
+        let Some(ui) = of(page) else { return glib::Propagation::Proceed };
+        if t.n_pages() > 1 {
+            forget(&ui);
+            ui.here(json!({"fn": "windowClose"}));
+            return glib::Propagation::Proceed;
+        }
+        // The last tab goes with its window.
+        t.close_page_finish(page, false);
+        glib::idle_add_local_once(move || ui.window.close());
+        glib::Propagation::Stop
+    });
+    let t = tabs.clone();
+    window.connect_close_request(move |_| {
+        let mine = tabs_of(&t);
+        // The app ends with its last window, and opens it again next time with all its tabs.
+        let last = all().len() == mine.len();
+        for ui in &mine {
+            forget(ui);
+            if !last {
+                ui.here(json!({"fn": "windowClose"}));
             }
-            // Only the tab shown streams.
-            for (s, u) in all().into_iter().filter(|(_, u)| u.tabs == *t) {
-                crate::lists::stream_set(&s, &u);
-            }
-        });
-        ui.window.connect_is_active_notify(move |w| {
-            if w.is_active() {
-                if let Some((s, u)) = shown_in(&tabs) {
-                    focus(&s, &u);
-                }
-            }
-        });
-        ui.tabs.connect_close_page(|t, page| {
-            let child = page.child();
-            forget(|u| u.root.upcast_ref::<gtk::Widget>() == &child);
-            if t.n_pages() <= 1 {
-                if let Some(w) = t.root().and_downcast::<gtk::Window>() {
-                    glib::idle_add_local_once(move || w.close());
-                }
-            }
-            refocus();
-            glib::Propagation::Proceed
-        });
-        ui.tabs.connect_page_reordered(|_, _, _| crate::grid::save_windows());
-        let tabs = ui.tabs.clone();
-        ui.window.connect_close_request(move |_| {
-            forget(|u| u.tabs == tabs);
-            refocus();
-            glib::Propagation::Proceed
-        });
+        }
+        glib::Propagation::Proceed
+    });
+    for of in ["is-active", "suspended"] {
+        let t = tabs.clone();
+        window.connect_notify_local(Some(of), move |_, _| follow_shown(&t));
     }
-    sync_shortcuts(&ui.tabs);
-    focus(state, ui);
-    // (The first tab's own grid is saved once it is restored.)
-    if all().len() > 1 {
-        crate::grid::save_windows();
-    }
-}
-
-/// After a close: the first tab left takes AI control, and is the one chart.json keeps.
-fn refocus() {
-    if let Some((s, u)) = all().first() {
-        focus(s, u);
-        crate::settings::save(s);
+    for side in ["default-width", "default-height"] {
+        let t = tabs.clone();
+        window.connect_notify_local(Some(side), move |w, _| {
+            for ui in tabs_of(&t) {
+                place(&ui, json!({"frame": [0, 0, w.default_width(), w.default_height()]}));
+            }
+        });
     }
 }
 
-fn app() -> adw::Application {
-    all().first().and_then(|(_, u)| u.window.application()).and_downcast::<adw::Application>().expect("app")
-}
-
-/// A window opened from this tab: the same chart, its own from now on.
-pub fn open(state: &Shared) -> (Shared, Rc<Ui>) {
-    crate::build_window(&app(), Some(state))
-}
-
-/// A tab opened next to this one, in its window.
-pub fn open_tab(state: &Shared, ui: &Rc<Ui>) -> (Shared, Rc<Ui>) {
-    let (s, u) = crate::build_tab(&app(), Some(state), Some(ui));
-    select(&u);
-    (s, u)
+/// A new window with a copy of the active chart, or a tab beside this one.
+pub fn open(ui: &Ui, tab: bool, symbol: Option<&str>) {
+    chartizer_ffi::call(&json!({"fn": "windowOpen", "from": ui.id, "tab": tab, "symbol": symbol, "dark": adw::StyleManager::default().is_dark()}));
 }
 
 /// Shows a tab and brings its window to the front.
-pub fn select(ui: &Rc<Ui>) {
+pub fn select(ui: &Ui) {
     ui.tabs.set_selected_page(&ui.page());
     ui.window.present();
 }
 
-/// Closes a tab (its window when it is the last one).
-pub fn close(ui: &Rc<Ui>) {
-    // Gone from the list at once (the window itself may close a moment later).
-    forget(|u| Rc::ptr_eq(u, ui));
-    refocus();
-    if ui.tabs.n_pages() > 1 {
-        ui.tabs.close_page(&ui.page());
-    } else {
-        ui.window.close();
+/// Takes back the last change, the person's or an agent's (or does it again), in the tab it was made in.
+pub fn undo(ui: &Ui, redo: bool) {
+    let r = ui.here(json!({"fn": "undo", "redo": redo}));
+    if let Some(of) = r["window"].as_str().filter(|id| *id != ui.id).and_then(find) {
+        select(&of);
     }
-}
-
-/// The saved layouts changed in one tab: the others have them too (they share the one file, and would write theirs over
-/// it at their next edit).
-pub fn layouts_changed(from: &Shared) {
-    for (s, _) in others(from) {
-        let f = from.borrow().grid.layouts.clone();
-        s.borrow_mut().grid.layouts = f;
-    }
-}
-
-/// The watchlists changed in one tab: the others show them too.
-pub fn lists_changed(from: &Shared) {
-    for (s, u) in others(from) {
-        // At once: an undo step may be measured before they are drawn.
-        let f = from.borrow().lists.clone();
-        s.borrow_mut().lists = f;
-        glib::idle_add_local_once(move || {
-            crate::fill_list(&s, &u);
-            crate::lists::rebuild_menu(&s, &u);
-            crate::lists::rebuild_tabs(&s, &u);
-            crate::lists::stream_set(&s, &u);
-        });
+    if let Some(t) = r["text"].as_str() {
+        let t = crate::toast(t);
+        t.set_timeout(2);
+        ui.toast.add_toast(t);
     }
 }

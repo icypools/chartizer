@@ -1,44 +1,12 @@
-//! Indicator settings and the moving-average editor: an adw preferences dialog with a page for each. Edits go through
-//! the core's `Session::command` and are saved to chart.json (the Swift app's Study / MovingAverage shapes).
+//! Indicator settings and the moving-average editor: an adw preferences dialog with a page for each, the core's pages
+//! (study_ui.rs, averages_ui.rs) with GNOME's controls. An edit is a command on the tab's chart.
 
-use crate::{config_dir, w, Shared, Ui};
+use crate::widgets::{list, text};
+use crate::{w, Ui};
 use adw::prelude::*;
 use gtk::{gdk, glib};
 use serde_json::{json, Value};
 use std::rc::Rc;
-
-pub fn load(state: &Shared) {
-    if let Some(v) = crate::user_read(config_dir().join("chart.json")).and_then(|s| serde_json::from_str::<Value>(&s).ok()) {
-        state.borrow_mut().s.apply_settings(&v);
-    }
-}
-
-/// The chart's settings, saved: with its window, and the first window's in chart.json too.
-pub fn save(state: &Shared) {
-    if crate::windows::number(state) == 1 {
-        let file = config_dir().join("chart.json");
-        // Written over the old file: keys another device synced (the Mac's settings.json) are kept.
-        let old = crate::user_read(file.clone()).unwrap_or_default();
-        crate::user_write(file, chartizer_core::sync::overlay(&old, &state.borrow().s.settings_json()));
-    }
-    crate::grid::save_windows();
-    crate::undo::changed();
-}
-
-fn cmd(state: &Shared, ui: &Rc<Ui>, v: Value) -> Value {
-    cmd_then(state, ui, v, || ())
-}
-
-/// A command; `loaded` runs once the chart has the data the change needs.
-fn cmd_then(state: &Shared, ui: &Rc<Ui>, v: Value, loaded: impl Fn() + 'static) -> Value {
-    let out = state.borrow_mut().s.command(&v);
-    save(state);
-    // A profile's period or net volume's venues may need data the chart doesn't have yet.
-    let active = state.borrow().grid.active;
-    crate::load::chart_then(state, ui, active, "extras", loaded);
-    ui.area.queue_draw();
-    out
-}
 
 pub(crate) fn rgba(hex: &str) -> gdk::RGBA {
     gdk::RGBA::parse(&hex[..7.min(hex.len())]).unwrap_or(gdk::RGBA::BLACK)
@@ -55,24 +23,29 @@ pub(crate) fn color_button(hex_value: &str, changed: impl Fn(String) + 'static) 
     b
 }
 
+/// Runs `f` once the click or edit that asked for it is over.
+fn later(f: impl Fn() + Clone + 'static) -> Rc<dyn Fn()> {
+    Rc::new(move || _ = glib::idle_add_local_once(f.clone()))
+}
+
 /// The dialog, opened on `page` ("studies" or "averages"), or for one legend line only ("st:<id>", "ma").
-pub fn open(state: &Shared, ui: &Rc<Ui>, page: &str) {
-    let dialog = adw::PreferencesDialog::builder().title(crate::w("chartSettings")).search_enabled(false).build();
-    let studies = adw::PreferencesPage::builder().title(crate::w("indicators")).icon_name("emblem-system-symbolic").name("studies").build();
-    let averages = adw::PreferencesPage::builder().title(crate::w("movingAverages")).icon_name("view-list-symbolic").name("averages").build();
+pub fn open(ui: &Rc<Ui>, page: &str) {
+    let dialog = adw::PreferencesDialog::builder().title(w("chartSettings")).search_enabled(false).build();
+    let studies = adw::PreferencesPage::builder().title(w("indicators")).icon_name("emblem-system-symbolic").name("studies").build();
+    let averages = adw::PreferencesPage::builder().title(w("movingAverages")).icon_name("view-list-symbolic").name("averages").build();
     let only = page.strip_prefix("st:");
     if let Some(id) = only {
-        dialog.set_title(state.borrow().s.studies.iter().find(|r| r.id == id).map(|r| r.study.kind.name()).unwrap_or(crate::w("indicators")));
+        dialog.set_title(ui.with(|s| s.studies.iter().find(|r| r.id == id).map(|r| r.study.kind.name())).flatten().unwrap_or(w("indicators")));
     } else if page == "ma" {
-        dialog.set_title(crate::w("movingAverages"));
+        dialog.set_title(w("movingAverages"));
     }
     if page != "ma" {
         dialog.add(&studies);
-        fill_studies_into(state, ui, &studies, &Rc::new(Default::default()), only);
+        fill_studies_into(ui, &studies, &Rc::new(Default::default()), only);
     }
     if only.is_none() {
         dialog.add(&averages);
-        fill_averages(state, ui, &averages);
+        fill_averages(ui, &averages);
     }
     if only.is_none() && page != "ma" {
         dialog.set_visible_page_name(page);
@@ -89,136 +62,107 @@ fn clear(page: &adw::PreferencesPage, groups: &mut Vec<adw::PreferencesGroup>) {
 }
 
 /// The indicators' groups; with `only` (an id), that indicator's alone, and the dialog closes once it's removed.
-fn fill_studies_into(state: &Shared, ui: &Rc<Ui>, page: &adw::PreferencesPage, groups: &Groups, only: Option<&str>) {
-    let (page, groups) = (page.clone(), groups.clone());
-    let only = only.map(str::to_string);
-        clear(&page, &mut groups.borrow_mut());
-        // Fills the page again, once the click or edit that asked for it is over.
-        let refill: Rc<dyn Fn()> = {
-            let (state, ui, page, groups, only) = (state.clone(), ui.clone(), page.clone(), groups.clone(), only.clone());
-            Rc::new(move || {
-                let (state, ui, page, groups, only) = (state.clone(), ui.clone(), page.clone(), groups.clone(), only.clone());
-                glib::idle_add_local_once(move || fill_studies_into(&state, &ui, &page, &groups, only.as_deref()));
+fn fill_studies_into(ui: &Rc<Ui>, page: &adw::PreferencesPage, groups: &Groups, only: Option<&str>) {
+    clear(page, &mut groups.borrow_mut());
+    let add = |g: &adw::PreferencesGroup| {
+        page.add(g);
+        groups.borrow_mut().push(g.clone());
+    };
+    let refill = {
+        let (ui, page, groups, only) = (ui.clone(), page.clone(), groups.clone(), only.map(str::to_string));
+        later(move || fill_studies_into(&ui, &page, &groups, only.as_deref()))
+    };
+    let trash = |tip: &str| gtk::Button::builder().icon_name("user-trash-symbolic").css_classes(["flat"]).tooltip_text(tip).build();
+    let all = ui.cmd(json!({"cmd": "studies"}));
+    let items: Vec<&Value> = all.as_array().into_iter().flatten().filter(|s| only.is_none_or(|id| s["id"] == id)).collect();
+    // The moving averages and the volume, while on the chart: shown or hidden, and removed, like any indicator.
+    let builtins = ui.cmd(json!({"cmd": "builtins"}));
+    let builtins: Vec<&Value> = builtins.as_array().into_iter().flatten().filter(|b| b["on"] == true && only.is_none()).collect();
+    for b in &builtins {
+        let key = text(b, "key").to_string();
+        let g = adw::PreferencesGroup::builder().title(crate::esc(text(b, "title"))).description(text(b, "detail")).build();
+        let remove = trash(w("removeIndicator"));
+        g.set_header_suffix(Some(&remove));
+        let shown = adw::SwitchRow::builder().use_markup(false).title(w("shown")).active(b["hidden"] != true).build();
+        let (u, k) = (ui.clone(), key.clone());
+        shown.connect_active_notify(move |_| crate::series::run(&u, "toggleHidden", &k));
+        g.add(&shown);
+        let (ui, refill) = (ui.clone(), refill.clone());
+        remove.connect_clicked(move |_| {
+            crate::series::run(&ui, &format!("remove:{key}"), "");
+            refill();
+        });
+        add(&g);
+    }
+    if items.is_empty() && only.is_some() {
+        if let Some(d) = page.ancestor(adw::PreferencesDialog::static_type()).and_downcast::<adw::PreferencesDialog>() {
+            d.close();
+        }
+    } else if items.is_empty() && builtins.is_empty() {
+        add(&adw::PreferencesGroup::builder().description(w("noIndicators")).build());
+    }
+    for id in items.iter().map(|s| text(s, "id").to_string()) {
+        // The core's page: sections and rows in the Mac's order and words.
+        let pg = ui.cmd(json!({"cmd": "studyPage", "id": id}));
+        let g = adw::PreferencesGroup::builder().title(crate::esc(text(&pg, "title"))).description(text(&pg, "footer")).build();
+        if pg["waits"] == true {
+            // It is drawn again once the data it waits for has come.
+            let (ui, id, refill) = (ui.clone(), id.clone(), refill.clone());
+            crate::app::follow(&g, "charts", move || if ui.cmd(json!({"cmd": "studyPage", "id": id}))["waits"] != true {
+                refill();
+            });
+        }
+        let actions = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+        let (save_default, reset) = {
+            let (u, i) = (ui.clone(), id.clone());
+            let (ui, id, refill) = (ui.clone(), id.clone(), refill.clone());
+            crate::widgets::default_buttons(&pg["defaults"], move || _ = u.cmd(json!({"cmd": "saveStudyDefault", "id": i})), move |to| {
+                ui.cmd(json!({"cmd": "resetStudy", "id": id, "to": to}));
+                refill();
             })
         };
-        let list = state.borrow_mut().s.command(&json!({"cmd":"studies"}));
-        let items: Vec<Value> = list.as_array().into_iter().flatten().filter(|s| only.as_deref().is_none_or(|id| s["id"] == id)).cloned().collect();
-        // The moving averages and the volume, while on the chart: shown or hidden, and removed, like any indicator.
-        let builtins: Vec<Value> = state.borrow().s.builtins_json().as_array().cloned().unwrap_or_default().into_iter().filter(|b| b["on"] == true && only.is_none()).collect();
-        for b in &builtins {
-            let key = b["key"].as_str().unwrap_or_default().to_string();
-            let g = adw::PreferencesGroup::builder()
-                .title(crate::esc(b["title"].as_str().unwrap_or_default()))
-                .description(b["detail"].as_str().unwrap_or_default())
-                .build();
-            let remove = gtk::Button::builder().icon_name("user-trash-symbolic").css_classes(["flat"]).tooltip_text(w("removeIndicator")).build();
-            g.set_header_suffix(Some(&remove));
-            let shown = adw::SwitchRow::builder().use_markup(false).title(w("shown")).active(b["hidden"] != true).build();
-            {
-                let (state, ui, key) = (state.clone(), ui.clone(), key.clone());
-                shown.connect_active_notify(move |_| crate::series::run(&state, &ui, "toggleHidden", &key));
+        let remove = trash(text(&pg, "remove"));
+        actions.append(&save_default);
+        actions.append(&reset);
+        actions.append(&remove);
+        g.set_header_suffix(Some(&actions));
+        add(&g);
+        for (k, sec) in list(&pg, "sections").enumerate() {
+            // The first section shares the indicator's group (its title and buttons); the others get their own.
+            let sg = if k == 0 { g.clone() } else { adw::PreferencesGroup::builder().title(text(sec, "title")).build() };
+            if k > 0 {
+                add(&sg);
             }
-            g.add(&shown);
-            let (state, ui, refill) = (state.clone(), ui.clone(), refill.clone());
-            remove.connect_clicked(move |_| {
-                crate::series::run(&state, &ui, &format!("remove:{key}"), "");
-                refill();
-            });
-            page.add(&g);
-            groups.borrow_mut().push(g);
-        }
-        if items.is_empty() && only.is_some() {
-            if let Some(d) = page.ancestor(adw::PreferencesDialog::static_type()).and_downcast::<adw::PreferencesDialog>() {
-                d.close();
+            for r in list(sec, "rows") {
+                page_row(ui, &id, r, &sg, refill.clone());
             }
-        } else if items.is_empty() && builtins.is_empty() {
-            let g = adw::PreferencesGroup::builder().description(w("noIndicators")).build();
-            page.add(&g);
-            groups.borrow_mut().push(g);
         }
-        for st in items {
-            let id = st["id"].as_str().unwrap_or_default().to_string();
-            // The core's page (study_ui.rs): sections and rows in the Mac's order and words.
-            let pg = state.borrow_mut().s.command(&json!({"cmd": "studyPage", "id": id}));
-            if pg["waits"] == true {
-                again_when_loaded(state, &page, &id, refill.clone());
-            }
-            let g = adw::PreferencesGroup::builder().title(crate::esc(pg["title"].as_str().unwrap_or_default()))
-                .description(pg["footer"].as_str().unwrap_or_default()).build();
-            let actions = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-            let (save_default, reset) = {
-                let (st, u, i) = (state.clone(), ui.clone(), id.clone());
-                let (state, ui, id, refill) = (state.clone(), ui.clone(), id.clone(), refill.clone());
-                crate::widgets::default_buttons(&pg["defaults"], move || {
-                    let r = st.borrow_mut().s.command(&json!({"cmd":"saveStudyDefault","id":i}));
-                    crate::prefs::set_study_defaults(&st, &r["defaults"]);
-                    u.area.queue_draw();
-                }, move |to| {
-                    let r = cmd(&state, &ui, json!({"cmd":"resetStudy","id":id,"to":to}));
-                    crate::prefs::set_study_defaults(&state, &r["defaults"]);
-                    refill();
-                })
-            };
-            let remove = gtk::Button::builder().icon_name("user-trash-symbolic").css_classes(["flat"]).tooltip_text(pg["remove"].as_str().unwrap_or_default()).build();
-            actions.append(&save_default);
-            actions.append(&reset);
-            actions.append(&remove);
-            g.set_header_suffix(Some(&actions));
-            page.add(&g);
-            groups.borrow_mut().push(g.clone());
-            for (k, sec) in pg["sections"].as_array().cloned().unwrap_or_default().iter().enumerate() {
-                // The first section shares the indicator's group (its title and buttons); the others get their own.
-                let sg = if k == 0 { g.clone() } else {
-                    let sg = adw::PreferencesGroup::builder().title(sec["title"].as_str().unwrap_or_default()).build();
-                    page.add(&sg);
-                    groups.borrow_mut().push(sg.clone());
-                    sg
-                };
-                for r in sec["rows"].as_array().cloned().unwrap_or_default() {
-                    page_row(state, ui, &id, &r, &sg, refill.clone());
-                }
-            }
-            let (state, ui, refill) = (state.clone(), ui.clone(), refill.clone());
-            remove.connect_clicked(move |_| {
-                crate::series::run(&state, &ui, &format!("remove:st:{id}"), "");
-                refill();
-            });
-        }
-}
-
-/// Runs `refill` once the data the indicator's page waits for has come, while the page is open.
-fn again_when_loaded(state: &Shared, page: &adw::PreferencesPage, id: &str, refill: Rc<dyn Fn()>) {
-    let (state, page, id) = (state.clone(), page.downgrade(), id.to_string());
-    glib::timeout_add_seconds_local(1, move || {
-        if page.upgrade().is_none_or(|p| p.root().is_none()) {
-            return glib::ControlFlow::Break;
-        }
-        if state.borrow_mut().s.command(&json!({"cmd": "studyPage", "id": id}))["waits"] == true {
-            return glib::ControlFlow::Continue;
-        }
-        refill();
-        glib::ControlFlow::Break
-    });
+        let (ui, refill) = (ui.clone(), refill.clone());
+        remove.connect_clicked(move |_| {
+            crate::series::run(&ui, &format!("remove:st:{id}"), "");
+            refill();
+        });
+    }
 }
 
 /// One row of the core's page with GNOME's controls; an edit goes back as the core's `studyEdit`. `refill` draws the
 /// page again, for a row others come and go with, or whose notes follow the data it loads.
-fn page_row(state: &Shared, ui: &Rc<Ui>, id: &str, r: &Value, g: &adw::PreferencesGroup, refill: Rc<dyn Fn()>) {
+fn page_row(ui: &Rc<Ui>, id: &str, r: &Value, g: &adw::PreferencesGroup, refill: Rc<dyn Fn()>) {
     let send = {
-        let (state, ui, id, row) = (state.clone(), ui.clone(), id.to_string(), r["id"].as_str().unwrap_or_default().to_string());
-        let (redraw, loads) = (r["redraw"] == true, r["loads"] == true);
+        let (ui, id, row) = (ui.clone(), id.to_string(), r["id"].clone());
+        // (The page a load answers says it waits, and is drawn again after it.)
+        let redraw = r["redraw"] == true || r["loads"] == true;
         Rc::new(move |value: Value, field: Option<&str>| {
-            let refill2 = refill.clone();
-            let page = cmd_then(&state, &ui, json!({"cmd": "studyEdit", "id": id, "row": row, "value": value, "field": field}), move || if loads { refill2() });
+            let page = ui.cmd(json!({"cmd": "studyEdit", "id": id, "row": row, "value": value, "field": field}));
             if redraw {
                 refill();
             }
             page
         })
     };
-    let label = r["label"].as_str().unwrap_or_default();
+    let label = text(r, "label");
     let f = |k: &str| r[k].as_f64().unwrap_or(0.0);
-    match r["kind"].as_str().unwrap_or_default() {
+    match text(r, "kind") {
         "number" | "percent" | "stepper" => {
             let adj = gtk::Adjustment::new(f("value"), f("min"), f("max"), r["step"].as_f64().unwrap_or(1.0), 10.0, 0.0);
             let row = adw::SpinRow::builder().use_markup(false).title(label).adjustment(&adj).digits(r["digits"].as_u64().unwrap_or(0) as u32).build();
@@ -229,7 +173,7 @@ fn page_row(state: &Shared, ui: &Rc<Ui>, id: &str, r: &Value, g: &adw::Preferenc
             let id = r["id"].clone();
             row.connect_value_notify(move |x| {
                 let page = send(json!(x.value()), None);
-                let mut rows = page["sections"].as_array().into_iter().flatten().flat_map(|s| s["rows"].as_array().into_iter().flatten());
+                let mut rows = list(&page, "sections").flat_map(|s| list(s, "rows"));
                 x.set_subtitle(rows.find(|r| r["id"] == id).and_then(|r| r["hint"].as_str()).unwrap_or(""));
             });
             g.add(&row);
@@ -249,7 +193,7 @@ fn page_row(state: &Shared, ui: &Rc<Ui>, id: &str, r: &Value, g: &adw::Preferenc
             let color = adw::ActionRow::builder().use_markup(false).title(w("color")).build();
             {
                 let send = send.clone();
-                color.add_suffix(&color_button(r["color"].as_str().unwrap_or(""), move |c| {
+                color.add_suffix(&color_button(text(r, "color"), move |c| {
                     send(json!(c), Some("color"));
                 }));
             }
@@ -275,8 +219,8 @@ fn page_row(state: &Shared, ui: &Rc<Ui>, id: &str, r: &Value, g: &adw::Preferenc
             g.add(&row);
         }
         "levels" => {
-            let row = adw::EntryRow::builder().use_markup(false).title(label).text(r["text"].as_str().unwrap_or_default()).show_apply_button(true)
-                .tooltip_text(r["help"].as_str().unwrap_or_default()).build();
+            let row = adw::EntryRow::builder().use_markup(false).title(label).text(text(r, "text")).show_apply_button(true)
+                .tooltip_text(text(r, "help")).build();
             let shown = gtk::Switch::builder().active(r["shown"] != false).valign(gtk::Align::Center).build();
             {
                 let send = send.clone();
@@ -291,19 +235,17 @@ fn page_row(state: &Shared, ui: &Rc<Ui>, id: &str, r: &Value, g: &adw::Preferenc
             g.add(&row);
         }
         "toggle" => {
-            let row = adw::SwitchRow::builder().use_markup(false).title(label).subtitle(r["detail"].as_str().unwrap_or_default()).active(r["value"] == true).build();
+            let row = adw::SwitchRow::builder().use_markup(false).title(label).subtitle(text(r, "detail")).active(r["value"] == true).build();
             row.connect_active_notify(move |x| {
                 send(json!(x.is_active()), None);
             });
             g.add(&row);
         }
         "toggles" => {
-            for it in r["items"].as_array().into_iter().flatten() {
-                let row = adw::SwitchRow::builder().use_markup(false).title(it["long"].as_str().unwrap_or_default()).active(it["value"] == true).build();
-                let (state, ui, id, item) = (state.clone(), ui.clone(), id.to_string(), it["id"].clone());
-                row.connect_active_notify(move |x| {
-                    cmd(&state, &ui, json!({"cmd": "studyEdit", "id": id, "row": item, "value": x.is_active()}));
-                });
+            for it in list(r, "items") {
+                let row = adw::SwitchRow::builder().use_markup(false).title(text(it, "long")).active(it["value"] == true).build();
+                let (ui, id, item) = (ui.clone(), id.to_string(), it["id"].clone());
+                row.connect_active_notify(move |x| _ = ui.cmd(json!({"cmd": "studyEdit", "id": id, "row": item, "value": x.is_active()})));
                 g.add(&row);
             }
         }
@@ -348,44 +290,34 @@ thread_local! {
     static OPENED: std::cell::RefCell<std::collections::HashSet<String>> = std::cell::RefCell::default();
 }
 
-fn fill_averages(state: &Shared, ui: &Rc<Ui>, page: &adw::PreferencesPage) {
+fn fill_averages(ui: &Rc<Ui>, page: &adw::PreferencesPage) {
     OPENED.take();
-    fill_averages_into(state, ui, page, &Rc::new(Default::default()));
+    fill_averages_into(ui, page, &Rc::new(Default::default()));
 }
 
-fn fill_averages_into(state: &Shared, ui: &Rc<Ui>, page: &adw::PreferencesPage, groups: &Groups) {
-    let (page, groups) = (page.clone(), groups.clone());
-    clear(&page, &mut groups.borrow_mut());
-    // The core's editor (averages_ui.rs): the Mac's rows, words and rules; every change goes back as a command and
-    // the page is drawn again when the list itself changed.
-    let pg = state.borrow_mut().s.command(&json!({"cmd": "averagesPage"}));
-    let refill: Rc<dyn Fn()> = {
-        let (state, ui, page, groups) = (state.clone(), ui.clone(), page.clone(), groups.clone());
-        Rc::new(move || {
-            let (state, ui, page, groups) = (state.clone(), ui.clone(), page.clone(), groups.clone());
-            glib::idle_add_local_once(move || fill_averages_into(&state, &ui, &page, &groups));
-        })
-    };
+fn fill_averages_into(ui: &Rc<Ui>, page: &adw::PreferencesPage, groups: &Groups) {
+    clear(page, &mut groups.borrow_mut());
+    // Every change goes back as a command; the page is drawn again when the list itself changed.
+    let pg = ui.cmd(json!({"cmd": "averagesPage"}));
     let run: Rc<dyn Fn(Value, bool)> = {
-        let (state, ui, refill) = (state.clone(), ui.clone(), refill.clone());
+        let (u, page, groups) = (ui.clone(), page.clone(), groups.clone());
+        let refill = later(move || fill_averages_into(&u, &page, &groups));
+        let ui = ui.clone();
         Rc::new(move |v: Value, structural: bool| {
-            let r = cmd(&state, &ui, v);
-            if r["prefs"].is_object() {
-                crate::prefs::set_file_prefs(&state, &r["prefs"]);
-            }
+            ui.cmd(v);
             if structural {
                 refill();
             }
         })
     };
-    let word = |k: &str| pg["words"][k].as_str().unwrap_or_default().to_string();
-    let g = adw::PreferencesGroup::builder().title(pg["title"].as_str().unwrap_or_default()).description(pg["empty"].as_str().or(pg["help"].as_str()).unwrap_or_default()).build();
+    let word = |k: &str| text(&pg["words"], k).to_string();
+    let g = adw::PreferencesGroup::builder().title(text(&pg, "title")).description(pg["empty"].as_str().or(pg["help"].as_str()).unwrap_or_default()).build();
     let actions = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     let (save_default, reset) = {
         let (save, reset) = (run.clone(), run.clone());
         crate::widgets::default_buttons(&pg["defaults"], move || save(json!({"cmd": "saveAveragesDefault"}), false), move |to| reset(json!({"cmd": "resetAverages", "to": to}), true))
     };
-    let add = gtk::Button::builder().icon_name("list-add-symbolic").css_classes(["flat"]).tooltip_text(pg["add"].as_str().unwrap_or_default()).build();
+    let add = gtk::Button::builder().icon_name("list-add-symbolic").css_classes(["flat"]).tooltip_text(text(&pg, "add")).build();
     actions.append(&save_default);
     actions.append(&reset);
     actions.append(&add);
@@ -394,10 +326,9 @@ fn fill_averages_into(state: &Shared, ui: &Rc<Ui>, page: &adw::PreferencesPage, 
         let run = run.clone();
         add.connect_clicked(move |_| run(json!({"cmd": "averageAdd"}), true));
     }
-    let rows = pg["rows"].as_array().cloned().unwrap_or_default();
-    for (i, ma) in rows.iter().enumerate() {
-        let id = ma["id"].as_str().unwrap_or_default().to_string();
-        let row = adw::ExpanderRow::builder().use_markup(false).title(ma["title"].as_str().unwrap_or_default()).show_enable_switch(true)
+    for (i, ma) in list(&pg, "rows").enumerate() {
+        let id = text(ma, "id").to_string();
+        let row = adw::ExpanderRow::builder().use_markup(false).title(text(ma, "title")).show_enable_switch(true)
             .enable_expansion(ma["shown"] != false).build();
         let set: Rc<dyn Fn(&str, Value)> = {
             let (run, id, redraw) = (run.clone(), id.clone(), pg["redraw"].as_array().cloned().unwrap_or_default());
@@ -409,7 +340,7 @@ fn fill_averages_into(state: &Shared, ui: &Rc<Ui>, page: &adw::PreferencesPage, 
         }
         let color = {
             let set = set.clone();
-            color_button(ma["color"].as_str().unwrap_or(""), move |c| set("color", json!(c)))
+            color_button(text(ma, "color"), move |c| set("color", json!(c)))
         };
         color.set_tooltip_text(Some(&word("color")));
         let del = gtk::Button::builder().icon_name("user-trash-symbolic").css_classes(["flat"]).valign(gtk::Align::Center).tooltip_text(word("remove")).build();

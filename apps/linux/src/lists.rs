@@ -1,81 +1,44 @@
-//! Watchlist editing in the sidebar: the list menu (switch, new, rename, delete, add section), the add-symbol popover,
-//! row menus (right-click or long-press) and drag-to-reorder. Every edit goes through the core's
-//! `WatchlistFile::apply`, the same operations the Windows and Android apps send.
-//!
-//! Live quotes (CryptoStream.swift, Store's quote polling): the core's stream (`cz_call stream*`) keeps the list's
-//! symbols live (venue websockets for crypto, polling for the rest, faster while the window is in front); a 250 ms
-//! timer reads it, updates each row's price and change in place, and flashes the price that ticked (a rounded patch behind it,
-//! tinted green or red, then half as much, then fading out: the Mac's tickFlash) unless Settings > "Flash Price Changes" is off.
-//! The header's price does the same.
-//! Debug hooks: CHARTIZER_FLASH=SYMBOL (keeps that row lit for screenshots), CHARTIZER_LIST_SYMBOLS=A,B,C (the current
-//! list shows these symbols, not saved).
+//! The watchlist beside the chart: the core's view of the shown list (list_ui.rs `view`), its menus and edits (`listMenu`,
+//! `listRun`, `listApply`), and its rows' prices, names and tick flashes as the core tells them (app.rs `take`).
 
-use crate::{env, fill_list, refresh_quotes, save_lists, Shared, Ui};
+use crate::widgets::{list, text};
+use crate::{app, flags, logos, Ui};
 use adw::prelude::*;
-use chartizer_core::format::fmt;
-use chartizer_core::list_ui;
-use chartizer_core::watchlist;
-use chartizer_data::Quote;
 use gtk::{gio, glib};
 use serde_json::{json, Value};
-use std::cell::{Cell, RefCell};
-use std::collections::{HashMap, HashSet};
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::rc::Rc;
 
-pub fn edit(state: &Shared, ui: &Rc<Ui>, op: Value) {
-    let changed = state.borrow_mut().lists.apply(&op);
-    if changed {
-        save_lists(&state.borrow().lists);
-        crate::windows::lists_changed(state);
-        fill_list(state, ui);
-        rebuild_menu(state, ui);
-        refresh_quotes(state, ui);
-    }
+/// A row's place in the whole list, what it is of, and what live prices update in place.
+pub struct Row {
+    index: usize,
+    symbol: String,
+    section: Option<String>,
+    row: gtk::ListBoxRow,
+    price: gtk::Label,
+    change: gtk::Label,
+    subtitle: gtk::Label,
+    /// "post 231.40" under the price; or why there is none.
+    ext: gtk::Label,
+    delay: gtk::Label,
 }
 
-/// Every tab's list again: a change they all show (a flag, a collapsed section).
-pub fn fill_all() {
-    for (s, u) in crate::windows::all() {
-        fill_list(&s, &u);
-    }
+/// One edit of the lists (watchlist.rs `apply`); every tab shows it once the core tells.
+fn edit(op: Value) {
+    chartizer_ffi::call(&json!({"fn": "listApply", "op": op}));
 }
 
 // MARK: - Width
 
-thread_local! {
-    /// The width the list was dragged to (chart.json `watchlistWidth`, on this device only), or None as shipped.
-    static WIDTH: Cell<Option<f64>> = {
-        let file = crate::user_read(crate::config_dir().join("chart.json")).and_then(|t| serde_json::from_str::<Value>(&t).ok());
-        Cell::new(chartizer_core::ui_state::saved_width(file.and_then(|v| v["watchlistWidth"].as_f64())))
-    };
-}
-
-/// The list as wide as saved, within what the window leaves the chart; a share of the window as shipped.
-pub fn fit_width(split: &adw::OverlaySplitView) {
-    let (min, max, share) = match WIDTH.get() {
-        Some(w) => {
-            let (min, max) = limits(split);
-            (min, if split.width() > 0 { w.clamp(min, max) } else { w }, 1.0)
-        }
-        None => (280.0, 380.0, 0.26),
-    };
-    split.set_min_sidebar_width(min);
-    split.set_max_sidebar_width(max);
-    split.set_sidebar_width_fraction(share);
-}
-
-fn limits(split: &adw::OverlaySplitView) -> (f64, f64) {
-    chartizer_core::ui_state::list_limits(split.width() as f64)
-}
-
-/// Saves the width (None: as shipped again) and gives it to every tab.
-pub fn save_width(w: Option<f64>) {
-    WIDTH.set(w);
-    let path = crate::config_dir().join("chart.json");
-    let old = crate::user_read(&path).unwrap_or_default();
-    crate::user_write(&path, chartizer_core::sync::overlay(&old, &json!({"watchlistWidth": w})));
-    for (_, u) in crate::windows::all() {
-        fit_width(&u.split);
+/// The list as wide as the core has it (`to`: as dragged) in a window this wide.
+pub fn fit_width(split: &adw::OverlaySplitView, to: Option<f64>) {
+    let total = split.width();
+    if total > 0 {
+        let w = chartizer_ffi::call(&json!({"fn": "watchlistWidth", "total": total, "to": to}))["width"].as_f64().unwrap_or_default();
+        split.set_min_sidebar_width(w);
+        split.set_max_sidebar_width(w);
+        split.set_sidebar_width_fraction(1.0);
     }
 }
 
@@ -84,42 +47,204 @@ pub fn resizable(side: &impl IsA<gtk::Widget>) -> gtk::Overlay {
     let strip = gtk::Box::builder().width_request(6).halign(gtk::Align::Start).build();
     strip.set_cursor_from_name(Some("col-resize"));
     let drag = gtk::GestureDrag::new();
-    // The width with the pointer `dx` from where the drag began (the strip moves along with the sidebar).
-    let width = |g: &gtk::GestureDrag, dx: f64| {
-        let strip = g.widget()?;
-        let split = strip.ancestor(adw::OverlaySplitView::static_type()).and_downcast::<adw::OverlaySplitView>()?;
-        let edge = strip.compute_point(&split, &gtk::graphene::Point::new(dx as f32, 0.0))?.x() as f64;
-        let (min, max) = limits(&split);
-        Some(((split.width() as f64 - edge).clamp(min, max), split))
-    };
-    drag.connect_drag_update(move |g, dx, _| {
-        if let Some((w, split)) = width(g, dx) {
-            WIDTH.set(Some(w));
-            fit_width(&split);
+    drag.connect_drag_update(|g, dx, _| {
+        let Some(strip) = g.widget() else { return };
+        let Some(split) = strip.ancestor(adw::OverlaySplitView::static_type()).and_downcast::<adw::OverlaySplitView>() else { return };
+        // (The strip moves along with the sidebar.)
+        if let Some(edge) = strip.compute_point(&split, &gtk::graphene::Point::new(dx as f32, 0.0)) {
+            fit_width(&split, Some((split.width() as f32 - edge.x()) as f64));
         }
     });
-    drag.connect_drag_end(|_, dx, _| {
-        if dx != 0.0 {
-            save_width(WIDTH.get());
-        }
-    });
+    drag.connect_drag_end(|_, _, _| crate::windows::all().iter().for_each(|u| fit_width(&u.split, None)));
     strip.add_controller(drag);
     let over = gtk::Overlay::builder().child(side).build();
     over.add_overlay(&strip);
     over
 }
 
-/// The sidebar title: the current list's name, opening the list menu.
-pub fn rebuild_menu(state: &Shared, ui: &Rc<Ui>) {
-    let st = state.borrow();
-    let cur = st.lists.current();
-    ui.list_button.set_label(&cur.name);
-    ui.add_button.set_tooltip_text(list_ui::view(&st.lists, &[], "linux")["add"]["label"].as_str());
-    // The core's watchlists menu (list_ui.rs), the same items on every platform.
-    let items = list_ui::menu(&st.lists, &json!({"menu": "lists", "choices": true}))["items"].clone();
+// MARK: - The rows
+
+/// The shown list as the core has it now.
+pub fn show(ui: &Rc<Ui>) {
+    let mut v = ui.here(json!({"fn": "listView", "platform": "linux"}));
+    v["flagged"] = flags::view()["flags"].take();
+    if *ui.list_view.borrow() == v {
+        return;
+    }
+    ui.list_view.replace(v.clone());
+    ui.list_button.set_label(text(&v, "name"));
+    ui.add_button.set_tooltip_text(v["add"]["label"].as_str());
+    let items = menu_items(ui, json!({"menu": "lists", "choices": true}));
     ui.list_button.set_menu_model(Some(&list_menu(ui, "list-pick", &items, &json!({}))));
-    drop(st);
-    rebuild_tabs(state, ui);
+    show_tabs(ui, &v);
+    ui.list.remove_all();
+    if v["count"] == 0 {
+        let empty = adw::StatusPage::builder().icon_name("view-list-symbolic").title(text(&v, "emptyTitle")).description(crate::esc(text(&v, "emptyText"))).css_classes(["compact"]).build();
+        ui.list.set_placeholder(Some(&empty));
+    }
+    let rows: Vec<Row> = list(&v, "rows").map(|r| if r["section"].is_string() { header(ui, r) } else { ticker(r, v["flagged"][text(r, "symbol").to_uppercase()]["hex"].as_str()) }).collect();
+    for (k, r) in rows.iter().enumerate() {
+        ui.list.append(&r.row);
+        let u = ui.clone();
+        menu_on(&r.row, move |_, x, y| open_row_menu(&u, k, x, y));
+        // The Portfolios list follows the saved portfolios: its rows have a menu (Edit Portfolio…) but don't move.
+        if v["readOnly"] != true {
+            let (index, row) = (r.index, r.row.clone());
+            movable(&r.row, "row", index, move |from, y| {
+                let below = y > row.height() as f64 / 2.0;
+                edit(json!({"op": "move", "from": from, "to": index + below as usize}));
+            });
+        }
+    }
+    ui.rows.replace(rows);
+    fill_rows(ui, None);
+    select_current(ui);
+}
+
+/// A section's header: a chevron and the name; a click collapses or expands it.
+fn header(ui: &Rc<Ui>, r: &Value) -> Row {
+    let (sec, hidden) = (text(r, "section").to_string(), r["collapsed"] == true);
+    let hb = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).spacing(4).margin_top(10).margin_start(8).build();
+    hb.append(&gtk::Image::builder().icon_name(if hidden { "pan-end-symbolic" } else { "pan-down-symbolic" }).pixel_size(12).css_classes(["dim-label"]).build());
+    hb.append(&gtk::Label::builder().label(&sec).xalign(0.0).css_classes(["caption-heading", "dim-label"]).build());
+    let row = gtk::ListBoxRow::builder().child(&hb).activatable(false).selectable(false).tooltip_text(crate::w(if hidden { "expandSection" } else { "collapseSection" })).build();
+    let click = gtk::GestureClick::builder().button(1).build();
+    let (u, s) = (ui.clone(), sec.clone());
+    click.connect_released(move |_, _, _, _| {
+        run_item(&u, json!({"id": "toggle", "section": s}));
+    });
+    row.add_controller(click);
+    let l = gtk::Label::default;
+    Row { index: r["index"].as_u64().unwrap_or(0) as usize, symbol: String::new(), section: Some(sec), row, price: l(), change: l(), subtitle: l(), ext: l(), delay: l() }
+}
+
+/// A ticker over its name ("Corn · Dec 2026" for futures), then its price and change; `flag`: the color of its marker.
+fn ticker(r: &Value, flag: Option<&str>) -> Row {
+    let symbol = text(r, "symbol").to_string();
+    let hb = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).spacing(8).margin_start(12).margin_end(12).margin_top(3).margin_bottom(3).build();
+    // The marker at the row's left edge (the logo stays where it is on the other rows).
+    if let Some(hex) = flag {
+        hb.set_margin_start(1);
+        hb.append(&flags::marker(hex));
+    }
+    hb.append(&logos::widget(&symbol, 20));
+    let names = gtk::Box::builder().orientation(gtk::Orientation::Vertical).hexpand(true).valign(gtk::Align::Center).build();
+    let top = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).spacing(3).build();
+    top.append(&gtk::Label::builder().label(text(r, "display")).xalign(0.0).width_chars(5).ellipsize(gtk::pango::EllipsizeMode::End).css_classes(["heading"]).build());
+    let delay = badge(&Value::Null);
+    top.append(&delay);
+    let subtitle = gtk::Label::builder().xalign(0.0).visible(false).ellipsize(gtk::pango::EllipsizeMode::End).css_classes(["caption", "dim-label"]).build();
+    names.append(&top);
+    names.append(&subtitle);
+    hb.append(&names);
+    let price = gtk::Label::builder().xalign(1.0).halign(gtk::Align::End).css_classes(["numeric", "tick-price"]).build();
+    let ext = gtk::Label::builder().xalign(1.0).visible(false).css_classes(["caption", "dim-label", "numeric"]).build();
+    let last = gtk::Box::builder().orientation(gtk::Orientation::Vertical).valign(gtk::Align::Center).build();
+    last.append(&price);
+    last.append(&ext);
+    let change = gtk::Label::builder().xalign(1.0).width_chars(CHANGE_CHARS).css_classes(["numeric"]).build();
+    hb.append(&last);
+    hb.append(&change);
+    let row = gtk::ListBoxRow::builder().child(&hb).build();
+    Row { index: r["index"].as_u64().unwrap_or(0) as usize, symbol, section: None, row, price, change, subtitle, ext, delay }
+}
+
+/// The rows' prices, names and marks as the core last told them (`only`: of these symbols); a row without a price says why.
+pub fn fill_rows(ui: &Ui, only: Option<&[String]>) {
+    let dark = adw::StyleManager::default().is_dark();
+    for r in ui.rows.borrow().iter().filter(|r| r.section.is_none() && only.is_none_or(|o| o.contains(&r.symbol))) {
+        let Some(q) = app::row(&r.symbol) else { continue };
+        let why = q["missing"].as_str();
+        r.price.set_label(if why.is_some() { "—" } else { text(&q, "price") });
+        r.change.set_markup(&change_markup(&q, dark));
+        for (l, t) in [(&r.ext, why.unwrap_or(text(&q, "ext"))), (&r.subtitle, text(&q, "name"))] {
+            l.set_label(t);
+            l.set_visible(!t.is_empty());
+        }
+        set_badge(&r.delay, &q["delay"]);
+    }
+}
+
+/// A move's color: the core's up green or down red, or the dim text color when it rounds to nothing.
+pub fn move_color(dir: i64, dark: bool) -> &'static str {
+    match (dir.signum(), dark) {
+        (1, _) => chartizer_core::fin_view::GREEN,
+        (-1, _) => chartizer_core::fin_view::RED,
+        _ => chartizer_core::format::secondary(dark),
+    }
+}
+
+/// A quote's change in its color, with the pre / post-market move under it, lined up with "post 814.25" under the price.
+pub fn change_markup(q: &Value, dark: bool) -> String {
+    let part = |t: &str, dir: &str, size: &str| format!("<span{size} foreground=\"{}\">{}</span>", move_color(q[dir].as_i64().unwrap_or(0), dark), text(q, t));
+    let day = part("change", "dir", "");
+    if q["extChange"].is_string() { format!("{day}\n{}", part("extChange", "extDir", " size=\"small\"")) } else { day }
+}
+
+/// Shows a feed's delay after a ticker: "D" (delayed, orange) or "EOD" (end of day, dim) with its tooltip; null hides it.
+pub fn set_badge(l: &gtk::Label, delay: &Value) {
+    let text = delay["badge"].as_str();
+    l.set_visible(text.is_some());
+    let color = delay["color"].as_str();
+    l.set_markup(&format!("<span size='x-small' weight='bold'{}>{}</span>", color.map(|c| format!(" foreground='{c}'")).unwrap_or_default(), text.unwrap_or("")));
+    l.set_tooltip_text(delay["tooltip"].as_str());
+    if color.is_none() { l.add_css_class("dim-label") } else { l.remove_css_class("dim-label") }
+}
+
+/// A new label for a ticker's badge.
+pub fn badge(delay: &Value) -> gtk::Label {
+    let l = gtk::Label::builder().valign(gtk::Align::Start).build();
+    set_badge(&l, delay);
+    l
+}
+
+/// "Symbol | Last | Chg%" over the rows, in the rows' columns.
+pub fn column_header() -> gtk::Box {
+    let b = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).spacing(8).margin_start(20).margin_end(20).margin_bottom(4).build();
+    let l = |t: &str, x: f32| gtk::Label::builder().label(t).xalign(x).css_classes(["caption", "dim-label"]).build();
+    let symbol = l(crate::w("symbol"), 0.0);
+    symbol.set_hexpand(true);
+    let chg = l(crate::w("changePercent"), 1.0);
+    chg.set_width_chars(CHANGE_CHARS);
+    b.append(&symbol);
+    b.append(&l(crate::w("last"), 1.0));
+    b.append(&chg);
+    b
+}
+
+/// The change column's width in characters ("+12.34%").
+pub const CHANGE_CHARS: i32 = 7;
+
+/// Marks the chart's symbol's row (the Mac's soft highlight); no row when the list doesn't have it.
+pub fn select_current(ui: &Ui) {
+    let symbol = ui.symbol();
+    match ui.rows.borrow().iter().find(|r| r.symbol == symbol && r.section.is_none()) {
+        Some(r) if ui.list.selected_row().as_ref() != Some(&r.row) => ui.list.select_row(Some(&r.row)),
+        Some(_) => {}
+        None => ui.list.unselect_all(),
+    }
+}
+
+/// The symbol of a row of the list.
+pub fn symbol_of(ui: &Ui, row: &gtk::ListBoxRow) -> Option<String> {
+    ui.rows.borrow().get(row.index() as usize).filter(|r| r.section.is_none()).map(|r| r.symbol.clone())
+}
+
+/// The row above or below the chart's symbol on the chart.
+pub fn step(ui: &Rc<Ui>, back: bool) {
+    ui.here(json!({"fn": "listStep", "symbol": ui.symbol(), "back": back}));
+    ui.show_now();
+    if let Some(r) = ui.list.selected_row() {
+        r.grab_focus();
+    }
+}
+
+// MARK: - Menus
+
+/// A watchlist menu's items for what is asked about.
+pub fn menu_items(ui: &Ui, mut ask: Value) -> Value {
+    ask["fn"] = json!("listMenu");
+    ui.here(ask)["items"].take()
 }
 
 /// A watchlist menu (list_ui.rs `menu`) whose items run by `run_item` with `about` (the row's symbol, the section, the
@@ -141,44 +266,28 @@ pub fn list_menu(ui: &Rc<Ui>, pick: &str, items: &Value, about: &Value) -> gio::
     core_menu(items, &|it| Some((if picks(it) { format!("win.{pick}") } else { "win.list-item".into() }, target(it))))
 }
 
-/// Runs a watchlist menu's item: `{"id", "symbol"?, "section"?, "list"?, "confirm"?}` (list_ui.rs `run`).
-/// False when it wasn't done (it says why).
-pub fn run_item(state: &Shared, ui: &Rc<Ui>, v: Value) -> bool {
-    if v["confirm"].is_object() {
-        let mut then = v.clone();
-        then["confirm"] = Value::Null;
-        let (state, ui2) = (state.clone(), ui.clone());
-        ask_confirm(&ui.window, &v["confirm"], move || {
-            run_item(&state, &ui2, then.clone());
+/// Runs a watchlist menu's item: `{"id", "symbol"?, "section"?, "list"?, "confirm"?}`, after the question it comes with. The
+/// core does it (list_ui.rs `run`, effects.rs); what comes back says what is left to show. False when it wasn't done (it
+/// says why).
+pub fn run_item(ui: &Rc<Ui>, mut v: Value) -> bool {
+    let confirm = v["confirm"].take();
+    if confirm.is_object() {
+        let u = ui.clone();
+        ask_confirm(&ui.window, &confirm, move || {
+            run_item(&u, v.clone());
         });
         return true;
     }
-    let r = {
-        let st = state.borrow();
-        let mut q = v.clone();
-        q["charted"] = json!(st.s.symbol);
-        list_ui::run(&st.lists, &q)
-    };
+    v["fn"] = json!("listRun");
+    let r = ui.here(v.clone());
     if r["ask"].is_object() {
-        let (state, ui2, edit_op) = (state.clone(), ui.clone(), r["edit"].clone());
-        ask_name(ui, r["ask"]["title"].as_str().unwrap_or(""), r["ask"]["name"].as_str().unwrap_or(""), move |n| {
-            let mut op = edit_op.clone();
-            op["name"] = json!(n);
-            edit(&state, &ui2, op)
+        let u = ui.clone();
+        ask_name(ui, text(&r["ask"], "title"), text(&r["ask"], "name"), move |n| {
+            let mut v = v.clone();
+            v["name"] = json!(n);
+            run_item(&u, v);
         });
         return true;
-    }
-    if r["edit"].is_object() {
-        edit(state, ui, r["edit"].clone());
-    }
-    if r["flag"].is_object() {
-        crate::flags::edit(r["flag"].clone());
-    }
-    if let Some(s) = r["toggle"].as_str() {
-        toggle_collapsed(state, s);
-    }
-    if let Some(s) = r["compare"].as_str() {
-        crate::compare::add_or_say(state, ui, s);
     }
     if let Some(why) = r["problem"].as_str() {
         ui.toast.add_toast(crate::toast(why));
@@ -186,40 +295,17 @@ pub fn run_item(state: &Shared, ui: &Rc<Ui>, v: Value) -> bool {
     if r["done"] == true || r["open"].is_string() {
         crate::search::close(ui);
     }
-    if let Some(s) = r["show"].as_str().or(r["open"].as_str()) {
-        show_symbol(state, ui, s);
-    }
     // It shows on the chart: the panel over it closes.
     if let Some(d) = ui.window.visible_dialog().filter(|_| r["close"] == true) {
         d.close();
     }
     match r["panel"].as_str() {
         Some("search") => crate::toolbar::search(ui, Some("")),
-        Some("portfolio") => crate::portfolios::open(state, ui),
-        Some("flagColors") => crate::flags::colors_dialog(ui),
+        Some("portfolio") => crate::portfolios::open(ui),
+        Some("flagColors") => flags::colors_dialog(ui),
         _ => {}
     }
     r["problem"].is_null()
-}
-
-/// The row above or below the chart's symbol on the chart.
-pub fn step(state: &Shared, ui: &Rc<Ui>, back: bool) {
-    let to = {
-        let st = state.borrow();
-        list_ui::step(&st.lists, &collapsed(), &st.s.symbol, back)
-    };
-    if let Some(s) = to {
-        show_symbol(state, ui, &s);
-        if let Some(r) = ui.list.selected_row() {
-            r.grab_focus();
-        }
-    }
-}
-
-/// The chart changed to `symbol`.
-pub fn show_symbol(state: &Shared, ui: &Rc<Ui>, symbol: &str) {
-    state.borrow_mut().s.symbol = symbol.to_uppercase();
-    crate::load(state, ui);
 }
 
 // MARK: - Tab strip
@@ -231,51 +317,35 @@ const TAB_CSS: &str = "
 
 /// The lists side by side above the rows (the Mac's tab strip): a click shows a list, a drag sideways reorders,
 /// right-click for its menu (the core's: Move Left, Move Right, Rename…, Delete).
-pub fn rebuild_tabs(state: &Shared, ui: &Rc<Ui>) {
+fn show_tabs(ui: &Rc<Ui>, v: &Value) {
     crate::widgets::css(TAB_CSS);
-    let strip = &ui.list_tabs;
-    crate::widgets::clear(strip);
-    let (lists, current): (Vec<(String, String)>, String) = {
-        let st = state.borrow();
-        (st.lists.watchlists.iter().map(|w| (w.id.clone(), w.name.clone())).collect(), st.lists.current().id.clone())
-    };
-    for (k, (id, name)) in lists.into_iter().enumerate() {
-        let on = id == current;
-        let b = gtk::Button::builder().label(&name).css_classes(["flat", "list-tab"]).tooltip_text(crate::w("rowHelp")).build();
+    crate::widgets::clear(&ui.list_tabs);
+    let ids: Rc<Vec<String>> = Rc::new(list(v, "lists").map(|l| text(l, "id").to_string()).collect());
+    for (k, l) in list(v, "lists").enumerate() {
+        let on = l["id"] == v["id"];
+        let b = gtk::Button::builder().label(text(l, "name")).css_classes(["flat", "list-tab"]).tooltip_text(crate::w("rowHelp")).build();
         if on {
             b.add_css_class("current");
         }
-        {
-            let (state, ui, id) = (state.clone(), ui.clone(), id.clone());
-            b.connect_clicked(move |_| edit(&state, &ui, json!({"op":"select","id":id})));
-        }
-        // Right-click: this list's menu.
+        let id = ids[k].clone();
+        b.connect_clicked(move |_| edit(json!({"op": "select", "id": id})));
         let right = gtk::GestureClick::builder().button(3).build();
-        {
-            let (state, ui, id, b2) = (state.clone(), ui.clone(), id.clone(), b.clone());
-            right.connect_pressed(move |_, _, x, y| {
-                if state.borrow().lists.current().id != id {
-                    edit(&state, &ui, json!({"op":"select","id":id}));
-                }
-                let items = list_ui::menu(&state.borrow().lists, &json!({"menu": "tab", "list": id}))["items"].clone();
-                popup_menu(&b2, &list_menu(&ui, "list-pick", &items, &json!({"list": id})), x, y);
-            });
-        }
+        let (u, id, on_tab) = (ui.clone(), ids[k].clone(), b.clone());
+        right.connect_pressed(move |_, _, x, y| {
+            let items = menu_items(&u, json!({"menu": "tab", "list": id}));
+            popup_menu(&on_tab, &list_menu(&u, "list-pick", &items, &json!({"list": id})), x, y);
+        });
         b.add_controller(right);
         // Drag sideways onto another tab: the list moves to its place.
-        {
-            let (state, ui) = (state.clone(), ui.clone());
-            movable(&b, "list", k, move |from, _| {
-                let id = state.borrow().lists.watchlists.get(from).map(|w| w.id.clone());
-                if let Some(id) = id {
-                    edit(&state, &ui, json!({"op":"moveList","id":id,"by": k as i64 - from as i64}));
-                }
-            });
-        }
-        strip.append(&b);
+        let all = ids.clone();
+        movable(&b, "list", k, move |from, _| {
+            if let Some(id) = all.get(from) {
+                edit(json!({"op": "moveList", "id": id, "by": k as i64 - from as i64}));
+            }
+        });
+        ui.list_tabs.append(&b);
         if on {
             // The shown list's tab scrolled into view.
-            let b = b.clone();
             glib::idle_add_local_once(move || {
                 if let Some(v) = b.parent().and_then(|p| p.parent()).and_downcast::<gtk::Viewport>() {
                     v.scroll_to(&b, None);
@@ -328,54 +398,6 @@ pub fn menu_on<R>(on: &impl IsA<gtk::Widget>, open: impl Fn(&gtk::Widget, f64, f
     on.add_controller(long);
 }
 
-// MARK: - Collapsed sections
-
-thread_local! {
-    /// CHARTIZER_COLLAPSE=SECTION,…: collapsed for this run only (CI screenshots).
-    static HOOK_COLLAPSED: RefCell<HashSet<String>> = RefCell::new(HashSet::new());
-}
-
-const COLLAPSED_KEY: &str = "watchlist.collapsed";
-
-/// The collapsed sections, as "<list id>|<SECTION>" (prefs.json "watchlist.collapsed", the Mac's key; AI control's
-/// collapse_section writes it too).
-pub fn collapsed() -> Vec<String> {
-    let mut out: Vec<String> = saved_collapsed();
-    HOOK_COLLAPSED.with(|h| out.extend(h.borrow().iter().cloned()));
-    out
-}
-
-fn saved_collapsed() -> Vec<String> {
-    crate::prefs::value(COLLAPSED_KEY).as_array().into_iter().flatten().filter_map(|x| x.as_str().map(String::from)).collect()
-}
-
-pub fn collapse_key(state: &Shared, section: &str) -> String {
-    watchlist::collapse_key(&state.borrow().lists.current().id, section)
-}
-
-/// Collapses or expands a section of the shown list (saved in prefs.json).
-pub fn toggle_collapsed(state: &Shared, section: &str) {
-    let k = collapse_key(state, section);
-    if HOOK_COLLAPSED.with(|h| h.borrow_mut().remove(&k)) {
-        fill_all();
-        stream_all();
-        return;
-    }
-    let cur = watchlist::set_collapsed(&state.borrow().lists.current().id, section, None, &saved_collapsed());
-    crate::prefs::write_keys(&json!({COLLAPSED_KEY: cur}));
-    fill_all();
-    // An expanded section's rows are asked for now; a collapsed one's stop.
-    stream_all();
-}
-
-/// Debug hook: CHARTIZER_COLLAPSE=SEMIS,… collapses those sections of the shown list for this run.
-pub fn collapse_hook(state: &Shared) {
-    if let Some(v) = env("CHARTIZER_COLLAPSE") {
-        let keys: Vec<String> = v.split(',').map(|s| collapse_key(state, s.trim())).collect();
-        HOOK_COLLAPSED.with(|h| h.borrow_mut().extend(keys));
-    }
-}
-
 /// Asks for a name (new list, renames, sections) with a libadwaita dialog.
 pub fn ask_name(ui: &Rc<Ui>, title: &str, initial: &str, done: impl Fn(String) + 'static) {
     let entry = gtk::Entry::builder().text(initial).activates_default(true).build();
@@ -391,45 +413,6 @@ pub fn ask_name(ui: &Rc<Ui>, title: &str, initial: &str, done: impl Fn(String) +
         }
     });
     d.present(Some(&ui.window));
-}
-
-/// The window's actions behind the watchlist's menus; each item's target is what `run_item` takes.
-pub fn install_actions(state: &Shared, ui: &Rc<Ui>) {
-    let ty = Some(glib::VariantTy::STRING);
-    let text = |v: Option<&glib::Variant>| v.and_then(|v| v.get::<String>()).unwrap_or_default();
-    // The stateful ones mark the shown list, a row's contract and the chart's contract.
-    for (name, marks) in [("list-item", false), ("list-pick", true), ("row-pick", true), ("chart-contract", true)] {
-        let a = if marks { gio::SimpleAction::new_stateful(name, ty, &"".to_variant()) } else { gio::SimpleAction::new(name, ty) };
-        let (state, ui2) = (state.clone(), ui.clone());
-        a.connect_activate(move |_, v| match name {
-            "chart-contract" => show_symbol(&state, &ui2, &text(v)),
-            _ => {
-                run_item(&state, &ui2, serde_json::from_str(&text(v)).unwrap_or_default());
-            }
-        });
-        ui.actions.add_action(&a);
-    }
-    // Right-click below the rows: the list's own menu.
-    let right = gtk::GestureClick::builder().button(3).build();
-    let (state, ui2) = (state.clone(), ui.clone());
-    right.connect_pressed(move |_, _, x, y| {
-        if ui2.list.row_at_y(y as i32).is_none() {
-            let items = list_ui::menu(&state.borrow().lists, &json!({"menu": "area"}))["items"].clone();
-            popup_menu(&ui2.list, &list_menu(&ui2, "list-pick", &items, &json!({})), x, y);
-        }
-    });
-    ui.list.add_controller(right);
-}
-
-/// The row's menu, the core's (list_ui.rs): a ticker's or a section header's. Rows are dragged to reorder.
-fn row_menu(state: &Shared, ui: &Rc<Ui>, index: usize) -> gio::Menu {
-    let st = state.borrow();
-    let sym = &st.lists.current().symbols[index];
-    let (ask, about) = match watchlist::section(sym) {
-        Some(sec) => (json!({"menu": "section", "section": sec, "collapsed": collapsed()}), json!({"section": sec})),
-        None => (json!({"menu": "row", "symbol": sym, "drag": true, "prefs": crate::prefs::text()}), json!({"symbol": sym})),
-    };
-    list_menu(ui, "row-pick", &list_ui::menu(&st.lists, &ask)["items"], &about)
 }
 
 /// The question a desk's answer asks before a step ("ask" for a name, "confirm"), then that step (`act`: its op and
@@ -496,62 +479,96 @@ pub fn core_menu(items: &Value, target: &dyn Fn(&Value) -> Option<(String, Strin
     menu
 }
 
-/// The toolbar's contract menu for the chart's symbol, its own contract marked; None for anything but a future with others.
-pub fn contract_menu(state: &Shared, ui: &Rc<Ui>, symbol: &str) -> Option<gio::Menu> {
-    let items = list_ui::menu(&state.borrow().lists, &json!({"menu": "contract", "symbol": symbol}))["items"].clone();
-    let to = |it: &Value| it["id"].as_str().unwrap_or("").to_string();
-    let on = items.as_array()?.iter().find(|i| i["checked"] == true).map(to);
-    if let Some(a) = ui.actions.lookup_action("chart-contract") {
-        a.change_state(&on.unwrap_or_default().to_variant());
+/// The window's actions behind the watchlist's menus (each item's target is what `run_item` takes), and the list's clicks
+/// and keys.
+pub fn install(ui: &Rc<Ui>) {
+    let ty = Some(glib::VariantTy::STRING);
+    let given = |v: Option<&glib::Variant>| v.and_then(|v| v.get::<String>()).unwrap_or_default();
+    // The stateful ones mark the shown list, a row's contract and the chart's contract.
+    for (name, marks) in [("list-item", false), ("list-pick", true), ("row-pick", true), ("chart-contract", true)] {
+        let a = if marks { gio::SimpleAction::new_stateful(name, ty, &"".to_variant()) } else { gio::SimpleAction::new(name, ty) };
+        let u = ui.clone();
+        a.connect_activate(move |_, v| match name {
+            "chart-contract" => _ = u.does(json!({"op": "symbol", "symbol": given(v)})),
+            _ => _ = run_item(&u, serde_json::from_str(&given(v)).unwrap_or_default()),
+        });
+        ui.actions.add_action(&a);
     }
-    items.as_array().filter(|i| !i.is_empty())?;
-    Some(core_menu(&items, &|it| Some(("win.chart-contract".into(), to(it)))))
-}
-
-pub fn open_row_menu(state: &Shared, ui: &Rc<Ui>, row: &impl IsA<gtk::Widget>, index: usize, x: f64, y: f64) {
-    popup_menu(row, &row_menu(state, ui, index), x, y);
-}
-
-/// Right-click / long-press menu and drag-to-reorder for one row.
-pub fn decorate_row(state: &Shared, ui: &Rc<Ui>, row: &gtk::ListBoxRow, index: usize) {
-    {
-        let (state, ui) = (state.clone(), ui.clone());
-        menu_on(row, move |row, x, y| open_row_menu(&state, &ui, row, index, x, y));
-    }
-    // The Portfolios list follows the saved portfolios: its rows have a menu (Edit Portfolio…) but don't move.
-    if state.borrow().lists.current().is_portfolios() {
-        return;
-    }
-    let (state, ui, row2) = (state.clone(), ui.clone(), row.clone());
-    movable(row, "row", index, move |from, y| {
-        let below = y > row2.height() as f64 / 2.0;
-        edit(&state, &ui, json!({"op":"move","from":from,"to":index + below as usize}));
+    // Right-click below the rows: the list's own menu.
+    let right = gtk::GestureClick::builder().button(3).build();
+    let u = ui.clone();
+    right.connect_pressed(move |_, _, x, y| {
+        if u.list.row_at_y(y as i32).is_none() {
+            popup_menu(&u.list, &list_menu(&u, "list-pick", &menu_items(&u, json!({"menu": "area"})), &json!({})), x, y);
+        }
     });
-}
-
-/// The + button: what the core gives it for the shown list, a symbol to add (the popover) or a new portfolio.
-pub fn install_add(state: &Shared, ui: &Rc<Ui>) {
-    let pop = add_popover(state, ui);
+    ui.list.add_controller(right);
+    let u = ui.clone();
+    ui.list.connect_row_activated(move |_, row| {
+        if let Some(s) = symbol_of(&u, row) {
+            u.does(json!({"op": "symbol", "symbol": s}));
+        }
+    });
+    // Its own keys: the row above or below on the chart, the selected symbol's flag, and remove it.
+    let keys = gtk::EventControllerKey::new();
+    keys.set_propagation_phase(gtk::PropagationPhase::Capture);
+    let u = ui.clone();
+    keys.connect_key_pressed(move |_, key, _, mods| {
+        let is = |id: &str| crate::shortcuts::pressed(id, key, mods);
+        if is("previousSymbol") || is("nextSymbol") {
+            step(&u, is("previousSymbol"));
+            return glib::Propagation::Stop;
+        }
+        let (flag, remove) = (is("flag"), is("removeRow"));
+        let Some(sym) = u.list.selected_row().and_then(|r| symbol_of(&u, &r)).filter(|_| flag || remove) else { return glib::Propagation::Proceed };
+        let u = u.clone();
+        glib::idle_add_local_once(move || {
+            if flag {
+                crate::flags::toggle(&sym);
+            } else {
+                run_item(&u, json!({"id": "remove", "symbol": sym}));
+            }
+        });
+        glib::Propagation::Stop
+    });
+    ui.list.add_controller(keys);
+    // The + button: what the core gives it for the shown list, a symbol to add (the popover) or a new portfolio.
+    let pop = add_popover(ui);
     pop.set_parent(&ui.add_button);
-    let (state, ui2) = (state.clone(), ui.clone());
+    let u = ui.clone();
     ui.add_button.connect_clicked(move |_| {
-        let id = list_ui::view(&state.borrow().lists, &[], "linux")["add"]["id"].take();
+        let id = u.list_view.borrow()["add"]["id"].clone();
         if id == "addSymbol" {
             pop.popup();
         } else {
-            run_item(&state, &ui2, json!({"id": id}));
+            run_item(&u, json!({"id": id}));
         }
     });
 }
 
+/// The menu of a row, the core's (list_ui.rs): a ticker's or a section header's. Rows are dragged to reorder.
+pub fn open_row_menu(ui: &Rc<Ui>, k: usize, x: f64, y: f64) {
+    let Some((row, ask, about)) = ui.rows.borrow().get(k).map(|r| match &r.section {
+        Some(s) => (r.row.clone(), json!({"menu": "section", "section": s}), json!({"section": s})),
+        None => (r.row.clone(), json!({"menu": "row", "symbol": r.symbol, "drag": true}), json!({"symbol": r.symbol})),
+    }) else { return };
+    popup_menu(&row, &list_menu(ui, "row-pick", &menu_items(ui, ask), &about), x, y);
+}
+
+/// The toolbar's contract menu for the chart's symbol, its own contract marked; None for anything but a future with others.
+pub fn contract_menu(ui: &Rc<Ui>, symbol: &str) -> Option<gio::Menu> {
+    let items = menu_items(ui, json!({"menu": "contract", "symbol": symbol}));
+    let on = items.as_array().filter(|i| !i.is_empty())?.iter().find(|i| i["checked"] == true).map(|i| text(i, "id"));
+    if let Some(a) = ui.actions.lookup_action("chart-contract") {
+        a.change_state(&on.unwrap_or_default().to_variant());
+    }
+    Some(core_menu(&items, &|it| Some(("win.chart-contract".into(), text(it, "id").to_string()))))
+}
+
 /// The + button's popover: a symbol field and, when the list has sections, where to put it.
-fn add_popover(state: &Shared, ui: &Rc<Ui>) -> gtk::Popover {
+fn add_popover(ui: &Rc<Ui>) -> gtk::Popover {
     let pop = gtk::Popover::new();
-    let vb = gtk::Box::new(gtk::Orientation::Vertical, 8);
-    vb.set_margin_top(10);
-    vb.set_margin_bottom(10);
-    vb.set_margin_start(10);
-    vb.set_margin_end(10);
+    let vb = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(8).margin_top(10).margin_bottom(10).margin_start(10).margin_end(10).build();
     let field = crate::panel_symbol::entry(crate::w("symbolOrFormula"));
     let sections = gtk::DropDown::from_strings(&[]);
     let add = gtk::Button::builder().label(crate::w("add")).css_classes(["suggested-action"]).build();
@@ -560,190 +577,38 @@ fn add_popover(state: &Shared, ui: &Rc<Ui>) -> gtk::Popover {
     vb.append(&sections);
     vb.append(&add);
     pop.set_child(Some(&vb));
-    {
-        let (state, sections) = (state.clone(), sections.clone());
-        pop.connect_show(move |_| {
-            let v = list_ui::view(&state.borrow().lists, &[], "linux");
-            let labels: Vec<&str> = v["places"].as_array().into_iter().flatten().filter_map(|p| p["label"].as_str()).collect();
-            sections.set_model(Some(&gtk::StringList::new(&labels)));
-            sections.set_selected(0);
-            sections.set_visible(labels.len() > 1);
-        });
-    }
-    let (matches, _) = {
-        let (state2, ui, entry, sections, pop) = (state.clone(), ui.clone(), field.clone(), sections.clone(), pop.clone());
+    let (u, to) = (ui.clone(), sections.clone());
+    pop.connect_show(move |_| {
+        let v = u.list_view.borrow();
+        let labels: Vec<&str> = list(&v, "places").map(|p| text(p, "label")).collect();
+        to.set_model(Some(&gtk::StringList::new(&labels)));
+        to.set_selected(0);
+        to.set_visible(labels.len() > 1);
+    });
+    let matches = {
+        let (u, entry, pop) = (ui.clone(), field.clone(), pop.clone());
         let pick = move |sym: String| {
-            let id = list_ui::view(&state2.borrow().lists, &[], "linux")["places"][sections.selected() as usize]["id"].clone();
-            if run_item(&state2, &ui, json!({"id": id, "symbol": sym})) {
+            let id = u.list_view.borrow()["places"][sections.selected() as usize]["id"].clone();
+            if run_item(&u, json!({"id": id, "symbol": sym})) {
                 entry.set_text("");
                 pop.popdown();
             }
         };
-        crate::panel_symbol::suggest(state, &field, None, pick, |_| ())
+        crate::panel_symbol::suggest(&field, None, pick, |_| ()).0
     };
     vb.insert_child_after(&matches, Some(&field));
     add.connect_clicked(move |_| field.emit_by_name::<()>("activate", &[]));
     pop
 }
 
-
-// MARK: - Live quotes and tick flashes
-
-/// A watchlist row's widgets that live quotes update in place.
-#[derive(Clone)]
-pub struct RowWidgets {
-    pub row: gtk::ListBoxRow,
-    pub price: gtk::Label,
-    pub change: gtk::Label,
-    pub subtitle: gtk::Label,
-    /// "post 231.40" under the price.
-    pub ext: gtk::Label,
-}
-
-/// The pre / post-market or overnight line under the price ("pre 231.40", "night 231.40"), hidden when the quote has
-/// none. Its move against the day's close goes under the day's change (change_markup), as on the Mac.
-pub fn set_ext(l: &gtk::Label, q: &Quote) {
-    match quote_text(q)["ext"].as_str() {
-        Some(x) => {
-            l.set_label(x);
-            l.set_visible(true);
-        }
-        None => l.set_visible(false),
-    }
-}
-
-/// What a quote shows, as on every platform (the core's format.rs `quote_text`).
-pub fn quote_text(q: &Quote) -> serde_json::Value {
-    chartizer_core::format::quote_text(q.price, q.previous_close, q.ext, q.ext_label)
-}
-
-/// A move's color: the core's up green or down red, or the dim text color when it rounds to nothing.
-pub fn move_color(dir: i64, dark: bool) -> &'static str {
-    match (dir.signum(), dark) {
-        (1, _) => chartizer_core::fin_view::GREEN,
-        (-1, _) => chartizer_core::fin_view::RED,
-        _ => chartizer_core::format::secondary(dark),
-    }
-}
-
-/// A row without a quote: a dash, and the core's reason under it when it gave one.
-pub fn show_missing(sym: &str, price: &gtk::Label, ext: &gtk::Label) {
-    let Some(why) = MISSING.with(|m| m.borrow().get(sym).cloned()) else { return };
-    price.set_label("—");
-    ext.set_label(&why);
-    ext.set_visible(true);
-}
-
-/// What the core says of each symbol's feed: `[symbol]["delay"]` is a badge for `set_badge`.
-pub fn feed_delays(symbols: &[String]) -> Value {
-    chartizer_ffi::call(&json!({"fn":"symbolNames","symbols":symbols,"futuresNames":true}))
-}
-
-/// Shows a feed's delay after a ticker: "D" (delayed, orange) or "EOD" (end of day, dim) with its tooltip; null hides it.
-pub fn set_badge(l: &gtk::Label, delay: &Value) {
-    let text = delay["badge"].as_str();
-    l.set_visible(text.is_some());
-    let color = delay["color"].as_str();
-    l.set_markup(&format!("<span size='x-small' weight='bold'{}>{}</span>", color.map(|c| format!(" foreground='{c}'")).unwrap_or_default(), text.unwrap_or("")));
-    l.set_tooltip_text(delay["tooltip"].as_str());
-    if color.is_none() { l.add_css_class("dim-label") } else { l.remove_css_class("dim-label") }
-}
-
-/// A new label for a ticker's badge.
-pub fn badge(delay: &Value) -> gtk::Label {
-    let l = gtk::Label::builder().valign(gtk::Align::Start).build();
-    set_badge(&l, delay);
-    l
-}
+// MARK: - Tick flashes
 
 thread_local! {
-    /// Symbol → why its row has no quote (streamPoll's "missing": "FRED key needed").
-    static MISSING: RefCell<HashMap<String, String>> = RefCell::new(HashMap::new());
-    static ROWS: RefCell<HashMap<String, Vec<RowWidgets>>> = RefCell::new(HashMap::new());
     /// Each symbol's latest flash, so an older one's steps stop when a new tick comes.
-    static FLASH_GEN: RefCell<HashMap<String, u64>> = RefCell::new(HashMap::new());
-    /// CHARTIZER_FLASH: the row kept lit.
-    static FROZEN: RefCell<Option<String>> = const { RefCell::new(None) };
-    /// The flash setting the stream was last given.
-    static LAST_FLASH: Cell<Option<bool>> = const { Cell::new(None) };
+    static FLASH: RefCell<HashMap<String, u64>> = RefCell::default();
 }
 
 const FLASH_CLASSES: [&str; 4] = ["flash-up-1", "flash-up-2", "flash-down-1", "flash-down-2"];
-
-/// Forgets the rows taken out of their list (one tab's list is being rebuilt): the other tabs' rows stay, so their
-/// prices keep updating.
-pub fn clear_rows() {
-    ROWS.with(|r| {
-        let mut r = r.borrow_mut();
-        for ws in r.values_mut() {
-            ws.retain(|w| w.row.parent().is_some());
-        }
-        r.retain(|_, ws| !ws.is_empty());
-    });
-}
-
-pub fn register_row(symbol: &str, w: RowWidgets) {
-    w.price.add_css_class("tick-price");
-    ROWS.with(|r| r.borrow_mut().entry(symbol.to_string()).or_default().push(w));
-}
-
-/// The change label's markup, in the theme's up / down colors.
-pub fn change_markup(q: &Quote, dark: bool) -> String {
-    let t = quote_text(q);
-    let day = format!("<span foreground=\"{}\">{}</span>", move_color(t["dir"].as_i64().unwrap_or(0), dark), t["change"].as_str().unwrap_or(""));
-    match t["extChange"].as_str() {
-        // The pre / post-market move under it, lined up with "post 814.25" under the price.
-        Some(x) => format!("{day}\n<span size=\"small\" foreground=\"{}\">{x}</span>", move_color(t["extDir"].as_i64().unwrap_or(0), dark)),
-        None => day,
-    }
-}
-
-/// The line under a ticker: "Corn · Dec 2026" for futures (Settings > "Show Futures Names"), else the name the core
-/// knows ("" until a quote brought it).
-pub fn subtitle(state: &Shared, symbol: &str) -> String {
-    let show = state.borrow().s.prefs.show_futures_names;
-    row_subtitle(symbol, show)
-}
-
-/// The same, for a row being built.
-pub fn row_subtitle(symbol: &str, show_futures_names: bool) -> String {
-    chartizer_core::names::subtitle(symbol, show_futures_names, false, chartizer_core::names::now())
-}
-
-/// "Symbol | Last | Chg%" over the rows, in the rows' columns.
-pub fn column_header() -> gtk::Box {
-    let b = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).spacing(8).margin_start(20).margin_end(20).margin_bottom(4).build();
-    let l = |t: &str, x: f32| gtk::Label::builder().label(t).xalign(x).css_classes(["caption", "dim-label"]).build();
-    let symbol = l(crate::w("symbol"), 0.0);
-    symbol.set_hexpand(true);
-    let chg = l(crate::w("changePercent"), 1.0);
-    chg.set_width_chars(CHANGE_CHARS);
-    b.append(&symbol);
-    b.append(&l(crate::w("last"), 1.0));
-    b.append(&chg);
-    b
-}
-
-/// The change column's width in characters ("+12.34%").
-pub const CHANGE_CHARS: i32 = 7;
-
-/// Marks the chart's symbol's row (the Mac's soft highlight); no row when the list doesn't have it.
-pub fn select_current(state: &Shared, ui: &Rc<Ui>) {
-    let symbol = state.borrow().s.symbol.clone();
-    let mut row = ui.list.first_child();
-    while let Some(w) = row {
-        if w.widget_name() == symbol.as_str() {
-            if let Some(r) = w.downcast_ref::<gtk::ListBoxRow>() {
-                if ui.list.selected_row().as_ref() != Some(r) {
-                    ui.list.select_row(Some(r));
-                }
-            }
-            return;
-        }
-        row = w.next_sibling();
-    }
-    ui.list.unselect_all();
-}
 
 fn install_css(style: &Value) {
     let up = style["up"].as_str().unwrap_or("");
@@ -760,222 +625,48 @@ fn install_css(style: &Value) {
     ));
 }
 
-/// (Re)subscribes the stream to the watchlist: at start, when the list changes, when the window comes to the front
-/// or goes behind, and when the flash setting changes. Debug hook CHARTIZER_EXT=AAPL,…: those get a post-market price in a
-/// demo (CI screenshots).
-pub fn stream_set(state: &Shared, ui: &Rc<Ui>) {
-    // The list with its headers and the collapsed sections' names: the core leaves their rows out (nothing is asked
-    // or streamed for a collapsed section until it is expanded). The charts' symbols stay live at the chart's pace.
-    let (syms, charts) = {
-        let st = state.borrow();
-        let shown = list_ui::view(&st.lists, &collapsed(), "linux");
-        let syms: Vec<String> = crate::widgets::list(&shown, "rows").filter(|r| r["section"].is_null()).filter_map(|r| r["symbol"].as_str().map(String::from)).collect();
-        // (The active chart's place in the grid holds a stand-in.)
-        let mut charts = vec![st.s.symbol.clone()];
-        for (_, c) in st.grid.cells.iter().enumerate().filter(|(i, _)| *i != st.grid.active) {
-            if !charts.contains(&c.symbol) {
-                charts.push(c.symbol.clone());
-            }
+/// The prices that just moved: a rounded patch behind each, tinted green or red for a step, then half as much, then
+/// fading out (the CSS transition). Debug hook CHARTIZER_FLASH=SYMBOL keeps that one lit.
+pub fn flash(news: &Value) {
+    let Some(f) = news["flash"].as_object().filter(|f| !f.is_empty()) else { return };
+    install_css(&news["style"]);
+    let step = std::time::Duration::from_millis(news["style"]["stepMs"].as_u64().unwrap_or(0));
+    for (sym, dir) in f {
+        let turn = FLASH.with_borrow_mut(|g| {
+            let n = g.entry(sym.clone()).or_default();
+            *n += 1;
+            *n
+        });
+        let (sym, dir) = (sym.clone(), dir.as_str().unwrap_or_default().to_string());
+        set_level(&sym, Some(&format!("flash-{dir}-1")));
+        if crate::env("CHARTIZER_FLASH").as_deref() == Some(sym.as_str()) {
+            continue;
         }
-        (syms, charts)
-    };
-    let flash = state.borrow().s.prefs.flash_ticks;
-    LAST_FLASH.with(|f| f.set(Some(flash)));
-    // A minimised (suspended) window or a tab behind another asks for nothing until it shows again.
-    let visible = !ui.window.is_suspended() && crate::windows::is_shown(ui);
-    chartizer_ffi::call(&json!({"fn":"streamSet","window":crate::windows::key(state).to_string(),"symbols":syms,"charts":charts,"active":ui.window.is_active(),"visible":visible,"demo":env("CHARTIZER_DEMO").is_some(),"demoExt":env("CHARTIZER_EXT"),"flash":flash}));
-}
-
-/// `stream_set` for every tab: a change they all show.
-fn stream_all() {
-    for (s, u) in crate::windows::all() {
-        stream_set(&s, &u);
-    }
-}
-
-/// After a prefs change: tells the stream when "Flash Price Changes" changed (not on every other setting).
-pub fn sync_flash(state: &Shared, ui: &Rc<Ui>) {
-    let flash = state.borrow().s.prefs.flash_ticks;
-    if LAST_FLASH.with(|f| f.get()) != Some(flash) {
-        stream_set(state, ui);
-    }
-}
-
-/// Starts the stream and its reader: a background wait (`streamWait`) that returns when a quote or a flash changed,
-/// so nothing runs on the main loop while nothing changes.
-pub fn start_stream(state: &Shared, ui: &Rc<Ui>) {
-    stream_set(state, ui);
-    {
-        glib::spawn_future_local(async move {
-            loop {
-                // Not counted by ci::blocking: it waits for as long as nothing changes.
-                let Ok(r) = gio::spawn_blocking(|| chartizer_ffi::call(&json!({"fn":"streamWait","ms":60_000}))).await else { break };
-                // On a tab that is still open: the rows follow its theme.
-                if let Some((state, _)) = crate::windows::all().first() {
-                    apply(state, &r);
+        let latest = move |s: &str| FLASH.with_borrow(|g| g.get(s) == Some(&turn));
+        glib::timeout_add_local_once(step, move || {
+            if !latest(&sym) {
+                return;
+            }
+            set_level(&sym, Some(&format!("flash-{dir}-2")));
+            glib::timeout_add_local_once(step, move || {
+                if latest(&sym) {
+                    set_level(&sym, None);
                 }
-            }
+            });
         });
     }
-    // Debug hook: CHARTIZER_FLASH=SYMBOL keeps that row's flash lit (forced again now and then, in case the list was
-    // rebuilt) so a screenshot catches it.
-    if let Some(sym) = env("CHARTIZER_FLASH") {
-        FROZEN.with(|f| *f.borrow_mut() = Some(sym.clone()));
-        glib::timeout_add_local(std::time::Duration::from_millis(700), move || {
-            chartizer_ffi::call(&json!({"fn":"streamFlash","symbol":sym,"up":true}));
-            glib::ControlFlow::Continue
-        });
-    }
-}
-
-/// One answer of the stream: new quotes into the rows, then the flashes.
-fn apply(state: &Shared, r: &Value) {
-    let quoted: Vec<String> = r["quotes"].as_object().map(|q| q.keys().cloned().collect()).unwrap_or_default();
-    crate::feeds::source_label_quoted(&quoted);
-    let mut changed = vec![];
-    {
-        // The answer has every price there is to show: one it no longer has is gone here too.
-        let mut st = state.borrow_mut();
-        st.quotes.retain(|s, _| {
-            let kept = r["quotes"].get(s).is_some();
-            if !kept {
-                changed.push(s.clone());
-            }
-            kept
-        });
-        for (sym, q) in r["quotes"].as_object().into_iter().flatten() {
-            let (Some(price), Some(prev)) = (q[0].as_f64(), q[1].as_f64()) else { continue };
-            // The pre / post-market price, when the quote has one.
-            let ext = q[2].as_f64();
-            let ext_label = match q[3].as_str() {
-                Some("pre") => Some("pre"),
-                Some("post") => Some("post"),
-                Some("night") => Some("night"),
-                _ => None,
-            };
-            let same = st.quotes.get(sym).is_some_and(|o| o.price == price && o.previous_close == prev && o.ext == ext && o.ext_label == ext_label);
-            if !same {
-                st.quotes.insert(sym.clone(), Quote { price, previous_close: prev, ext, ext_label, ..Default::default() });
-                changed.push(sym.clone());
-            }
-        }
-    }
-    // A chart's symbol ticked: the chart redraws (the core moves its newest bar or starts the next, live.rs), and an
-    // intraday chart whose bars are a minute old reloads them quietly.
-    if r["charts"].as_array().is_some_and(|c| !c.is_empty()) {
-        for (st, u) in crate::windows::all() {
-            u.area.queue_draw();
-            crate::load::due(&st, &u);
-        }
-    }
-    if !changed.is_empty() {
-        update_rows(state, &changed);
-        // The other windows keep the same quotes (the rows themselves are shared by symbol).
-        let quotes = state.borrow().quotes.clone();
-        for (o, _) in crate::windows::others(state) {
-            o.borrow_mut().quotes = quotes.clone();
-        }
-        for (s, u) in crate::windows::all() {
-            crate::toolbar::quote(&s, &u);
-        }
-    }
-    // Rows the core says will have no quote, and why: shown in their place until a quote comes.
-    let missing: HashMap<String, String> = r["missing"].as_object().into_iter().flatten().filter_map(|(k, v)| v.as_str().map(|v| (k.clone(), v.to_string()))).collect();
-    if MISSING.with(|m| *m.borrow() != missing) {
-        MISSING.with(|m| *m.borrow_mut() = missing);
-        let st = state.borrow();
-        ROWS.with(|r| {
-            for (sym, ws) in r.borrow().iter() {
-                if !st.quotes.contains_key(sym) {
-                    for w in ws {
-                        show_missing(sym, &w.price, &w.ext);
-                    }
-                }
-            }
-        });
-    }
-    if let Some(f) = r["flash"].as_object().filter(|f| !f.is_empty()) {
-        install_css(&r["style"]);
-        let ms = r["style"]["stepMs"].as_u64().unwrap_or(0);
-        for (sym, dir) in f {
-            flash(sym, dir == "up", ms);
-        }
-    }
-}
-
-/// Puts the latest quote (and name, which the quote may have brought) into each row of these symbols.
-fn update_rows(state: &Shared, syms: &[String]) {
-    let dark = state.borrow().s.chart.theme.dark;
-    for sym in syms {
-        let q = state.borrow().quotes.get(sym).cloned();
-        let sub = subtitle(state, sym);
-        ROWS.with(|r| {
-            for w in r.borrow().get(sym).into_iter().flatten() {
-                let Some(q) = &q else {
-                    for l in [&w.price, &w.change] {
-                        l.set_label("");
-                    }
-                    w.ext.set_visible(false);
-                    show_missing(sym, &w.price, &w.ext);
-                    continue;
-                };
-                w.price.set_label(&fmt(q.price));
-                set_ext(&w.ext, q);
-                w.change.set_markup(&change_markup(q, dark));
-                w.subtitle.set_label(&sub);
-                w.subtitle.set_visible(!sub.is_empty());
-            }
-        });
-    }
-}
-
-/// The flash: full tint for a step, half for a step, then a fade back (the CSS transition).
-fn flash(sym: &str, up: bool, step_ms: u64) {
-    let gen = FLASH_GEN.with(|g| {
-        let mut g = g.borrow_mut();
-        let n = g.get(sym).copied().unwrap_or(0) + 1;
-        g.insert(sym.to_string(), n);
-        n
-    });
-    let dir = if up { "up" } else { "down" };
-    set_level(sym, Some(format!("flash-{dir}-1")));
-    if FROZEN.with(|f| f.borrow().as_deref() == Some(sym)) {
-        return;
-    }
-    let current = move |s: &str| FLASH_GEN.with(|g| g.borrow().get(s).copied() == Some(gen));
-    let sym = sym.to_string();
-    glib::timeout_add_local_once(std::time::Duration::from_millis(step_ms), move || {
-        if !current(&sym) {
-            return;
-        }
-        set_level(&sym, Some(format!("flash-{dir}-2")));
-        glib::timeout_add_local_once(std::time::Duration::from_millis(step_ms), move || {
-            if current(&sym) {
-                set_level(&sym, None);
-            }
-        });
-    });
 }
 
 /// The step's tint behind the symbol's prices: its rows' and the header's.
-fn set_level(sym: &str, class: Option<String>) {
-    let mut prices: Vec<gtk::Label> = ROWS.with(|r| r.borrow().get(sym).into_iter().flatten().map(|w| w.price.clone()).collect());
-    prices.extend(crate::windows::all().into_iter().filter(|(s, _)| s.borrow().s.symbol == sym).map(|(_, u)| u.bar.price.clone()));
-    for p in prices {
-        for c in FLASH_CLASSES {
-            p.remove_css_class(c);
-        }
-        if let Some(c) = &class {
-            p.add_css_class(c);
+fn set_level(sym: &str, class: Option<&str>) {
+    for ui in crate::windows::all() {
+        let rows = ui.rows.borrow();
+        let header = (ui.symbol() == sym).then_some(&ui.bar.price);
+        for p in rows.iter().filter(|r| r.symbol == sym).map(|r| &r.price).chain(header) {
+            FLASH_CLASSES.iter().for_each(|c| p.remove_css_class(c));
+            if let Some(c) = class {
+                p.add_css_class(c);
+            }
         }
     }
-}
-
-/// Debug hook CHARTIZER_LIST_SYMBOLS=A,B,C: the current list shows these (in memory only).
-pub fn list_symbols_hook(state: &Shared) {
-    let Some(l) = env("CHARTIZER_LIST_SYMBOLS") else { return };
-    let syms: Vec<String> = l.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
-    let mut st = state.borrow_mut();
-    let i = st.lists.current_index();
-    st.lists.watchlists[i].symbols = syms;
 }

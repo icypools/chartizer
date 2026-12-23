@@ -71,6 +71,14 @@ pub fn put(file: &str, window: Value) -> String {
     text(&all)
 }
 
+/// The file with its windows in the order of `ids`; None when they are.
+pub fn order(file: &str, ids: &[String]) -> Option<String> {
+    let mut all = parse(file);
+    all.sort_by_key(|w| ids.iter().position(|i| w["id"] == i.as_str()).unwrap_or(ids.len()));
+    let new = text(&all);
+    (new != text(&parse(file))).then_some(new)
+}
+
 /// The file without the closed window `id`; None when it wasn't there.
 pub fn forget(file: &str, id: &str) -> Option<String> {
     let mut all = parse(file);
@@ -106,6 +114,9 @@ mod tests {
         assert_eq!(parse(&f)[1]["active"], 2);
         assert_eq!(ids(&parse(&forget(&f, "main").unwrap())), ["b", "c"]);
         assert_eq!(forget(&f, "x"), None);
+        let to = |ids: &[&str]| ids.iter().map(|i| i.to_string()).collect::<Vec<_>>();
+        assert_eq!(ids(&parse(&order(&f, &to(&["c", "b", "main"])).unwrap())), ["c", "b", "main"]);
+        assert_eq!(order(&f, &to(&["main", "b", "c"])), None);
         let old = parse(r#"{"windows":[{"id":"A","cellIDs":["X","Y"],"ownInterval":["Y"]}]}"#);
         assert_eq!(old[0]["ownInterval"], json!([1]));
         assert!(parse(r#"{"windows":[{"id":"A","cells":[{}],"cellIDs":["X"],"active":1},{"id":"B","cells":[{}],"cellIDs":[]}]}"#).is_empty());

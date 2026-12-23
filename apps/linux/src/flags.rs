@@ -10,19 +10,12 @@ use std::rc::Rc;
 
 /// `{"colors", "flags": {SYM: {color, hex, name}}, "count"}`.
 pub fn view() -> Value {
-    chartizer_core::flags::view(&crate::prefs::text())
+    chartizer_ffi::call(&json!({"fn": "flags"}))
 }
 
-/// One edit (flags.rs `edit`), saved; the lists redraw. The core's message when it is refused.
+/// One edit (flags.rs `edit`). The core's message when it is refused.
 pub fn edit(op: Value) -> Option<String> {
-    match chartizer_core::flags::edit(&crate::prefs::text(), &op) {
-        Ok(t) => {
-            crate::prefs::take_text(Some(&t));
-            crate::lists::fill_all();
-            None
-        }
-        Err(e) => Some(e),
-    }
+    chartizer_ffi::call(&json!({"fn": "flagEdit", "op": op}))["error"].as_str().map(String::from)
 }
 
 /// Alt+Return: flags with the color used last, or removes the flag.

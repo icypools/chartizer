@@ -1,7 +1,7 @@
 //! The drawing tools: a floating toolbar over the chart's left edge (favorites, more tools, magnet, color and
 //! delete for the selected drawing), as on the Mac. Placing, selecting and dragging go through the core.
 
-use crate::{settings, Shared, Ui};
+use crate::{app, Ui};
 use adw::prelude::*;
 use gtk::{gdk, glib};
 use serde_json::{json, Value};
@@ -40,36 +40,18 @@ fn glyph(path: &str) -> gtk::DrawingArea {
     a
 }
 
-/// prefs.json's key for the folded strip (the Mac's).
+/// The setting for the folded strip (AI control's set_preferences drawing_tools_folded too).
 const FOLDED_KEY: &str = "draw.railCollapsed";
 
-thread_local! {
-    /// Each window's "show" button and strip.
-    static STRIPS: std::cell::RefCell<Vec<(gtk::glib::WeakRef<gtk::Button>, gtk::glib::WeakRef<gtk::Box>)>> = const { std::cell::RefCell::new(vec![]) };
-}
-
-/// Whether the strip is folded to one button (prefs.json; CHARTIZER_TOOLS_FOLDED=1 for screenshots).
-fn folded() -> bool {
-    crate::env("CHARTIZER_TOOLS_FOLDED").is_some() || crate::prefs::value(FOLDED_KEY) == true
-}
-
-/// Folds or unfolds the strip and remembers it (the button, or AI control's set_preferences drawing_tools_folded).
-pub fn set_folded(on: bool) {
-    crate::prefs::write_keys(&json!({FOLDED_KEY: on}));
-    refresh_folded();
-}
-
-/// Every window's strip folded or not, as prefs.json says.
-pub fn refresh_folded() {
-    let on = folded();
-    STRIPS.with(|s| {
-        s.borrow_mut().retain(|(show, bar)| {
-            let (Some(show), Some(bar)) = (show.upgrade(), bar.upgrade()) else { return false };
-            show.set_visible(on);
-            bar.set_visible(!on);
-            true
-        })
-    });
+/// The strip folded to one button or not, as the setting says (CHARTIZER_TOOLS_FOLDED=1 for screenshots).
+pub fn show_folded(ui: &Ui) {
+    let on = crate::env("CHARTIZER_TOOLS_FOLDED").is_some() || app::pref(FOLDED_KEY) == true;
+    let Some(over) = ui.legend_box.parent() else { return };
+    let strip = std::iter::successors(over.first_child(), |w| w.next_sibling()).find(|w| w.widget_name() == "drawing-tools");
+    if let Some((show, bar)) = strip.and_then(|s| s.first_child().zip(s.last_child())) {
+        show.set_visible(on);
+        bar.set_visible(!on);
+    }
 }
 
 pub struct Tools {
@@ -77,24 +59,19 @@ pub struct Tools {
     pub refresh: Rc<dyn Fn()>,
 }
 
-pub fn build(state: &Shared, ui: &Rc<Ui>) -> Tools {
-    let (tools, icons) = {
-        let mut st = state.borrow_mut();
-        (st.s.command(&json!({"cmd":"tools"})), st.s.command(&json!({"cmd":"icons"})))
-    };
+pub fn build(ui: &Rc<Ui>) -> Tools {
+    let (tools, icons) = (ui.cmd(json!({"cmd": "tools"})), ui.cmd(json!({"cmd": "icons"})));
     let tools = tools.as_array().cloned().unwrap_or_default();
     let outer = gtk::Box::builder().orientation(gtk::Orientation::Vertical).halign(gtk::Align::Start).valign(gtk::Align::Center).margin_start(8).build();
     let bar = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(2).css_classes(["toolbar", "card", "drawing-tools"]).build();
     // Folded: one button that brings the strip back (the Mac's); unfolded, a chevron at its top folds it.
     let show = gtk::Button::builder().icon_name("document-edit-symbolic").tooltip_text(crate::w("showDrawingTools")).css_classes(["circular", "card"]).build();
     let hide = gtk::Button::builder().icon_name("go-previous-symbolic").tooltip_text(crate::w("hideDrawingTools")).css_classes(["flat"]).build();
-    show.connect_clicked(|_| set_folded(false));
-    hide.connect_clicked(|_| set_folded(true));
+    show.connect_clicked(|_| app::set_prefs(json!({FOLDED_KEY: false})));
+    hide.connect_clicked(|_| app::set_prefs(json!({FOLDED_KEY: true})));
     bar.append(&hide);
     outer.append(&show);
     outer.append(&bar);
-    STRIPS.with(|s| s.borrow_mut().push((show.downgrade(), bar.downgrade())));
-    refresh_folded();
     let buttons: Rc<Vec<(String, gtk::ToggleButton)>> = Rc::new(
         tools
             .iter()
@@ -109,10 +86,10 @@ pub fn build(state: &Shared, ui: &Rc<Ui>) -> Tools {
     // The strip's refresh, for handlers built before it.
     let lock_refresh: Rc<std::cell::RefCell<Option<Rc<dyn Fn()>>>> = Rc::default();
     let set_tool = {
-        let (state, ui, later) = (state.clone(), ui.clone(), lock_refresh.clone());
+        let (ui, later) = (ui.clone(), lock_refresh.clone());
         Rc::new(move |tool: Option<String>| {
             // The tool already in hand is put down by the core.
-            state.borrow_mut().s.command(&json!({"cmd": if tool.is_some() { "setTool" } else { "escape" }, "tool": tool}));
+            ui.cmd(json!({"cmd": if tool.is_some() { "setTool" } else { "escape" }, "tool": tool}));
             ui.area.queue_draw();
             ui.area.grab_focus();
             // The other tools and the cursor follow.
@@ -169,26 +146,21 @@ pub fn build(state: &Shared, ui: &Rc<Ui>) -> Tools {
         .css_classes(["flat"])
         .build();
     {
-        let (state, syncing) = (state.clone(), syncing.clone());
-        magnet.connect_toggled(move |b| {
-            if syncing.get() {
-                return;
-            }
-            let r = state.borrow_mut().s.command(&json!({"cmd":"magnet","on":b.is_active()}));
-            crate::prefs::set_file_prefs(&state, &r["prefs"]);
+        let (ui, syncing) = (ui.clone(), syncing.clone());
+        magnet.connect_toggled(move |b| if !syncing.get() {
+            ui.cmd(json!({"cmd": "magnet", "on": b.is_active()}));
         });
     }
     bar.append(&magnet);
     // Lock chart in place: no moving, zooming or drawing by hand until unlocked (the core refuses the gestures).
     let lock = gtk::ToggleButton::builder().icon_name("changes-allow-symbolic").css_classes(["flat"]).build();
     {
-        let (state, syncing, refresh) = (state.clone(), syncing.clone(), lock_refresh.clone());
+        let (ui, syncing, refresh) = (ui.clone(), syncing.clone(), lock_refresh.clone());
         lock.connect_toggled(move |b| {
             if syncing.get() {
                 return;
             }
-            state.borrow_mut().s.command(&json!({"cmd":"lock","on":b.is_active()}));
-            settings::save(&state);
+            ui.cmd(json!({"cmd": "lock", "on": b.is_active()}));
             if let Some(f) = refresh.borrow().clone() {
                 f();
             }
@@ -198,15 +170,14 @@ pub fn build(state: &Shared, ui: &Rc<Ui>) -> Tools {
     // The selected drawing: its color, and delete.
     let color = gtk::ColorDialogButton::builder().dialog(&gtk::ColorDialog::builder().with_alpha(false).build()).tooltip_text(crate::w("drawingColor")).visible(false).build();
     {
-        let (state, ui, syncing) = (state.clone(), ui.clone(), syncing.clone());
+        let (ui, syncing) = (ui.clone(), syncing.clone());
         color.connect_rgba_notify(move |b| {
             if syncing.get() {
                 return;
             }
             let c = b.rgba();
             let hex = format!("#{:02X}{:02X}{:02X}", (c.red() * 255.0).round() as u8, (c.green() * 255.0).round() as u8, (c.blue() * 255.0).round() as u8);
-            state.borrow_mut().s.command(&json!({"cmd":"setDrawingColor","color":hex}));
-            settings::save(&state);
+            ui.cmd(json!({"cmd": "setDrawingColor", "color": hex}));
             ui.area.queue_draw();
         });
     }
@@ -216,9 +187,9 @@ pub fn build(state: &Shared, ui: &Rc<Ui>) -> Tools {
     let clear = gtk::Button::builder().icon_name("edit-clear-all-symbolic").tooltip_text(crate::w("removeDrawings")).css_classes(["flat"]).build();
     bar.append(&clear);
     let refresh: Rc<dyn Fn()> = {
-        let (state, buttons, cursor, magnet, lock, color, delete, clear, syncing, win) = (state.clone(), buttons.clone(), cursor.clone(), magnet.clone(), lock.clone(), color.clone(), delete.clone(), clear.clone(), syncing.clone(), ui.actions.clone());
+        let (ui, buttons, cursor, magnet, lock, color, delete, clear, syncing, win) = (ui.clone(), buttons.clone(), cursor.clone(), magnet.clone(), lock.clone(), color.clone(), delete.clone(), clear.clone(), syncing.clone(), ui.actions.clone());
         Rc::new(move || {
-            let ds: Value = state.borrow_mut().s.command(&json!({"cmd":"drawState"}));
+            let ds: Value = ui.cmd(json!({"cmd":"drawState"}));
             syncing.set(true);
             for (name, b) in buttons.iter() {
                 b.set_active(ds["tool"].as_str() == Some(name.as_str()));
@@ -243,14 +214,13 @@ pub fn build(state: &Shared, ui: &Rc<Ui>) -> Tools {
         })
     };
     {
-        let (state, ui) = (state.clone(), ui.clone());
-        delete.connect_clicked(move |_| crate::series::run(&state, &ui, "deleteDrawing", ""));
+        let ui = ui.clone();
+        delete.connect_clicked(move |_| crate::series::run(&ui, "deleteDrawing", ""));
     }
     {
-        let (state, ui, refresh) = (state.clone(), ui.clone(), refresh.clone());
+        let (ui, refresh) = (ui.clone(), refresh.clone());
         clear.connect_clicked(move |_| {
-            state.borrow_mut().s.command(&json!({"cmd":"clearDrawings"}));
-            settings::save(&state);
+            ui.cmd(json!({"cmd": "clearDrawings"}));
             refresh();
             ui.area.queue_draw();
         });

@@ -3,9 +3,9 @@
 //! at expiry and on a date, IV change, stats). Its state, its words and every step are the core's (options_desk.rs):
 //! the window sends what was done and draws the answer.
 
-use crate::{env, paint, Shared, Ui};
+use crate::widgets::text;
+use crate::{app, env, paint, Ui};
 use adw::prelude::*;
-use chartizer_core::session::ops_from_str;
 use gtk::{gio, glib};
 use serde_json::{json, Value};
 use std::cell::{Cell, RefCell};
@@ -23,6 +23,8 @@ fn w(key: &str) -> String {
 
 struct Parts {
     title: adw::WindowTitle,
+    /// The symbol's logo beside it.
+    titled: gtk::Box,
     busy: gtk::Spinner,
     expiry: gtk::DropDown,
     /// The columns' titles over the chain (they stay as it scrolls down, and move with it sideways).
@@ -53,71 +55,31 @@ struct Parts {
 
 /// An open window: its widgets and the core's last answer.
 struct Desk {
-    /// The core's name for it: the app window's key (AI control's builder commands send it too).
-    id: String,
+    ui: Rc<Ui>,
     parts: Parts,
     last: RefCell<Value>,
     /// The controls are being set, not used.
     syncing: Cell<bool>,
-    loading: Cell<bool>,
     /// The expiry menu's dates.
     expiries: RefCell<Vec<Value>>,
     /// The chain the table was last scrolled to the money for.
     centered: RefCell<String>,
+    /// The window's content once the chain is there.
     first: RefCell<Option<Box<dyn FnOnce()>>>,
-    on_symbol: Box<dyn Fn(&str)>,
-}
-
-thread_local! {
-    /// The open Options windows, for changes from elsewhere (AI control, undo) to show in.
-    static OPEN: RefCell<Vec<std::rc::Weak<Desk>>> = const { RefCell::new(Vec::new()) };
-}
-
-fn strategies_path() -> std::path::PathBuf {
-    crate::config_dir().join("strategies.json")
-}
-
-/// The files the core reads the window's settings and the saved strategies from.
-fn files() -> Value {
-    json!({"prefs": chartizer_core::prefs::parse_file(&crate::prefs::text()), "strategies": crate::user_read(strategies_path()).unwrap_or_default()})
 }
 
 impl Desk {
-    /// A step (options_desk.rs `act`) and its answer drawn; what must be fetched follows in the background.
-    fn act(self: &Rc<Self>, op: &str, args: Value) {
+    /// A step (options_desk.rs `act`) and its answer drawn, and again when what must be fetched is in.
+    fn act(self: &Rc<Self>, op: &str, mut args: Value) {
         if self.syncing.get() {
             return;
         }
-        let mut req = json!({"fn": "optionsDo", "desk": self.id, "op": op, "have": self.last.borrow()["table"]});
-        if let (Some(r), Some(a)) = (req.as_object_mut(), args.as_object()) {
-            r.extend(a.clone());
-        }
-        let r = chartizer_ffi::call(&req);
-        crate::prefs::write_keys(&r["prefs"]);
-        if r["prefs"].get(STRATEGY_WIDTH).is_some() {
-            let paned = self.parts.stack.ancestor(gtk::Paned::static_type()).and_downcast::<gtk::Paned>();
-            if let Some(p) = paned.filter(|p| p.orientation() == gtk::Orientation::Horizontal) {
-                p.set_position(p.width() - strategy_width());
-            }
-        }
-        if let Some(text) = r["strategies"].as_str() {
-            crate::user_write(strategies_path(), text);
-            crate::undo::changed();
-        }
-        if r.get("was").is_some() {
-            crate::undo::changed();
-        }
+        (args["fn"], args["op"]) = (json!("optionsDo"), json!(op));
+        args["have"] = self.last.borrow()["table"].clone();
+        let r = self.ui.here(args);
         self.syncing.set(true);
         self.show(&r);
         self.syncing.set(false);
-        if r["load"] == true {
-            self.load();
-        } else if let Some(f) = self.first.take() {
-            f();
-        }
-        if let Some(s) = r["chartSymbol"].as_str() {
-            (self.on_symbol)(s);
-        }
         // Why it wasn't saved.
         if let Some(why) = r["failed"].as_str() {
             let d = adw::AlertDialog::builder().body(why).build();
@@ -126,33 +88,24 @@ impl Desk {
         }
     }
 
-    /// `act` with the saved strategies as they are now.
-    fn act_on_saved(self: &Rc<Self>, op: &str, mut args: Value) {
-        args["strategies"] = files()["strategies"].take();
-        self.act(op, args);
-    }
-
-    fn load(self: &Rc<Self>) {
-        if self.loading.replace(true) {
-            return;
-        }
-        let d = self.clone();
-        glib::spawn_future_local(async move {
-            let req = json!({"fn": "optionsLoad", "desk": d.id});
-            let _ = crate::ci::blocking(move || chartizer_ffi::call(&req)).await;
-            d.loading.set(false);
-            d.act("", json!({}));
-        });
-    }
-
     fn show(self: &Rc<Self>, r: &Value) {
         let p = &self.parts;
         let old = self.last.replace(r.clone());
-        p.title.set_title(r["title"].as_str().unwrap_or(""));
-        p.title.set_subtitle(r["subtitle"].as_str().unwrap_or(""));
-        p.busy.set_spinning(r["load"] == true || self.loading.get());
+        p.title.set_title(text(r, "title"));
+        p.title.set_subtitle(text(r, "subtitle"));
+        p.busy.set_spinning(r["load"] == true);
+        if let Some(f) = self.first.borrow_mut().take_if(|_| r["load"] != true) {
+            f();
+        }
+        // A strategy of another symbol (a saved one, or AI control's): the title is on it, as the chart is.
+        if r["symbol"].is_string() && old["symbol"] != r["symbol"] {
+            if let Some(logo) = p.titled.first_child() {
+                p.titled.remove(&logo);
+            }
+            p.titled.prepend(&crate::logos::widget(text(r, "symbol"), 20));
+        }
         let set = &r["settings"];
-        p.strikes_label.set_text(set["strikesText"].as_str().unwrap_or(""));
+        p.strikes_label.set_text(text(set, "strikesText"));
         p.strikes_label.set_sensitive(set["allStrikes"] != true);
         p.fewer.set_sensitive(set["canFewer"] == true);
         p.more.set_sensitive(set["canMore"] == true);
@@ -181,9 +134,9 @@ impl Desk {
         p.iv.set_range(-iv, iv);
         p.days.set_range(0.0, pay["maxDays"].as_f64().unwrap_or(1.0));
         p.days.set_value(pay["days"].as_f64().unwrap_or(0.0));
-        p.days_label.set_text(&format!("{}  {}", w("date"), pay["dateLabel"].as_str().unwrap_or("")));
+        p.days_label.set_text(&format!("{}  {}", w("date"), text(pay, "dateLabel")));
         p.iv.set_value(pay["ivPercent"].as_f64().unwrap_or(0.0));
-        p.iv_label.set_text(&format!("{}  {}", w("ivChange"), pay["ivShiftText"].as_str().unwrap_or("")));
+        p.iv_label.set_text(&format!("{}  {}", w("ivChange"), text(pay, "ivShiftText")));
         if old["payoff"]["rows"] != pay["rows"] {
             crate::widgets::clear(&p.stats);
             for (i, r) in pay["rows"].as_array().into_iter().flatten().enumerate() {
@@ -199,29 +152,8 @@ impl Desk {
             }
         }
         p.zoomed.set_visible(pay["zoomed"] == true);
-        p.note.set_text(pay["note"].as_str().unwrap_or(""));
+        p.note.set_text(text(pay, "note"));
         p.payoff.queue_draw();
-    }
-}
-
-fn open_desks() -> Vec<Rc<Desk>> {
-    OPEN.with(|o| o.borrow().iter().filter_map(|d| d.upgrade()).collect())
-}
-
-/// Strategies or the chain's settings changed outside the window: shown where one is open.
-pub fn refresh() {
-    for d in open_desks() {
-        d.act("", files());
-    }
-}
-
-/// AI control built or loaded a strategy: shown in the open Options window, else the window opens with it.
-pub fn show_builder(state: &Shared, ui: &Rc<Ui>) {
-    let id = crate::windows::key(state).to_string();
-    if let Some(d) = open_desks().iter().find(|d| d.id == id) {
-        d.act("", files());
-    } else {
-        open_on(state, ui, true);
     }
 }
 
@@ -249,7 +181,7 @@ fn fill_columns(d: &Rc<Desk>, body: &gtk::Box) {
     };
     body.append(&gtk::Label::builder().label(w("columnsTitle")).css_classes(["heading"]).xalign(0.0).build());
     for c in set["columns"].as_array().into_iter().flatten() {
-        let b = check(c["title"].as_str().unwrap_or(""), c["on"] == true, "column", json!({"key": c["key"]}));
+        let b = check(text(c, "title"), c["on"] == true, "column", json!({"key": c["key"]}));
         b.set_sensitive(c["enabled"] == true);
         body.append(&b);
     }
@@ -277,13 +209,13 @@ fn fill_saved(d: &Rc<Desk>, body: &gtk::Box, pop: &glib::WeakRef<gtk::Popover>) 
     }
     for s in list {
         let row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-        row.append(&gtk::Label::builder().label(s["label"].as_str().unwrap_or("")).hexpand(true).xalign(0.0).build());
+        row.append(&gtk::Label::builder().label(text(&s, "label")).hexpand(true).xalign(0.0).build());
         let load = gtk::Button::builder().label(w("load")).css_classes(["flat"]).build();
         let delete = gtk::Button::builder().icon_name("user-trash-symbolic").tooltip_text(w("delete")).css_classes(["flat"]).build();
         for (b, op) in [(load, "load"), (delete, "delete")] {
             let (d, id, pop) = (d.clone(), s["id"].clone(), pop.clone());
             b.connect_clicked(move |_| {
-                d.act_on_saved(op, json!({"id": id}));
+                d.act(op, json!({"id": id}));
                 if let Some(p) = pop.upgrade() {
                     p.popdown();
                 }
@@ -312,7 +244,7 @@ fn save_dialog(d: &Rc<Desk>, parent: &impl IsA<gtk::Widget>) {
     let d = d.clone();
     dialog.connect_response(None, move |_, r| {
         if r == "save" {
-            d.act_on_saved("save", json!({"name": entry.text().as_str()}));
+            d.act("save", json!({"name": entry.text().as_str()}));
         }
     });
     dialog.present(Some(parent));
@@ -323,7 +255,7 @@ const STRATEGY_WIDTH: &str = "options.strategyWidth";
 const WIDTHS: (f64, f64) = chartizer_core::options_desk::STRATEGY_WIDTHS;
 
 fn strategy_width() -> i32 {
-    crate::prefs::value(STRATEGY_WIDTH).as_f64().unwrap_or_default().clamp(WIDTHS.0, WIDTHS.1) as i32
+    app::pref(STRATEGY_WIDTH).as_f64().unwrap_or_default().clamp(WIDTHS.0, WIDTHS.1) as i32
 }
 
 /// Saves the strategy's width once the divider has been dragged.
@@ -339,25 +271,29 @@ fn keep_strategy_width(paned: &gtk::Paned) {
         glib::timeout_add_local_once(std::time::Duration::from_millis(500), move || {
             queued.set(false);
             let width = ((p.width() - p.position()) as f64).clamp(WIDTHS.0, WIDTHS.1);
-            crate::prefs::write_keys(&json!({STRATEGY_WIDTH: width}));
+            app::set_prefs(json!({STRATEGY_WIDTH: width}));
         });
     });
 }
 
-pub fn open(state: &Shared, ui: &Rc<Ui>) {
-    open_on(state, ui, false);
+pub fn open(ui: &Rc<Ui>) {
+    open_on(ui, false);
 }
 
-/// Opens the window on the chart's symbol; `builder`: on the strategy AI control built, whatever its symbol.
-fn open_on(state: &Shared, ui: &Rc<Ui>, builder: bool) {
-    let symbol = state.borrow().s.symbol.clone();
+/// On the strategy AI control built, whatever its symbol.
+pub fn open_builder(ui: &Rc<Ui>) {
+    open_on(ui, true);
+}
+
+fn open_on(ui: &Rc<Ui>, builder: bool) {
+    let symbol = ui.symbol();
     let win = crate::panel_dialog(ui, &w("title"), 1400, 820);
     let tb = adw::ToolbarView::new();
     let header = adw::HeaderBar::new();
     let title = adw::WindowTitle::new(&w("title"), "");
     // The underlying's logo beside its title.
     let titled = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).spacing(8).build();
-    titled.append(&crate::logos::widget(&symbol, 20));
+    titled.append(&crate::logos::widget("", 20));
     titled.append(&title);
     let title_slot = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     header.set_title_widget(Some(&title_slot));
@@ -441,59 +377,30 @@ fn open_on(state: &Shared, ui: &Rc<Ui>, builder: bool) {
     let fewer = gtk::Button::builder().icon_name("list-remove-symbolic").tooltip_text(w("fewer")).build();
     let more = gtk::Button::builder().icon_name("list-add-symbolic").tooltip_text(w("more")).build();
     let all = gtk::CheckButton::builder().label(w("allStrikes")).tooltip_text(w("allStrikesHint")).build();
-    let shown = Rc::new(RefCell::new(symbol.clone()));
-    let on_symbol = {
-        let (state, ui, titled, shown) = (state.clone(), ui.clone(), titled.clone(), shown.clone());
-        move |s: &str| {
-            if shown.replace(s.to_string()) != s {
-                if let Some(logo) = titled.first_child() {
-                    titled.remove(&logo);
-                }
-                titled.prepend(&crate::logos::widget(s, 20));
-            }
-            if state.borrow().s.symbol != s {
-                state.borrow_mut().s.symbol = s.to_string();
-                crate::load(&state, &ui);
-            }
-        }
-    };
-    let id = crate::windows::key(state).to_string();
     let d = Rc::new(Desk {
-        id: id.clone(),
+        ui: ui.clone(),
         parts: Parts {
-            title, busy, expiry: expiry.clone(), head, chain, chain_bar: chain_bar.clone(), strikes_label: strikes_label.clone(), fewer: fewer.clone(), more: more.clone(), all: all.clone(),
+            title, titled: titled.clone(), busy, expiry: expiry.clone(), head, chain, chain_bar: chain_bar.clone(), strikes_label: strikes_label.clone(), fewer: fewer.clone(), more: more.clone(), all: all.clone(),
             name, add_leg, legs, results, payoff: payoff.clone(), zoomed, stats, days: days.clone(), days_label, iv: iv.clone(), iv_label, note, stack,
         },
         last: Default::default(),
         syncing: Default::default(),
-        loading: Default::default(),
         expiries: Default::default(),
         centered: Default::default(),
-        // The window's content once the chain is there.
         first: RefCell::new(Some(Box::new({
             let (tb, paned) = (tb.clone(), paned.clone());
             move || tb.set_content(Some(&paned))
         }))),
-        on_symbol: Box::new(on_symbol),
     });
-    OPEN.with(|o| o.borrow_mut().push(Rc::downgrade(&d)));
     {
         // The window keeps its desk alive, and nothing else does once it closes.
         let keep = RefCell::new(Some(d.clone()));
-        win.connect_closed(move |_| {
-            if let Some(d) = keep.take() {
-                d.act("close", files());
-                OPEN.with(|o| o.borrow_mut().retain(|o| o.upgrade().is_some_and(|o| o.id != id)));
-            }
-        });
+        win.connect_closed(move |_| if let Some(d) = keep.take() { d.act("close", json!({})) });
     }
     // Click the title to switch the window to another symbol in place (its chain; the strategy starts over).
     {
         let d = d.clone();
-        title_slot.append(&crate::panel_symbol::switcher(state, ui, &symbol, &titled, move |s| {
-            (d.on_symbol)(&s);
-            d.act("symbol", json!({"symbol": s}));
-        }));
+        title_slot.append(&crate::panel_symbol::switcher(ui, &symbol, &titled, move |s| d.act("symbol", json!({"symbol": s}))));
     }
     let saved = {
         let d = d.clone();
@@ -566,7 +473,7 @@ fn open_on(state: &Shared, ui: &Rc<Ui>, builder: bool) {
     if let Some(name) = env("CHARTIZER_OPTIONS_SAVE") {
         let d = d.clone();
         later(4000, Box::new(move || {
-            d.act_on_saved("save", json!({"name": name}));
+            d.act("save", json!({"name": name}));
             saved.popup();
         }));
     }
@@ -577,18 +484,20 @@ fn open_on(state: &Shared, ui: &Rc<Ui>, builder: bool) {
         let d = d.clone();
         later(4000, Box::new(move || d.act("payoffZoom", json!({"factor": f}))));
     }
-    let mut args = files();
-    let more = json!({"symbol": symbol, "builder": builder, "demo": env("CHARTIZER_DEMO").is_some(), "preset": env("CHARTIZER_OPTIONS_PRESET"),
-        "dark": adw::StyleManager::default().is_dark(), "w": 440.0, "h": 260.0});
-    if let (Some(a), Some(m)) = (args.as_object_mut(), more.as_object()) {
-        a.extend(m.clone());
-    }
-    d.act("open", args);
-    // The strategy's own symbol, where the window opened on it.
-    let sym = d.last.borrow()["symbol"].as_str().unwrap_or("").to_string();
-    if builder && !sym.is_empty() {
-        (d.on_symbol)(&sym);
-    }
+    d.act("open", json!({"symbol": symbol, "builder": builder, "preset": env("CHARTIZER_OPTIONS_PRESET"), "dark": adw::StyleManager::default().is_dark(), "w": 440.0, "h": 260.0}));
+    let again = || {
+        let d = Rc::downgrade(&d);
+        move || if let Some(d) = d.upgrade() { d.act("", json!({})) }
+    };
+    app::follow(&tb, &format!("options/{}", ui.id), again());
+    app::follow(&tb, "strategies", again());
+    let (split, read) = (paned.downgrade(), again());
+    app::follow(&tb, "prefs", move || {
+        if let Some(p) = split.upgrade().filter(|_| wide) {
+            p.set_position(p.width() - strategy_width());
+        }
+        read();
+    });
 }
 
 /// The ready-made strategies by group, each with what it is for.
@@ -596,11 +505,11 @@ fn presets_popover(d: &Rc<Desk>) -> gtk::Popover {
     let body = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(6).margin_top(6).margin_bottom(6).margin_start(6).margin_end(6).build();
     let pop = gtk::Popover::builder().child(&gtk::ScrolledWindow::builder().child(&body).hscrollbar_policy(gtk::PolicyType::Never).propagate_natural_height(true).max_content_height(520).width_request(380).build()).build();
     for g in words()["presets"].as_array().into_iter().flatten() {
-        body.append(&gtk::Label::builder().label(g["group"].as_str().unwrap_or("")).css_classes(["caption-heading", "dim-label"]).xalign(0.0).margin_start(6).build());
+        body.append(&gtk::Label::builder().label(text(g, "group")).css_classes(["caption-heading", "dim-label"]).xalign(0.0).margin_start(6).build());
         let list = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::None).css_classes(["navigation-sidebar"]).build();
         for p in g["presets"].as_array().into_iter().flatten() {
-            let name = p["name"].as_str().unwrap_or("").to_string();
-            let row = adw::ActionRow::builder().title(crate::esc(&name)).subtitle(crate::esc(p["blurb"].as_str().unwrap_or(""))).activatable(true).build();
+            let name = text(p, "name").to_string();
+            let row = adw::ActionRow::builder().title(crate::esc(&name)).subtitle(crate::esc(text(p, "blurb"))).activatable(true).build();
             let (d, pop) = (d.clone(), pop.downgrade());
             row.connect_activated(move |_| {
                 d.act("preset", json!({"name": name}));
@@ -622,7 +531,7 @@ fn install_payoff(d: &Rc<Desk>, payoff: &gtk::DrawingArea) {
         let d = Rc::downgrade(d);
         payoff.set_draw_func(move |_, cr, _, _| {
             if let Some(d) = d.upgrade() {
-                paint::paint(cr, &ops_from_str(d.last.borrow()["payoff"]["ops"].as_str().unwrap_or("[]")));
+                paint::text(cr, &d.last.borrow()["payoff"]["ops"]);
             }
         });
     }
@@ -704,7 +613,7 @@ fn install_payoff(d: &Rc<Desk>, payoff: &gtk::DrawingArea) {
 /// The expiries and the chain table.
 fn apply_chain(d: &Rc<Desk>, c: &Value) {
     let p = &d.parts;
-    let exps: Vec<&str> = c["expiries"].as_array().into_iter().flatten().map(|e| e["text"].as_str().unwrap_or("")).collect();
+    let exps: Vec<&str> = c["expiries"].as_array().into_iter().flatten().map(|e| text(e, "text")).collect();
     *d.expiries.borrow_mut() = c["expiries"].as_array().into_iter().flatten().map(|e| e["t"].clone()).collect();
     p.expiry.set_model(Some(&gtk::StringList::new(&exps)));
     if let Some(i) = c["expiries"].as_array().and_then(|a| a.iter().position(|e| e["selected"] == true)) {
@@ -752,16 +661,16 @@ fn apply_legs(d: &Rc<Desk>, v: &Value) {
         };
         top.append(&small("list-remove-symbolic", w("fewer"), "bump", json!({"i": i, "d": -1})));
         let qty = gtk::Label::builder().width_chars(4).css_classes(["numeric"]).build();
-        qty.set_markup(&format!("<span foreground='{}'><b>{}</b></span>", l["quantityColor"].as_str().unwrap_or(""), crate::esc(l["quantityText"].as_str().unwrap_or(""))));
+        qty.set_markup(&format!("<span foreground='{}'><b>{}</b></span>", text(l, "quantityColor"), crate::esc(text(l, "quantityText"))));
         top.append(&qty);
         top.append(&small("list-add-symbolic", w("more"), "bump", json!({"i": i, "d": 1})));
-        top.append(&gtk::Label::builder().label(l["kindName"].as_str().unwrap_or("")).hexpand(true).xalign(0.0).build());
+        top.append(&gtk::Label::builder().label(text(l, "kindName")).hexpand(true).xalign(0.0).build());
         for (op, list, sel, tip) in [("strike", "strikes", "strikeIndex", w("strikeHint")), ("expiryOf", "expiries", "expiryIndex", w("expiryHint"))] {
             let items: Vec<(f64, String)> = l[list].as_array().into_iter().flatten().filter_map(|x| Some((x[0].as_f64()?, x[1].as_str()?.to_string()))).collect();
             if items.is_empty() {
                 // Without a chain a leg's expiry is only shown; shares have neither.
                 if op == "expiryOf" && l["option"] == true {
-                    top.append(&gtk::Label::builder().label(l["expiryLabel"].as_str().unwrap_or("")).css_classes(["dim-label"]).build());
+                    top.append(&gtk::Label::builder().label(text(l, "expiryLabel")).css_classes(["dim-label"]).build());
                 }
                 continue;
             }
@@ -838,7 +747,7 @@ fn chain_grid(d: &Rc<Desk>, c: &Value) -> (gtk::Grid, gtk::Grid, Option<gtk::Wid
     let new_grid = || gtk::Grid::builder().halign(gtk::Align::Center).margin_start(8).margin_end(8).margin_top(4).margin_bottom(8).build();
     let (top, grid) = (new_grid(), new_grid());
     let widths: Vec<gtk::SizeGroup> = (0..2 * n + 1).map(|_| gtk::SizeGroup::new(gtk::SizeGroupMode::Horizontal)).collect();
-    let (tint, accent) = (c["itmTint"].as_str().unwrap_or(""), c["accent"].as_str().unwrap_or(""));
+    let (tint, accent) = (text(c, "itmTint"), text(c, "accent"));
     let head = |t: &str, at: i32| {
         let l = gtk::Label::builder().label(t).css_classes(["caption-heading", "dim-label"]).xalign(1.0).margin_start(10).margin_end(4).build();
         widths[at as usize].add_widget(&l);
@@ -847,7 +756,7 @@ fn chain_grid(d: &Rc<Desk>, c: &Value) -> (gtk::Grid, gtk::Grid, Option<gtk::Wid
     top.attach(&gtk::Label::builder().label(w("calls")).css_classes(["heading"]).build(), 0, 0, n, 1);
     top.attach(&gtk::Label::builder().label(w("puts")).css_classes(["heading"]).build(), n + 1, 0, n, 1);
     for (i, x) in cols.iter().enumerate() {
-        let t = x["title"].as_str().unwrap_or("");
+        let t = text(x, "title");
         head(t, i as i32);
         head(t, 2 * n - i as i32);
     }
@@ -859,7 +768,7 @@ fn chain_grid(d: &Rc<Desk>, c: &Value) -> (gtk::Grid, gtk::Grid, Option<gtk::Wid
     let spot_line = |r: i32| {
         let sep = gtk::Box::new(gtk::Orientation::Horizontal, 6);
         sep.append(&gtk::Separator::builder().hexpand(true).valign(gtk::Align::Center).css_classes(["accent-line"]).build());
-        sep.append(&gtk::Label::builder().label(c["spotText"].as_str().unwrap_or("")).css_classes(["caption-heading", "accent"]).build());
+        sep.append(&gtk::Label::builder().label(text(c, "spotText")).css_classes(["caption-heading", "accent"]).build());
         sep.append(&gtk::Separator::builder().hexpand(true).valign(gtk::Align::Center).build());
         grid.attach(&sep, 0, r, 2 * n + 1, 1);
     };
@@ -902,7 +811,7 @@ fn chain_grid(d: &Rc<Desk>, c: &Value) -> (gtk::Grid, gtk::Grid, Option<gtk::Wid
             grid.attach(&bx, at, r, n, 1);
         }
         let atm = row["atm"] == true;
-        let strike = gtk::Label::builder().label(row["strikeText"].as_str().unwrap_or("")).css_classes(if atm { vec!["heading", "numeric", "accent"] } else { vec!["heading", "numeric"] }).margin_start(14).margin_end(14).build();
+        let strike = gtk::Label::builder().label(text(row, "strikeText")).css_classes(if atm { vec!["heading", "numeric", "accent"] } else { vec!["heading", "numeric"] }).margin_start(14).margin_end(14).build();
         widths[n as usize].add_widget(&strike);
         grid.attach(&strike, n, r, 1, 1);
         if atm {

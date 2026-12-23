@@ -23,6 +23,8 @@ public sealed partial class MainWindow
         Fill();
         Follow(card, "event", Fill);
         eventFly = new Flyout { Content = card };
+        eventFly.Closed += (_, _) => Here(new { fn = "windowPlace", cardClosed = spot });
+        Here(new { fn = "windowPlace", card = spot });
         eventFly.ShowAt(Canvas, new FlyoutShowOptions { Position = new Windows.Foundation.Point(x, y - 10), Placement = FlyoutPlacementMode.Top });
     }
 

@@ -1,17 +1,13 @@
 //! The Financials window (FinancialsView): an overview (valuation, next report, revenue and EPS by quarter), the
 //! earnings cards (EPS adjusted or GAAP, revenue; reported vs estimate by quarter or year, with surprises), the
-//! consensus fan (Estimates), dividends per share with recent payments, and the income statement. The core fetches
-//! and merges the data (chartizer_data::financials, ::dividends) and draws the charts (fin_view).
+//! consensus fan (Estimates), dividends per share with recent payments, and the income statement: the core's pages
+//! (`finView`), which fetches the data and draws the charts.
 
-use crate::{env, paint, Shared, Ui};
+use crate::widgets::{list, text};
+use crate::{app, env, paint, Ui};
 use adw::prelude::*;
 use chartizer_core::fin_view;
-use chartizer_core::chart::Op;
-use chartizer_core::events::ChartEvent;
-use chartizer_core::financials::{Financials, Split};
-use chartizer_core::symbols::display;
-use gtk::glib;
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
@@ -21,106 +17,125 @@ fn w(key: &str) -> String {
     WORDS.with(|v| v[key].as_str().unwrap_or(key).to_string())
 }
 
-/// Light or dark, read as a chart is drawn: the window's charts are drawn again when it changes.
-fn dark() -> bool {
-    adw::StyleManager::default().is_dark()
-}
+/// A tab's page ("overview", "eps", "revenue", "estimates", "dividends", "statements") at a width, with what is picked
+/// on it ("annual", "basis", "shift", "metric", "chart", "hover").
+type Ask = Rc<dyn Fn(&str, f64, Value) -> Value>;
 
-pub fn open(state: &Shared, ui: &Rc<Ui>) {
-    open_on(state, ui, None);
-}
-
-/// The same, on a tab ("overview", "earnings", "estimates", "dividends", "statements"; AI control's open_panel `tab`).
-pub fn open_on(state: &Shared, ui: &Rc<Ui>, tab: Option<String>) {
-    let symbol = state.borrow().s.symbol.clone();
-    let win = crate::panel_dialog(ui, &fin_view::window_title(None, &symbol), 920, 780);
+/// The window, on `tab` ("overview", "earnings", "estimates", "dividends", "statements") or the one last used.
+pub fn open(ui: &Rc<Ui>, tab: Option<&str>) {
+    let symbol = ui.symbol();
+    let tab = tab.map(str::to_lowercase).or_else(|| env("CHARTIZER_FIN_TAB"));
+    let words = chartizer_ffi::call(&json!({"fn": "finWords", "symbol": symbol, "tab": tab}));
+    let page_of: Ask = {
+        let symbol = symbol.clone();
+        Rc::new(move |tab, w, mut q| {
+            let dark = adw::StyleManager::default().is_dark();
+            (q["fn"], q["symbol"], q["tab"], q["w"], q["dark"]) = (json!("finView"), json!(symbol), json!(tab), json!(w), json!(dark));
+            chartizer_ffi::call(&q)
+        })
+    };
+    let win = crate::panel_dialog(ui, text(&words, "windowTitle"), 920, 780);
     let tb = adw::ToolbarView::new();
     let header = adw::HeaderBar::new();
-    let switcher = adw::ViewSwitcher::builder().stack(&adw::ViewStack::new()).policy(adw::ViewSwitcherPolicy::Wide).build();
-    header.set_title_widget(Some(&switcher));
+    let stack = adw::ViewStack::new();
+    header.set_title_widget(Some(&adw::ViewSwitcher::builder().stack(&stack).policy(adw::ViewSwitcherPolicy::Wide).build()));
     // The company's logo and ticker.
     let who = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).spacing(8).build();
     who.append(&crate::logos::widget(&symbol, 20));
-    who.append(&gtk::Label::builder().label(display(&symbol)).css_classes(["heading"]).build());
+    who.append(&gtk::Label::builder().label(chartizer_core::symbols::display(&symbol)).css_classes(["heading"]).build());
     // Click the ticker to switch the window to another symbol (on the same tab).
     let switch = {
-        let (state, ui, win, switcher) = (state.clone(), ui.clone(), win.clone(), switcher.clone());
-        crate::panel_symbol::switcher(&state.clone(), &ui.clone(), &symbol, &who, move |_| {
-            let tab = switcher.stack().and_then(|s| s.visible_child_name()).map(|n| n.to_string());
+        let (ui, win) = (ui.clone(), win.clone());
+        crate::panel_symbol::switcher(&ui.clone(), &symbol, &who, move |_| {
             win.close();
-            open_on(&state, &ui, tab);
+            open(&ui, None);
         })
     };
     header.pack_start(&switch);
-    tb.add_top_bar(&header);
-    let spinner = gtk::Spinner::builder().spinning(true).width_request(32).height_request(32).halign(gtk::Align::Center).valign(gtk::Align::Center).build();
-    tb.set_content(Some(&spinner));
-    win.set_child(Some(&tb));
-    win.present(Some(&ui.window));
-    let demo = env("CHARTIZER_DEMO").is_some();
     // While a fresh copy loads: a small spinner in the header (the copy kept from the last time is already showing) or
     // the big one.
     let refreshing = gtk::Spinner::builder().spinning(true).tooltip_text(w("refreshing")).visible(false).build();
     header.pack_end(&refreshing);
-    glib::spawn_future_local(async move {
-        let get = |cached: bool| {
-            let symbol = symbol.clone();
-            crate::ci::blocking(move || chartizer_ffi::fin_data(&symbol, demo, cached, true))
-        };
-        if let Ok(Some(Ok(d))) = get(true).await {
-            fill(&win, &tb, &switcher, &symbol, d, tab.as_deref());
-            refreshing.set_visible(true);
-        }
-        let res = get(false).await;
-        refreshing.set_visible(false);
-        match res {
-            Ok(Some(Ok(d))) => fill(&win, &tb, &switcher, &symbol, d, tab.as_deref()),
-            Ok(Some(Err(e))) => {
-                let page = adw::StatusPage::builder().icon_name("x-office-spreadsheet-symbolic").title(fin_view::none_for(&symbol)).description(glib::markup_escape_text(&e).to_string()).build();
-                tb.set_content(Some(&page));
-            }
-            _ => {}
-        }
-    });
-}
+    tb.add_top_bar(&header);
+    tb.set_content(Some(&gtk::Spinner::builder().spinning(true).width_request(32).height_request(32).halign(gtk::Align::Center).valign(gtk::Align::Center).build()));
+    win.set_child(Some(&tb));
 
-/// Shows the financials' tabs (again, with fresher data: the tab in view stays; else `tab`, as AI control asked).
-fn fill(win: &adw::Dialog, tb: &adw::ToolbarView, switcher: &adw::ViewSwitcher, symbol: &str, d: chartizer_ffi::FinData, tab: Option<&str>) {
-    win.set_title(&fin_view::window_title(d.fin.name.as_deref(), symbol));
-    let was = switcher.stack().and_then(|s| s.visible_child_name()).filter(|_| tb.content().is_some_and(|c| c.is::<adw::ViewStack>()));
-    let stack = adw::ViewStack::new();
-    let f = Rc::new(d.fin);
-    // The tab in view, the one asked for, else the one last used ("fin.tab").
-    let saved = crate::prefs::value("fin.tab").as_str().map(String::from);
-    let words = fin_view::words(false, was.as_deref().or(tab).map(String::from).or(env("CHARTIZER_FIN_TAB")).or(saved).as_deref());
-    let data = Rc::new((d.dividends, d.splits));
-    for t in words["tabs"].as_array().into_iter().flatten() {
-        let (id, name) = (t[0].as_str().unwrap_or(""), t[1].as_str().unwrap_or(""));
-        let (page, icon) = match id {
-            "overview" => (overview(&f), "view-grid-symbolic"),
-            "estimates" => (estimates(&f), "x-office-presentation-symbolic"),
-            "dividends" => (dividends(&f, data.clone()), "x-office-calendar-symbolic"),
-            "statements" => (statements(&f), "view-list-symbolic"),
-            _ => (earnings(&f), "view-paged-symbolic"),
+    // Each tab's page, and what it was drawn from.
+    let pages: Vec<(String, bool, adw::Clamp, RefCell<Value>)> = list(&words, "tabs").map(|t| {
+        let id = t[0].as_str().unwrap_or("");
+        let clamp = adw::Clamp::builder().maximum_size(1000).margin_top(12).margin_bottom(18).margin_start(16).margin_end(16).build();
+        let page = gtk::ScrolledWindow::builder().child(&clamp).hscrollbar_policy(gtk::PolicyType::Never).vexpand(true).build();
+        let icon = match id {
+            "overview" => "view-grid-symbolic",
+            "estimates" => "x-office-presentation-symbolic",
+            "dividends" => "x-office-calendar-symbolic",
+            "statements" => "view-list-symbolic",
+            _ => "view-paged-symbolic",
         };
-        if t[2] == "source" {
-            page.append(&caption(fin_view::source_note(&f)));
-        }
-        stack.add_titled_with_icon(&scrolled(&page), Some(id), name, icon);
-    }
-    stack.set_visible_child_name(words["tab"].as_str().unwrap_or(""));
+        stack.add_titled_with_icon(&page, Some(id), t[1].as_str().unwrap_or(""), icon);
+        (id.to_string(), t[2] == "source", clamp, RefCell::default())
+    }).collect();
+    stack.set_visible_child_name(text(&words, "tab"));
     stack.connect_visible_child_name_notify(|s| {
-        if let Some(t) = s.visible_child_name() {
-            crate::prefs::write_keys(&serde_json::json!({"fin.tab": t.as_str()}));
-        }
+        chartizer_ffi::call(&json!({"fn": "finWords", "tab": s.visible_child_name().as_deref()}));
     });
-    switcher.set_stack(Some(&stack));
-    tb.set_content(Some(&stack));
+    let read = {
+        let (win, tb) = (win.downgrade(), tb.downgrade());
+        move || {
+            let (Some(win), Some(tb)) = (win.upgrade(), tb.upgrade()) else { return };
+            let v = page_of("overview", 400.0, json!({}));
+            if v["loading"] == true {
+                return;
+            }
+            refreshing.set_visible(v["refreshing"] == true);
+            if let Some(e) = v["error"].as_str() {
+                let page = adw::StatusPage::builder().icon_name("x-office-spreadsheet-symbolic").title(text(&v, "heading")).description(crate::esc(e)).build();
+                return tb.set_content(Some(&page));
+            }
+            win.set_title(text(&v, "windowTitle"));
+            let data = |tab: &str| {
+                let mut v = page_of(tab, 600.0, json!({}));
+                (v["refreshing"], v["stale"]) = (Value::Null, Value::Null);
+                v
+            };
+            // A tab whose numbers are the same stays as it is, with what is picked on it.
+            for (id, source, at, was) in &pages {
+                let now = if id == "earnings" { json!([data("eps"), data("revenue")]) } else { data(id) };
+                if was.replace(now.clone()) == now {
+                    continue;
+                }
+                let page = match id.as_str() {
+                    "overview" => overview(&now, &page_of),
+                    "estimates" => estimates(&page_of),
+                    "dividends" => dividends(&now, &page_of),
+                    "statements" => statements(&now, &page_of),
+                    _ => {
+                        let b = column();
+                        b.append(&bar_card(&page_of, "eps"));
+                        b.append(&bar_card(&page_of, "revenue"));
+                        b
+                    }
+                };
+                if *source {
+                    page.append(&caption(text(&v, "source")));
+                }
+                at.set_child(Some(&page));
+            }
+            tb.set_content(Some(&stack));
+        }
+    };
+    read();
+    app::follow(&tb, "financials", read);
+    win.present(Some(&ui.window));
 }
 
-fn scrolled(child: &impl IsA<gtk::Widget>) -> gtk::ScrolledWindow {
-    let clamp = adw::Clamp::builder().maximum_size(1000).child(child).margin_top(12).margin_bottom(18).margin_start(16).margin_end(16).build();
-    gtk::ScrolledWindow::builder().child(&clamp).hscrollbar_policy(gtk::PolicyType::Never).vexpand(true).build()
+fn column() -> gtk::Box {
+    gtk::Box::new(gtk::Orientation::Vertical, 18)
+}
+
+/// Whether the cards show years at first (a debug hook).
+fn by_year() -> bool {
+    env("CHARTIZER_FIN_ANNUAL").is_some()
 }
 
 fn card(title: &str) -> (gtk::Box, gtk::Box) {
@@ -142,9 +157,9 @@ fn caption(text: &str) -> gtk::Label {
 }
 
 /// A drawing area that asks the core for its draw list at its current width.
-fn chart_area(height: &Value, ops: impl Fn(f64) -> Vec<chartizer_core::chart::Op> + 'static) -> gtk::DrawingArea {
+fn chart_area(height: &Value, ops: impl Fn(f64) -> Value + 'static) -> gtk::DrawingArea {
     let a = gtk::DrawingArea::builder().content_height(height.as_f64().unwrap_or_default() as i32).hexpand(true).build();
-    a.set_draw_func(move |_, cr, w, _| paint::paint(cr, &ops(w as f64)));
+    a.set_draw_func(move |_, cr, w, _| paint::text(cr, &ops(w as f64)));
     a
 }
 
@@ -158,7 +173,7 @@ fn hover_tips(area: &gtk::DrawingArea, hover: Rc<Cell<Option<usize>>>, key: &'st
             let view = view();
             let items = &view[key];
             let n = items.as_array().map(|a| a.len()).unwrap_or(0);
-            let i = chartizer_core::fin_view::column_at(x, area.width() as f64, view["axisWidth"].as_f64().unwrap_or_default(), n);
+            let i = fin_view::column_at(x, area.width() as f64, view["axisWidth"].as_f64().unwrap_or_default(), n);
             if i != hover.get() {
                 hover.set(i);
                 let tip = i.map(|i| items[i]["tip"].as_array().into_iter().flatten().filter_map(|l| l[0].as_str()).collect::<Vec<_>>().join("\n"));
@@ -181,15 +196,15 @@ fn hover_tips(area: &gtk::DrawingArea, hover: Rc<Cell<Option<usize>>>, key: &'st
 /// title has the axis's.
 fn fill_rows(table: &gtk::Grid, v: &Value) {
     crate::widgets::clear(table);
-    for (r, row) in v["rows"].as_array().into_iter().flatten().enumerate() {
+    for (r, row) in list(v, "rows").enumerate() {
         let cells = gtk::Box::builder().homogeneous(true).hexpand(true).build();
-        for cell in row["cells"].as_array().into_iter().flatten() {
+        for cell in list(row, "cells") {
             let l = gtk::Label::builder().css_classes(["caption", "numeric"]).ellipsize(gtk::pango::EllipsizeMode::End).build();
             toned(&l, cell);
             cells.append(&l);
         }
         table.attach(&cells, 0, r as i32, 1, 1);
-        let t = gtk::Label::builder().label(row["title"].as_str().unwrap_or("")).css_classes(["caption", "dim-label"]).xalign(0.0).margin_start(6);
+        let t = gtk::Label::builder().label(text(row, "title")).css_classes(["caption", "dim-label"]).xalign(0.0).margin_start(6);
         let t = t.width_request((v["axisWidth"].as_f64().unwrap_or_default() as i32 - 6).max(-1)).max_width_chars(1).ellipsize(gtk::pango::EllipsizeMode::End).build();
         table.attach(&t, 1, r as i32, 1, 1);
     }
@@ -215,33 +230,30 @@ fn legend_markup(legend: &Value, mark: &str) -> String {
     legend.as_array().into_iter().flatten().map(one).collect::<Vec<_>>().join("    ")
 }
 
-fn overview(f: &Rc<Financials>) -> gtk::Box {
-    let root = gtk::Box::new(gtk::Orientation::Vertical, 18);
-    let v = fin_view::overview(f, 400.0, dark(), false, None);
+fn overview(v: &Value, page_of: &Ask) -> gtk::Box {
+    let root = column();
     root.append(&crate::widgets::figures(&v["stats"], 4, 12));
-    let row = gtk::Box::new(gtk::Orientation::Horizontal, 16);
-    row.set_homogeneous(true);
-    for chart in fin_view::overview_charts(f, false) {
-        let (c, inner) = card(chart.title);
-        if chart.groups.is_empty() {
-            inner.append(&caption(chart.empty));
+    let row = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).spacing(16).homogeneous(true).build();
+    for (k, chart) in list(v, "charts").enumerate() {
+        let (c, inner) = card(text(chart, "title"));
+        if let Some(none) = chart["empty"].as_str() {
+            inner.append(&caption(none));
         } else {
             let hover = Rc::new(Cell::new(None::<usize>));
-            let chart = Rc::new(chart);
-            let view = v["charts"].as_array().into_iter().flatten().find(|x| x["title"] == chart.title).cloned().unwrap_or_default();
             let area = {
-                let (chart, hover) = (chart.clone(), hover.clone());
-                chart_area(&view["height"], move |w| chart.ops(w, dark(), hover.get()))
+                let (page_of, hover) = (page_of.clone(), hover.clone());
+                chart_area(&chart["height"], move |w| page_of("overview", w, json!({"chart": k, "hover": hover.get()}))["charts"][k]["ops"].take())
             };
-            hover_tips(&area, hover, "groups", move || view.clone());
+            let chart = chart.clone();
+            hover_tips(&area, hover, "groups", move || chart.clone());
             inner.append(&area);
         }
         row.append(&c);
     }
     root.append(&row);
-    if let Some(n) = v["next"].as_object() {
-        let (c, inner) = card(n["title"].as_str().unwrap_or(""));
-        for l in n["lines"].as_array().into_iter().flatten() {
+    if v["next"].is_object() {
+        let (c, inner) = card(text(&v["next"], "title"));
+        for l in list(&v["next"], "lines") {
             inner.append(&gtk::Label::builder().label(l.as_str().unwrap_or("")).xalign(0.0).css_classes(["numeric"]).build());
         }
         root.append(&c);
@@ -249,32 +261,16 @@ fn overview(f: &Rc<Financials>) -> gtk::Box {
     root
 }
 
-fn earnings(f: &Rc<Financials>) -> gtk::Box {
-    let root = gtk::Box::new(gtk::Orientation::Vertical, 18);
-    root.append(&metric_card(f, "eps"));
-    root.append(&metric_card(f, "revenue"));
-    root
-}
-
-/// A metric card (MetricCard): title, basis, earlier / later, quarterly / annual; the chart; Reported / Estimate /
-/// Surprise rows under their bars; a note.
-fn metric_card(f: &Rc<Financials>, which: &'static str) -> gtk::Box {
-    let f = f.clone();
-    bar_card(Rc::new(move |a, b, s, w, hover| fin_view::metric_parts(&f, which, a, b, s, fin_view::window(a, false), w, dark(), hover, false)))
-}
-
-/// What a bar card shows for (annual, basis, shift, width, hover): the card's JSON and the chart's ops.
-type BarParts = Rc<dyn Fn(bool, usize, usize, f64, Option<usize>) -> (Value, Vec<Op>)>;
-
-/// A bar card in the metric card's shape (earnings cards, dividends per share).
-fn bar_card(make: BarParts) -> gtk::Box {
-    let annual = Rc::new(Cell::new(env("CHARTIZER_FIN_ANNUAL").is_some()));
+/// A card of bars (MetricCard: earnings, dividends per share): title, basis, earlier / later, quarterly / annual; the
+/// chart; Reported / Estimate / Surprise rows under their bars; a note.
+fn bar_card(page_of: &Ask, tab: &'static str) -> gtk::Box {
+    let annual = Rc::new(Cell::new(by_year()));
     let basis = Rc::new(Cell::new(0usize));
     let shift = Rc::new(Cell::new(0usize));
     let hover = Rc::new(Cell::new(None::<usize>));
     let view = Rc::new(RefCell::new(Value::Null));
-    let start = make(false, 0, 0, 600.0, None).0;
-    let (c, inner) = card(start["title"].as_str().unwrap_or(""));
+    let start = page_of(tab, 600.0, json!({}));
+    let (c, inner) = card(text(&start, "title"));
     let head = inner.first_child().unwrap();
     inner.remove(&head);
     let bar = gtk::Box::new(gtk::Orientation::Horizontal, 8);
@@ -290,19 +286,16 @@ fn bar_card(make: BarParts) -> gtk::Box {
     inner.append(&bar);
     let legend = gtk::Label::builder().use_markup(true).xalign(0.0).css_classes(["caption"]).build();
     inner.append(&legend);
-    let parts: Rc<dyn Fn(f64) -> (Value, Vec<Op>)> = {
-        let (annual, basis, shift, hover) = (annual.clone(), basis.clone(), shift.clone(), hover.clone());
-        Rc::new(move |w| make(annual.get(), basis.get(), shift.get(), w, hover.get()))
-    };
     let compute: Rc<dyn Fn(f64) -> Value> = {
-        let parts = parts.clone();
-        Rc::new(move |w| parts(w).0)
+        let (page_of, annual, basis, shift, hover) = (page_of.clone(), annual.clone(), basis.clone(), shift.clone(), hover.clone());
+        Rc::new(move |w| page_of(tab, w, json!({"annual": annual.get(), "basis": basis.get(), "shift": shift.get(), "hover": hover.get()})))
     };
     let area = {
-        let (parts, view) = (parts.clone(), view.clone());
+        let (compute, view) = (compute.clone(), view.clone());
         chart_area(&start["height"], move |w| {
-            let (v, ops) = parts(w);
-            *view.borrow_mut() = v;
+            let mut v = compute(w);
+            let ops = v["ops"].take();
+            view.replace(v);
             ops
         })
     };
@@ -318,7 +311,7 @@ fn bar_card(make: BarParts) -> gtk::Box {
         let f: Rc<dyn Fn()> = Rc::new(move || {
             let v = compute(area.width().max(600) as f64);
             fill_rows(&table, &v);
-            note.set_text(v["note"].as_str().unwrap_or(""));
+            note.set_text(text(&v, "note"));
             note.set_visible(!v["note"].is_null());
             let marks = legend_markup(&v["legend"], "■");
             legend.set_visible(!marks.is_empty());
@@ -327,7 +320,7 @@ fn bar_card(make: BarParts) -> gtk::Box {
             later.set_sensitive(!v["later"].is_null());
             *view.borrow_mut() = v.clone();
             // The basis toggle (Adjusted / GAAP), rebuilt when the choices change.
-            let bases: Vec<String> = v["bases"].as_array().into_iter().flatten().filter_map(|b| b.as_str().map(String::from)).collect();
+            let bases = chartizer_core::texts(&v["bases"]);
             crate::widgets::clear(&basis_box);
             if bases.len() > 1 {
                 let mut first: Option<gtk::ToggleButton> = None;
@@ -395,10 +388,10 @@ fn pair(a: &str, b: &str, second: bool, on_change: impl Fn(bool) + 'static) -> g
 
 /// Estimates (EstimatesTab): EPS or revenue, quarterly or annual; the actual line and the consensus fan; Actual /
 /// Average / High / Low / # est. under each point; where the consensus comes from.
-fn estimates(f: &Rc<Financials>) -> gtk::Box {
-    let root = gtk::Box::new(gtk::Orientation::Vertical, 18);
+fn estimates(page_of: &Ask) -> gtk::Box {
+    let root = column();
     let revenue = Rc::new(Cell::new(false));
-    let annual = Rc::new(Cell::new(env("CHARTIZER_FIN_ANNUAL").is_some()));
+    let annual = Rc::new(Cell::new(by_year()));
     let hover = Rc::new(Cell::new(None::<usize>));
     let view = Rc::new(RefCell::new(Value::Null));
     let (c, inner) = card("");
@@ -408,12 +401,16 @@ fn estimates(f: &Rc<Financials>) -> gtk::Box {
     inner.append(&bar);
     let empty = gtk::Label::builder().css_classes(["dim-label"]).height_request(120).build();
     let legend = gtk::Label::builder().use_markup(true).xalign(0.0).css_classes(["caption"]).build();
+    let compute: Rc<dyn Fn(f64) -> Value> = {
+        let (page_of, revenue, annual, hover) = (page_of.clone(), revenue.clone(), annual.clone(), hover.clone());
+        Rc::new(move |w| page_of("estimates", w, json!({"metric": if revenue.get() { "revenue" } else { "eps" }, "annual": annual.get(), "hover": hover.get()})))
+    };
     let area = {
-        let height = fin_view::estimates_parts(f, false, false, 600.0, dark(), None, false).0["height"].clone();
-        let (f, revenue, annual, hover, view) = (f.clone(), revenue.clone(), annual.clone(), hover.clone(), view.clone());
-        chart_area(&height, move |w| {
-            let (v, ops) = fin_view::estimates_parts(&f, revenue.get(), annual.get(), w, dark(), hover.get(), false);
-            *view.borrow_mut() = v;
+        let (compute, view) = (compute.clone(), view.clone());
+        chart_area(&compute(600.0)["height"], move |w| {
+            let mut v = compute(w);
+            let ops = v["ops"].take();
+            view.replace(v);
             ops
         })
     };
@@ -423,18 +420,18 @@ fn estimates(f: &Rc<Financials>) -> gtk::Box {
         inner.append(w);
     }
     let refresh: Rc<dyn Fn()> = {
-        let (f, revenue, annual, table, note, area, empty, legend) = (f.clone(), revenue.clone(), annual.clone(), table.clone(), note.clone(), area.clone(), empty.clone(), legend.clone());
+        let (table, note, area, empty, legend) = (table.clone(), note.clone(), area.clone(), empty.clone(), legend.clone());
         Rc::new(move || {
-            let (v, _) = fin_view::estimates_parts(&f, revenue.get(), annual.get(), area.width().max(600) as f64, dark(), None, false);
+            let v = compute(area.width().max(600) as f64);
             let is_empty = !v["empty"].is_null();
             empty.set_visible(is_empty);
-            empty.set_text(v["empty"].as_str().unwrap_or(""));
+            empty.set_text(text(&v, "empty"));
             legend.set_markup(&legend_markup(&v["legend"], "━"));
             for w in [legend.upcast_ref::<gtk::Widget>(), area.upcast_ref(), table.upcast_ref(), note.upcast_ref()] {
                 w.set_visible(!is_empty);
             }
             fill_rows(&table, &v);
-            note.set_text(v["footnote"].as_str().unwrap_or(""));
+            note.set_text(text(&v, "footnote"));
             area.queue_draw();
         })
     };
@@ -462,28 +459,23 @@ fn estimates(f: &Rc<Financials>) -> gtk::Box {
 
 /// Dividends: yield, annual amount, payout ratio and the next dates; dividends per share by quarter or year (adjusted
 /// to today's shares or as paid); the recent payments, specials marked.
-fn dividends(f: &Rc<Financials>, data: Rc<(Vec<ChartEvent>, Vec<Split>)>) -> gtk::Box {
-    let root = gtk::Box::new(gtk::Orientation::Vertical, 18);
-    let now = chartizer_data::net::now();
-    let v = fin_view::dividends_parts(f, &data.0, &data.1, false, 0, 0, 10, 600.0, dark(), None, now).0;
+fn dividends(v: &Value, page_of: &Ask) -> gtk::Box {
+    let root = column();
     if let Some(e) = v["empty"].as_str() {
         root.append(&adw::StatusPage::builder().icon_name("x-office-calendar-symbolic").title(e).build());
         return root;
     }
     root.append(&crate::widgets::figures(&v["stats"], 5, 12));
-    {
-        let (f, data) = (f.clone(), data.clone());
-        root.append(&bar_card(Rc::new(move |a, b, s, w, hover| fin_view::dividends_parts(&f, &data.0, &data.1, a, b, s, fin_view::window(a, false), w, dark(), hover, now))));
-    }
+    root.append(&bar_card(page_of, "dividends"));
     let (c, inner) = card(&w("recent"));
     let g = gtk::Grid::builder().column_spacing(24).row_spacing(4).build();
     for (i, h) in ["exDate", "amount"].iter().enumerate() {
         g.attach(&gtk::Label::builder().label(w(h)).xalign(0.0).css_classes(["dim-label"]).build(), i as i32, 0, 1, 1);
     }
-    for (r, d) in v["recent"].as_array().into_iter().flatten().enumerate() {
+    for (r, d) in list(v, "recent").enumerate() {
         let row = r as i32 + 1;
-        g.attach(&gtk::Label::builder().label(d["date"].as_str().unwrap_or("")).xalign(0.0).build(), 0, row, 1, 1);
-        g.attach(&gtk::Label::builder().label(d["amount"].as_str().unwrap_or("")).xalign(1.0).css_classes(["numeric"]).build(), 1, row, 1, 1);
+        g.attach(&gtk::Label::builder().label(text(d, "date")).xalign(0.0).build(), 0, row, 1, 1);
+        g.attach(&gtk::Label::builder().label(text(d, "amount")).xalign(1.0).css_classes(["numeric"]).build(), 1, row, 1, 1);
         if d["special"].as_bool() == Some(true) {
             g.attach(&gtk::Label::builder().use_markup(true).label(format!("<span foreground='{}' weight='bold' size='small'>{}</span>", chartizer_core::format::MARK, crate::esc(&w("special")))).xalign(0.0).build(), 2, row, 1, 1);
         }
@@ -494,9 +486,9 @@ fn dividends(f: &Rc<Financials>, data: Rc<(Vec<ChartEvent>, Vec<Split>)>) -> gtk
 }
 
 /// Statements (StatementsTab): the income statement by quarter or year, margins under their lines, losses in red.
-fn statements(f: &Rc<Financials>) -> gtk::Box {
-    let root = gtk::Box::new(gtk::Orientation::Vertical, 18);
-    let (c, inner) = card(fin_view::statements(f, false, false)["title"].as_str().unwrap_or(""));
+fn statements(v: &Value, page_of: &Ask) -> gtk::Box {
+    let root = column();
+    let (c, inner) = card(text(v, "title"));
     let head = inner.first_child().unwrap();
     inner.remove(&head);
     let bar = gtk::Box::new(gtk::Orientation::Horizontal, 8);
@@ -506,10 +498,10 @@ fn statements(f: &Rc<Financials>) -> gtk::Box {
     let body = gtk::Box::new(gtk::Orientation::Vertical, 8);
     inner.append(&body);
     let fill: Rc<dyn Fn(bool)> = {
-        let (f, body) = (f.clone(), body.clone());
+        let (page_of, body) = (page_of.clone(), body.clone());
         Rc::new(move |annual| {
             crate::widgets::clear(&body);
-            let v = fin_view::statements(&f, annual, false);
+            let v = page_of("statements", 600.0, json!({"annual": annual}));
             if let Some(e) = v["empty"].as_str() {
                 body.append(&gtk::Label::builder().label(e).css_classes(["dim-label"]).wrap(true).height_request(120).build());
                 return;
@@ -522,27 +514,27 @@ fn statements(f: &Rc<Financials>) -> gtk::Box {
                 g.attach(&l, i as i32 + 1, 0, 1, 1);
             }
             g.attach(&gtk::Separator::new(gtk::Orientation::Horizontal), 0, 1, cols.len() as i32 + 1, 1);
-            for (r, row) in v["rows"].as_array().into_iter().flatten().enumerate() {
+            for (r, row) in list(&v, "rows").enumerate() {
                 let strong = row["strong"].as_bool() == Some(true);
                 let y = r as i32 + 2;
-                let t = gtk::Label::builder().label(row["title"].as_str().unwrap_or("")).xalign(0.0).build();
+                let t = gtk::Label::builder().label(text(row, "title")).xalign(0.0).build();
                 t.add_css_class(if strong { "heading" } else { "dim-label" });
                 g.attach(&t, 0, y, 1, 1);
-                for (i, cell) in row["cells"].as_array().into_iter().flatten().enumerate() {
+                for (i, cell) in list(row, "cells").enumerate() {
                     let l = gtk::Label::builder().xalign(1.0).css_classes(["numeric"]).build();
                     toned(&l, cell);
                     g.attach(&l, i as i32 + 1, y, 1, 1);
                 }
             }
             body.append(&g);
-            body.append(&caption(v["footnote"].as_str().unwrap_or("")));
+            body.append(&caption(text(&v, "footnote")));
         })
     };
     {
         let fill = fill.clone();
-        bar.append(&pair(&w("quarterly"), &w("annual"), env("CHARTIZER_FIN_ANNUAL").is_some(), move |a| fill(a)));
+        bar.append(&pair(&w("quarterly"), &w("annual"), by_year(), move |a| fill(a)));
     }
-    fill(env("CHARTIZER_FIN_ANNUAL").is_some());
+    fill(by_year());
     root.append(&c);
     root
 }

@@ -1,11 +1,11 @@
 //! The stock screener window: the saved and built-in screens on the left; a screen's universe, filters and sort, and the
 //! matches of its last run on the right. A click on a match charts it and closes the window; the matches can go to a
 //! watchlist. Its state and every rule are the core's (screener_desk.rs): the window sends what was done and draws the
-//! answer. Saved screens live in prefs.json ("screener.screens"), which AI control's screen tools write too.
+//! answer.
 //! Debug hooks: CHARTIZER_POPUP=screener opens it.
 
 use crate::widgets::{list, text};
-use crate::{env, load, Shared, Ui};
+use crate::{app, Ui};
 use adw::prelude::*;
 use gtk::{gio, glib, pango};
 use serde_json::{json, Value};
@@ -21,9 +21,7 @@ fn w(k: &str) -> &str {
 }
 
 struct Desk {
-    state: Shared,
     ui: Rc<Ui>,
-    id: String,
     title: adw::WindowTitle,
     side: gtk::ListBox,
     form: gtk::Box,
@@ -35,32 +33,17 @@ struct Desk {
 }
 
 impl Desk {
-    /// A step (screener_desk.rs `act`) and its answer drawn; a run follows in the background.
-    fn act(self: &Rc<Self>, op: &str, args: Value) {
+    /// A step (screener_desk.rs `act`) and its answer drawn, and again when a run ends.
+    fn act(self: &Rc<Self>, op: &str, mut args: Value) {
         if self.syncing.get() {
             return;
         }
-        let mut req = json!({"fn": "screenerDo", "desk": self.id, "op": op, "have": self.last.borrow()["tableKey"],
-            "prefs": crate::prefs::text(), "lists": self.state.borrow().lists.to_json()});
-        if let (Some(r), Some(a)) = (req.as_object_mut(), args.as_object()) {
-            r.extend(a.clone());
-        }
-        let r = chartizer_ffi::call(&req);
-        crate::prefs::write_keys(&r["prefs"]);
-        if r["listEdit"].is_object() {
-            crate::lists::edit(&self.state, &self.ui, r["listEdit"].clone());
-        }
+        (args["fn"], args["op"]) = (json!("screenerDo"), json!(op));
+        args["have"] = self.last.borrow()["tableKey"].clone();
+        let r = self.ui.here(args);
         self.syncing.set(true);
         self.show(&r);
         self.syncing.set(false);
-        if r["load"] == true {
-            let d = self.clone();
-            glib::spawn_future_local(async move {
-                let req = json!({"fn": "screenerRun", "desk": d.id});
-                let _ = crate::ci::blocking(move || chartizer_ffi::call(&req)).await;
-                d.act("", json!({}));
-            });
-        }
         let d = self.clone();
         crate::lists::ask_step(&self.ui, &r, move |op, args| d.act(op, args));
     }
@@ -88,12 +71,8 @@ impl Desk {
     }
 }
 
-pub fn open(state: &Shared, ui: &Rc<Ui>) {
-    open_on(state, ui, None);
-}
-
 /// Opens the window on a screen by name (an agent's open_panel query), else on the first one, and runs it.
-pub fn open_on(state: &Shared, ui: &Rc<Ui>, screen: Option<String>) {
+pub fn open(ui: &Rc<Ui>, screen: Option<&str>) {
     let win = crate::panel_dialog(ui, w("screener"), 1080, 740);
     let tb = adw::ToolbarView::new();
     let header = adw::HeaderBar::new();
@@ -132,9 +111,7 @@ pub fn open_on(state: &Shared, ui: &Rc<Ui>, screen: Option<String>) {
 
     let actions = gio::SimpleActionGroup::new();
     let desk = Rc::new(Desk {
-        state: state.clone(),
         ui: ui.clone(),
-        id: crate::windows::key(state).to_string(),
         title,
         side: list.clone(),
         form,
@@ -181,13 +158,12 @@ pub fn open_on(state: &Shared, ui: &Rc<Ui>, screen: Option<String>) {
     // The matches' menus are the watchlist's.
     win.insert_action_group("win", Some(&ui.actions));
     {
-        let id = desk.id.clone();
-        win.connect_closed(move |_| {
-            chartizer_ffi::call(&json!({"fn": "screenerDo", "desk": id, "op": "close"}));
-        });
+        let ui = ui.clone();
+        win.connect_closed(move |_| _ = ui.here(json!({"fn": "screenerDo", "op": "close"})));
     }
     win.present(Some(&ui.window));
-    desk.act("open", json!({"name": screen, "demo": env("CHARTIZER_DEMO").is_some()}));
+    desk.act("open", json!({"name": screen}));
+    app::follow(&tb, &format!("screener/{}", ui.id), move || desk.act("", json!({})));
 }
 
 fn fill_side(desk: &Rc<Desk>, r: &Value) {
@@ -417,26 +393,25 @@ fn fill_results(desk: &Rc<Desk>, r: &Value) {
         }
         let plus = gtk::Button::builder().icon_name("list-add-symbolic").css_classes(["flat"]).hexpand(true).halign(gtk::Align::End).tooltip_text(text(row_v, "addHelp")).build();
         {
-            let (state, ui, sym) = (desk.state.clone(), desk.ui.clone(), sym.clone());
-            plus.connect_clicked(move |_| crate::lists::edit(&state, &ui, json!({"op": "add", "symbol": sym})));
+            let sym = sym.clone();
+            plus.connect_clicked(move |_| _ = chartizer_ffi::call(&json!({"fn": "listApply", "op": {"op": "add", "symbol": sym}})));
         }
         row.append(&plus);
         let lr = gtk::ListBoxRow::builder().child(&row).tooltip_text(text(row_v, "chartHelp")).build();
         lr.set_widget_name(&sym);
         {
-            let (state, ui) = (desk.state.clone(), desk.ui.clone());
+            let ui = desk.ui.clone();
             crate::lists::menu_on(&lr, move |row, x, y| {
-                let items = chartizer_core::list_ui::menu(&state.borrow().lists, &json!({"menu": "match", "symbol": sym}))["items"].take();
+                let items = crate::lists::menu_items(&ui, json!({"menu": "match", "symbol": sym}));
                 crate::lists::popup_menu(row, &crate::lists::list_menu(&ui, "list-pick", &items, &json!({"symbol": sym})), x, y);
             });
         }
         rows.append(&lr);
     }
     {
-        let (state, ui) = (desk.state.clone(), desk.ui.clone());
+        let ui = desk.ui.clone();
         rows.connect_row_activated(move |_, row| {
-            state.borrow_mut().s.symbol = row.widget_name().to_string();
-            load(&state, &ui);
+            ui.does(json!({"op": "symbol", "symbol": row.widget_name().as_str()}));
             if let Some(d) = row.ancestor(adw::Dialog::static_type()).and_downcast::<adw::Dialog>() {
                 d.close();
             }

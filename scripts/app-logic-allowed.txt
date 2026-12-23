@@ -42,12 +42,15 @@ rule apple/Sources/ChartizerCore/ChartView.swift case "volume"
 list apple/Sources/ChartizerCore/Defaults.swift for k in ["chart.eth", "tf.favorites", "chart.hidden"
 list apple/Sources/ChartizerCore/Options.swift for k in ["was", "prefs", "strategies"
 list apple/Sources/ChartizerCore/SettingsSections.swift [String: [String: String]] = ["data", "sync", "ai"
+rule linux/src/financials.rs let now = if id == "earnings"
+list linux/src/feeds.rs let look = ["scale-capsule", "source-label", "caption"
 list linux/src/lists.rs let marks = ["win.row-pick", "win.list-pick", "win.chart-contract"
 list linux/src/lists.rs FLASH_CLASSES: [&str; 4] = ["flash-up-1", "flash-up-2", "flash-down-1"
 list linux/src/options.rs atm { vec!["heading", "numeric", "accent"
 rule linux/src/sync.rs == "12h"
 
 # Places and sizes on the screen, and a list turned into a dictionary.
+default linux/src/main.rs None => (frame[2].as_i64().unwrap_or(1360) as i32, frame[3].as_i64().unwrap_or(860)
 order apple/Sources/Chartizer/Control.swift }) ?? shown.max(by:
 math apple/Sources/ChartizerCore/DataSourcesView.swift l.list("sources").reduce(
 math apple/Sources/ChartizerCore/OptionsView.swift = cols.map { $0.width + 4 }.reduce(
@@ -116,8 +119,7 @@ format windows/Chartizer/MainWindow.Portfolios.cs false, d => Set("start", d.ToS
 format android/app/src/main/java/io/github/chartizer/Themes.kt return "#%02X%02X%02X".format(
 
 # The app's own name, and an error only AI control sees.
-text linux/src/main.rs return Err(format!("window not shown yet ({width}x{height})"
-text linux/src/main.rs page.set_title("Chartizer"
+text linux/src/hooks.rs return Err(format!("window not shown yet ({width}x{height})"
 text windows/Chartizer/MainWindow.xaml Title="Chartizer"
 
 # Names of the system's fonts.

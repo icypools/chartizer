@@ -5,9 +5,8 @@
 //! added timeframes and folded groups are saved to prefs.json ("tf.favorites", "tf.custom", "tf.collapsed"); Reset
 //! to defaults restores the shipped ones. Debug hook: CHARTIZER_POPUP=timeframes opens the popover.
 
-use crate::{load, Shared, Ui};
+use crate::Ui;
 use adw::prelude::*;
-use chartizer_core::Interval;
 use gtk::glib;
 use serde_json::{json, Value};
 use std::rc::Rc;
@@ -62,34 +61,24 @@ pub fn widgets() -> Widgets {
     Widgets { chips, picker, list, compact: Default::default() }
 }
 
-pub fn install(state: &Shared, ui: &Rc<Ui>) {
+pub fn install(ui: &Rc<Ui>) {
     if let Some(pop) = ui.tf.picker.popover() {
-        let (state, ui) = (state.clone(), ui.clone());
-        pop.connect_show(move |_| fill_list(&state, &ui));
+        let ui = ui.clone();
+        pop.connect_show(move |_| fill_list(&ui));
     }
-    refresh(state, ui);
-}
-
-fn timeframes(state: &Shared) -> Value {
-    state.borrow_mut().s.command(&json!({"cmd":"timeframes"}))
+    refresh(ui);
 }
 
 /// Switches the active chart to `name`.
-fn pick(state: &Shared, ui: &Rc<Ui>, name: &str) {
-    let Some(iv) = Interval::from_name(name) else { return };
-    let changed = state.borrow().s.interval != iv;
-    if changed {
-        state.borrow_mut().s.interval = iv;
-        load(state, ui);
-    }
-    // Rebuilt after the click's handler returns (the chip clicked is replaced).
-    let (state, ui) = (state.clone(), ui.clone());
-    glib::idle_add_local_once(move || refresh(&state, &ui));
+fn pick(ui: &Rc<Ui>, name: &str) {
+    // After the click's handler returns (the chip clicked is replaced).
+    let (ui, name) = (ui.clone(), name.to_string());
+    glib::idle_add_local_once(move || _ = ui.does(json!({"op": "interval", "interval": name})));
 }
 
 /// Rebuilds the chips from the stars and marks the current timeframe.
-pub fn refresh(state: &Shared, ui: &Rc<Ui>) {
-    let tf = timeframes(state);
+pub fn refresh(ui: &Rc<Ui>) {
+    let tf = ui.cmd(json!({"cmd": "timeframes"}));
     let cur = tf["current"].as_str().unwrap_or("");
     let chips = &ui.tf.chips;
     crate::widgets::clear(chips);
@@ -101,15 +90,15 @@ pub fn refresh(state: &Shared, ui: &Rc<Ui>) {
             ui.tf.picker.set_tooltip_text(Some(&chartizer_core::words::named("timeframesNow", long)));
         }
         b.add_css_class("numeric");
-        let (state, ui, name) = (state.clone(), ui.clone(), f.to_string());
-        b.connect_clicked(move |_| pick(&state, &ui, &name));
+        let (ui, name) = (ui.clone(), f.to_string());
+        b.connect_clicked(move |_| pick(&ui, &name));
         chips.append(&b);
     }
 }
 
 /// The popover's list: each group, each timeframe with its star.
-fn fill_list(state: &Shared, ui: &Rc<Ui>) {
-    let tf = timeframes(state);
+fn fill_list(ui: &Rc<Ui>) {
+    let tf = ui.cmd(json!({"cmd": "timeframes"}));
     let cur = tf["current"].as_str().unwrap_or("").to_string();
     let list = &ui.tf.list;
     crate::widgets::clear(list);
@@ -127,8 +116,8 @@ fn fill_list(state: &Shared, ui: &Rc<Ui>) {
             .tooltip_text(g["tip"].as_str().unwrap_or(""))
             .build();
         {
-            let (state, ui, title) = (state.clone(), ui.clone(), title.clone());
-            head.connect_clicked(move |_| edit(&state, &ui, json!({"cmd": "toggleTimeframeGroup", "title": title})));
+            let (ui, title) = (ui.clone(), title.clone());
+            head.connect_clicked(move |_| edit(&ui, json!({"cmd": "toggleTimeframeGroup", "title": title})));
         }
         list.append(&head);
         if folded {
@@ -145,12 +134,12 @@ fn fill_list(state: &Shared, ui: &Rc<Ui>) {
             }
             let go = gtk::Button::builder().child(&label).css_classes(["flat"]).hexpand(true).build();
             {
-                let (state, ui, name) = (state.clone(), ui.clone(), name.clone());
+                let (ui, name) = (ui.clone(), name.clone());
                 go.connect_clicked(move |_| {
                     if let Some(p) = ui.tf.picker.popover() {
                         p.popdown();
                     }
-                    pick(&state, &ui, &name);
+                    pick(&ui, &name);
                 });
             }
             let star = gtk::Button::builder()
@@ -160,14 +149,14 @@ fn fill_list(state: &Shared, ui: &Rc<Ui>) {
                 .valign(gtk::Align::Center)
                 .build();
             {
-                let (state, ui, name) = (state.clone(), ui.clone(), name.clone());
-                star.connect_clicked(move |_| toggle_star(&state, &ui, &name));
+                let (ui, name) = (ui.clone(), name.clone());
+                star.connect_clicked(move |_| edit(&ui, json!({"cmd": "toggleFavorite", "interval": name})));
             }
             row.append(&go);
             if i["custom"].as_bool() == Some(true) {
                 let remove = gtk::Button::builder().icon_name("user-trash-symbolic").css_classes(["flat", "circular"]).tooltip_text(crate::w("removeTimeframe")).valign(gtk::Align::Center).build();
-                let (state, ui, name) = (state.clone(), ui.clone(), name.clone());
-                remove.connect_clicked(move |_| edit(&state, &ui, json!({"cmd": "removeTimeframe", "interval": name})));
+                let (ui, name) = (ui.clone(), name.clone());
+                remove.connect_clicked(move |_| edit(&ui, json!({"cmd": "removeTimeframe", "interval": name})));
                 row.append(&remove);
             }
             row.append(&star);
@@ -185,15 +174,15 @@ fn fill_list(state: &Shared, ui: &Rc<Ui>) {
     let add = gtk::Button::builder().label(crate::w("add")).tooltip_text(crate::w("addTimeframeHelp")).build();
     let error = gtk::Label::builder().xalign(0.0).wrap(true).max_width_chars(30).css_classes(["caption", "error"]).margin_start(10).margin_end(10).visible(false).build();
     {
-        let (state, ui, count, unit, error) = (state.clone(), ui.clone(), count.clone(), unit.clone(), error.clone());
+        let (ui, count, unit, error) = (ui.clone(), count.clone(), unit.clone(), error.clone());
         add.connect_clicked(move |_| {
-            let r = state.borrow_mut().s.command(&json!({"cmd": "addTimeframe", "count": count.text().as_str(), "unit": units[unit.selected() as usize]["suffix"]}));
+            let r = ui.cmd(json!({"cmd": "addTimeframe", "count": count.text().as_str(), "unit": units[unit.selected() as usize]["suffix"]}));
             match r["error"].as_str() {
                 Some(e) => {
                     error.set_text(e);
                     error.set_visible(true);
                 }
-                None => took(&state, &ui, &r),
+                None => fill_later(&ui),
             }
         });
     }
@@ -207,29 +196,14 @@ fn fill_list(state: &Shared, ui: &Rc<Ui>) {
     list.append(&error);
 }
 
-/// Runs a picker edit on the chart's session and keeps its answer.
-fn edit(state: &Shared, ui: &Rc<Ui>, cmd: Value) {
-    let r = state.borrow_mut().s.command(&cmd);
-    took(state, ui, &r);
+/// A picker edit; every window follows once the core tells.
+fn edit(ui: &Rc<Ui>, cmd: Value) {
+    ui.cmd(cmd);
+    fill_later(ui);
 }
 
-/// After a picker edit: every chart of the grid gets the same lists, prefs.json is saved and the picker redrawn.
-fn took(state: &Shared, ui: &Rc<Ui>, r: &Value) {
-    if !r["prefs"].is_object() {
-        return;
-    }
-    crate::prefs::apply_all(state, &r["prefs"]);
-    crate::prefs::save(state);
-    let (state, ui) = (state.clone(), ui.clone());
-    glib::idle_add_local_once(move || {
-        for (s, u) in crate::windows::all() {
-            refresh(&s, &u);
-        }
-        fill_list(&state, &ui);
-    });
-}
-
-/// Stars or unstars a timeframe.
-pub fn toggle_star(state: &Shared, ui: &Rc<Ui>, name: &str) {
-    edit(state, ui, json!({"cmd": "toggleFavorite", "interval": name}));
+/// The open list again, once the click that changed it is over.
+fn fill_later(ui: &Rc<Ui>) {
+    let ui = ui.clone();
+    glib::idle_add_local_once(move || fill_list(&ui));
 }

@@ -3,8 +3,7 @@
 //! `legend_rows`, read at the bar under the crosshair), then the earnings and dividends of that bar; an indicator in a
 //! pane of its own has its line at the top of that pane. Under the pointer a line shows its buttons (hide, move,
 //! settings, remove). A chevron under
-//! the rows folds them to a count ("3 indicators"), one setting for every chart (prefs.json "chart.legendFolded",
-//! the Mac's; AI control's set_preferences legend_folded).
+//! the rows folds them to a count ("3 indicators"), one setting for every chart.
 
 use crate::{esc, Ui};
 use adw::prelude::*;
@@ -13,37 +12,8 @@ use chartizer_core::session::Session;
 use serde_json::{json, Value};
 use std::rc::Rc;
 
-/// prefs.json's key for the folded rows (the Mac's).
+/// The setting for the folded rows (AI control's set_preferences legend_folded too).
 const FOLDED_KEY: &str = "chart.legendFolded";
-
-thread_local! {
-    /// The setting as last read, with prefs.json's modification time then (undo, sync and Reset rewrite the file).
-    static FOLDED: std::cell::Cell<Option<(Option<std::time::SystemTime>, bool)>> = const { std::cell::Cell::new(None) };
-}
-
-pub fn folded() -> bool {
-    let stamp = std::fs::metadata(crate::config_dir().join("prefs.json")).and_then(|m| m.modified()).ok();
-    FOLDED.with(|f| match f.get() {
-        Some((at, on)) if at == stamp => on,
-        _ => {
-            let on = crate::prefs::value(FOLDED_KEY) == true;
-            f.set(Some((stamp, on)));
-            on
-        }
-    })
-}
-
-/// Folds or unfolds the rows and remembers it; every window's legend follows.
-pub fn set_folded(on: bool) {
-    if folded() == on {
-        return;
-    }
-    crate::prefs::write_keys(&json!({FOLDED_KEY: on}));
-    FOLDED.with(|f| f.set(None));
-    for (state, ui) in crate::windows::all() {
-        show(&ui, &state.borrow().s);
-    }
-}
 
 /// The core's texts beside each other: (text, color, dimmed).
 fn runs(v: &Value) -> Vec<(String, Option<String>, bool)> {
@@ -55,7 +25,7 @@ fn runs(v: &Value) -> Vec<(String, Option<String>, bool)> {
 pub fn paint_lines(cr: &gtk::cairo::Context, s: &mut Session, f: (f64, f64, f64, f64), tools: Option<Rect>, dark: bool) {
     let mut covered: Vec<Rect> = tools.map(|t| in_chart(t, f)).into_iter().collect();
     let tools = tools.map(|t| json!({"x": t.x, "y": t.y, "w": t.w, "h": t.h}));
-    let v = s.command(&json!({"cmd": "legendLines", "x": f.0, "y": f.1, "tools": tools, "folded": folded()}));
+    let v = s.command(&json!({"cmd": "legendLines", "x": f.0, "y": f.1, "tools": tools}));
     cr.select_font_face("Inter", gtk::cairo::FontSlant::Normal, gtk::cairo::FontWeight::Normal);
     cr.set_font_size(12.0);
     let c = if dark { 0.85 } else { 0.15 };
@@ -90,7 +60,7 @@ pub fn in_chart(r: Rect, f: (f64, f64, f64, f64)) -> Rect {
 pub fn widgets() -> (gtk::Box, gtk::Button) {
     let rows = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(1).margin_start(6).halign(gtk::Align::Start).build();
     let fold = gtk::Button::builder().css_classes(["flat", "caption", "dim-label", "legend-fold"]).halign(gtk::Align::Start).margin_start(6).visible(false).build();
-    fold.connect_clicked(|_| set_folded(!folded()));
+    fold.connect_clicked(|_| crate::app::set_prefs(json!({FOLDED_KEY: crate::app::pref(FOLDED_KEY) != true})));
     (rows, fold)
 }
 
@@ -239,8 +209,8 @@ fn fill_all(ui: &Ui, target: &gtk::Box, rows: &[Value]) {
 
 /// Puts the chart's legend on screen: the first line, the rows (or their count when folded), the bar's events, and
 /// each indicator pane's line.
-pub fn show(ui: &Ui, s: &Session) {
-    let v = s.legend_rows();
+pub fn show(ui: &Ui) {
+    let Some(v) = ui.with(|s| s.legend_rows()) else { return };
     let head = runs(&v["head"]["runs"]).into_iter().map(|(t, c, dim)| match c {
         Some(c) => format!("<span foreground='{c}'>{}</span>", esc(&t)),
         None => format!("<span alpha='{}%'>{}</span>", if dim { 60 } else { 100 }, esc(&t)),
@@ -249,7 +219,7 @@ pub fn show(ui: &Ui, s: &Session) {
         ui.legend.set_markup(&head);
     }
     let rows = v["rows"].as_array().cloned().unwrap_or_default();
-    let fold = folded() && !rows.is_empty();
+    let fold = v["fold"]["folded"] == true && !rows.is_empty();
     fill_all(ui, &ui.legend_rows, if fold { &[] } else { &rows });
     // The compared symbols are never folded away (they aren't indicators).
     fill_all(ui, &ui.compare_chips, v["compares"].as_array().map(Vec::as_slice).unwrap_or_default());
@@ -289,21 +259,22 @@ pub fn show(ui: &Ui, s: &Session) {
 }
 
 /// Notes the drawing tools' box and the legend's height for the paint that follows: the legends start clear of the tools.
-pub fn measure(st: &mut crate::State, legend_box: &gtk::Box) {
-    let Some(over) = legend_box.parent() else { return };
+pub fn measure(ui: &Ui) {
+    let Some(over) = ui.legend_box.parent() else { return };
+    let mut g = ui.grid.borrow_mut();
     let tools = std::iter::successors(over.first_child(), |w| w.next_sibling()).find(|w| w.widget_name() == "drawing-tools" && w.is_visible());
-    st.grid.tools = tools.and_then(|t| t.compute_bounds(&over)).filter(|b| b.width() > 0.0)
+    g.tools = tools.and_then(|t| t.compute_bounds(&over)).filter(|b| b.width() > 0.0)
         .map(|b| Rect { x: b.x() as f64, y: b.y() as f64, w: b.width() as f64, h: b.height() as f64 });
-    (st.grid.legend_w, st.grid.legend_h) = (legend_box.width() as f64, legend_box.height() as f64);
+    (g.legend_w, g.legend_h) = (ui.legend_box.width() as f64, ui.legend_box.height() as f64);
 }
 
 /// Puts each pane's line at the top of its pane in the active chart; from the draw, on the next idle and only when
 /// one moved (a divider drag, a resize, another active chart).
-pub fn place_panes(st: &crate::State, rows: &PaneRows) {
-    let (_, end, _) = crate::grid::legend_margins(st);
-    let (x, top) = if st.grid.frames.len() > 1 { st.grid.frames.get(st.grid.active).map_or((0.0, 0.0), |f| (f.0, f.1)) } else { (0.0, 0.0) };
-    for (row, (_, y)) in rows.borrow().iter().zip(st.s.pane_tops()) {
-        let left = x + chartizer_core::legend::inset(st.grid.tools, x, 6.0, top + y + 3.0, 20.0);
+pub fn place_panes(ui: &Ui) {
+    let (_, end, _) = crate::grid::legend_margins(ui);
+    let ((x, top, ..), tools) = { let g = ui.grid.borrow(); (g.frame(ui.active()), g.tools) };
+    for (row, (_, y)) in ui.pane_rows.borrow().iter().zip(ui.with(|s| s.pane_tops()).unwrap_or_default()) {
+        let left = x + chartizer_core::legend::inset(tools, x, 6.0, top + y + 3.0, 20.0);
         let m = (left as i32, end, (top + y + 3.0) as i32);
         if (row.margin_start(), row.margin_end(), row.margin_top()) == m {
             continue;
@@ -318,17 +289,16 @@ pub fn place_panes(st: &crate::State, rows: &PaneRows) {
 }
 
 /// The lines' look and "win.legend-pick" (key, right button, x, y in the chart's area): a click on a line.
-pub fn install(state: &crate::Shared, ui: &Rc<Ui>) {
+pub fn install(ui: &Rc<Ui>) {
     crate::widgets::css(CSS);
     let pick = gtk::gio::SimpleAction::new("legend-pick", Some(gtk::glib::VariantTy::new("(sbdd)").expect("a valid type")));
-    let (st, u) = (state.clone(), ui.clone());
+    let u = ui.clone();
     pick.connect_activate(move |_, v| {
         let Some((key, menu, x, y)) = v.and_then(|v| v.get::<(String, bool, f64, f64)>()) else { return };
-        st.borrow_mut().s.command(&json!({"cmd": "selectSeries", "key": key}));
-        refresh(&st, &u);
-        u.area.queue_draw();
+        u.cmd(json!({"cmd": "selectSeries", "key": key}));
+        u.redraw();
         if menu {
-            crate::series::legend_menu(&st, &u, &key, x, y);
+            crate::series::legend_menu(&u, &key, x, y);
         }
     });
     ui.actions.add_action(&pick);
@@ -356,18 +326,13 @@ pub fn install(state: &crate::Shared, ui: &Rc<Ui>) {
 }
 
 /// The chart in words as its accessible label, a second after the first of the changes (new bars, the crosshair).
-pub fn speak(state: &crate::Shared, ui: &Rc<Ui>) {
+pub fn speak(ui: &Rc<Ui>) {
     if ui.speaking.replace(true) {
         return;
     }
-    let (state, ui) = (state.clone(), ui.clone());
+    let ui = ui.clone();
     gtk::glib::timeout_add_local_once(std::time::Duration::from_secs(1), move || {
         ui.speaking.set(false);
-        ui.area.update_property(&[gtk::accessible::Property::Label(&state.borrow().s.spoken())]);
+        ui.area.update_property(&[gtk::accessible::Property::Label(&ui.with(|s| s.spoken()).unwrap_or_default())]);
     });
-}
-
-/// For a handler that holds the window's state: the legend after a change.
-pub fn refresh(state: &crate::Shared, ui: &Rc<Ui>) {
-    show(ui, &state.borrow().s);
 }

@@ -1,141 +1,136 @@
-//! The futures curve window (FuturesCurveView): summary tiles, the curve with 1W / 1M / 3M / 1Y ago overlays (drawn
-//! by the core, hover shows a contract's numbers), and the contract table.
+//! The futures curve window (FuturesCurveView): summary tiles, the curve with 1W / 1M / 3M / 1Y ago overlays (hover shows a
+//! contract's numbers), and the contract table: the core's page (`curveView`).
 
-use crate::{env, paint, Shared, Ui};
+use crate::widgets::{list, text};
+use crate::{app, env, paint, Ui};
 use adw::prelude::*;
-use chartizer_core::curve_view::{self, CurveContract, Overlay};
-use chartizer_core::futures::{CurveSpec, Now};
-use gtk::glib;
-use std::cell::{Cell, RefCell};
+use serde_json::{json, Value};
+use std::cell::Cell;
 use std::rc::Rc;
-use chartizer_data::net::now;
 
-pub fn spec_of(symbol: &str) -> Option<CurveSpec> {
-    CurveSpec::of(symbol, Now::new(now(), chartizer_core::timezones::exchange_zone(symbol)))
-}
+/// The page at a width, with the pointer at `hover`.
+type Ask = Rc<dyn Fn(f64, Option<f64>) -> Value>;
 
-pub fn open(state: &Shared, ui: &Rc<Ui>) {
-    let symbol = state.borrow().s.symbol.clone();
-    let spec = spec_of(&symbol);
-    let (name, about) = spec.as_ref().map(curve_view::titles).unwrap_or_else(|| (chartizer_core::symbols::display(&symbol), String::new()));
-    let win = crate::panel_dialog(ui, &name, 900, 760);
+pub fn open(ui: &Rc<Ui>) {
+    if let Some(picked) = env("CHARTIZER_CURVE_OVERLAYS") {
+        app::set_prefs(json!({"curve.overlays": picked}));
+    }
+    let symbol = ui.symbol();
+    let ask: Ask = {
+        let symbol = symbol.clone();
+        Rc::new(move |w, hover| {
+            let dark = adw::StyleManager::default().is_dark();
+            chartizer_ffi::call(&json!({"fn": "curveView", "symbol": symbol, "w": w, "h": 300.0, "dark": dark, "hover": hover}))
+        })
+    };
+    let win = crate::panel_dialog(ui, crate::w("futuresCurve"), 900, 760);
     let tb = adw::ToolbarView::new();
     let header = adw::HeaderBar::new();
     // Click the title to switch the curve to another symbol.
-    let title = adw::WindowTitle::new(&name, &about);
+    let title = adw::WindowTitle::new(&chartizer_core::symbols::display(&symbol), "");
     let switch = {
-        let (state2, ui2, win2) = (state.clone(), ui.clone(), win.clone());
-        crate::panel_symbol::switcher(state, ui, &symbol, &title, move |_| {
-            win2.close();
-            open(&state2, &ui2);
+        let (ui, win) = (ui.clone(), win.clone());
+        crate::panel_symbol::switcher(&ui.clone(), &symbol, &title, move |_| {
+            win.close();
+            open(&ui);
         })
     };
     header.set_title_widget(Some(&switch));
     tb.add_top_bar(&header);
-    let nothing = |text: &str| adw::StatusPage::builder().icon_name("view-continuous-symbolic").title(text).build();
     tb.set_content(Some(&gtk::Spinner::builder().spinning(true).width_request(32).height_request(32).halign(gtk::Align::Center).valign(gtk::Align::Center).build()));
     win.set_child(Some(&tb));
-    win.present(Some(&ui.window));
-    // Switched to a symbol without one: the window says so, and switches back.
-    let Some(spec) = spec else {
-        return tb.set_content(Some(&nothing(crate::w("curveNone"))));
-    };
-    let demo = env("CHARTIZER_DEMO").is_some();
-    glib::spawn_future_local(async move {
-        let cs = crate::ci::blocking(move || if demo { curve_view::demo(&spec, now()) } else { chartizer_data::curve(&spec, false) }).await.unwrap_or_default();
-        if curve_view::is_empty(&cs) {
-            return tb.set_content(Some(&nothing(crate::w("curveEmpty"))));
+    let read = {
+        let tb = tb.downgrade();
+        move || {
+            let (v, Some(tb)) = (ask(860.0, None), tb.upgrade()) else { return };
+            if v["title"].is_string() {
+                title.set_title(text(&v, "title"));
+                title.set_subtitle(text(&v, "subtitle"));
+            }
+            // Null contracts are on their way: "curve" tells when they are in.
+            if v["loading"] != true {
+                match v["empty"].as_str() {
+                    // (Switched to a symbol without one: the window says so, and switches back.)
+                    Some(none) => tb.set_content(Some(&adw::StatusPage::builder().icon_name("view-continuous-symbolic").title(none).build())),
+                    None => tb.set_content(Some(&content(&v, &ask))),
+                }
+            }
         }
-        tb.set_content(Some(&content(Rc::new(cs))));
-    });
+    };
+    read();
+    app::follow(&tb, "curve", read);
+    win.present(Some(&ui.window));
 }
 
-fn content(cs: Rc<Vec<CurveContract>>) -> gtk::ScrolledWindow {
-    let t = now();
-    let saved = env("CHARTIZER_CURVE_OVERLAYS").or_else(|| crate::prefs::value("curve.overlays").as_str().map(str::to_string)).unwrap_or_default();
-    let overlays = Rc::new(RefCell::new(saved));
-    let hover = Rc::new(Cell::new(None::<usize>));
-    let root = gtk::Box::new(gtk::Orientation::Vertical, 14);
-    root.set_margin_top(12);
-    root.set_margin_bottom(16);
-    root.set_margin_start(16);
-    root.set_margin_end(16);
+fn content(v: &Value, ask: &Ask) -> gtk::ScrolledWindow {
+    let root = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(14).margin_top(12).margin_bottom(16).margin_start(16).margin_end(16).build();
+    root.append(&crate::widgets::figures(&v["summary"], 4, 28));
 
-    // Summary tiles.
-    root.append(&crate::widgets::figures(&curve_view::summary(&cs), 4, 28));
-
-    // Overlay toggles.
     let area = gtk::DrawingArea::builder().content_height(300).hexpand(true).build();
     let row = gtk::Box::new(gtk::Orientation::Horizontal, 14);
-    row.append(&gtk::Label::builder().use_markup(true).label(format!("<span foreground='{}'>●</span> {}", curve_view::BLUE, crate::w("today"))).build());
-    for o in Overlay::ALL {
-        let c = gtk::CheckButton::builder().active(curve_view::parse_overlays(&overlays.borrow()).contains(&o)).build();
-        c.set_child(Some(&gtk::Label::builder().use_markup(true).label(format!("<span foreground='{}'>●</span> {}", o.color(), o.title())).build()));
-        let (overlays, area) = (overlays.clone(), area.clone());
-        c.connect_toggled(move |_| {
-            let next = curve_view::toggled(&overlays.borrow(), o.id());
-            crate::prefs::write_keys(&serde_json::json!({"curve.overlays": next}));
-            *overlays.borrow_mut() = next;
+    let mark = |o: &Value| gtk::Label::builder().use_markup(true).label(format!("<span foreground='{}'>●</span> {}", text(o, "color"), text(o, "title"))).build();
+    row.append(&mark(&v["today"]));
+    for (k, o) in list(v, "overlays").enumerate() {
+        let c = gtk::CheckButton::builder().active(o["on"] == true).child(&mark(o)).build();
+        let on = { let ask = ask.clone(); move || ask(860.0, None)["overlays"][k]["on"] == true };
+        let (id, shown) = (o["id"].clone(), on.clone());
+        c.connect_toggled(move |c| if shown() != c.is_active() {
+            chartizer_ffi::call(&json!({"fn": "curveToggle", "id": id}));
+        });
+        let (check, area) = (c.downgrade(), area.clone());
+        app::follow(&c, "prefs", move || if let Some(c) = check.upgrade() {
+            c.set_active(on());
             area.queue_draw();
         });
         row.append(&c);
     }
     root.append(&row);
 
-    // The chart.
+    let hover = Rc::new(Cell::new(None::<f64>));
     {
-        let (cs, overlays, hover) = (cs.clone(), overlays.clone(), hover.clone());
-        area.set_draw_func(move |_, cr, w, h| paint::paint(cr, &curve_view::chart(&cs, &curve_view::parse_overlays(&overlays.borrow()), t, w as f64, h as f64, adw::StyleManager::default().is_dark(), hover.get())));
+        let (ask, hover) = (ask.clone(), hover.clone());
+        area.set_draw_func(move |_, cr, w, _| paint::text(cr, &ask(w as f64, hover.get())["ops"]));
     }
     let motion = gtk::EventControllerMotion::new();
-    {
-        let (cs, overlays, hover, area2) = (cs.clone(), overlays.clone(), hover.clone(), area.clone());
-        motion.connect_motion(move |_, x, _| {
-            let i = curve_view::index_at(cs.len(), area2.width() as f64, x);
-            if i != hover.get() {
-                hover.set(i);
-                let tip = i.map(|i| curve_view::tip(&cs[i], &curve_view::parse_overlays(&overlays.borrow()), t));
-                area2.set_tooltip_text(tip.as_ref().and_then(|t| t["text"].as_str()));
-                area2.queue_draw();
+    let point = {
+        let (ask, area) = (ask.clone(), area.downgrade());
+        move |x: Option<f64>| if let Some(area) = area.upgrade() {
+            hover.set(x);
+            let v = ask(area.width() as f64, x);
+            let tip = v["tip"]["text"].as_str();
+            if area.tooltip_text().as_deref() != tip {
+                area.set_tooltip_text(tip);
+                area.queue_draw();
             }
-        });
-    }
-    {
-        let (hover, area2) = (hover.clone(), area.clone());
-        motion.connect_leave(move |_| {
-            hover.set(None);
-            area2.queue_draw();
-        });
-    }
+        }
+    };
+    let left = point.clone();
+    motion.connect_motion(move |_, x, _| point(Some(x)));
+    motion.connect_leave(move |_| left(None));
     area.add_controller(motion);
     root.append(&area);
 
-    // The table.
-    let table = curve_view::table(&cs, t);
+    let table = &v["table"];
     let grid = gtk::Grid::builder().column_spacing(18).row_spacing(3).build();
-    for (i, c) in table["columns"].as_array().into_iter().flatten().enumerate() {
-        grid.attach(&gtk::Label::builder().label(c.as_str().unwrap_or("")).xalign(if i < 2 { 0.0 } else { 1.0 }).css_classes(["caption-heading", "dim-label"]).build(), i as i32, 0, 1, 1);
+    let cell = |t: &str, x: f32, css: [&str; 2]| gtk::Label::builder().label(t).xalign(x).css_classes(css).build();
+    for (i, c) in list(table, "columns").enumerate() {
+        grid.attach(&cell(c.as_str().unwrap_or(""), if i < 2 { 0.0 } else { 1.0 }, ["caption-heading", "dim-label"]), i as i32, 0, 1, 1);
     }
-    for (r, row) in table["rows"].as_array().into_iter().flatten().enumerate() {
-        let r = r as i32 + 1;
-        grid.attach(&gtk::Label::builder().label(row["label"].as_str().unwrap_or("")).xalign(0.0).css_classes(["caption-heading"]).build(), 0, r, 1, 1);
-        grid.attach(&gtk::Label::builder().label(row["symbol"].as_str().unwrap_or("")).xalign(0.0).css_classes(["caption", "dim-label"]).build(), 1, r, 1, 1);
-        grid.attach(&gtk::Label::builder().label(row["last"].as_str().unwrap_or("")).xalign(1.0).css_classes(["caption", "numeric"]).build(), 2, r, 1, 1);
-        for (k, vs) in row["vs"].as_array().into_iter().flatten().enumerate() {
-            let l = gtk::Label::builder().xalign(1.0).css_classes(["caption", "numeric"]).build();
-            let text = vs[0].as_str().unwrap_or("—");
+    for (r, row) in (1..).zip(list(table, "rows")) {
+        grid.attach(&cell(text(row, "label"), 0.0, ["caption-heading", ""]), 0, r, 1, 1);
+        grid.attach(&cell(text(row, "symbol"), 0.0, ["caption", "dim-label"]), 1, r, 1, 1);
+        grid.attach(&cell(text(row, "last"), 1.0, ["caption", "numeric"]), 2, r, 1, 1);
+        for (k, vs) in (3..).zip(list(row, "vs")) {
+            let l = cell(vs[0].as_str().unwrap_or("—"), 1.0, ["caption", "numeric"]);
             match vs[1].as_str() {
-                Some(c) => l.set_markup(&format!("<span foreground='{c}'>{}</span>", crate::esc(text))),
-                None => {
-                    l.set_text(text);
-                    l.add_css_class("dim-label");
-                }
+                Some(c) => l.set_markup(&format!("<span foreground='{c}'>{}</span>", crate::esc(&l.label()))),
+                None => l.add_css_class("dim-label"),
             }
-            grid.attach(&l, 3 + k as i32, r, 1, 1);
+            grid.attach(&l, k, r, 1, 1);
         }
     }
     root.append(&grid);
-    root.append(&gtk::Label::builder().label(curve_view::SOURCE).wrap(true).xalign(0.0).css_classes(["caption", "dim-label"]).build());
+    root.append(&gtk::Label::builder().label(text(v, "source")).wrap(true).xalign(0.0).css_classes(["caption", "dim-label"]).build());
     let clamp = adw::Clamp::builder().maximum_size(1000).child(&root).build();
     gtk::ScrolledWindow::builder().child(&clamp).hscrollbar_policy(gtk::PolicyType::Never).vexpand(true).build()
 }

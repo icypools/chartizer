@@ -1,13 +1,9 @@
 //! Chartizer for Linux: GTK 4 and libadwaita on the shared Rust core. The chart is the core's draw list painted with
 //! Cairo; everything around it (header bar, sidebar, menus) is native libadwaita.
 //!
-//! Debug hooks: CHARTIZER_SYMBOL, CHARTIZER_INTERVAL, CHARTIZER_STUDIES (short names, comma-separated; -Vol / -MA take the volume / the averages off),
-//! CHARTIZER_DEMO=1 (generated bars, no network), CHARTIZER_SCREENSHOT=<file.png> (saves the window once the chart
-//! has loaded and the app has settled, ci.rs, then quits; CHARTIZER_SCREENSHOT_DELAY=ms: at least that long after the
-//! bars), CHARTIZER_READY=<file> (written once settled), CHARTIZER_HOVER=x,y (a crosshair for screenshots), CHARTIZER_DARK=1, CHARTIZER_MCP=1 (the AI
-//! control server on without saving the setting; see control.rs), CHARTIZER_SCALE (scale.rs), CHARTIZER_FLASH and
-//! CHARTIZER_LIST_SYMBOLS (lists.rs), CHARTIZER_POPUP=timeframes (timeframes.rs).
+//! Debug hooks: hooks.rs, and those the core reads itself (docs/dev.md).
 
+mod app;
 mod ci;
 mod compare;
 mod control;
@@ -19,16 +15,17 @@ mod options;
 mod portfolios;
 mod financials;
 mod grid;
+mod hooks;
 mod legend;
 mod search;
 mod dates;
 mod draw_tools;
 mod lists;
-mod load;
 mod logos;
 mod paint;
 mod panel_symbol;
 mod picker;
+mod pointer;
 mod prefs;
 mod scale;
 mod screener;
@@ -41,44 +38,18 @@ mod themes;
 mod sync;
 mod timeframes;
 mod toolbar;
-mod undo;
 mod widgets;
 mod windows;
-mod zoom;
 
 use adw::prelude::*;
-use chartizer_core::format::fmt;
-use chartizer_core::session::Session;
-use chartizer_core::watchlist::{self, WatchlistFile};
-use chartizer_data::Quote;
 use gtk::{gdk, gio, glib};
-use std::cell::RefCell;
+use serde_json::{json, Value};
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::path::PathBuf;
-use serde_json::json;
 use std::rc::Rc;
 
 const APP_ID: &str = "io.github.chartizer.Chartizer";
-
-pub(crate) struct State {
-    s: Session,
-    lists: WatchlistFile,
-    quotes: HashMap<String, Quote>,
-    /// The other charts in the window, and saved layouts.
-    grid: grid::Grid,
-}
-
-pub(crate) type Shared = Rc<RefCell<State>>;
-
-thread_local! {
-    /// Building a second window: the debug hooks are for the first one only.
-    static HOOKS_OFF: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-}
-
-/// Text for a place GTK reads as Pango markup (preferences group titles and descriptions, a label's `set_markup`):
-/// "&", "<" and ">" escaped, so "8 EMAs & MAs" shows instead of a blank heading and a markup warning.
-/// Seconds a timer waits when the core didn't say (a call that failed): it must not spin. No setting.
-pub(crate) const PAUSE: f64 = 60.0;
 
 /// A label, tooltip or prompt from the core's table (words.rs), the same words in every app.
 pub(crate) fn w(key: &str) -> &'static str {
@@ -86,19 +57,19 @@ pub(crate) fn w(key: &str) -> &'static str {
     TABLE.get_or_init(|| chartizer_core::words::all("linux"))[key].as_str().unwrap_or_default()
 }
 
+/// Text for a place GTK reads as Pango markup (preferences group titles and descriptions, a label's `set_markup`):
+/// "&", "<" and ">" escaped, so "8 EMAs & MAs" shows instead of a blank heading and a markup warning.
 pub(crate) fn esc(s: &str) -> String {
     glib::markup_escape_text(s).to_string()
 }
 
-/// A toast showing `text` as is (toasts read their title as markup by default).
 /// A panel (Options, Financials, Portfolios, Screener, a futures curve) as a dialog over the chart window, as the
 /// Mac's sheets are: it asks for `w` × `h` and gets what the window leaves, with a margin around it; in a very narrow
 /// window libadwaita shows it as a bottom sheet. Present it with `present(Some(&ui.window))`.
 pub(crate) fn panel_dialog(ui: &Ui, title: &str, w: i32, h: i32) -> adw::Dialog {
     let (ww, wh) = (ui.window.width(), ui.window.height());
     let fit = |want: i32, room: i32| if room > 0 { want.min(room - 64).max(360) } else { want };
-    let dialog = adw::Dialog::builder().title(title).content_width(fit(w, ww)).content_height(fit(h, wh)).follows_content_size(false).build();
-    dialog
+    adw::Dialog::builder().title(title).content_width(fit(w, ww)).content_height(fit(h, wh)).follows_content_size(false).build()
 }
 
 /// Every dialog shown over this window (panels, settings, chart settings, flag colors) closes on a press on the dimmed
@@ -125,46 +96,17 @@ pub(crate) fn close_dialogs_outside(window: &adw::ApplicationWindow) {
     window.add_controller(outside);
 }
 
+/// A toast showing `text` as is (toasts read their title as markup by default).
 pub(crate) fn toast(text: &str) -> adw::Toast {
     adw::Toast::builder().title(text).use_markup(false).build()
 }
 
 pub(crate) fn env(k: &str) -> Option<String> {
-    if HOOKS_OFF.with(|h| h.get()) && !matches!(k, "CHARTIZER_DEMO" | "CHARTIZER_DARK") {
-        return None;
-    }
     std::env::var(k).ok().filter(|v| !v.is_empty())
 }
 
 pub(crate) fn config_dir() -> PathBuf {
     glib::user_config_dir().join("chartizer")
-}
-
-/// Reads one of the user's files (chartizer_core::userfile): one that doesn't read is moved aside next to itself and
-/// the user told (`show_file_notices`), never written over; None when it is missing or was moved aside.
-pub(crate) fn user_read(p: impl AsRef<std::path::Path>) -> Option<String> {
-    chartizer_core::userfile::read(p.as_ref())
-}
-
-/// Saves one of the user's files whole (temporary file + rename); a failure is told through the same notices.
-pub(crate) fn user_write(p: impl AsRef<std::path::Path>, text: impl AsRef<str>) {
-    let _ = chartizer_core::userfile::save(p.as_ref(), text.as_ref());
-}
-
-fn load_lists() -> WatchlistFile {
-    WatchlistFile::stored(&crate::user_read(config_dir().join("watchlists.json")).unwrap_or_default())
-}
-
-pub(crate) fn save_lists(f: &WatchlistFile) {
-    crate::user_write(config_dir().join("watchlists.json"), f.to_json());
-    undo::changed();
-}
-
-/// Every chart of a window light or dark, as the system or Settings has it now.
-pub(crate) fn apply_theme(st: &mut State) {
-    let dark = adw::StyleManager::default().is_dark();
-    st.s.set_dark(dark);
-    st.grid.cells.iter_mut().for_each(|c| c.set_dark(dark));
 }
 
 /// Runs `f` (dark?) each time the app turns light or dark while `dialog` is open.
@@ -178,16 +120,29 @@ pub(crate) fn on_dark_change(dialog: &adw::Dialog, f: impl Fn(bool) + 'static) {
     });
 }
 
+/// A chart tab: one of the core's windows, a page in a native one.
 pub(crate) struct Ui {
+    /// The core's id of it, and its last word on it (app.rs).
+    id: String,
+    view: RefCell<Value>,
+    /// Where its charts were drawn last (grid.rs).
+    grid: RefCell<grid::Grid>,
+    /// The tabs it shares a native window with (the core's name for them).
+    group: RefCell<Option<String>>,
+    /// Whether it is in front, and on the screen, as the core last heard.
+    seen: Cell<Option<(bool, bool)>>,
     area: gtk::DrawingArea,
-    /// Why the last load failed, while the bars from before are still drawn (load.rs).
+    /// Why the last load failed, while the bars from before are still drawn.
     failed: RefCell<Option<adw::Toast>>,
     /// A new accessible label for the chart is on its way (legend::speak).
-    speaking: std::cell::Cell<bool>,
+    speaking: Cell<bool>,
     /// The marks on the charts with a timeframe of their own (grid.rs).
     pins: grid::Pins,
     legend: gtk::Label,
     list: gtk::ListBox,
+    /// The shown list as the core has it (`listView`), and its rows' widgets.
+    list_view: RefCell<Value>,
+    rows: RefCell<Vec<lists::Row>>,
     toast: adw::ToastOverlay,
     window: adw::ApplicationWindow,
     list_button: gtk::MenuButton,
@@ -212,7 +167,7 @@ pub(crate) struct Ui {
     /// Why the chart is a line whatever the type, beside it.
     type_note: gtk::Label,
     /// Set while the header follows the active chart, so its handlers don't act.
-    syncing: std::cell::Cell<bool>,
+    syncing: Cell<bool>,
     /// Sets the indicator checkboxes from the active chart.
     refresh_studies: RefCell<Option<Rc<dyn Fn()>>>,
     /// Compare chips under the legend, and the same list in the Compare popover.
@@ -220,6 +175,10 @@ pub(crate) struct Ui {
     compare_list: gtk::Box,
     /// Syncs the drawing toolbar with the core (set once the toolbar exists).
     refresh_tools: RefCell<Option<Rc<dyn Fn()>>>,
+    /// The menus that something else opens too (a shortcut, a debug hook), by name.
+    popups: RefCell<HashMap<&'static str, gtk::MenuButton>>,
+    /// The chart's source and its funding line (feeds.rs).
+    source: feeds::Source,
     /// The watchlist sidebar beside the chart (show_watchlist) and the symbol search field (open_panel search).
     split: adw::OverlaySplitView,
     search: gtk::SearchEntry,
@@ -236,7 +195,6 @@ pub(crate) struct Ui {
 }
 
 impl Ui {
-    /// Keyboard shortcuts for one of this tab's actions ("win.name").
     /// Gives a window action the core's shortcut `id`.
     pub(crate) fn accel(&self, action: &str, id: &str) {
         for k in shortcuts::accels(id) {
@@ -252,916 +210,275 @@ impl Ui {
     }
 }
 
-pub(crate) fn load(state: &Shared, ui: &Rc<Ui>) {
-    grid::follow(state, ui);
-    feeds::sync(state);
-    toolbar::refresh(state, ui);
-    // The chart's symbol is kept live whether or not the watchlist has it.
-    lists::stream_set(state, ui);
-    let (symbol, interval) = {
-        let st = state.borrow();
-        (st.s.symbol.clone(), st.s.interval)
-    };
-    ui.page().set_title(&chartizer_core::menus::window_title(&symbol, interval.name()));
-    load::active(state, ui, "");
-}
-
-/// Reload: every chart of the window, and every live price asked for again.
-pub(crate) fn reload(state: &Shared, ui: &Rc<Ui>) {
-    chartizer_ffi::call(&json!({"fn": "streamRefresh"}));
-    load(state, ui);
-    let (n, active) = { let st = state.borrow(); (st.grid.preset.count(), st.grid.active) };
-    for i in (0..n).filter(|i| *i != active) {
-        load::chart(state, ui, i, "");
-    }
-}
-
-/// Debug hooks and the screenshot once a chart is loaded (CI).
-fn debug_loaded(state: &Shared, ui: &Rc<Ui>) {
-    // CHARTIZER_EXT_LINE=1 gives the chart an after-hours quote (the extended-hours price line).
-    if env("CHARTIZER_EXT_LINE").is_some() {
-        state.borrow_mut().s.command(&json!({"cmd":"demoExtended"}));
-    }
-    scale::debug_hook(state, ui);
-    series::debug_hook(state, ui);
-    if env("CHARTIZER_EVENTS").as_deref() == Some("card") {
-        let (state, ui) = (state.clone(), ui.clone());
-        crate::ci::after(std::time::Duration::from_millis(900), move || events::debug_card(&state, &ui));
-    }
-    // Debug hook: CHARTIZER_DRAW_DEMO places one of each favorite drawing tool (CI screenshots).
-    if env("CHARTIZER_DRAW_DEMO").is_some() {
-        let (state, ui) = (state.clone(), ui.clone());
-        crate::ci::after(std::time::Duration::from_millis(800), move || {
-            state.borrow_mut().s.command(&json!({"cmd":"demoDrawings"}));
-            if let Some(f) = ui.refresh_tools.borrow().as_ref() {
-                f();
-            }
-            ui.area.queue_draw();
-        });
-    }
-    ci::loaded();
-    if let Some(path) = env("CHARTIZER_SCREENSHOT") {
-        // Once settled (ci.rs: the loads and debug hooks started by this one done, then a second without any);
-        // CHARTIZER_SCREENSHOT_DELAY=ms: at least that long after the bars.
-        thread_local! {
-            static SCHEDULED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-        }
-        if !SCHEDULED.with(|s| s.replace(true)) {
-            let min = std::time::Duration::from_millis(env("CHARTIZER_SCREENSHOT_DELAY").and_then(|d| d.parse().ok()).unwrap_or(0));
-            let (ui2, t0) = (ui.clone(), std::time::Instant::now());
-            ci::when_settled(std::time::Duration::from_millis(1000), std::time::Duration::from_secs(60), move || {
-                let rest = min.saturating_sub(t0.elapsed());
-                glib::timeout_add_local_once(rest, move || screenshot(&ui2, &path));
-            });
-        }
-    }
-}
-
-/// Saves the window as a PNG and quits. A capture that comes back empty (the window not mapped or not sized yet, no
-/// render node, no renderer: two CI shots were lost that way, the app quitting without a word) is said on stderr and
-/// tried again, up to 20 times 250 ms apart, before giving up.
-fn screenshot(ui: &Rc<Ui>, path: &str) {
-    screenshot_try(ui.clone(), path.to_string(), 20);
-}
-
-fn screenshot_try(ui: Rc<Ui>, path: String, tries: u32) {
-    let w = &ui.window;
-    let res = capture_png(w, &path);
-    match res {
-        Ok(()) => println!("saved {path}"),
-        Err(why) if tries > 1 => {
-            eprintln!("screenshot {path}: {why}; trying again");
-            glib::timeout_add_local_once(std::time::Duration::from_millis(250), move || screenshot_try(ui, path, tries - 1));
-            return;
-        }
-        Err(why) => eprintln!("screenshot failed: {path}: {why}"),
-    }
-    if let Some(app) = w.application() {
-        app.quit();
-    }
-}
-
-fn capture_png(w: &adw::ApplicationWindow, path: &str) -> Result<(), String> {
-    let (width, height) = (w.width() as f64, w.height() as f64);
-    if !w.is_mapped() || width < 1.0 || height < 1.0 {
-        return Err(format!("window not shown yet ({width}x{height})"));
-    }
-    let paintable = gtk::WidgetPaintable::new(Some(w));
-    let snap = gtk::Snapshot::new();
-    paintable.snapshot(&snap, width, height);
-    let node = snap.to_node().ok_or("nothing drawn")?;
-    let renderer = w.renderer().ok_or("no renderer")?;
-    let tex = renderer.render_texture(&node, None);
-    tex.save_to_png(path).map_err(|e| e.to_string())
-}
-
-/// Resubscribes the live quotes to the current watchlist (lists.rs).
-pub(crate) fn refresh_quotes(state: &Shared, ui: &Rc<Ui>) {
-    lists::stream_set(state, ui);
-}
-
-pub(crate) fn fill_list(state: &Shared, ui: &Rc<Ui>) {
-    ui.list.remove_all();
-    lists::clear_rows();
-    let st = state.borrow();
-    let dark = st.s.chart.theme.dark;
-    let show_futures = st.s.prefs.show_futures_names;
-    let mut rows = vec![];
-    let flagged = flags::view();
-    let delays = lists::feed_delays(&st.lists.current().symbols.iter().filter(|s| watchlist::section(s).is_none()).cloned().collect::<Vec<_>>());
-    // The core's rows (list_ui.rs `view`): the headers, and the tickers outside collapsed sections.
-    let shown = chartizer_core::list_ui::view(&st.lists, &lists::collapsed(), "linux");
-    let text = |k: &str| shown[k].as_str().unwrap_or("");
-    if shown["count"] == 0 {
-        let empty = adw::StatusPage::builder().icon_name("view-list-symbolic").title(text("emptyTitle")).description(esc(text("emptyText"))).css_classes(["compact"]).build();
-        ui.list.set_placeholder(Some(&empty));
-    }
-    for r in shown["rows"].as_array().into_iter().flatten() {
-        let (index, s) = (r["index"].as_u64().unwrap_or(0) as usize, r["symbol"].as_str().unwrap_or(""));
-        if let Some(sec) = r["section"].as_str() {
-            // The header: a chevron and the name; a click collapses or expands the section.
-            let hidden = r["collapsed"] == true;
-            let hb = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).spacing(4).margin_top(10).margin_start(8).build();
-            hb.append(&gtk::Image::builder().icon_name(if hidden { "pan-end-symbolic" } else { "pan-down-symbolic" }).pixel_size(12).css_classes(["dim-label"]).build());
-            hb.append(&gtk::Label::builder().label(sec).xalign(0.0).css_classes(["caption-heading", "dim-label"]).build());
-            let row = gtk::ListBoxRow::builder().child(&hb).activatable(false).selectable(false).tooltip_text(if hidden { crate::w("expandSection") } else { crate::w("collapseSection") }).build();
-            let click = gtk::GestureClick::builder().button(1).build();
-            {
-                let (state, sec) = (state.clone(), sec.to_string());
-                click.connect_released(move |_, _, _, _| {
-                    let (state, sec) = (state.clone(), sec.clone());
-                    glib::idle_add_local_once(move || lists::toggle_collapsed(&state, &sec));
-                });
-            }
-            row.add_controller(click);
-            ui.list.append(&row);
-            rows.push((row, index));
-            continue;
-        }
-        let hb = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).spacing(8).margin_start(12).margin_end(12).margin_top(3).margin_bottom(3).build();
-        // A flagged symbol's marker at the row's left edge (the logo stays where it is on the other rows).
-        if let Some(hex) = flagged["flags"][s.to_uppercase()]["hex"].as_str() {
-            hb.set_margin_start(1);
-            hb.append(&flags::marker(hex));
-        }
-        hb.append(&logos::widget(s, 20));
-        // The ticker over its name ("Corn · Dec 2026" for futures), then price and change.
-        let names = gtk::Box::builder().orientation(gtk::Orientation::Vertical).hexpand(true).valign(gtk::Align::Center).build();
-        let name = gtk::Label::builder().label(r["display"].as_str().unwrap_or(s)).xalign(0.0).width_chars(5).ellipsize(gtk::pango::EllipsizeMode::End).build();
-        name.add_css_class("heading");
-        // The ticker, then its "D" / "EOD" badge when the feed is delayed or end of day.
-        let top = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).spacing(3).build();
-        top.append(&name);
-        top.append(&lists::badge(&delays[s]["delay"]));
-        let sub_text = lists::row_subtitle(s, show_futures);
-        let sub = gtk::Label::builder().label(&sub_text).xalign(0.0).visible(!sub_text.is_empty()).ellipsize(gtk::pango::EllipsizeMode::End).css_classes(["caption", "dim-label"]).build();
-        names.append(&top);
-        names.append(&sub);
-        hb.append(&names);
-        let price = gtk::Label::builder().xalign(1.0).halign(gtk::Align::End).css_classes(["numeric"]).build();
-        let ext = gtk::Label::builder().xalign(1.0).visible(false).css_classes(["caption", "dim-label", "numeric"]).build();
-        let last = gtk::Box::builder().orientation(gtk::Orientation::Vertical).valign(gtk::Align::Center).build();
-        last.append(&price);
-        last.append(&ext);
-        let chg = gtk::Label::builder().xalign(1.0).width_chars(lists::CHANGE_CHARS).css_classes(["numeric"]).build();
-        if let Some(q) = st.quotes.get(s) {
-            price.set_label(&fmt(q.price));
-            lists::set_ext(&ext, q);
-            chg.set_markup(&lists::change_markup(q, dark));
-        } else {
-            lists::show_missing(s, &price, &ext);
-        }
-        hb.append(&last);
-        hb.append(&chg);
-        let row = gtk::ListBoxRow::builder().child(&hb).build();
-        row.set_widget_name(s);
-        lists::register_row(s, lists::RowWidgets { row: row.clone(), price, change: chg, subtitle: sub, ext });
-        ui.list.append(&row);
-        rows.push((row, index));
-    }
-    drop(st);
-    for (row, index) in rows {
-        lists::decorate_row(state, ui, &row, index);
-    }
-    lists::select_current(state, ui);
-}
-
-/// Whether a finger made the gesture: the core's grab zones are wider for it.
-fn touched(g: &impl IsA<gtk::EventController>) -> bool {
-    g.current_event_device().is_some_and(|d| d.source() == gdk::InputSource::Touchscreen)
-}
-
-fn build(app: &adw::Application) {
-    // Started again while it runs: the window there comes to the front.
+/// The windows open last time; started again while it runs, the window there comes to the front.
+fn start(app: &adw::Application) {
     if let Some(w) = app.active_window() {
         return w.present();
     }
-    build_window(app, None);
-    // Debug hook: CHARTIZER_NEW_WINDOW=1 opens a second window on QQQ (CI screenshots).
-    if env("CHARTIZER_NEW_WINDOW").is_some() {
-        crate::ci::after(std::time::Duration::from_millis(2500), || {
-            if let Some((s, u)) = windows::get(1) {
-                let (s2, u2) = if env("CHARTIZER_NEW_WINDOW").as_deref() == Some("tab") { windows::open_tab(&s, &u) } else { windows::open(&s) };
-                s2.borrow_mut().s.symbol = "QQQ".into();
-                load(&s2, &u2);
-            }
-        });
+    prefs::appearance();
+    adw::StyleManager::default().connect_dark_notify(|_| windows::all().iter().for_each(|u| u.set_dark()));
+    let saved = chartizer_ffi::call(&json!({"fn": "windowSaved"}));
+    let open = saved["windows"].as_array().map_or(&[][..], |w| w);
+    // A capture is of the first window alone.
+    let alone = env("CHARTIZER_SCREENSHOT").is_some() || env("CHARTIZER_POPUP").is_some();
+    windows::arrange(if alone { &open[..1] } else { open });
+    if let Some(ui) = windows::all().first() {
+        hooks::install(ui);
     }
+    ci::ready_hook();
+    control::init();
+    sources::init();
+    app::listen();
 }
 
-/// A window: the first at start (`from` None: the saved chart and grid, the debug hooks, AI control's server, sync,
-/// the quote stream), or another opened from `from` (its chart copied).
-pub(crate) fn build_window(app: &adw::Application, from: Option<&Shared>) -> (Shared, Rc<Ui>) {
-    build_tab(app, from, None)
-}
+/// The core's window `id` as a chart tab: in a native window of its own, or beside another tab.
+pub(crate) fn build_tab(id: &str, beside: Option<&Rc<Ui>>) -> Rc<Ui> {
+    let view = chartizer_ffi::call(&json!({"fn": "windowOpen", "window": id, "dark": adw::StyleManager::default().is_dark()}));
 
-/// A chart tab: in a new window (`host` None), or a new tab of `host`'s window next to it.
-pub(crate) fn build_tab(app: &adw::Application, from: Option<&Shared>, host: Option<&Rc<Ui>>) -> (Shared, Rc<Ui>) {
-    let first = from.is_none();
-    HOOKS_OFF.with(|h| h.set(!first));
-    let s = Session::new(false);
-    let state: Shared = Rc::new(RefCell::new(State { s, lists: load_lists(), quotes: HashMap::new(), grid: grid::Grid::default() }));
-    settings::load(&state);
-    prefs::load(&state);
-    portfolios::init();
-    if let Some(st) = env("CHARTIZER_STUDIES") {
-        state.borrow_mut().s.set_studies(&st);
-    }
-    // Debug hook: CHARTIZER_SETTINGS, a JSON object for Session::apply_settings (CI screenshots).
-    if let Some(v) = env("CHARTIZER_SETTINGS").and_then(|j| serde_json::from_str::<serde_json::Value>(&j).ok()) {
-        state.borrow_mut().s.apply_settings(&v);
-    }
-    if env("CHARTIZER_DARK").is_some() {
-        adw::StyleManager::default().set_color_scheme(adw::ColorScheme::ForceDark);
-    }
-    if let Some(f) = from {
-        // The chart it was opened from (its settings, symbol and timeframe); a single chart. The quotes too: the
-        // stream hands on only those that change.
-        let (settings, sym, iv, quotes) = {
-            let f = f.borrow();
-            (f.s.settings_json(), f.s.symbol.clone(), f.s.interval, f.quotes.clone())
-        };
-        let mut st = state.borrow_mut();
-        st.s.apply_settings(&settings);
-        st.s.symbol = sym;
-        st.s.interval = iv;
-        st.grid.ids = vec![chartizer_core::watchlist::new_id()];
-        st.quotes = quotes;
-    }
-    apply_theme(&mut state.borrow_mut());
-
-    // Chart.
+    // The chart, with what lies over it.
     let area = gtk::DrawingArea::builder().hexpand(true).vexpand(true).focusable(true).accessible_role(gtk::AccessibleRole::Img).build();
-    // Ellipsized: the legend stays within its chart, left of the price axis (grid::place_legend).
-    let legend = gtk::Label::builder().xalign(0.0).halign(gtk::Align::Start).valign(gtk::Align::Start).margin_start(10).margin_top(6).ellipsize(gtk::pango::EllipsizeMode::End).build();
-    legend.add_css_class("numeric");
-    legend.set_can_target(false);
     let overlay = gtk::Overlay::builder().child(&area).build();
+    // Ellipsized: the legend stays within its chart, left of the price axis (grid.rs).
+    let legend = gtk::Label::builder().xalign(0.0).halign(gtk::Align::Start).valign(gtk::Align::Start).margin_start(10).margin_top(6).ellipsize(gtk::pango::EllipsizeMode::End).css_classes(["numeric"]).can_target(false).build();
     let compare_chips = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(1).margin_start(6).halign(gtk::Align::Start).build();
-    let legend_box = gtk::Box::builder().orientation(gtk::Orientation::Vertical).halign(gtk::Align::Start).valign(gtk::Align::Start).build();
-    legend_box.append(&legend);
-    let (legend_rows, legend_fold) = legend::widgets();
-    legend_box.append(&legend_rows);
-    legend_box.append(&legend_fold);
-    legend_box.append(&compare_chips);
     let legend_events = gtk::Box::builder().orientation(gtk::Orientation::Vertical).margin_start(6).halign(gtk::Align::Start).can_target(false).build();
-    legend_box.append(&legend_events);
-    legend_box.append(&feeds::perp_label(&state));
-    overlay.add_overlay(&legend_box);
-    let pane_rows: legend::PaneRows = Default::default();
-    let pins: grid::Pins = Default::default();
-    let scale_capsule = scale::capsule();
-    overlay.add_overlay(&scale_capsule.widget);
-    overlay.add_overlay(&scale_capsule.zone);
-    {
-        let (state, key, legend_box, pane_rows, capsule, pins) = (state.clone(), windows::key(&state), legend_box.clone(), pane_rows.clone(), scale_capsule.clone(), pins.clone());
-        area.set_draw_func(move |area, cr, w, h| {
-            let mut st = state.borrow_mut();
-            legend::measure(&mut st, &legend_box);
-            grid::paint(&mut st, area, cr, w as f64, h as f64);
-            feeds::source_label_check(&st, key);
-            // The legend, the scale capsule and the zone corner follow the active chart's frame as the draw laid it
-            // out (a layout change, a resize, a divider drag), not as it was when they were last refreshed.
-            grid::place_legend(&st, &legend_box);
-            legend::place_panes(&st, &pane_rows);
-            scale::place_for(&st, &capsule);
-            grid::place_pins(&st, &pins);
-        });
+    let legend_box = gtk::Box::builder().orientation(gtk::Orientation::Vertical).halign(gtk::Align::Start).valign(gtk::Align::Start).build();
+    let (legend_rows, legend_fold) = legend::widgets();
+    let broker_warning = gtk::Button::builder().visible(false).css_classes(["flat", "error", "caption"]).tooltip_text(w("reconnectHelp")).build();
+    let source = feeds::source(&broker_warning);
+    legend_box.append(&legend);
+    for part in [legend_rows.upcast_ref::<gtk::Widget>(), legend_fold.upcast_ref(), compare_chips.upcast_ref(), legend_events.upcast_ref(), source.line.upcast_ref()] {
+        legend_box.append(part);
     }
-    let broker_warning = gtk::Button::builder().visible(false).css_classes(["flat", "error", "caption"]).tooltip_text(crate::w("reconnectHelp")).build();
-    let source_row = feeds::chart_source_label(&state, &broker_warning);
-    overlay.add_overlay(&source_row);
+    let scale = scale::capsule();
+    for over in [&legend_box, &scale.widget] {
+        overlay.add_overlay(over);
+    }
+    overlay.add_overlay(&scale.zone);
+    overlay.add_overlay(&source.row);
 
-    // Sidebar: the watchlist.
+    // Sidebar: the watchlist, under a title row of its own (the window's header runs across the top).
     let list = gtk::ListBox::builder().css_classes(["navigation-sidebar"]).build();
     let scroller = gtk::ScrolledWindow::builder().child(&list).vexpand(true).hscrollbar_policy(gtk::PolicyType::Never).build();
-    let list_button = gtk::MenuButton::builder().label(crate::w("watchlist")).css_classes(["flat", "heading"]).tooltip_text(crate::w("watchlists")).build();
+    let list_button = gtk::MenuButton::builder().css_classes(["flat", "heading"]).tooltip_text(w("watchlists")).build();
     let add_button = gtk::Button::builder().icon_name("list-add-symbolic").css_classes(["flat"]).build();
-    // The panel's own title row (the window's header runs across the top, as the Mac's toolbar does).
     let side_header = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).margin_start(6).margin_end(6).margin_top(6).margin_bottom(4).build();
     side_header.append(&list_button);
     side_header.append(&gtk::Box::builder().hexpand(true).build());
     side_header.append(&add_button);
+    let list_tabs = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).spacing(6).margin_start(10).margin_end(10).margin_bottom(6).css_classes(["list-tabs"]).build();
     let side = adw::ToolbarView::new();
     side.add_top_bar(&side_header);
-    let list_tabs = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).spacing(6).margin_start(10).margin_end(10).margin_bottom(6).css_classes(["list-tabs"]).build();
-    let tabs_scroll = gtk::ScrolledWindow::builder().child(&list_tabs).vscrollbar_policy(gtk::PolicyType::Never).hscrollbar_policy(gtk::PolicyType::External).build();
-    side.add_top_bar(&tabs_scroll);
+    side.add_top_bar(&gtk::ScrolledWindow::builder().child(&list_tabs).vscrollbar_policy(gtk::PolicyType::Never).hscrollbar_policy(gtk::PolicyType::External).build());
     side.add_top_bar(&lists::column_header());
     side.set_content(Some(&scroller));
 
-    // Header bar: symbol, timeframe, chart type, indicators.
-    let search = gtk::SearchEntry::builder().placeholder_text(crate::w("searchPrompt")).width_chars(14).search_delay(chartizer_core::list_ui::SEARCH_PAUSE_MS as u32).build();
-    let tf = timeframes::widgets();
-    let types = style::types(&state.borrow().s);
-    let type_names: Vec<&str> = types.iter().map(|t| t.1.as_str()).collect();
-    let type_drop = gtk::DropDown::from_strings(&type_names);
-    let ind_box = gtk::Box::new(gtk::Orientation::Vertical, 2);
-    ind_box.set_margin_top(6);
-    ind_box.set_margin_bottom(6);
-    let ind_scroll = gtk::ScrolledWindow::builder().child(&ind_box).min_content_height(420).min_content_width(340).hscrollbar_policy(gtk::PolicyType::Never).build();
-    let ind_pop = gtk::Popover::builder().child(&ind_scroll).build();
-    let ind_btn = gtk::MenuButton::builder().label(crate::w("indicators")).popover(&ind_pop).tooltip_text(crate::w("indicatorsHelp")).build();
-
+    // Header bar.
+    let search = panel_symbol::entry(w("searchPrompt"));
+    search.set_width_chars(14);
+    let types = style::types(&view);
+    let type_drop = gtk::DropDown::from_strings(&types.iter().map(|t| t.1.as_str()).collect::<Vec<_>>());
+    let type_note = gtk::Label::builder().css_classes(["caption", "dim-label"]).margin_start(6).visible(false).build();
     let header = adw::HeaderBar::new();
-    let bar = toolbar::Toolbar::new(&search);
-    // The header's left-hand controls in one row that scrolls sideways when even the folded bar (toolbar.rs) is short
-    // of room: the header's minimum width then stays below the window's, so the window never lays its content out
-    // wider than itself.
-    let start = bar.start.clone();
-    let start_scroll = gtk::ScrolledWindow::builder()
-        .child(&start)
-        .hscrollbar_policy(gtk::PolicyType::External)
-        .vscrollbar_policy(gtk::PolicyType::Never)
-        .propagate_natural_width(true)
-        .propagate_natural_height(true)
-        .min_content_width(48)
-        .build();
-    header.pack_start(&start_scroll);
     // No window title in the middle, which would take width from the controls (the window manager still has it).
     header.set_show_title(false);
-    // The Mac's order: symbol and compare | timeframes | chart type, style, layout, grid, watchlist, indicators |
-    // panels; the quote and reload at the right.
-    start.append(&bar.stack);
-    start.append(&bar.contract);
-    let tf_box = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).spacing(4).css_classes(["bar-group"]).build();
-    tf_box.append(&tf.chips);
-    tf_box.append(&tf.picker);
-    let tools_box = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).spacing(4).css_classes(["bar-group"]).build();
-    let type_note = gtk::Label::builder().css_classes(["caption", "dim-label"]).margin_start(6).visible(false).build();
-    let (type_box, note_box) = (gtk::Box::default(), gtk::Box::default());
-    note_box.append(&type_note);
-    type_box.append(&type_drop);
-    type_box.append(&note_box);
-    tools_box.append(&type_box);
-    bar.fold_at(&type_box, toolbar::TYPE_GONE);
-    bar.fold_at(&note_box, 1);
-    let ind_label = bar.labelled(&toolbar::icon("indicators"), crate::w("indicators"), 2);
-    ind_btn.set_child(Some(&ind_label));
-    ind_btn.add_css_class("flat");
-    let settings_btn = gtk::Button::builder().icon_name("emblem-system-symbolic").tooltip_text(crate::w("indicatorSettingsHelp")).build();
-    // Gone with the chart type in the narrowest header: the Indicators menu's Settings… opens the same page.
-    bar.fold_at(&settings_btn, toolbar::TYPE_GONE);
     // As wide as the header, to fit the bar to (toolbar::fit).
     let ruler = gtk::DrawingArea::builder().hexpand(true).content_height(0).build();
-    let content = adw::ToolbarView::new();
-    content.add_top_bar(&header);
-    content.add_top_bar(&ruler);
+    let root = adw::ToolbarView::new();
+    root.add_top_bar(&header);
+    root.add_top_bar(&ruler);
     let toast = adw::ToastOverlay::new();
-    content.set_content(Some(&toast));
+    root.set_content(Some(&toast));
 
     // The watchlist on the right, as on the Mac.
     let split = adw::OverlaySplitView::builder().sidebar(&lists::resizable(&side)).content(&overlay).sidebar_position(gtk::PackType::End).build();
-    lists::fit_width(&split);
     toast.set_child(Some(&split));
     let actions = gio::SimpleActionGroup::new();
-    content.insert_action_group("win", Some(&actions));
+    root.insert_action_group("win", Some(&actions));
     let shortcuts = gtk::ShortcutController::new();
-    content.add_controller(shortcuts.clone());
-    let (window, tabs) = match host {
-        Some(h) => (h.window.clone(), h.tabs.clone()),
-        None => {
-            let tabs = adw::TabView::new();
-            let bar = adw::TabBar::builder().view(&tabs).autohide(true).build();
-            let body = adw::ToolbarView::new();
-            body.add_top_bar(&bar);
-            body.set_content(Some(&tabs));
-            // Never narrower than the fully folded toolbar needs (800 px with a crypto feed's button).
-            let window = adw::ApplicationWindow::builder().application(app).title("Chartizer").default_width(1360).default_height(860).width_request(800).height_request(400).content(&body).build();
-            close_dialogs_outside(&window);
-            // Debug hook CHARTIZER_WINDOW_SIZE=WxH: the window's size at start (checks of a narrow window).
-            if let Some((w, h)) = env("CHARTIZER_WINDOW_SIZE").and_then(|v| v.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)))) {
-                window.set_default_size(w, h);
-            }
-            (window, tabs)
-        }
+    root.add_controller(shortcuts.clone());
+    let (window, tabs) = beside.map_or_else(|| native_window(&view["frame"]), |b| (b.window.clone(), b.tabs.clone()));
+    match beside.map(|b| b.page()) {
+        Some(p) => tabs.add_page(&root, Some(&p)),
+        None => tabs.append(&root),
     };
-    let page = match host.map(|h| h.page()) {
-        Some(p) => tabs.add_page(&content, Some(&p)),
-        None => tabs.append(&content),
-    };
-    page.set_title("Chartizer");
 
-    let ui = Rc::new(Ui { area: area.clone(), failed: Default::default(), speaking: Default::default(), pins, types, add_button: add_button.clone(), legend: legend.clone(), list: list.clone(), toast, window: window.clone(), list_button: list_button.clone(), list_tabs, legend_box: legend_box.clone(), legend_rows, pane_rows, legend_events, legend_fold, tf, scale: scale_capsule, type_drop: type_drop.clone(), type_note, syncing: Default::default(), refresh_studies: RefCell::new(None), compare_chips: compare_chips.clone(), compare_list: gtk::Box::new(gtk::Orientation::Vertical, 2), refresh_tools: RefCell::new(None), split: split.clone(), search: search.clone(), bar, root: content.clone(), actions: actions.clone(), shortcuts, tabs: tabs.clone() });
-    // "Reconnect <broker>" when a broker has ended a sign-in (sources.rs; the core decides when and which).
-    {
-        let (state, weak) = (state.clone(), Rc::downgrade(&ui));
-        let open: Rc<dyn Fn()> = Rc::new(move || {
-            if let Some(ui) = weak.upgrade() {
-                prefs::open_dialog(&state, &ui).set_visible_page_name("data");
-            }
-        });
-        content.add_top_bar(&sources::reconnect_bar(open, &broker_warning));
-    }
-    timeframes::install(&state, &ui);
-    scale::install(&state, &ui);
-    let style_btn = style::button(&state, &ui);
-    let compare_btn = compare::button(&state, &ui);
-    let feed_btn = feeds::button(&state, &ui);
-    let layout_btn = grid::layout_button(&state, &ui);
-    let grid_btn = grid::grid_button(&state, &ui);
-    grid::install_pins(&state, &ui);
-    start.append(&compare_btn);
-    // A crypto symbol's or an index name's source picker is the chart's source pill itself, as on the Mac.
-    source_row.append(&feed_btn);
-    start.append(&tf_box);
-    for w in [style_btn.upcast_ref::<gtk::Widget>(), layout_btn.upcast_ref(), grid_btn.upcast_ref(), ui.bar.watch.upcast_ref(), ind_btn.upcast_ref(), settings_btn.upcast_ref()] {
-        tools_box.append(w);
-    }
-    start.append(&tools_box);
-    start.append(&ui.bar.panels);
-    toolbar::install(&state, &ui, &ruler);
-    // The primary menu: Settings (Ctrl+,).
-    {
-        let menu = gio::Menu::new();
-        let tools = gio::Menu::new();
-        for p in chartizer_core::menus::panels(&serde_json::Value::Null).as_array().into_iter().flatten() {
-            tools.append(p["title"].as_str(), Some(&format!("win.{}", p["id"].as_str().unwrap_or(""))));
-        }
-        menu.append_section(None, &tools);
-        let file = gio::Menu::new();
-        file.append(Some(crate::w("newWindow")), Some("win.new-window"));
-        file.append(Some(crate::w("newTab")), Some("win.new-tab"));
-        menu.append_section(None, &file);
-        let edit = gio::Menu::new();
-        edit.append(Some(crate::w("undo")), Some("win.undo"));
-        edit.append(Some(crate::w("redo")), Some("win.redo"));
-        menu.append_section(None, &edit);
-        undo::install(&state, &ui);
-        let general = gio::Menu::new();
-        general.append(Some(crate::w("settings")), Some("win.settings"));
-        general.append(Some(crate::w("keyboardShortcuts")), Some("win.show-shortcuts"));
-        menu.append_section(None, &general);
-        let primary = gtk::MenuButton::builder().icon_name("open-menu-symbolic").tooltip_text(crate::w("mainMenu")).menu_model(&menu).primary(true).build();
-        header.pack_end(&primary);
-        header.pack_end(&ui.bar.reload);
-        header.pack_end(&ui.bar.quote);
-    }
-    // The windows and panels, by the core's names (menus.rs `panels`), each with its shortcut if it has one.
-    let opens: [(&'static str, fn(&Shared, &Rc<Ui>)); 6] = [("settings", |s, u| prefs::open(s, u)), ("financials", |s, u| financials::open(s, u)), ("curve", |s, u| curve::open(s, u)), ("options", |s, u| options::open(s, u)), ("portfolios", |s, u| portfolios::open(s, u)), ("screener", |s, u| screener::open(s, u))];
-    for (name, open) in opens {
-        let act = gio::SimpleAction::new(name, None);
-        let (st, u) = (state.clone(), ui.clone());
-        act.connect_activate(move |_, _| open(&st, &u));
-        actions.add_action(&act);
-        ui.accel(&format!("win.{name}"), name);
-    }
-    // The actions behind the core's other shortcuts.
-    {
-        let add = |name: &str, shortcut: &str, f: Box<dyn Fn()>| {
-            let a = gio::SimpleAction::new(name, None);
-            a.connect_activate(move |_, _| f());
-            actions.add_action(&a);
-            ui.accel(&format!("win.{name}"), shortcut);
-        };
-        let s2 = ui.clone();
-        add("symbol-search", "search", Box::new(move || toolbar::search(&s2, None)));
-        let (st4, ui4) = (state.clone(), ui.clone());
-        add("reload", "reload", Box::new(move || reload(&st4, &ui4)));
-        let st2 = state.clone();
-        add("new-window", "newWindow", Box::new(move || {
-            windows::open(&st2);
-        }));
-        let (st3, ui3) = (state.clone(), ui.clone());
-        add("new-tab", "newTab", Box::new(move || {
-            windows::open_tab(&st3, &ui3);
-        }));
-        let c2 = compare_btn.clone();
-        add("compare", "compare", Box::new(move || c2.popup()));
-        let i2 = ind_btn.clone();
-        add("indicators", "indicators", Box::new(move || i2.popup()));
-        ui.accel("win.layout-save", "saveLayout");
-        let w2 = window.clone();
-        add("show-shortcuts", "shortcuts", Box::new(move || shortcuts::window(&w2).present()));
-    }
-    {
-        // The legend follows the active chart's frame when the window resizes.
-        let (state, ui) = (state.clone(), ui.clone());
-        area.connect_resize(move |_, _, _| {
-            let (state, ui) = (state.clone(), ui.clone());
-            crate::ci::after(std::time::Duration::from_millis(60), move || grid::sync_ui(&state, &ui));
-        });
-    }
-    // Debug hook: CHARTIZER_COMPARE=QQQ,AAPL/MSFT adds compares (CI screenshots).
-    if let Some(c) = env("CHARTIZER_COMPARE") {
-        for sym in c.split(',') {
-            state.borrow_mut().s.add_compare(sym);
-        }
-    }
-    lists::install_actions(&state, &ui);
-    // The watchlist's own keys: the row above or below on the chart, the selected symbol's flag, and remove it.
-    {
-        let keys = gtk::EventControllerKey::new();
-        keys.set_propagation_phase(gtk::PropagationPhase::Capture);
-        let (state, ui2) = (state.clone(), ui.clone());
-        keys.connect_key_pressed(move |_, key, _, mods| {
-            let is = |id: &str| shortcuts::pressed(id, key, mods);
-            if is("previousSymbol") || is("nextSymbol") {
-                lists::step(&state, &ui2, is("previousSymbol"));
-                return glib::Propagation::Stop;
-            }
-            let Some(sym) = ui2.list.selected_row().map(|r| r.widget_name().to_string()).filter(|s| !s.is_empty() && !s.starts_with("Gtk")) else { return glib::Propagation::Proceed };
-            if is("flag") {
-                glib::idle_add_local_once(move || flags::toggle(&sym));
-            } else if is("removeRow") {
-                let (state, ui) = (state.clone(), ui2.clone());
-                glib::idle_add_local_once(move || {
-                    lists::run_item(&state, &ui, json!({"id": "remove", "symbol": sym}));
-                });
-            } else {
-                return glib::Propagation::Proceed;
-            }
-            glib::Propagation::Stop
-        });
-        ui.list.add_controller(keys);
-    }
-    lists::rebuild_menu(&state, &ui);
-    lists::install_add(&state, &ui);
-
-    {
-        let (state, ui) = (state.clone(), ui.clone());
-        settings_btn.connect_clicked(move |_| settings::open(&state, &ui, "studies"));
-    }
-    // Indicators popover: "Settings…" (their inputs), a search, then the core's rows (picker.rs).
-    let ind_settings = gtk::Button::builder().label(crate::w("settingsMore")).css_classes(["flat"]).margin_start(6).margin_end(6).build();
-    {
-        let (state, ui, pop) = (state.clone(), ui.clone(), ind_pop.clone());
-        ind_settings.connect_clicked(move |_| {
-            pop.popdown();
-            settings::open(&state, &ui, "studies");
-        });
-    }
-    ind_box.append(&ind_settings);
-    let ind_search = gtk::SearchEntry::builder().placeholder_text(crate::w("searchIndicators")).margin_start(6).margin_end(6).build();
-    ind_box.append(&ind_search);
-    let ind_list = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    ind_box.append(&ind_list);
-    picker::fill(&ind_list, "", &ind_pop, &state, &ui);
-    {
-        let (state, ui, list, pop) = (state.clone(), ui.clone(), ind_list.clone(), ind_pop.clone());
-        ind_search.connect_search_changed(move |e| picker::fill(&list, &e.text(), &pop, &state, &ui));
-    }
-    {
-        let (state, ui2, list, pop, search) = (state.clone(), ui.clone(), ind_list.clone(), ind_pop.clone(), ind_search.clone());
-        *ui.refresh_studies.borrow_mut() = Some(Rc::new(move || picker::fill(&list, &search.text(), &pop, &state, &ui2)));
-    }
-    // The pointer on the chart: the core decides what each gesture does (pointer.rs).
-    let tools = draw_tools::build(&state, &ui);
-    overlay.add_overlay(&tools.widget);
-    let refresh_tools = tools.refresh.clone();
-    *ui.refresh_tools.borrow_mut() = Some(refresh_tools.clone());
-    let drag = gtk::GestureDrag::new();
-    {
-        let state = state.clone();
-        let ui = ui.clone();
-        drag.connect_drag_begin(move |g, x, y| {
-            if grid::divider_begin(&state, x, y) {
-                return;
-            }
-            let (x, y) = grid::activate_at(&state, &ui, x, y);
-            state.borrow_mut().s.pointer_down(x, y, touched(g));
-        });
-    }
-    {
-        let (state, ui) = (state.clone(), ui.clone());
-        drag.connect_drag_update(move |g, dx, dy| {
-            if grid::divider_update(&state, &ui, dx, dy) {
-                return;
-            }
-            if let Some((x0, y0)) = g.start_point() {
-                let mut st = state.borrow_mut();
-                let (x, y) = grid::local(&st, x0 + dx, y0 + dy);
-                st.s.pointer_move(x, y);
-            }
-            ui.area.queue_draw();
-        });
-    }
-    {
-        let (state, ui) = (state.clone(), ui.clone());
-        drag.connect_drag_end(move |_, _, _| {
-            if grid::divider_end(&state) {
-                return;
-            }
-            let r = state.borrow_mut().s.pointer_up();
-            zoom::after(&state, &ui, &r);
-        });
-    }
-    area.add_controller(drag);
-    let scroll = gtk::EventControllerScroll::new(gtk::EventControllerScrollFlags::BOTH_AXES);
-    {
-        let (state, ui) = (state.clone(), ui.clone());
-        scroll.connect_scroll(move |c, dx, dy| {
-            let under = {
-                let st = state.borrow();
-                st.grid.pointer.and_then(|(x, y)| grid::cell_at(&st, x, y)).map(|h| h.0)
-            };
-            if let Some(i) = under {
-                grid::activate(&state, &ui, i);
-            }
-            let r = state.borrow_mut().s.wheel(-dx, -dy, c.unit() == gdk::ScrollUnit::Surface);
-            zoom::after(&state, &ui, &r);
-            glib::Propagation::Stop
-        });
-    }
-    area.add_controller(scroll);
-    // Two fingers on a touchpad or a touchscreen.
-    let pinch = gtk::GestureZoom::new();
-    {
-        let (state, ui, from) = (state.clone(), ui.clone(), Rc::new(std::cell::Cell::new((0.0, 0.0))));
-        let start = from.clone();
-        let (st, u) = (state.clone(), ui.clone());
-        pinch.connect_begin(move |g, _| start.set(g.bounding_box_center().map(|(x, y)| grid::activate_at(&st, &u, x, y)).unwrap_or_default()));
-        let (st, u) = (state.clone(), ui.clone());
-        pinch.connect_scale_changed(move |_, m| {
-            let (x, y) = from.get();
-            st.borrow_mut().s.pinch_to(x, y, m);
-            u.area.queue_draw();
-        });
-        pinch.connect_end(move |_, _| {
-            let r = state.borrow_mut().s.pinch_end();
-            zoom::after(&state, &ui, &r);
-        });
-    }
-    area.add_controller(pinch);
-    let motion = gtk::EventControllerMotion::new();
-    {
-        let (state, ui) = (state.clone(), ui.clone());
-        motion.connect_motion(move |_, x, y| {
-            let mut st = state.borrow_mut();
-            grid::hover(&mut st, Some((x, y)));
-            grid::set_cursor(&ui.area, &mut st, x, y);
-            legend::show(&ui, &st.s);
-            drop(st);
-            legend::speak(&state, &ui);
-            ui.area.queue_draw();
-        });
-    }
-    {
-        let (state, ui) = (state.clone(), ui.clone());
-        motion.connect_leave(move |_| {
-            let mut st = state.borrow_mut();
-            grid::hover(&mut st, None);
-            legend::show(&ui, &st.s);
-            drop(st);
-            legend::speak(&state, &ui);
-            ui.area.queue_draw();
-        });
-    }
-    area.add_controller(motion);
-    let click = gtk::GestureClick::new();
-    {
-        let (state, ui, refresh_tools) = (state.clone(), ui.clone(), refresh_tools.clone());
-        click.connect_released(move |g, n, x, y| {
-            // A quick second click is a double click's, but for a picked tool: it places the next point.
-            let counts = n == 1 || state.borrow().s.chart.active_tool.is_some();
-            if counts && grid::divider_at(&state.borrow(), x, y).is_none() {
-                ui.area.grab_focus();
-                let (lx, ly) = grid::local(&state.borrow(), x, y);
-                let r = state.borrow_mut().s.click(lx, ly, touched(g), &serde_json::Value::Null, true);
-                if r["event"].is_object() {
-                    let symbol = state.borrow().s.symbol.clone();
-                    events::card(&ui, &symbol, &r["event"], x - lx, y - ly);
-                }
-                zoom::after(&state, &ui, &r);
-                refresh_tools();
-            }
-        });
-    }
-    {
-        let (state, ui) = (state.clone(), ui.clone());
-        click.connect_pressed(move |_, n, x, y| {
-            if n == 2 && grid::divider_even(&state, &ui, x, y) {
-                return;
-            }
-            if n == 2 {
-                let (lx, ly) = grid::local(&state.borrow(), x, y);
-                let r = state.borrow_mut().s.double_click(lx, ly);
-                zoom::after(&state, &ui, &r);
-            }
-        });
-    }
-    area.add_controller(click);
-    // Right-click, or press and hold with a finger: the chart's menu (visual order, remove, reset view).
-    series::install(&state, &ui);
-    legend::install(&state, &ui);
-    let menu = {
-        let (state, ui) = (state.clone(), ui.clone());
-        move |x: f64, y: f64| {
-            let (lx, ly) = grid::activate_at(&state, &ui, x, y);
-            series::menu(&state, &ui, x, y, lx, ly);
-        }
-    };
-    let right = gtk::GestureClick::builder().button(3).build();
-    {
-        let menu = menu.clone();
-        right.connect_pressed(move |_, _, x, y| menu(x, y));
-    }
-    area.add_controller(right);
-    let hold = gtk::GestureLongPress::builder().touch_only(true).build();
-    hold.connect_pressed(move |g, x, y| {
-        // The finger opened the menu: it doesn't drag the chart or click it as well.
-        g.set_state(gtk::EventSequenceState::Claimed);
-        menu(x, y);
+    let ui = Rc::new(Ui {
+        id: id.to_string(), view: Default::default(), grid: Default::default(), group: Default::default(), seen: Default::default(), failed: Default::default(),
+        speaking: Default::default(), pins: Default::default(), list_view: Default::default(), rows: Default::default(), pane_rows: Default::default(),
+        syncing: Default::default(), refresh_studies: Default::default(), refresh_tools: Default::default(), popups: Default::default(),
+        compare_list: gtk::Box::new(gtk::Orientation::Vertical, 2), bar: toolbar::Toolbar::new(&search), tf: timeframes::widgets(),
+        area, legend, list, toast, window, list_button, add_button, list_tabs, legend_box, legend_rows, legend_events, legend_fold, scale, type_drop, types, type_note,
+        compare_chips, source, split, search, root, actions, shortcuts, tabs,
     });
-    area.add_controller(hold);
-    // The chart's own keys.
-    let keys = gtk::EventControllerKey::new();
-    {
-        let (state, ui, refresh_tools) = (state.clone(), ui.clone(), refresh_tools.clone());
-        keys.connect_key_pressed(move |_, key, _, mods| {
-            if shortcuts::pressed("stopDrawing", key, mods) {
-                state.borrow_mut().s.command(&json!({"cmd": "escape"}));
-                refresh_tools();
-                legend::refresh(&state, &ui);
-                ui.area.queue_draw();
-            } else if shortcuts::pressed("delete", key, mods) {
-                series::run(&state, &ui, "deleteDrawing", "");
-            } else {
-                return glib::Propagation::Proceed;
-            }
-            glib::Propagation::Stop
-        });
+    // "Reconnect <broker>" when a broker has ended a sign-in (sources.rs).
+    ui.root.add_top_bar(&sources::reconnect_bar(&ui, &broker_warning));
+    fill_header(&ui, &header, &ruler);
+    grid::install_pins(&ui);
+    legend::install(&ui);
+    series::install(&ui);
+    pointer::install(&ui);
+    feeds::install(&ui);
+    lists::install(&ui);
+    search::install(&ui);
+    let tools = draw_tools::build(&ui);
+    overlay.add_overlay(&tools.widget);
+    ui.refresh_tools.replace(Some(tools.refresh));
+    let u = Rc::downgrade(&ui);
+    ui.area.set_draw_func(move |_, cr, w, h| if let Some(ui) = u.upgrade() { grid::paint(&ui, cr, w as f64, h as f64) });
+    ui.show(view);
+    lists::show(&ui);
+    ui
+}
+
+/// A native window for tabs, as large as it was (CHARTIZER_WINDOW_SIZE=WxH: for the checks of a narrow one).
+fn native_window(frame: &Value) -> (adw::ApplicationWindow, adw::TabView) {
+    let tabs = adw::TabView::new();
+    let body = adw::ToolbarView::new();
+    body.add_top_bar(&adw::TabBar::builder().view(&tabs).autohide(true).build());
+    body.set_content(Some(&tabs));
+    let size = match env("CHARTIZER_WINDOW_SIZE").and_then(|v| v.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)))) {
+        Some(asked) => asked,
+        None => (frame[2].as_i64().unwrap_or(1360) as i32, frame[3].as_i64().unwrap_or(860) as i32),
+    };
+    // Never narrower than the fully folded toolbar needs (800 px with a crypto feed's button).
+    let window = adw::ApplicationWindow::builder().title("Chartizer").default_width(size.0).default_height(size.1).width_request(800).height_request(400).content(&body).build();
+    window.set_application(gio::Application::default().and_downcast_ref::<gtk::Application>());
+    close_dialogs_outside(&window);
+    (window, tabs)
+}
+
+/// The header in the Mac's order: symbol and compare | timeframes | chart type, style, layout, grid, watchlist, indicators
+/// | panels; the quote, reload and the main menu at the right. And the window's actions with the core's shortcuts.
+fn fill_header(ui: &Rc<Ui>, header: &adw::HeaderBar, ruler: &gtk::DrawingArea) {
+    let bar = &ui.bar;
+    // The left-hand controls in one row that scrolls sideways when even the folded bar (toolbar.rs) is short of room: the
+    // header's minimum width then stays below the window's.
+    header.pack_start(&gtk::ScrolledWindow::builder().child(&bar.start).hscrollbar_policy(gtk::PolicyType::External).vscrollbar_policy(gtk::PolicyType::Never)
+        .propagate_natural_width(true).propagate_natural_height(true).min_content_width(48).build());
+    let group = || gtk::Box::builder().orientation(gtk::Orientation::Horizontal).spacing(4).css_classes(["bar-group"]).build();
+    let (tf_box, tools_box) = (group(), group());
+    tf_box.append(&ui.tf.chips);
+    tf_box.append(&ui.tf.picker);
+    let (type_box, note_box) = (gtk::Box::default(), gtk::Box::default());
+    note_box.append(&ui.type_note);
+    type_box.append(&ui.type_drop);
+    type_box.append(&note_box);
+    bar.fold_at(&type_box, toolbar::TYPE_GONE);
+    bar.fold_at(&note_box, 1);
+    let settings_btn = gtk::Button::builder().icon_name("emblem-system-symbolic").tooltip_text(w("indicatorSettingsHelp")).build();
+    // Gone with the chart type in the narrowest header: the Indicators menu's Settings… opens the same page.
+    bar.fold_at(&settings_btn, toolbar::TYPE_GONE);
+    let u = ui.clone();
+    settings_btn.connect_clicked(move |_| settings::open(&u, "studies"));
+    let (compare, style, layout, grid, indicators) = (compare::button(ui), style::button(ui), grid::layout_button(ui), grid::grid_button(ui), indicators(ui));
+    for part in [type_box.upcast_ref::<gtk::Widget>(), style.upcast_ref(), layout.upcast_ref(), grid.upcast_ref(), bar.watch.upcast_ref(), indicators.upcast_ref(), settings_btn.upcast_ref()] {
+        tools_box.append(part);
     }
-    area.add_controller(keys);
+    for part in [bar.stack.upcast_ref::<gtk::Widget>(), bar.contract.upcast_ref(), compare.upcast_ref(), tf_box.upcast_ref(), tools_box.upcast_ref(), bar.panels.upcast_ref()] {
+        bar.start.append(part);
+    }
+    let menus = [("lists", &ui.list_button), ("compare", &compare), ("style", &style), ("feed", &ui.source.menu), ("grid", &grid), ("timeframes", &ui.tf.picker), ("layouts", &layout), ("indicators", &indicators)];
+    ui.popups.borrow_mut().extend(menus.map(|(k, b)| (k, b.clone())));
+    let u = ui.clone();
+    ui.type_drop.connect_selected_notify(move |d| {
+        if !u.syncing.get() {
+            series::run(&u, &format!("type:{}", u.types[d.selected() as usize].0), "");
+        }
+    });
+    timeframes::install(ui);
+    scale::install(ui);
+    toolbar::install(ui, ruler);
+
+    let add = |name: &str, shortcut: &str, f: fn(&Rc<Ui>)| {
+        let a = gio::SimpleAction::new(name, None);
+        let u = ui.clone();
+        a.connect_activate(move |_, _| f(&u));
+        ui.actions.add_action(&a);
+        ui.accel(&format!("win.{name}"), shortcut);
+    };
+    // The panels by the core's names (menus.rs `panels`).
+    add("settings", "settings", prefs::open);
+    add("financials", "financials", |ui| financials::open(ui, None));
+    add("curve", "curve", curve::open);
+    add("options", "options", options::open);
+    add("portfolios", "portfolios", portfolios::open);
+    add("screener", "screener", |ui| screener::open(ui, None));
+    add("symbol-search", "search", |u| toolbar::search(u, None));
+    add("reload", "reload", |u| _ = u.does(json!({"op": "reload"})));
+    add("new-window", "newWindow", |u| windows::open(u, false, None));
+    add("new-tab", "newTab", |u| windows::open(u, true, None));
+    add("compare", "compare", |u| u.popups.borrow()["compare"].popup());
+    add("indicators", "indicators", |u| u.popups.borrow()["indicators"].popup());
+    add("show-shortcuts", "shortcuts", |u| shortcuts::window(&u.window).present());
+    // A text field keeps its own undo.
+    add("undo", "undo", |u| if !typing(u) { windows::undo(u, false) });
+    add("redo", "redo", |u| if !typing(u) { windows::undo(u, true) });
+    ui.accel("win.layout-save", "saveLayout");
     // Typing anywhere in the tab but in a field starts a symbol search with it.
-    let typing = gtk::EventControllerKey::new();
-    {
-        let ui = ui.clone();
-        typing.connect_key_pressed(move |_, key, _, mods| {
-            let held = mods.intersects(gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK | gdk::ModifierType::SUPER_MASK);
-            let in_field = gtk::prelude::GtkWindowExt::focus(&ui.window).is_some_and(|w| w.is::<gtk::Editable>() || w.is::<gtk::TextView>());
-            let start = key.to_unicode().filter(|_| !held && !in_field).and_then(|c| chartizer_core::search::starts(&c.to_string()));
-            let Some(q) = start else { return glib::Propagation::Proceed };
-            toolbar::search(&ui, Some(&q));
-            glib::Propagation::Stop
-        });
-    }
-    ui.root.add_controller(typing);
+    let keys = gtk::EventControllerKey::new();
+    let u = ui.clone();
+    keys.connect_key_pressed(move |_, key, _, mods| {
+        let held = mods.intersects(gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK | gdk::ModifierType::SUPER_MASK);
+        let start = key.to_unicode().filter(|_| !held && !typing(&u)).and_then(|c| chartizer_core::search::starts(&c.to_string()));
+        let Some(q) = start else { return glib::Propagation::Proceed };
+        toolbar::search(&u, Some(&q));
+        glib::Propagation::Stop
+    });
+    ui.root.add_controller(keys);
 
-    // Header controls.
-    {
-        let (state, ui) = (state.clone(), ui.clone());
-        search::install(&state, &ui, &search);
-    }
-    {
-        let (state, ui) = (state.clone(), ui.clone());
-        type_drop.connect_selected_notify(move |d| {
-            if ui.syncing.get() {
-                return;
-            }
-            series::run(&state, &ui, &format!("type:{}", ui.types[d.selected() as usize].0), "");
-        });
-    }
-    {
-        let (state, ui) = (state.clone(), ui.clone());
-        list.connect_row_activated(move |_, row| {
-            let s = row.widget_name().to_string();
-            if s.is_empty() {
-                return;
-            }
-            state.borrow_mut().s.symbol = s;
-            load(&state, &ui);
-        });
-    }
-    // Light / dark follows the system.
-    {
-        // Weak: the style manager outlives the tab, which mustn't be kept (or redrawn) once closed.
-        let (state, ui) = (Rc::downgrade(&state), Rc::downgrade(&ui));
-        adw::StyleManager::default().connect_dark_notify(move |_| {
-            let (Some(state), Some(ui)) = (state.upgrade(), ui.upgrade()) else { return };
-            if !windows::all().iter().any(|(s, _)| Rc::ptr_eq(s, &state)) {
-                return;
-            }
-            apply_theme(&mut state.borrow_mut());
-            fill_list(&state, &ui);
-            ui.area.queue_draw();
-        });
-    }
+    // The primary menu.
+    let menu = gio::Menu::new();
+    let section = |items: &[(&str, &str)]| {
+        let m = gio::Menu::new();
+        items.iter().for_each(|(title, action)| m.append(Some(title), Some(&format!("win.{action}"))));
+        menu.append_section(None, &m);
+    };
+    let panels = chartizer_core::menus::panels(&Value::Null);
+    section(&panels.as_array().into_iter().flatten().map(|p| (widgets::text(p, "title"), widgets::text(p, "id"))).collect::<Vec<_>>());
+    section(&[(w("newWindow"), "new-window"), (w("newTab"), "new-tab")]);
+    section(&[(w("undo"), "undo"), (w("redo"), "redo")]);
+    section(&[(w("settings"), "settings"), (w("keyboardShortcuts"), "show-shortcuts")]);
+    header.pack_end(&gtk::MenuButton::builder().icon_name("open-menu-symbolic").tooltip_text(w("mainMenu")).menu_model(&menu).primary(true).build());
+    header.pack_end(&bar.reload);
+    header.pack_end(&bar.quote);
+}
 
-    if let Some(h) = env("CHARTIZER_HOVER") {
-        let v: Vec<f64> = h.split(',').filter_map(|x| x.trim().parse().ok()).collect();
-        if v.len() == 2 {
-            state.borrow_mut().s.chart.hover = Some((v[0], v[1]));
-        }
-    }
-    // Debug hook: CHARTIZER_WATCHLIST_OPS, a JSON array of watchlist edits applied at start (CI screenshots).
-    // The first run writes the default lists; a file that doesn't read (half-written, a sync conflict) is left as
-    // it is rather than replaced by the defaults.
-    let mut save = crate::user_read(config_dir().join("watchlists.json")).is_none();
-    if let Some(ops) = env("CHARTIZER_WATCHLIST_OPS").and_then(|j| serde_json::from_str::<Vec<serde_json::Value>>(&j).ok()) {
-        // Once per config folder: a list it makes (by id) that is already there means the edits ran before.
-        let done = ops.iter().any(|op| op["op"] == "newList" && op["id"].as_str().is_some_and(|id| state.borrow().lists.watchlists.iter().any(|w| w.id == id)));
-        for op in ops.into_iter().filter(|_| !done) {
-            state.borrow_mut().lists.apply(&op);
-            save = true;
-        }
-        lists::rebuild_menu(&state, &ui);
-    }
-    if save {
-        save_lists(&state.borrow().lists);
-    }
-    lists::collapse_hook(&state);
-    lists::list_symbols_hook(&state);
-    fill_list(&state, &ui);
-    {
-        // Quotes poll faster while the window is in front; minimised or shown again, the stream stops or starts
-        // asking. Weak: a tab closed in a window that stays open isn't kept by the window's handlers.
-        let restream = {
-            let (state, ui) = (Rc::downgrade(&state), Rc::downgrade(&ui));
-            move || {
-                let (Some(state), Some(ui)) = (state.upgrade(), ui.upgrade()) else { return };
-                if windows::all().iter().any(|(s, _)| Rc::ptr_eq(s, &state)) {
-                    lists::stream_set(&state, &ui);
-                }
-            }
-        };
-        let r = restream.clone();
-        window.connect_is_active_notify(move |_| r());
-        window.connect_suspended_notify(move |_| restream());
-    }
-    window.present();
-    tabs.set_selected_page(&page);
-    // Debug hook: CHARTIZER_POPUP=lists | add | compare | studies | averages | row:N opens that menu (CI screenshots).
-    if let Some(p) = env("CHARTIZER_POPUP") {
-        let (state, ui, add_button, compare_btn, grid_btn, layout_btn, style_btn, feed_btn) = (state.clone(), ui.clone(), add_button.clone(), compare_btn.clone(), grid_btn.clone(), layout_btn.clone(), style_btn.clone(), feed_btn.clone());
-        crate::ci::after(std::time::Duration::from_millis(1500), move || match p.as_str() {
-            "lists" => ui.list_button.popup(),
-            "studies" | "averages" => settings::open(&state, &ui, &p),
-            "add" => add_button.emit_clicked(),
-            "compare" => compare_btn.popup(),
-            "style" => style_btn.popup(),
-            "feed" => feed_btn.popup(),
-            "grid" => grid_btn.popup(),
-            "timeframes" => ui.tf.picker.popup(),
-            "layouts" => layout_btn.popup(),
-            "indicators" => ind_btn.popup(),
-            "prefs" => prefs::open(&state, &ui),
-            "shortcuts" => shortcuts::window(&ui.window).present(),
-            "sync" => prefs::open_dialog(&state, &ui).set_visible_page_name("sync"),
-            "prefs-appearance" => prefs::open_dialog(&state, &ui).set_visible_page_name("appearance"),
-            "prefs-chart" => prefs::open_dialog(&state, &ui).set_visible_page_name("chart"),
-            "data-sources" => prefs::open_dialog(&state, &ui).set_visible_page_name("data"),
-            "theme-edit" => themes::open_editor_hook(&state, &ui),
-            "financials" => financials::open(&state, &ui),
-            "curve" => curve::open(&state, &ui),
-            "options" => options::open(&state, &ui),
-            "portfolios" => portfolios::open(&state, &ui),
-            "screener" => screener::open(&state, &ui),
-            r if r.starts_with("row:") => {
-                if let Ok(i) = r[4..].parse::<usize>() {
-                    if let Some(row) = ui.list.row_at_index(i as i32) {
-                        lists::open_row_menu(&state, &ui, &row, i, 120.0, 20.0);
-                    }
-                }
-            }
-            _ => {}
-        });
-    }
-    // Debug hook: CHARTIZER_SEARCH=text types into the search field (CI screenshots).
-    if let Some(q) = env("CHARTIZER_SEARCH") {
-        let ui = ui.clone();
-        crate::ci::after(std::time::Duration::from_millis(1500), move || toolbar::search(&ui, Some(&q)));
-    }
-    // Debug hook: CHARTIZER_IMPORT=<file> merges an exported settings file in at start (Settings > Sync > Import…).
-    if let Some(p) = env("CHARTIZER_IMPORT") {
-        println!("{}", sync::import_from(&state, &ui, &p));
-    }
-    load(&state, &ui);
-    windows::add(&state, &ui);
-    if first {
-        ci::ready_hook();
-        grid::restore(&state, &ui);
-        control::init(&state, &ui);
-        sync::init(&state, &ui);
-        sources::init();
-        lists::start_stream(&state, &ui);
-    }
-    HOOKS_OFF.with(|h| h.set(false));
-    (state, ui)
+/// Whether a text field has the keys.
+fn typing(ui: &Ui) -> bool {
+    gtk::prelude::GtkWindowExt::focus(&ui.window).is_some_and(|w| w.is::<gtk::Editable>() || w.is::<gtk::TextView>())
+}
+
+/// The Indicators button: "Settings…" (their inputs), a search, then the core's rows (picker.rs).
+fn indicators(ui: &Rc<Ui>) -> gtk::MenuButton {
+    let body = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(2).margin_top(6).margin_bottom(6).build();
+    let scroll = gtk::ScrolledWindow::builder().child(&body).min_content_height(420).min_content_width(340).hscrollbar_policy(gtk::PolicyType::Never).build();
+    let pop = gtk::Popover::builder().child(&scroll).build();
+    let settings = gtk::Button::builder().label(w("settingsMore")).css_classes(["flat"]).margin_start(6).margin_end(6).build();
+    let search = gtk::SearchEntry::builder().placeholder_text(w("searchIndicators")).margin_start(6).margin_end(6).build();
+    let list = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    body.append(&settings);
+    body.append(&search);
+    body.append(&list);
+    let (u, p) = (ui.clone(), pop.clone());
+    settings.connect_clicked(move |_| {
+        p.popdown();
+        settings::open(&u, "studies");
+    });
+    let fill: Rc<dyn Fn()> = {
+        let (u, pop, search) = (ui.clone(), pop.clone(), search.clone());
+        Rc::new(move || picker::fill(&list, &search.text(), &pop, &u))
+    };
+    let f = fill.clone();
+    search.connect_search_changed(move |_| f());
+    ui.refresh_studies.replace(Some(fill));
+    let label = ui.bar.labelled(&toolbar::icon("indicators"), w("indicators"), 2);
+    gtk::MenuButton::builder().child(&label).popover(&pop).css_classes(["flat"]).tooltip_text(w("indicatorsHelp")).build()
 }
 
 fn main() -> glib::ExitCode {
     paint::register_measure();
+    app::open();
     // GTK 4.14's default renderer draws no symbolic icons on software OpenGL (a virtual machine without 3D): every
     // icon button came out blank. Its older OpenGL renderer draws them; a renderer the person chose is left alone.
     if std::env::var_os("GSK_RENDERER").is_none() {
@@ -1172,7 +489,10 @@ fn main() -> glib::ExitCode {
     let own = config_dir() != glib::home_dir().join(".config/chartizer");
     let flags = if own { gio::ApplicationFlags::NON_UNIQUE } else { gio::ApplicationFlags::empty() };
     let app = adw::Application::builder().application_id(APP_ID).flags(flags).build();
-    app.connect_activate(build);
+    app.connect_activate(start);
+    app.connect_shutdown(|_| {
+        chartizer_ffi::call(&json!({"fn": "flush"}));
+    });
     app.run_with_args::<&str>(&[])
 }
 

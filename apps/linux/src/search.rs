@@ -1,86 +1,87 @@
 //! Symbol search under the header's field (Store.searchSymbols): built-in instruments and the watchlists at once,
 //! then Yahoo's search of every instrument type. Each hit opens the chart, or adds to the watchlist or compares.
 
-use crate::{compare, lists, Shared, Ui};
+use crate::{compare, lists, Ui};
 use adw::prelude::*;
-use chartizer_core::list_ui;
 use gtk::glib;
 use serde_json::{json, Value};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-/// The matches of a symbol field: the core's own at once, the online ones behind (list_ui.rs `search_view`).
+/// The matches of a symbol field as its text changes (pages.rs `searchView`): those the core has at once, the online ones
+/// when they come.
 pub struct Matches {
-    state: Shared,
+    desk: String,
     results: gtk::ListBox,
     /// A panel's switcher or a form's field, not the header's search.
     panel: bool,
     row: Box<dyn Fn(&Value) -> gtk::ListBoxRow>,
     /// Runs once an answer's rows are in the list.
     drawn: Box<dyn Fn(&Value)>,
-    /// The text the list shows the matches of.
-    shown: RefCell<String>,
+    /// The text looked for (none: nothing is).
+    text: RefCell<Option<String>>,
     /// The symbol the arrow keys moved to for that text (none: Enter opens the top row).
     moved: RefCell<Option<String>>,
-    asked: Cell<u64>,
+    /// Counts the texts looked for.
+    turn: Cell<u64>,
 }
 
 impl Matches {
-    pub fn new(state: &Shared, results: &gtk::ListBox, panel: bool, row: impl Fn(&Value) -> gtk::ListBoxRow + 'static, drawn: impl Fn(&Value) + 'static) -> Rc<Matches> {
-        Rc::new(Matches { state: state.clone(), results: results.clone(), panel, row: Box::new(row), drawn: Box::new(drawn), shown: RefCell::default(), moved: RefCell::default(), asked: Cell::new(0) })
+    pub fn new(results: &gtk::ListBox, panel: bool, row: impl Fn(&Value) -> gtk::ListBoxRow + 'static, drawn: impl Fn(&Value) + 'static) -> Rc<Matches> {
+        thread_local! {
+            static FIELDS: Cell<u32> = const { Cell::new(0) };
+        }
+        let desk = format!("search {}", FIELDS.replace(FIELDS.get() + 1));
+        let m = Rc::new(Matches { desk: desk.clone(), results: results.clone(), panel, row: Box::new(row), drawn: Box::new(drawn), text: RefCell::default(), moved: RefCell::default(), turn: Cell::new(0) });
+        let shown = Rc::downgrade(&m);
+        crate::app::follow(results, &format!("search/{desk}"), move || if let Some(m) = shown.upgrade() { m.show() });
+        m
     }
 
-    fn show(&self, q: &str, v: &Value) {
+    fn show(&self) {
+        let Some(q) = self.text.borrow().clone() else { return };
+        let v = chartizer_ffi::call(&json!({"fn": "searchView", "desk": self.desk, "q": q, "panel": self.panel, "platform": "linux"}));
+        self.fill(&v);
+    }
+
+    fn fill(&self, v: &Value) {
         self.results.remove_all();
         for h in crate::widgets::list(v, "hits") {
             self.results.append(&(self.row)(h));
         }
-        if let Some(r) = self.results.row_at_index(v["pick"].as_i64().unwrap_or(0) as i32) {
+        // The row the arrow keys moved to stays picked when the online matches come.
+        let moved = self.moved.borrow();
+        let at = crate::widgets::list(v, "hits").position(|h| h["symbol"].as_str() == moved.as_deref()).unwrap_or(0);
+        if let Some(r) = self.results.row_at_index(at as i32) {
             self.results.select_row(Some(&r));
         }
-        *self.shown.borrow_mut() = q.to_string();
         (self.drawn)(v);
     }
 
     /// Answers still on their way show nothing.
-    pub fn stop(&self) -> u64 {
-        self.asked.set(self.asked.get() + 1);
-        self.asked.get()
+    pub fn stop(&self) {
+        self.turn.set(self.turn.get() + 1);
+        self.text.replace(None);
     }
 
     /// No matches at all, for a field that was emptied.
     pub fn clear(&self) {
         self.stop();
-        self.show("", &Value::Null);
+        self.fill(&Value::Null);
     }
 
     /// Shows the matches of `q`.
-    pub fn look(self: &Rc<Self>, q: &str) {
-        let t = self.stop();
-        *self.moved.borrow_mut() = None;
-        let ask = |online: bool| json!({"fn": "searchView", "q": q, "panel": self.panel, "online": online, "platform": "linux", "file": self.state.borrow().lists.to_json()});
-        self.show(q, &chartizer_ffi::call(&ask(false)));
-        if q.is_empty() {
-            return;
-        }
-        let (m, q, online) = (self.clone(), q.to_string(), ask(true));
-        glib::spawn_future_local(async move {
-            let r = crate::ci::blocking(move || chartizer_ffi::call(&online)).await;
-            if let (true, Ok(mut v)) = (m.asked.get() == t, r) {
-                // The row the arrow keys moved to meanwhile stays picked.
-                let symbols: Vec<&str> = crate::widgets::list(&v, "hits").filter_map(|h| h["symbol"].as_str()).collect();
-                let at = chartizer_core::search::pick_after_update(m.moved.borrow().as_deref(), &symbols);
-                v["pick"] = json!(at);
-                m.show(&q, &v);
-            }
-        });
+    pub fn look(&self, q: &str) {
+        self.stop();
+        self.moved.replace(None);
+        self.text.replace(Some(q.to_string()));
+        self.show();
     }
 
     /// The symbol Enter opens for the typed text: the selected row's when the list shows the matches of that text.
     pub fn choice(&self, q: &str) -> Option<String> {
-        let picked = self.results.selected_row().filter(|_| *self.shown.borrow() == q).map(|r| r.widget_name().to_string());
-        let file = self.state.borrow().lists.to_json();
-        chartizer_ffi::call(&json!({"fn": "searchChoice", "q": q, "picked": picked, "file": file}))["symbol"].as_str().map(String::from)
+        let picked = self.results.selected_row().filter(|_| self.text.borrow().as_deref() == Some(q)).map(|r| r.widget_name().to_string());
+        chartizer_ffi::call(&json!({"fn": "searchChoice", "desk": self.desk, "q": q, "picked": picked}))["symbol"].as_str().map(String::from)
     }
 
     /// ↑ / ↓ in `entry` move the selection without leaving the field.
@@ -110,7 +111,7 @@ pub fn close(ui: &Ui) {
     crate::toolbar::search_done(ui);
 }
 
-fn row(state: &Shared, ui: &Rc<Ui>, h: &Value) -> gtk::ListBoxRow {
+fn row(ui: &Rc<Ui>, h: &Value) -> gtk::ListBoxRow {
     let text = |k: &str| h[k].as_str().unwrap_or("");
     let symbol = text("symbol").to_string();
     let sym = gtk::Label::builder().label(text("display")).xalign(0.0).css_classes(["heading"]).width_chars(10).build();
@@ -126,7 +127,7 @@ fn row(state: &Shared, ui: &Rc<Ui>, h: &Value) -> gtk::ListBoxRow {
     b.append(&name);
     b.append(&exch);
     // The +: a section of the shown list or its end, or another list (list_ui.rs `add_menu`); a check once it is in.
-    let m = list_ui::menu(&state.borrow().lists, &json!({"menu": "add", "symbol": symbol}));
+    let m = ui.here(json!({"fn": "listMenu", "menu": "add", "symbol": symbol}));
     let tip = m["tip"].as_str().unwrap_or("");
     if m["inList"] == true {
         b.append(&gtk::Image::builder().icon_name("object-select-symbolic").tooltip_text(tip).margin_start(9).margin_end(9).build());
@@ -136,9 +137,9 @@ fn row(state: &Shared, ui: &Rc<Ui>, h: &Value) -> gtk::ListBoxRow {
     }
     let cmp = gtk::Button::builder().label("vs").tooltip_text(crate::w("compareWithChart")).css_classes(["flat"]).build();
     {
-        let (state, ui, s) = (state.clone(), ui.clone(), symbol.clone());
+        let (ui, s) = (ui.clone(), symbol.clone());
         cmp.connect_clicked(move |_| {
-            compare::add_or_say(&state, &ui, &s);
+            compare::add_or_say(&ui, &s);
             close(&ui);
         });
     }
@@ -149,7 +150,8 @@ fn row(state: &Shared, ui: &Rc<Ui>, h: &Value) -> gtk::ListBoxRow {
 }
 
 /// Wires the header's search field: results as you type, Enter or a click opens the chart.
-pub fn install(state: &Shared, ui: &Rc<Ui>, entry: &gtk::SearchEntry) {
+pub fn install(ui: &Rc<Ui>) {
+    let entry = &ui.search;
     let results = gtk::ListBox::builder().css_classes(["boxed-list"]).selection_mode(gtk::SelectionMode::Browse).build();
     let scroll = gtk::ScrolledWindow::builder().child(&results).min_content_width(560).max_content_height(460).propagate_natural_height(true).propagate_natural_width(true).hscrollbar_policy(gtk::PolicyType::Never).build();
     let status = gtk::Label::builder().css_classes(["dim-label", "caption"]).xalign(0.0).margin_start(4).build();
@@ -174,8 +176,8 @@ pub fn install(state: &Shared, ui: &Rc<Ui>, entry: &gtk::SearchEntry) {
         }
     });
     let matches = {
-        let (st, u, pop) = (state.clone(), ui.clone(), pop.clone());
-        Matches::new(state, &results, false, move |h| row(&st, &u, h), move |v| {
+        let (u, pop) = (ui.clone(), pop.clone());
+        Matches::new(&results, false, move |h| row(&u, h), move |v| {
             status.set_text(crate::widgets::text(v, "note"));
             // Answers that come after the tab closed (or while it is hidden) show nothing.
             if !pop.parent().is_some_and(|w| w.is_mapped()) {
@@ -207,12 +209,12 @@ pub fn install(state: &Shared, ui: &Rc<Ui>, entry: &gtk::SearchEntry) {
         });
     }
     let open: Rc<dyn Fn(String)> = {
-        let (state, ui, pop, matches) = (state.clone(), ui.clone(), pop.clone(), matches.clone());
+        let (ui, pop, matches) = (ui.clone(), pop.clone(), matches.clone());
         Rc::new(move |s: String| {
             matches.stop();
             pop.popdown();
             close(&ui);
-            lists::show_symbol(&state, &ui, &s);
+            ui.does(json!({"op": "symbol", "symbol": s}));
         })
     };
     {
@@ -232,14 +234,14 @@ pub fn install(state: &Shared, ui: &Rc<Ui>, entry: &gtk::SearchEntry) {
     {
         let keys = gtk::EventControllerKey::new();
         keys.set_propagation_phase(gtk::PropagationPhase::Capture);
-        let (state, ui, pop) = (state.clone(), ui.clone(), pop.clone());
+        let (ui, pop) = (ui.clone(), pop.clone());
         keys.connect_key_pressed(move |_, key, _, mods| {
             let compare = crate::shortcuts::pressed("searchCompare", key, mods);
             if !compare && !crate::shortcuts::pressed("searchAdd", key, mods) {
                 return glib::Propagation::Proceed;
             }
             if let Some(s) = chosen() {
-                lists::run_item(&state, &ui, json!({"id": if compare { "compare" } else { "add" }, "symbol": s}));
+                lists::run_item(&ui, json!({"id": if compare { "compare" } else { "add" }, "symbol": s}));
                 if compare {
                     close(&ui);
                 }
@@ -266,9 +268,9 @@ pub fn install(state: &Shared, ui: &Rc<Ui>, entry: &gtk::SearchEntry) {
         let (pop, matches, ui, entry) = (pop.clone(), matches.clone(), ui.clone(), entry.clone());
         focus.connect_leave(move |_| {
             // Leaving for one of the popover's own buttons keeps it: those close it themselves.
-            let (pop, matches, t, ui, entry) = (pop.clone(), matches.clone(), matches.asked.get(), ui.clone(), entry.clone());
+            let (pop, matches, t, ui, entry) = (pop.clone(), matches.clone(), matches.turn.get(), ui.clone(), entry.clone());
             glib::timeout_add_local_once(std::time::Duration::from_millis(250), move || {
-                if matches.asked.get() == t && !pop.has_focus() && pop.focus_child().is_none() {
+                if matches.turn.get() == t && !pop.has_focus() && pop.focus_child().is_none() {
                     pop.popdown();
                     if !entry.has_focus() && entry.focus_child().is_none() {
                         entry.set_text("");

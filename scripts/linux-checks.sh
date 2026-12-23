@@ -283,12 +283,15 @@ run theme-solar CHARTIZER_DEMO=1 CHARTIZER_PREFS='{"appearance":"light","lightTh
 run theme-custom-dark CHARTIZER_DEMO=1 CHARTIZER_THEME_DEMO=1 CHARTIZER_STUDIES=BB,RSI CHARTIZER_PREFS='{"appearance":"dark"}'
 # Watchlist rows: a tick flash kept lit, futures names under the tickers.
 run tick-flash CHARTIZER_DEMO=1 CHARTIZER_FLASH=AAPL
+# A watchlist of its own (in a config folder of its own: it is saved).
+listed() { name=$1; list=; for s in $2; do list="$list,{\"op\":\"add\",\"symbol\":\"$s\"}"; done; shift 2
+  run $name XDG_CONFIG_HOME=$TMPD/$name-config CHARTIZER_DEMO=1 CHARTIZER_WATCHLIST_OPS="[{\"op\":\"newList\",\"name\":\"Test\",\"id\":\"B0000000-0000-4000-8000-000000000002\"}$list]" "$@"; }
 # Logos, the post-market line under the price, D (delayed) / EOD badges.
-run watchlist-badges CHARTIZER_DEMO=1 CHARTIZER_EXT=AAPL,SPY CHARTIZER_LIST_SYMBOLS='AAPL,SPY,CL1!,GC1!,ZCZ26,FRED:SOFR,US10Y,DE10Y,COINBASE:BTCUSD,NVDA/AMD'
+listed watchlist-badges 'AAPL SPY CL1! GC1! ZCZ26 FRED:SOFR US10Y DE10Y COINBASE:BTCUSD NVDA/AMD' CHARTIZER_DEMO_EXT=AAPL,SPY
 # A Hyperliquid perpetual: funding and open interest under the legend; an index name's source on its Feed button.
 run hl-perp CHARTIZER_SYMBOL=HYPERLIQUID:BTCUSD.P CHARTIZER_INTERVAL=1h CHARTIZER_SCREENSHOT_DELAY=6000
 run index-nas100 CHARTIZER_SYMBOL=NAS100 CHARTIZER_INTERVAL=1h CHARTIZER_SCREENSHOT_DELAY=5000
-run futures-names CHARTIZER_DEMO=1 CHARTIZER_LIST_SYMBOLS='ZC1!,ZCZ26,CL2!,ES1!,GC1!,SPY'
+listed futures-names 'ZC1! ZCZ26 CL2! ES1! GC1! SPY'
 # The scale capsule (inverted, axis stretched), volume profiles and net dollar volume (venue sums load after
 # the bars: a longer wait).
 # An indicator pane squeezed on its own axis (RSI's 30 / 70 lines closer together), the price chart untouched.
@@ -314,7 +317,7 @@ screen() { name=$1; shift; Xvfb :77 -screen 0 ${SCREEN_SIZE:-1440x900}x24 & xv=$
 OPS='[{"op":"newList","name":"Swing trades","id":"B0000000-0000-4000-8000-000000000001"},{"op":"addSection","name":"Semis"},{"op":"add","symbol":"NVDA","section":"SEMIS"},{"op":"add","symbol":"AMD"},{"op":"add","symbol":"TSM"},{"op":"addSection","name":"Energy"},{"op":"add","symbol":"XOM"},{"op":"add","symbol":"USOIL"}]'
 screen watchlist-lists CHARTIZER_DEMO=1 CHARTIZER_WATCHLIST_OPS="$OPS" CHARTIZER_POPUP=lists
 screen watchlist-row-menu CHARTIZER_DEMO=1 CHARTIZER_WATCHLIST_OPS="$OPS" CHARTIZER_POPUP=row:3
-screen watchlist-tabs-collapsed CHARTIZER_DEMO=1 CHARTIZER_WATCHLIST_OPS="$OPS" CHARTIZER_COLLAPSE=ENERGY
+screen watchlist-tabs-collapsed CHARTIZER_DEMO=1 CHARTIZER_WATCHLIST_OPS="$OPS" CHARTIZER_PREFS='{"watchlist.collapsed":["B0000000-0000-4000-8000-000000000001|ENERGY"]}'
 screen watchlist-add CHARTIZER_DEMO=1 CHARTIZER_WATCHLIST_OPS="$OPS" CHARTIZER_POPUP=add
 SET='{"studies":[{"id":"A","kind":"Bollinger Bands","params":[20,2],"colorHex":"#7E57C2"},{"id":"B","kind":"RSI","params":[9],"colorHex":"#E91E63","style":{"source":"hl2"}}],"movingAverages":[{"id":"1","kind":"EMA","length":21,"colorHex":"#FF9800"},{"id":"2","kind":"HMA","length":55,"colorHex":"#00897B","width":2},{"id":"3","kind":"SMA","length":200,"colorHex":"#212121"}]}'
 screen settings-studies CHARTIZER_DEMO=1 CHARTIZER_SETTINGS="$SET" CHARTIZER_POPUP=studies

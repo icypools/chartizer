@@ -1,37 +1,31 @@
 //! The chart style popover beside the chart type: the theme picker, then the core's rows (style_ui.rs) with GTK's
-//! controls. The style is the chart's (`styleEdit`, saved in chart.json); the extended-hours shading is prefs.
+//! controls. The style is the chart's (`styleEdit`); the extended-hours shading is prefs.
 //! Debug hook: CHARTIZER_POPUP=style opens it.
 
 use crate::settings::color_button;
-use crate::{Shared, Ui};
+use crate::Ui;
 use adw::prelude::*;
-use chartizer_core::session::Session;
 use serde_json::{json, Value};
 use std::rc::Rc;
 
-/// The core's page for a chart's style.
-fn page(s: &Session) -> Value {
-    let v = s.chart_style_json();
-    chartizer_core::style_ui::page(&v["style"], &v["applied"], &s.prefs.to_json(), s.chart.theme.session_tint())
-}
-
-/// The chart types, (id, name), as the page's "type" row lists them.
-pub fn types(s: &Session) -> Vec<(String, String)> {
-    let page = page(s);
+/// The chart types, (id, name), as the style page of a chart of the window `view` lists them.
+pub fn types(view: &Value) -> Vec<(String, String)> {
+    let chart = view["charts"][0]["chart"].as_u64().unwrap_or(0) as usize;
+    let page = chartizer_ffi::windows::command(chart, &json!({"cmd": "stylePage"})).unwrap_or_default();
     let row = page["rows"].as_array().into_iter().flatten().find(|r| r["id"] == "type");
     let text = |v: &Value| v.as_str().unwrap_or_default().to_string();
     row.and_then(|r| r["options"].as_array()).into_iter().flatten().map(|o| (text(&o["value"]), text(&o["title"]))).collect()
 }
 
 /// The header's style button; the popover is filled from the current settings each time it opens.
-pub fn button(state: &Shared, ui: &Rc<Ui>) -> gtk::MenuButton {
+pub fn button(ui: &Rc<Ui>) -> gtk::MenuButton {
     let body = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(10).margin_top(10).margin_bottom(10).margin_start(12).margin_end(12).width_request(300).build();
     // Scrolls when the window is short (a popover taller than the screen never opens).
     let scroll = gtk::ScrolledWindow::builder().child(&body).hscrollbar_policy(gtk::PolicyType::Never).propagate_natural_height(true).propagate_natural_width(true).max_content_height(560).build();
     let pop = gtk::Popover::builder().child(&scroll).build();
     let btn = gtk::MenuButton::builder().icon_name("applications-graphics-symbolic").tooltip_text(crate::w("chartStyleSettings")).popover(&pop).build();
-    let (state, ui) = (state.clone(), ui.clone());
-    pop.connect_show(move |_| fill(&body, &state, &ui));
+    let ui = ui.clone();
+    pop.connect_show(move |_| fill(&body, &ui));
     btn
 }
 
@@ -41,64 +35,51 @@ fn row(title: &str) -> gtk::Box {
     b
 }
 
-fn fill(body: &gtk::Box, state: &Shared, ui: &Rc<Ui>) {
+fn fill(body: &gtk::Box, ui: &Rc<Ui>) {
     crate::widgets::clear(body);
-    {
-        // The theme first, as in the Mac's style settings; a pick fills the popover again (the colors below follow).
-        let (b, state2, ui2) = (body.clone(), state.clone(), ui.clone());
-        let again: Rc<dyn Fn()> = Rc::new(move || {
-            let (b, state2, ui2) = (b.clone(), state2.clone(), ui2.clone());
-            gtk::glib::idle_add_local_once(move || fill(&b, &state2, &ui2));
-        });
-        body.append(&crate::themes::picker(state, ui, again));
-        body.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
-    }
-    let page = page(&state.borrow().s);
+    let page = ui.cmd(json!({"cmd": "stylePage"}));
     let again: Rc<dyn Fn()> = {
-        let (b, state, ui) = (body.clone(), state.clone(), ui.clone());
+        let (b, ui) = (body.clone(), ui.clone());
         Rc::new(move || {
-            let (b, state, ui) = (b.clone(), state.clone(), ui.clone());
-            gtk::glib::idle_add_local_once(move || fill(&b, &state, &ui));
+            let (b, ui) = (b.clone(), ui.clone());
+            gtk::glib::idle_add_local_once(move || fill(&b, &ui));
         })
     };
+    // The theme first, as in the Mac's style settings; a pick fills the popover again (the colors below follow).
+    body.append(&crate::themes::picker(ui, again.clone()));
+    body.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
     // The candle parts, bars and line share one grid; the rows before and after it are their own.
     let grid = gtk::Grid::builder().column_spacing(12).row_spacing(6).build();
     let mut line = 0;
     for r in page["rows"].as_array().into_iter().flatten() {
-        style_row(body, &grid, &mut line, state, ui, r, &again);
+        style_row(body, &grid, &mut line, ui, r, &again);
     }
     body.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
     let reset = gtk::Button::builder().label(page["reset"].as_str().unwrap_or_default()).halign(gtk::Align::End).build();
     {
-        let (state, ui) = (state.clone(), ui.clone());
+        let ui = ui.clone();
         reset.connect_clicked(move |_| {
-            edit(&state, &ui, "reset", Value::Null);
+            edit(&ui, "reset", Value::Null);
             again();
         });
     }
     body.append(&reset);
 }
 
-/// A row's change, done and saved. Answers the new value's text (a slider's).
-fn edit(state: &Shared, ui: &Rc<Ui>, row: &str, value: Value) -> String {
-    let e = state.borrow_mut().s.command(&json!({"cmd": "styleEdit", "row": row, "value": value}));
-    crate::settings::save(state);
-    sync_type(state, ui);
-    ui.area.queue_draw();
-    if e["prefs"].is_object() {
-        crate::prefs::set(state, ui, e["prefs"].clone());
-    }
-    e["text"].as_str().unwrap_or_default().to_string()
+/// A row's change. Answers the new value's text (a slider's).
+fn edit(ui: &Rc<Ui>, row: &str, value: Value) -> String {
+    let e = ui.cmd(json!({"cmd": "styleEdit", "row": row, "value": value}));
+    crate::widgets::text(&e, "text").to_string()
 }
 
 /// One of the core's rows with GTK's controls, in `grid` (at `line`) or under it.
-fn style_row(body: &gtk::Box, grid: &gtk::Grid, line: &mut i32, state: &Shared, ui: &Rc<Ui>, r: &Value, again: &Rc<dyn Fn()>) {
+fn style_row(body: &gtk::Box, grid: &gtk::Grid, line: &mut i32, ui: &Rc<Ui>, r: &Value, again: &Rc<dyn Fn()>) {
     let (id, label) = (r["id"].as_str().unwrap_or_default().to_string(), r["label"].as_str().unwrap_or_default());
     let redraw = r["redraw"] == true;
     let send = |row: &str| {
-        let (state, ui, row, again) = (state.clone(), ui.clone(), row.to_string(), again.clone());
+        let (ui, row, again) = (ui.clone(), row.to_string(), again.clone());
         move |v: Value| {
-            let text = edit(&state, &ui, &row, v);
+            let text = edit(&ui, &row, v);
             if redraw {
                 again();
             }
@@ -213,8 +194,8 @@ fn style_row(body: &gtk::Box, grid: &gtk::Grid, line: &mut i32, state: &Shared, 
 }
 
 /// The header's type control shows the active chart's type; dimmed, with why beside it, while the chart is a line anyway.
-pub fn sync_type(state: &Shared, ui: &Rc<Ui>) {
-    let b = state.borrow_mut().s.command(&json!({"cmd": "chartType"}));
+pub fn sync_type(ui: &Rc<Ui>) {
+    let b = ui.cmd(json!({"cmd": "chartType"}));
     ui.syncing.set(true);
     ui.type_drop.set_selected(ui.types.iter().position(|t| b["type"] == t.0.as_str()).unwrap_or(0) as u32);
     ui.syncing.set(false);

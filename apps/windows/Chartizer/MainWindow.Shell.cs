@@ -91,12 +91,8 @@ public sealed partial class MainWindow
         {
             case "show_event_card":
                 w.eventFly?.Hide();
-                if (On(args, "hide")) return Answer("closed");
-                Native.Render(w.chart, w.Canvas.ActualWidth, w.Canvas.ActualHeight);
-                var pick = Call(new { fn = "controlEventCard", spots = w.Cmd(new { cmd = "eventSpots" }), args });
-                if (pick?["spot"] is JsonObject spot) w.EventCard(spot);
-                // None meant: the core says why and which bubbles are in view.
-                return (string?)pick?["missing"] is { } why ? ControlError(why) : Answer(Text(pick, "shown"));
+                if (args?["spot"] is JsonObject spot) w.EventCard(spot);
+                return r;
             case "open_settings":
                 if (On(args, "close"))
                 {

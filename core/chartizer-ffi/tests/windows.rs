@@ -132,6 +132,21 @@ fn windows_are_the_cores() {
     let id3 = t["id"].as_str().unwrap().to_string();
     assert!(t["tabGroup"].is_string() && t["tabGroup"] == window("windowView", &id2, json!({}))["tabGroup"]);
     assert_eq!(window("windowView", &id2, json!({}))["tabShown"], false);
+    // Dragged into another order, and back: the windows are numbered, saved and opened again in it.
+    let tab = t["id"].as_str().unwrap();
+    let number = |id: &str| window("windowView", id, json!({}))["number"].as_u64().unwrap();
+    let was = (number(&id2), number(tab));
+    window("windowPlace", tab, json!({"tabs": [tab, id2]}));
+    assert_eq!((number(&id2), number(tab)), (was.1, was.0));
+    assert_eq!(call(&json!({"fn": "windowSaved"}))["windows"][was.0 as usize - 1]["id"], json!(tab));
+    window("windowPlace", tab, json!({"tabs": [id2, tab]}));
+    assert_eq!((number(&id2), number(tab)), was);
+
+    // The watchlist's width: the shipped share of the window, then as dragged, within what the window leaves the charts.
+    let width = |v: Value| call(&v)["width"].as_f64().unwrap();
+    assert_eq!(width(json!({"fn": "watchlistWidth", "total": 1500.0})), 360.0);
+    assert_eq!(width(json!({"fn": "watchlistWidth", "total": 1500.0, "to": 420.0})), 420.0);
+    assert_eq!(width(json!({"fn": "watchlistWidth", "total": 800.0})), 300.0);
     let news = call(&json!({"fn": "wait", "ms": 2000}));
     assert_eq!(news["open"].as_array().map(Vec::len), Some(3), "{news}");
 
@@ -159,6 +174,26 @@ fn windows_are_the_cores() {
     let r = agent("open_settings", json!({}));
     assert_eq!((&r["ok"], &r["app"]["command"], &r["app"]["window"]), (&json!(true), &json!("open_settings"), &json!(main)), "{r}");
     assert_eq!(agent("no_such_tool", json!({}))["ok"], false);
+
+    // The bubble meant is found here; the card is the app's to show, and what it says of it is what an agent reads.
+    let v = window("windowView", &main, json!({}));
+    let shown = chart(&v, v["active"].as_u64().unwrap() as usize);
+    charts::with(shown, |s| s.size = (1200.0, 700.0));
+    command(shown, json!({"cmd": "demoEvents"}));
+    let last = command(shown, json!({"cmd": "eventSpots", "last": "earnings"}));
+    let day = chrono::DateTime::from_timestamp(last["time"].as_f64().unwrap() as i64, 0).unwrap().format("%Y-%m-%d").to_string();
+    let r = agent("show_event_card", json!({"date": day, "type": "earnings"}));
+    let spot = r["app"]["args"]["spot"].clone();
+    assert_eq!((&spot["time"], &r["result"]), (&last["time"], &json!(format!("earnings {day}"))), "{r}");
+    let open = || agent("get_state", json!({}))["result"]["event_card"].clone();
+    window("windowPlace", &main, json!({"card": spot}));
+    assert_eq!(open(), r["result"]);
+    // Another one's card closing says nothing of this one.
+    window("windowPlace", &main, json!({"cardClosed": {"kind": "earnings", "time": 0.0}}));
+    assert_eq!(open(), r["result"]);
+    window("windowPlace", &main, json!({"cardClosed": spot}));
+    assert!(open().is_null());
+    assert_eq!(agent("show_event_card", json!({"hide": true}))["app"]["args"], json!({"spot": null}));
 
     // Closing: a window is forgotten, the last one stays for the next start, with everything it had.
     assert_eq!(window("windowClose", &id3, json!({}))["last"], false);

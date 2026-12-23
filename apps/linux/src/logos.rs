@@ -1,195 +1,83 @@
-//! Ticker logos (Logos.swift): the core says which logo a symbol gets (`chartizer_core::logo`), fetches, re-checks
-//! and keeps the images (`chartizer_data::logos`, a week between checks); this draws them with Cairo on a circle and
-//! downsamples a fetched image to 36 px with gdk-pixbuf. A cached logo shows at once; a changed one is redrawn when its
-//! background check brings it. Flags, icons on a tinted circle (commodities, volatility), metals ("Au") and letters
-//! need no network. Shown in the watchlist rows and the Financials and Options titles.
+//! Ticker logos on a circle, drawn with Cairo. The core says which one a symbol gets and fetches, checks and keeps the
+//! images (pages.rs `logo`); an image it fetched is scaled here (`keep`). Flags, icons on a tinted circle (commodities,
+//! volatility), metals ("Au") and letters need none.
 
-use chartizer_core::logo::{self, LogoKind};
-use chartizer_data::logos;
-use gtk::gdk_pixbuf::Pixbuf;
+use crate::settings::rgba;
+use crate::widgets::text;
+use gtk::gdk_pixbuf::{InterpType, Pixbuf};
 use gtk::prelude::*;
-use gtk::{gdk, gio, glib};
+use gtk::{cairo, gdk, gio, glib};
+use serde_json::{json, Value};
 use std::cell::RefCell;
 use std::collections::HashMap;
-
-/// A loaded image and its ink (core logo_ink: dark, light, mixed or opaque), which picks the disc behind it.
-#[derive(Clone)]
-struct Image {
-    pixbuf: Pixbuf,
-    ink: chartizer_core::logo::LogoInk,
-}
-
-enum Slot {
-    Loading,
-    Ready(Image),
-    Missing,
-}
+use std::rc::Rc;
 
 thread_local! {
-    static MEMORY: RefCell<HashMap<String, Slot>> = RefCell::new(HashMap::new());
-    /// The widgets showing each remote logo, redrawn when it arrives or changes at its source.
-    static AREAS: RefCell<HashMap<String, Vec<glib::WeakRef<gtk::DrawingArea>>>> = RefCell::new(HashMap::new());
+    /// Key → its logo decoded once, shared by everything that shows it.
+    static IMAGES: RefCell<HashMap<String, Pixbuf>> = RefCell::default();
 }
 
-fn redraw(key: &str) {
-    AREAS.with(|a| {
-        if let Some(list) = a.borrow_mut().get_mut(key) {
-            list.retain(|w| w.upgrade().map(|w| w.queue_draw()).is_some());
-        }
-    });
+/// A logo changed: decoded again where it shows next.
+pub fn forget(key: &str) {
+    IMAGES.with_borrow_mut(|i| i.remove(key));
 }
 
-/// A logo of `size` pixels for `symbol`.
+/// A logo of `size` pixels for `symbol`, drawn again when its image comes or changes.
 pub fn widget(symbol: &str, size: i32) -> gtk::DrawingArea {
-    let kind = logo::kind(symbol, chartizer_core::names::now());
-    let area = gtk::DrawingArea::builder().content_width(size).content_height(size).valign(gtk::Align::Center).halign(gtk::Align::Center).build();
-    area.set_can_target(false);
-    request(&kind, &area);
-    area.set_draw_func(move |a, cr, w, h| {
-        let s = w.min(h) as f64;
-        let dark = adw::StyleManager::default().is_dark();
-        paint(cr, &kind, 0.0, 0.0, s, dark, &a.color());
-    });
+    let req = json!({"fn": "logo", "symbol": symbol});
+    let kind = Rc::new(RefCell::new(chartizer_ffi::call(&req)));
+    let area = gtk::DrawingArea::builder().content_width(size).content_height(size).valign(gtk::Align::Center).halign(gtk::Align::Center).can_target(false).build();
+    {
+        let k = kind.borrow();
+        for key in [&*k, &k["a"], &k["b"]].into_iter().filter(|k| k["kind"] == "remote").map(|k| text(k, "key")) {
+            let (kind, req, on) = (kind.clone(), req.clone(), area.downgrade());
+            crate::app::follow(&area, &format!("logo/{key}"), move || {
+                kind.replace(chartizer_ffi::call(&req));
+                if let Some(a) = on.upgrade() {
+                    a.queue_draw();
+                }
+            });
+        }
+    }
+    area.set_draw_func(move |a, cr, w, h| paint(cr, &kind.borrow(), 0.0, 0.0, w.min(h) as f64, adw::StyleManager::default().is_dark(), &a.color()));
     area
 }
 
-/// Starts loading the remote images a kind needs; `area` is redrawn when they arrive.
-fn request(kind: &LogoKind, area: &gtk::DrawingArea) {
-    match kind {
-        LogoKind::Pair(a, b) => {
-            request(a, area);
-            request(b, area);
-        }
-        LogoKind::Remote { key, urls } => {
-            AREAS.with(|a| {
-                // Rows rebuilt since leave dead entries: drop them so the list doesn't grow with every rebuild.
-                let mut a = a.borrow_mut();
-                let list = a.entry(key.clone()).or_default();
-                list.retain(|w| w.upgrade().is_some());
-                list.push(area.downgrade());
-            });
-            let start = MEMORY.with(|m| {
-                let mut m = m.borrow_mut();
-                if m.contains_key(key) {
-                    return false;
-                }
-                m.insert(key.clone(), Slot::Loading);
-                true
-            });
-            if start && crate::env("CHARTIZER_DEMO").is_none() {
-                load(key.clone(), urls.clone());
-            } else if start {
-                MEMORY.with(|m| m.borrow_mut().insert(key.clone(), Slot::Missing));
-            }
-        }
-        _ => {}
-    }
+/// An image the core fetched, scaled to 36 px on its long side and handed back to keep, with its pixels at 24 × 24 for the
+/// disc behind it; back without them when it doesn't decode (the core tries the next source).
+pub fn keep(key: &str, data: &str) {
+    let small = |bytes: &[u8]| -> Option<(String, String)> {
+        let stream = gio::MemoryInputStream::from_bytes(&glib::Bytes::from(bytes));
+        let logo = Pixbuf::from_stream_at_scale(&stream, 36, 36, true, gio::Cancellable::NONE).ok()?;
+        let ink = logo.add_alpha(false, 0, 0, 0).ok()?.scale_simple(24, 24, InterpType::Bilinear)?;
+        let (px, stride) = (ink.read_pixel_bytes(), ink.rowstride() as usize);
+        let rgba: Vec<u8> = (0..24).flat_map(|y| &px[y * stride..y * stride + 96]).copied().collect();
+        Some((glib::base64_encode(&logo.save_to_bufferv("png", &[]).ok()?).into(), glib::base64_encode(&rgba).into()))
+    };
+    let (png, px) = small(&glib::base64_decode(data)).unzip();
+    chartizer_ffi::call(&json!({"fn": "logoKeep", "key": key, "png": png, "px": px}));
 }
 
-fn finish(key: &str, img: Option<Image>) {
-    MEMORY.with(|m| m.borrow_mut().insert(key.to_string(), img.map(Slot::Ready).unwrap_or(Slot::Missing)));
-    redraw(key);
-}
-
-/// The disk copy first (re-checked in the background when due), else a fetch from the sources in order.
-fn load(key: String, urls: Vec<String>) {
-    glib::spawn_future_local(async move {
-        let k = key.clone();
-        let found = crate::ci::blocking(move || logos::lookup(&k, chartizer_data::net::now())).await.unwrap_or_default();
-        if let Some(img) = found.png.as_ref().and_then(|p| Pixbuf::from_file(p).ok()).map(image) {
-            finish(&key, Some(img));
-            if found.due {
-                // A changed logo replaces the old one wherever it shows.
-                if let Some(img) = fetch(&key, &urls, true).await {
-                    finish(&key, Some(img));
-                }
-            }
-            return;
-        }
-        if found.miss {
-            finish(&key, None);
-            return;
-        }
-        let img = fetch(&key, &urls, false).await;
-        finish(&key, img);
-    });
-}
-
-/// The core fetches (from `start`: the next source when an image doesn't decode) and decides; this downsamples and
-/// hands the image back to keep.
-async fn fetch(key: &str, urls: &[String], check: bool) -> Option<Image> {
-    let mut start = 0;
-    while start < urls.len() {
-        let (k, u) = (key.to_string(), urls.to_vec());
-        let r = crate::ci::blocking(move || logos::fetch(&k, &u, start, check, chartizer_data::net::now())).await.ok()?;
-        let logos::Fetch::New { bytes, hash, index } = r else { return None };
-        if let Some((pixbuf, png)) = downsample(&bytes, 36) {
-            let (k, url) = (key.to_string(), urls[index].clone());
-            let _ = crate::ci::blocking(move || logos::store(&k, &png, &hash, &url, None, chartizer_data::net::now())).await;
-            return Some(image(pixbuf));
-        }
-        start = index + 1;
-    }
-    if !check {
-        let k = key.to_string();
-        let _ = crate::ci::blocking(move || logos::note_miss(&k)).await;
-    }
-    None
-}
-
-/// Decoded and scaled to `px` on the long side, and that as PNG.
-fn downsample(bytes: &[u8], px: i32) -> Option<(Pixbuf, Vec<u8>)> {
-    let stream = gio::MemoryInputStream::from_bytes(&glib::Bytes::from(bytes));
-    let pb = Pixbuf::from_stream_at_scale(&stream, px, px, true, None::<&gio::Cancellable>).ok()?;
-    let png = pb.save_to_bufferv("png", &[]).ok()?;
-    Some((pb, png))
-}
-
-fn image(pixbuf: Pixbuf) -> Image {
-    let ink = ink(&pixbuf);
-    Image { pixbuf, ink }
-}
-
-/// The logo's ink, measured on a 24 × 24 copy (an image without alpha is opaque).
-fn ink(pb: &Pixbuf) -> chartizer_core::logo::LogoInk {
-    use chartizer_core::logo::{logo_ink, LogoInk};
-    let n = 24;
-    let Some(small) = pb.scale_simple(n, n, gtk::gdk_pixbuf::InterpType::Bilinear) else { return LogoInk::Opaque };
-    if !small.has_alpha() || small.n_channels() != 4 {
-        return LogoInk::Opaque;
-    }
-    let stride = small.rowstride() as usize;
-    let px = small.read_pixel_bytes();
-    let rgba: Vec<u8> = (0..n as usize).flat_map(|y| px[y * stride..y * stride + n as usize * 4].to_vec()).collect();
-    logo_ink(&rgba)
-}
-
-fn hex(c: &str) -> (f64, f64, f64) {
-    let v = u32::from_str_radix(c.trim_start_matches('#'), 16).unwrap_or(0x888888);
-    (((v >> 16) & 255) as f64 / 255.0, ((v >> 8) & 255) as f64 / 255.0, (v & 255) as f64 / 255.0)
-}
-
-fn circle(cr: &gtk::cairo::Context, x: f64, y: f64, s: f64) {
+fn circle(cr: &cairo::Context, x: f64, y: f64, s: f64) {
     cr.new_path();
     cr.arc(x + s / 2.0, y + s / 2.0, s / 2.0, 0.0, std::f64::consts::TAU);
 }
 
-/// Text centered in the circle (white unless `color` is given).
-fn text(cr: &gtk::cairo::Context, t: &str, x: f64, y: f64, s: f64, scale: f64, bold: bool, color: Option<&gdk::RGBA>) {
+fn ink(cr: &cairo::Context, c: &gdk::RGBA, alpha: f64) {
+    cr.set_source_rgba(c.red() as f64, c.green() as f64, c.blue() as f64, alpha);
+}
+
+/// White text centered in the circle.
+fn words(cr: &cairo::Context, t: &str, x: f64, y: f64, s: f64, scale: f64) {
     let layout = pangocairo::functions::create_layout(cr);
     let mut font = gtk::pango::FontDescription::new();
     font.set_absolute_size(s * scale * gtk::pango::SCALE as f64);
-    if bold {
-        font.set_weight(gtk::pango::Weight::Bold);
-    }
+    font.set_weight(gtk::pango::Weight::Bold);
     layout.set_font_description(Some(&font));
     layout.set_text(t);
-    let (_, ink) = layout.pixel_extents();
-    match color {
-        Some(c) => cr.set_source_rgba(c.red() as f64, c.green() as f64, c.blue() as f64, c.alpha() as f64),
-        None => cr.set_source_rgb(1.0, 1.0, 1.0),
-    }
-    cr.move_to(x + (s - ink.width() as f64) / 2.0 - ink.x() as f64, y + (s - ink.height() as f64) / 2.0 - ink.y() as f64);
+    let (_, r) = layout.pixel_extents();
+    cr.set_source_rgb(1.0, 1.0, 1.0);
+    cr.move_to(x + (s - r.width() as f64) / 2.0 - r.x() as f64, y + (s - r.height() as f64) / 2.0 - r.y() as f64);
     pangocairo::functions::show_layout(cr, &layout);
 }
 
@@ -210,84 +98,86 @@ fn glyph(icon: &str) -> &'static str {
     }
 }
 
-fn letter(cr: &gtk::cairo::Context, t: &str, x: f64, y: f64, s: f64, fg: &gdk::RGBA) {
-    circle(cr, x, y, s);
-    cr.set_source_rgba(fg.red() as f64, fg.green() as f64, fg.blue() as f64, 0.3);
-    let _ = cr.fill();
-    text(cr, &t.to_uppercase(), x, y, s, 0.5, true, None);
-}
-
-/// Draws a logo in the square at (x, y) of side `s`; `fg` is the text color (the letter disc's tint).
-pub fn paint(cr: &gtk::cairo::Context, kind: &LogoKind, x: f64, y: f64, s: f64, dark: bool, fg: &gdk::RGBA) {
-    match kind {
-        LogoKind::Pair(a, b) => {
+/// A logo in the square at (x, y) of side `s`; `fg` is the text color (the letter disc's tint).
+fn paint(cr: &cairo::Context, k: &Value, x: f64, y: f64, s: f64, dark: bool, fg: &gdk::RGBA) {
+    match text(k, "kind") {
+        "pair" => {
             // Two smaller logos overlapping diagonally in the space of one, so spreads line up with the other rows.
-            let k = s * 0.68;
-            paint(cr, a, x, y, k, dark, fg);
+            let part = s * 0.68;
+            paint(cr, &k["a"], x, y, part, dark, fg);
             let (bx, by) = (x + s * 0.32, y + s * 0.32);
-            circle(cr, bx - 0.5, by - 0.5, k + 1.0);
+            circle(cr, bx - 0.5, by - 0.5, part + 1.0);
             let _ = cr.save();
-            cr.set_operator(gtk::cairo::Operator::Clear);
+            cr.set_operator(cairo::Operator::Clear);
             let _ = cr.fill();
             let _ = cr.restore();
-            paint(cr, b, bx, by, k, dark, fg);
+            paint(cr, &k["b"], bx, by, part, dark, fg);
+            return;
         }
-        LogoKind::Remote { key, .. } => {
-            let img = MEMORY.with(|m| match m.borrow().get(key) {
-                Some(Slot::Ready(i)) => Some(i.clone()),
-                _ => None,
-            });
-            let Some(img) = img else {
-                return letter(cr, &logo::placeholder(key), x, y, s, fg);
-            };
-            let _ = cr.save();
-            circle(cr, x, y, s);
-            cr.clip();
-            // The disc follows the logo's ink (core logo_disc): white on light themes, dark grey for light ink (QQQ's
-            // white marks); dark themes a faint one, a soft white one for dark ink that would vanish.
-            let (r, g, b, a) = chartizer_core::logo::logo_disc(dark, img.ink);
-            cr.set_source_rgba(r, g, b, a);
-            let _ = cr.paint();
-            let (w, h) = (img.pixbuf.width() as f64, img.pixbuf.height() as f64);
-            let k = s / w.max(h).max(1.0);
-            cr.translate(x + (s - w * k) / 2.0, y + (s - h * k) / 2.0);
-            cr.scale(k, k);
-            gtk::gdk::prelude::GdkCairoContextExt::set_source_pixbuf(cr, &img.pixbuf, 0.0, 0.0);
-            cr.source().set_filter(gtk::cairo::Filter::Best);
-            let _ = cr.paint();
-            let _ = cr.restore();
+        "remote" => {
+            if let Some(img) = image(k) {
+                let _ = cr.save();
+                circle(cr, x, y, s);
+                cr.clip();
+                // A disc the logo's ink shows on.
+                let c = |i: usize| k[if dark { "dark" } else { "light" }][i].as_f64().unwrap_or_default() / 255.0;
+                cr.set_source_rgba(c(0), c(1), c(2), c(3));
+                let _ = cr.paint();
+                let (w, h) = (img.width() as f64, img.height() as f64);
+                let scale = s / w.max(h).max(1.0);
+                cr.translate(x + (s - w * scale) / 2.0, y + (s - h * scale) / 2.0);
+                cr.scale(scale, scale);
+                gdk::prelude::GdkCairoContextExt::set_source_pixbuf(cr, &img, 0.0, 0.0);
+                cr.source().set_filter(cairo::Filter::Best);
+                let _ = cr.paint();
+                let _ = cr.restore();
+                return;
+            }
         }
-        LogoKind::Flag(f) => {
+        "flag" => {
             circle(cr, x, y, s);
-            cr.set_source_rgba(fg.red() as f64, fg.green() as f64, fg.blue() as f64, 0.12);
+            ink(cr, fg, 0.12);
             let _ = cr.fill_preserve();
             let _ = cr.save();
             cr.clip();
-            text(cr, f, x, y, s, 1.05, false, None);
+            words(cr, text(k, "text"), x, y, s, 1.05);
             let _ = cr.restore();
+            return;
         }
-        LogoKind::Symbol(icon, _, color) => {
-            let (r, g, b) = hex(color);
+        "symbol" => {
             circle(cr, x, y, s);
-            cr.set_source_rgb(r, g, b);
+            ink(cr, &rgba(text(k, "color")), 1.0);
             let _ = cr.fill();
-            text(cr, glyph(icon), x, y, s, 0.55, true, None);
+            words(cr, glyph(text(k, "icon")), x, y, s, 0.55);
+            return;
         }
-        LogoKind::Metal(t, color) => {
-            let (r, g, b) = hex(color);
-            let grad = gtk::cairo::LinearGradient::new(x, y, x + s, y + s);
+        "metal" => {
+            let c = rgba(text(k, "color"));
+            let (r, g, b) = (c.red() as f64, c.green() as f64, c.blue() as f64);
+            let grad = cairo::LinearGradient::new(x, y, x + s, y + s);
             grad.add_color_stop_rgba(0.0, r, g, b, 0.75);
             grad.add_color_stop_rgb(1.0, r, g, b);
             circle(cr, x, y, s);
             let _ = cr.set_source(&grad);
             let _ = cr.fill();
-            text(cr, t, x, y, s, 0.42, true, None);
+            words(cr, text(k, "text"), x, y, s, 0.42);
+            return;
         }
-        LogoKind::Letter(t) => letter(cr, t, x, y, s, fg),
+        _ => {}
     }
+    // A letter: where there is no logo, or until it has loaded.
+    circle(cr, x, y, s);
+    ink(cr, fg, 0.3);
+    let _ = cr.fill();
+    words(cr, &text(k, "text").to_uppercase(), x, y, s, 0.5);
 }
 
-/// "Clear Cache": the logos no source had are asked again.
-pub fn forget() {
-    MEMORY.with(|m| m.borrow_mut().retain(|_, v| matches!(v, Slot::Ready(_))));
+fn image(k: &Value) -> Option<Pixbuf> {
+    let (key, png) = (text(k, "key"), k["png"].as_str()?);
+    if let Some(i) = IMAGES.with_borrow(|i| i.get(key).cloned()) {
+        return Some(i);
+    }
+    let img = Pixbuf::from_file(png).ok()?;
+    IMAGES.with_borrow_mut(|i| i.insert(key.into(), img.clone()));
+    Some(img)
 }
