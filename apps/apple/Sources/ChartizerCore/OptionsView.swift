@@ -362,11 +362,12 @@ private struct StrategyBuilderView: View {
         }
     }
 
-    /// Column widths of the legs table; narrower on a phone so a row fits 375–440 pt.
-    private struct LegCols { var qty, type, strike, expiry, price, iv, gap: CGFloat }
+    /// Column widths of the legs table, the last four at least: they share what is left. A row fits a phone's 375 pt and
+    /// the narrowest column beside the chain (the core's `strategyWidth`, 400).
+    private struct LegCols { var qty, type, strike, expiry, price, iv, gap: CGFloat; let remove: CGFloat = 16 }
     private var cols: LegCols {
         Platform.isPhone ? LegCols(qty: 72, type: 32, strike: 50, expiry: 58, price: 46, iv: 42, gap: 4)
-                         : LegCols(qty: 76, type: 46, strike: 70, expiry: 66, price: 64, iv: 52, gap: 6)
+                         : LegCols(qty: 72, type: 36, strike: 50, expiry: 72, price: 46, iv: 42, gap: 6)
     }
 
     private func table(_ legs: [[String: Any]]) -> some View {
@@ -376,9 +377,9 @@ private struct StrategyBuilderView: View {
                 Text(W("options.qty")).frame(width: c.qty, alignment: .leading)
                 Text(W("type")).frame(width: c.type, alignment: .leading)
                 ForEach([("options.strike", c.strike), ("options.expiry", c.expiry), ("options.price", c.price), ("options.iv", c.iv)], id: \.0) { k, w in
-                    Text(W(k)).frame(width: w, alignment: .trailing)
+                    Text(W(k)).frame(minWidth: w, maxWidth: .infinity, alignment: .trailing)
                 }
-                Spacer(minLength: 0)
+                Spacer().frame(width: c.remove)
             }
             .font(.caption).foregroundStyle(.secondary)
             ForEach(Array(legs.enumerated()), id: \.offset) { i, l in
@@ -396,15 +397,14 @@ private struct StrategyBuilderView: View {
                     .frame(minWidth: c.qty, alignment: .leading)
                     Text(l.text("kindName")).lineLimit(1).minimumScaleFactor(0.8).frame(width: c.type, alignment: .leading)
                     ForEach([("strike", c.strike), ("expiryOf", c.expiry)], id: \.0) { op, w in
-                        pick(l.list("picks").first { $0.text("op") == op }, i).frame(width: w, alignment: .trailing)
+                        pick(l.list("picks").first { $0.text("op") == op }, i).frame(minWidth: w, maxWidth: .infinity, alignment: .trailing)
                     }
                     ForEach([("price", c.price), ("iv", c.iv)], id: \.0) { op, w in
-                        typed(l.list("fields").first { $0.text("op") == op }, i).frame(width: w)
+                        typed(l.list("fields").first { $0.text("op") == op }, i).frame(minWidth: w, maxWidth: .infinity)
                     }
-                    Spacer(minLength: 0)
                     Button { o.act("remove", ["i": i]) } label: { Image(systemName: "xmark.circle.fill") }
                         .buttonStyle(.borderless).foregroundStyle(.secondary)
-                        .tip(W("options.removeLeg")).accessibilityLabel(W("options.removeLeg"))
+                        .tip(W("options.removeLeg")).accessibilityLabel(W("options.removeLeg")).frame(width: c.remove)
                 }
                 .font(.system(size: 12).monospacedDigit())
             }

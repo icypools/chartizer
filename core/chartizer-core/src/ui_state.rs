@@ -117,9 +117,9 @@ pub fn list_limits(total: f64) -> (f64, f64) {
     (210.0, (total - 500.0).clamp(210.0, 700.0))
 }
 
-/// How narrow and wide the strategy beside the option chain can be dragged in a page `total` wide.
+/// How narrow and wide the strategy beside the option chain can be dragged in a page `total` wide: a leg fits in one row.
 pub fn strategy_limits(total: f64) -> (f64, f64) {
-    (320.0, (total - 200.0).clamp(320.0, 760.0))
+    (400.0, (total - 200.0).clamp(400.0, 760.0))
 }
 
 /// Its width there: as dragged (`w`), or the shipped share of the window.

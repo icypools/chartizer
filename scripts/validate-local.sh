@@ -35,6 +35,7 @@ result() { results+=("$1"); echo "== $1"; }
 log() { echo "-- $*"; }
 
 # The tracked and new (not ignored) files of the working tree, so a VM builds exactly what is here.
+# What the last run copied goes first, but not what was built: a file deleted here would be compiled there.
 # COPYFILE_DISABLE: no macOS ._ (AppleDouble) files in the archive (the XAML compiler reads ._App.xaml as XAML).
 tree_tar() { git ls-files -z -co --exclude-standard | COPYFILE_DISABLE=1 tar --no-xattrs --no-mac-metadata --null -czf - -T -; }
 
@@ -76,7 +77,7 @@ run_linux() {
   local o=$OUT/linux; rm -rf "$o"; mkdir -p "$o"
   vm_up "$LINUX_VM" "$LINUX_SSH" || { result "linux: FAIL no VM"; return 1; }
   log "copying the tree into $LINUX_SSH:chartizer-validate"
-  tree_tar | ssh "$LINUX_SSH" 'rm -rf ~/chartizer-validate/apps/linux/shots && mkdir -p ~/chartizer-validate && tar -xzf - -C ~/chartizer-validate' \
+  tree_tar | ssh "$LINUX_SSH" 'mkdir -p ~/chartizer-validate && find ~/chartizer-validate -type f -not -path "*/target/*" -delete && tar -xzf - -C ~/chartizer-validate' \
     || { result "linux: FAIL copy"; return 1; }
   ssh "$LINUX_SSH" 'source ~/.cargo/env && cd ~/chartizer-validate && ./build.sh linux' > "$o/build.log" 2>&1 \
     || { result "linux: FAIL build (validate-out/linux/build.log)"; return 1; }
@@ -96,7 +97,7 @@ run_windows() {
   local o=$OUT/windows; rm -rf "$o"; mkdir -p "$o"
   vm_up "$WIN_VM" "$WIN_SSH" || { result "windows: FAIL no VM"; return 1; }
   log "copying the tree into $WIN_SSH:C:/Users/dev/chartizer-validate"
-  ssh "$WIN_SSH" 'New-Item -ItemType Directory -Force $HOME\chartizer-validate | Out-Null; Remove-Item -Recurse -Force $HOME\chartizer-validate\apps\windows\Chartizer\shots -ErrorAction SilentlyContinue' >/dev/null
+  ssh "$WIN_SSH" 'New-Item -ItemType Directory -Force $HOME\chartizer-validate | Out-Null; Get-ChildItem $HOME\chartizer-validate -Recurse -File -Force | Where-Object FullName -notmatch "\\(target|bin|obj)\\" | Remove-Item -Force' >/dev/null
   tree_tar > "$o/tree.tgz" && scp -q "$o/tree.tgz" "$WIN_SSH:chartizer-validate/tree.tgz" && rm "$o/tree.tgz" \
     && ssh "$WIN_SSH" 'cd $HOME\chartizer-validate; tar -xzf tree.tgz; Remove-Item tree.tgz' >/dev/null || { result "windows: FAIL copy"; return 1; }
   # Git Bash runs build.sh; ARM64 here (CHARTIZER_WINDOWS_PLATFORM), x64 in CI.
