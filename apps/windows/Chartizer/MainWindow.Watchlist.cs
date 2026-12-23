@@ -336,6 +336,12 @@ public sealed partial class MainWindow
             case "layouts": LayoutMenu().ShowAt(LayoutButton); break;
             case "timeframes": IntervalMore.Flyout?.ShowAt(IntervalMore); break;
             case "feed": _ = ShowFeedMenu(); break;
+            // The drawing tools that aren't on the strip, the first one in use.
+            case "draw-tools" when moreTools is { } more:
+                SetTool(more.Names[0]);
+                // (Once the strip is laid out again: it closes with the button it hangs on.)
+                DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => more.Button.Flyout.ShowAt(more.Button));
+                break;
             case "prefs": _ = Open("settings"); break;
             case "sync": Run("settings:sync"); break;
             case "data-sources": _ = Open("data"); break;

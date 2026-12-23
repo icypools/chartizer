@@ -36,7 +36,7 @@ public sealed partial class MainWindow
     }
 
     /// <summary>CHARTIZER_KEYS=search types "N" over the chart (the search starts with it); =indicators presses Ctrl+/;
-    /// =newwindow opens a second window, =newtab a tab; =drawmenu the drawing tools that don't fit.</summary>
+    /// =newwindow opens a second window, =newtab a tab.</summary>
     private void KeysDebug()
     {
         switch (Debug("KEYS"))
@@ -45,10 +45,6 @@ public sealed partial class MainWindow
             case "indicators": Run("indicators"); break;
             case "newwindow": Run("newWindow"); break;
             case "newtab": Run("newTab"); break;
-            case "drawmenu" when moreTools is { } mt && mt.Names.Count > 0:
-                SetTool(mt.Names[0]);
-                mt.Button.Flyout?.ShowAt(mt.Button);
-                break;
         }
     }
 }

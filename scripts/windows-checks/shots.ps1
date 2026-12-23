@@ -89,7 +89,7 @@ Desktop "chart-menu-arrange" @{ CHARTIZER_DEMO = "1"; CHARTIZER_STUDIES = "VWAP"
 Shot "keys-type-search" @{ CHARTIZER_DEMO = "1"; CHARTIZER_KEYS = "search" }
 Desktop "keys-indicators" @{ CHARTIZER_DEMO = "1"; CHARTIZER_KEYS = "indicators" }
 # More drawing tools with the tool in use checked.
-Desktop "draw-more-checked" @{ CHARTIZER_DEMO = "1"; CHARTIZER_KEYS = "drawmenu" }
+Desktop "draw-more-checked" @{ CHARTIZER_DEMO = "1"; CHARTIZER_POPUP = "draw-tools" }
 # A second window (Ctrl+N): a copy of the active chart, beside the main window; saved in grid.json.
 Desktop "new-window" @{ CHARTIZER_DEMO = "1"; CHARTIZER_SYMBOL = "NVDA"; CHARTIZER_KEYS = "newwindow" }
 $gj = Get-Content "$data\grid.json" -Raw | ConvertFrom-Json
@@ -150,8 +150,8 @@ Desktop "data-sources" @{ CHARTIZER_DEMO = "1"; CHARTIZER_POPUP = "data-sources"
 # A broker's sign-in that ended (made up): the Reconnect bar, and its row.
 Desktop "signin-ended-prompt" @{ CHARTIZER_DEMO = "1"; CHARTIZER_FAKE_ENDED = "etrade" }
 Desktop "signin-ended-settings" @{ CHARTIZER_DEMO = "1"; CHARTIZER_FAKE_ENDED = "etrade"; CHARTIZER_POPUP = "data-sources" }
-# A damaged watchlists.json is kept aside: the line in Settings.
-Desktop "damaged-file" @{ CHARTIZER_DEMO = "1"; CHARTIZER_POPUP = "sync" } @{ "watchlists.json" = '{"version":1,"watchlists":[{"id":' }
+# A damaged watchlists.json is kept aside: the bar that says so (not with generated data, which leaves the files alone).
+Desktop "damaged-file" @{ CHARTIZER_POPUP = "none" } @{ "watchlists.json" = '{"version":1,"watchlists":[{"id":' }
 Get-ChildItem shots
 $crashes = Get-ChildItem shots -Filter *.crash.txt
 if ($script:failed) { exit 1 }
