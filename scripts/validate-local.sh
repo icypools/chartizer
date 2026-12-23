@@ -2,13 +2,13 @@
 # Validates the working tree on this Mac and in the local Linux and Windows VMs before a push to main: the checks CI
 # used to run on every push (.github/workflows), here instead. CI keeps the x86_64 builds and the release packages.
 #   scripts/validate-local.sh [mac] [ios] [linux] [windows] [android] [--quick]     (default: all five)
-#     mac      cargo tests (core), Swift tests, definition of done, ./build.sh mac, size budget, the mouse (mac-gestures.py), README claims
+#     mac      cargo tests (core), Swift tests, definition of done, ./build.sh mac, size budget, the mouse (mac-gestures.py), the app through AI control (app-check.py)
 #     ios      ./build.sh ios sim and the iOS smoke test (scripts/ios-ui-tests.sh, the gesture tests, stays separate)
-#     linux    the tree copied into the Ubuntu VM, ./build.sh linux, scripts/linux-checks.sh (AI control, shots, claims)
-#     windows  the tree copied into the Windows VM, ./build.sh windows, scripts/windows-checks.ps1 (shots, claims, AI control)
+#     linux    the tree copied into the Ubuntu VM, ./build.sh linux, scripts/linux-checks.sh (the app through AI control, pictures)
+#     windows  the tree copied into the Windows VM, ./build.sh windows, scripts/windows-checks.ps1 (the app through AI control, pictures)
 #     android  ./build.sh android, then apps/android/ci/feature-shots.sh on an emulator (needs the Android SDK)
-#     --quick  builds and tests only: no screenshots, README claims or AI-control runs
-# Evidence (screenshots, claims.txt, logs) goes to validate-out/<platform>/ (git-ignored). Exit 1 if any part failed.
+#     --quick  builds and tests only: no pictures, no app driven through AI control
+# Evidence (pictures, checks.txt, logs) goes to validate-out/<platform>/ (git-ignored). Exit 1 if any part failed.
 # The VMs are UTM virtual machines reached over SSH; their names and SSH hosts (docs/vms.md sets them up):
 #   CHARTIZER_LINUX_VM   (default "Chartizer Linux (Ubuntu 24.04)", SSH host CHARTIZER_LINUX_SSH, default chartizer-linux)
 #   CHARTIZER_WINDOWS_VM (default "Chartizer Windows (11 ARM)",   SSH host CHARTIZER_WINDOWS_SSH, default chartizer-win)
@@ -38,12 +38,6 @@ log() { echo "-- $*"; }
 # COPYFILE_DISABLE: no macOS ._ (AppleDouble) files in the archive (the XAML compiler reads ._App.xaml as XAML).
 tree_tar() { git ls-files -z -co --exclude-standard | COPYFILE_DISABLE=1 tar --no-xattrs --no-mac-metadata --null -czf - -T -; }
 
-# README claims are evidence to read, not a gate (as in CI): the count of PASS / FAIL lines, for the summary.
-claims_note() { # folder, its path under validate-out
-  [[ -f $1/claims.txt ]] || return 0
-  echo "; README claims $(cat "$1"/claims*.txt | grep -c ' PASS') PASS, $(cat "$1"/claims*.txt | grep -c ' FAIL') FAIL (validate-out/$2/claims*.txt)"
-}
-
 vm_up() { # name, ssh host: started if stopped, then waits for SSH (3 min)
   local name=$1 host=$2
   if command -v utmctl >/dev/null && utmctl status "$name" 2>/dev/null | grep -q stopped; then
@@ -63,9 +57,9 @@ run_mac() {
   scripts/size-budget.sh dist/Chartizer.app > "$o/size.log" 2>&1 || { result "mac: FAIL size budget (validate-out/mac/size.log)"; return 1; }
   scripts/mac-gestures.py > "$o/gestures.log" 2>&1 || { result "mac: FAIL the mouse (validate-out/mac/gestures.log)"; return 1; }
   if [[ $QUICK == 0 ]]; then
-    scripts/mac-claims.sh "$o/claims" > "$o/claims.log" 2>&1
+    scripts/app-check.py "$o/app" mac > "$o/app.log" 2>&1 || { result "mac: FAIL the app check (validate-out/mac/app.log)"; return 1; }
   fi
-  result "mac: ok$(claims_note "$o/claims" mac/claims)"
+  result "mac: ok"
 }
 
 run_ios() {
@@ -91,11 +85,11 @@ run_linux() {
   if [[ $QUICK == 0 ]]; then
     ssh "$LINUX_SSH" 'cd ~/chartizer-validate && scripts/linux-checks.sh all' < /dev/null > "$o/checks.log" 2>&1; local st=$?
     ssh "$LINUX_SSH" 'cd ~/chartizer-validate/apps/linux && tar -czf - shots 2>/dev/null' | tar -xzf - -C "$o" 2>/dev/null
-    [[ $st == 0 ]] || { result "linux: FAIL checks (validate-out/linux/checks.log)$(claims_note "$o/shots/claims" linux/shots/claims)"; return 1; }
+    [[ $st == 0 ]] || { result "linux: FAIL checks (validate-out/linux/checks.log)"; return 1; }
     # A panic in a GTK callback leaves the window open, so the shots alone don't fail.
-    ! grep -q "panicked at" "$o/checks.log" || { result "linux: FAIL the app panicked (validate-out/linux/checks.log)$(claims_note "$o/shots/claims" linux/shots/claims)"; return 1; }
+    ! grep -q "panicked at" "$o/checks.log" || { result "linux: FAIL the app panicked (validate-out/linux/checks.log)"; return 1; }
   fi
-  result "linux: ok (ARM64)$(claims_note "$o/shots/claims" linux/shots/claims)"
+  result "linux: ok (ARM64)"
 }
 
 run_windows() {
@@ -112,11 +106,17 @@ run_windows() {
   scripts/size-budget.sh "${kb:-x}" > "$o/size.log" 2>&1 || { result "windows: FAIL size budget (validate-out/windows/size.log)"; return 1; }
   if [[ $QUICK == 0 ]]; then
     # Interactive: the app needs the signed-in desktop, so the checks run as a scheduled task in the dev session.
-    ssh "$WIN_SSH" 'cd $HOME\chartizer-validate; powershell -NoProfile -ExecutionPolicy Bypass -File scripts\windows-checks\run-interactive.ps1' > "$o/checks.log" 2>&1; local st=$?
+    # The app step waits there for the checks.txt of scripts/app-check.py, which runs here: the VM has no Python.
+    ssh "$WIN_SSH" 'cd $HOME\chartizer-validate; powershell -NoProfile -ExecutionPolicy Bypass -File scripts\windows-checks\run-interactive.ps1' > "$o/checks.log" 2>&1 & local checks=$!
+    ssh "$WIN_SSH" 'for ($i = 0; $i -lt 120 -and -not (Test-Path "\\.\pipe\chartizer-control-$env:USERNAME"); $i++) { Start-Sleep 1 }; Start-Sleep 5; New-Item -ItemType Directory -Force $HOME\chartizer-validate\apps\windows\Chartizer\shots\app | Out-Null'
+    scripts/app-check.py "$o/app" ssh "$WIN_SSH" 'chartizer-validate\core\target\release\chartizer-mcp.exe' > "$o/app.log" 2>&1
+    mkdir -p "$o/app"; [[ -f $o/app/checks.txt ]] || echo "FAIL the app check ended early (app.log)" > "$o/app/checks.txt"
+    scp -q "$o/app/checks.txt" "$WIN_SSH:chartizer-validate/apps/windows/Chartizer/shots/app/checks.txt"
+    wait $checks; local st=$?
     scp -q -r "$WIN_SSH:chartizer-validate/apps/windows/Chartizer/shots" "$o/" 2>/dev/null
-    [[ $st == 0 ]] || { result "windows: FAIL checks (validate-out/windows/checks.log)$(claims_note "$o/shots/claims" windows/shots/claims)"; return 1; }
+    [[ $st == 0 ]] || { result "windows: FAIL checks (validate-out/windows/checks.log)"; return 1; }
   fi
-  result "windows: ok (ARM64)$(claims_note "$o/shots/claims" windows/shots/claims)"
+  result "windows: ok (ARM64)"
 }
 
 run_android() {

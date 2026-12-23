@@ -29,10 +29,6 @@ DIST=${CHARTIZER_DIST:-dist}
 (cd "$IOS" && xcodegen generate --quiet)
 mkdir -p "$DIST"
 DIST=$(cd "$DIST" && pwd)
-if [[ "${CHARTIZER_RUST_CORE:-}" == "0" ]]; then
-  echo "error: CHARTIZER_RUST_CORE=0 (the Swift-only app) is gone: the app needs the Rust core." >&2
-  exit 1
-fi
 if [[ "${1:-}" == "sim" ]]; then
   xcodebuild -quiet -project "$IOS/ChartizerMobile.xcodeproj" -scheme Chartizer -configuration Release \
     -destination 'generic/platform=iOS Simulator' -derivedDataPath "$DD" build

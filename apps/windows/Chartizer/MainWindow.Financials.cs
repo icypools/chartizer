@@ -220,7 +220,7 @@ public sealed partial class MainWindow
         private void Draw(JsonNode v)
         {
             drawn = v;
-            chart.Show((string?)v["ops"] is { Length: > 0 } ops ? ops : "[]");
+            chart.Show(Text(v, "ops"));
             lines.Children.Clear();
             foreach (var l in Arr(v["tip"])) lines.Children.Add(Toned((string?)l![0], (string?)l[1], 12));
             tip.Visibility = Shown(lines.Children.Count > 0);

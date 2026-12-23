@@ -45,10 +45,6 @@ struct ChartTheme: Equatable {
 /// The system's light / dark mode, and its changes (also those of "Auto", at sunset and sunrise).
 enum SystemAppearance {
     static var isDark: Bool {
-        // Debug hook for tests: a file holding "dark" or "light" stands in for the system setting.
-        if let p = Platform.debug("FAKE_APPEARANCE") {
-            return (try? String(contentsOfFile: p, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines) == "dark"
-        }
         #if os(macOS)
         // The global preference, not NSApp.effectiveAppearance: the app sets its own appearance from the theme.
         CFPreferencesAppSynchronize(kCFPreferencesAnyApplication)

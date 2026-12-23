@@ -17,7 +17,7 @@ fn main() {
         "dividends" => fin_view::dividends(&c, &mut pick, look, now),
         _ => fin_view::metric(&c.fin, false, &mut pick, look),
     };
-    let ops = chartizer_core::session::ops_from_str(card["ops"].as_str().unwrap_or("[]"));
+    let ops = chartizer_core::draw_list::DrawList::read(card["ops"].as_str().unwrap_or("")).ops();
     let mut p = Painter::new(look.w, card["height"].as_f64().unwrap_or(0.0), 2.0, &font, None);
     p.paint(&ops);
     p.save_png(&out).unwrap();

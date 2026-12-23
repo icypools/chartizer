@@ -317,7 +317,7 @@ pub fn view(spec: Option<&CurveSpec>, cs: &[CurveContract], overlays: &[Overlay]
         "summary": summary(cs),
         "today": {"title": crate::words::w("today"), "color": BLUE},
         "overlays": Overlay::ALL.iter().map(|o| json!({"id": o.id(), "title": o.title(), "color": o.color(), "on": overlays.contains(o)})).collect::<Vec<_>>(),
-        "ops": crate::session::ops_json(&chart(cs, overlays, now, w, h, dark, hover)),
+        "ops": crate::draw_list::json(&chart(cs, overlays, now, w, h, dark, hover)),
         "axisWidth": AXIS_W,
         "tip": hover.and_then(|i| cs.get(i)).map(|c| tip(c, overlays, now)),
         // Where the tip's left edge goes: beside its contract, clear of the axis.

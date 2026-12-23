@@ -2,7 +2,7 @@ name: Mac and iOS
 # Builds the Rust core for macOS and the iOS simulator, runs the Swift test suite (the package in apps/apple),
 # builds the Mac app and the iOS app for the simulator, and runs the smoke and gesture tests on throwaway simulators.
 # No signing, no secrets. Not on a push: the Mac runs the same steps before a push to main (scripts/validate-local.sh
-# mac ios: Swift tests, the app, README claims, the iOS smoke test; scripts/ios-ui-tests.sh for the gestures). By hand
+# mac ios: Swift tests, the app driven through AI control, the iOS smoke test; scripts/ios-ui-tests.sh for the gestures). By hand
 # (Actions, "Run workflow"), two jobs side by side: the Mac (Swift tests, the app) and the iOS app (simulator build,
 # smoke test). The iOS gesture tests (their own Debug build, the longest) run nightly and by hand. Each builds only the Rust targets it runs
 # (CHARTIZER_RUST_TARGETS, scripts/build-rust-core.sh); the Rust static libraries are cached by a hash of their
@@ -59,17 +59,16 @@ jobs:
         run: ./build.sh mac && ls -la dist
       - name: Mac app size budget
         run: scripts/size-budget.sh dist/Chartizer.app
-      - name: README claims (Mac test copies, AI control read-backs)
-        # scripts/mac-claims.sh: test copies of the app just built, live data, scripts/readme-claims.py; the claim ->
-        # capture table is in its header and docs/dev.md (CI).
+      - name: App check (a test copy driven through AI control, live data)
+        # A failure is worth a look, not a red run: the free feeds turn away some of the runners' addresses.
         continue-on-error: true
         timeout-minutes: 30
-        run: scripts/mac-claims.sh mac-claims
+        run: scripts/app-check.py mac-app-check mac
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: mac-readme-claims
-          path: mac-claims
+          name: mac-app-check
+          path: mac-app-check
           if-no-files-found: ignore
 
   ios:
@@ -103,30 +102,7 @@ jobs:
       - name: iOS app (simulator)
         run: ./build.sh ios sim
       - name: iOS smoke test
-        # README "Features" claim -> capture in the ios-screenshots artifact (scripts/ios-smoke.sh, KEEP_SCREENS):
-        #   C1 13 chart types   chart.png, type-heikin-ashi, type-baseline, aapl-15m (line), c1-type-{bars,hollow,volume,step,area,hlc,col,high}
-        #                       c1-type-line-markers
-        #   C2 timeframes       tf-12m, c2-tf-1m        C3 scales   scale-log, scale-percent, c3-scale-inverted, c3-auto-off
-        #   C4 crosshair, zoom  c4-crosshair, c4-zoomed C5 grid     c5-grid-2x2 (also the grid legend fix)
-        #   C7 time axis        aapl-15m (15m labels fix), studies-vwap-rsi
-        #   C10 source label    c10-formula-label, c10-label-price-pane
-        #   C13 themes, editor  c13-dark-midnight, c13-theme-editor, settings-appearance
-        #   I1 levels / I6      i1-rsi-settings-end     I4 fixed period  i4-fixed-period
-        #   I5 net $ volume     i5-net-volume, i5-net-volume-settings
-        #   S1 free sources     s1-sources              S2 perps    s2-perp-funding
-        #   S3 / S8 index names s3-us30, s3-us2000, s8-jp225, s8-kr200
-        #   S5 freshest; sign-in  s5-freshest-broker, s5-freshest-yahoo, s5-signin-ended-prompt, s5-signin-ended-settings
-        #   S6 cache            s6-cache-fill-chart, s6-cache-online-financials, s6-cache-offline-financials, s6-cache-size, s6-cache-files.txt
-        #   F1 five tabs        sheet-financials, f1-financials-{overview,estimates,dividends,statements}
-        #   F2 options chain    f2-options-chain        T4 damaged files  t4-damaged-kept-aside, t4-damaged-settings-line, t4-damaged-files.txt
-        #   W3 search (FRED)    search-unrate, search-unemployment; 12M dividend bubbles fix: tf-12m
-        #   C11 event cards     c11-earnings-card, c11-dividend-card (CHARTIZER_CARD)
-        #   C12 click-to-select c12-select-line (CHARTIZER_SELECT=line)
-        #   C5 own timeframe    c5-grid-own-timeframe (CHARTIZER_DO=cell:1,tf:1h)
-        #   D1 magnet, tools    d1-magnet-tool (CHARTIZER_DO=magnet,tool:trend)
-        #   P1 / P2 portfolios  p1-pf-chart, p2-portfolio-list (seeded portfolios.json)
-        #   T1 reset  t1-reset-defaults   T2 undo/redo  t2-undo-redo   T3 sync  t3-sync-pass, t3-sync-folder.txt
-        #   S7 quiet when idle  s7-idle-chart, s7-idle-requests.txt (CHARTIZER_NET_LOG lines on the chart vs in the background)
+        # Its pictures are in the ios-screenshots artifact.
         run: |
           DT=$(xcrun simctl list devicetypes | grep -o '^iPhone [0-9]* Pro (' | tail -1 | sed 's/ ($//')
           echo "Device type: $DT"

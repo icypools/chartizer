@@ -215,15 +215,6 @@ impl Desk {
         page.add(&cg);
         self.body.append(&page);
         *self.live.borrow_mut() = Some(Live { about, holdings: hg, currencies, names, problems, now, add_to });
-        // Debug hook CHARTIZER_SCROLL=bottom (as on the iPhone): the editor scrolled to its end, for captures of "Now".
-        if crate::env("CHARTIZER_SCROLL").as_deref() == Some("bottom") {
-            if let Some(sw) = page.first_child().and_downcast::<gtk::ScrolledWindow>() {
-                glib::timeout_add_local_once(std::time::Duration::from_millis(600), move || {
-                    let a = sw.vadjustment();
-                    a.set_value(a.upper());
-                });
-            }
-        }
     }
 
     /// Holding `i`'s symbol, with its matches in a popover under the field while it is typed.

@@ -52,7 +52,7 @@ fn font(size: f64, weight: Weight, face: Face) -> pango::FontDescription {
 
 /// The draw list of a core page ("ops").
 pub fn text(cr: &Context, ops: &serde_json::Value) {
-    paint(cr, &chartizer_core::session::ops_from_str(ops.as_str().unwrap_or("")));
+    paint(cr, &chartizer_core::draw_list::DrawList::read(ops.as_str().unwrap_or("")).ops());
 }
 
 /// Has the core place labels by Pango's measure of them (call once at start).

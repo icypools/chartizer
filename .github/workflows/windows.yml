@@ -1,15 +1,15 @@
 name: Windows app
-# On a push to main: the x64 build and its download (zip). The app's checks (screenshots, README claims, AI control:
-# scripts/windows-checks.ps1) run on the Mac's Windows VM (ARM64) before the push (scripts/validate-local.sh), and here
+# On a push to main: the x64 build and its download (zip). The app's checks (scripts/windows-checks.ps1:
+# the app driven through AI control, screenshots) run on the Mac's Windows VM (ARM64) before the push (scripts/validate-local.sh), and here
 # only when started by hand with "checks" ticked (Actions, "Run workflow").
 on:
   push:
     branches: [main]
-    paths: ["core/**", "apps/windows/**", "build.sh", "scripts/readme-claims.py", ".github/workflows/windows.yml"]
+    paths: ["core/**", "apps/windows/**", "build.sh", ".github/workflows/windows.yml"]
   workflow_dispatch:
     inputs:
       checks:
-        description: "Also run the app's checks (scripts/windows-checks.ps1: screenshots, README claims, AI control)"
+        description: "Also run the app's checks (scripts/windows-checks.ps1: the app through AI control, screenshots)"
         type: boolean
         default: false
 permissions:
@@ -37,7 +37,7 @@ jobs:
       - name: Build (Rust core DLL and app)
         shell: bash
         run: ./build.sh windows
-      - name: Checks (screenshots, README claims, AI control)
+      - name: Checks (the app through AI control, screenshots)
         if: github.event_name == 'workflow_dispatch' && inputs.checks
         shell: pwsh
         run: pwsh scripts/windows-checks.ps1 all

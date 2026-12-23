@@ -55,8 +55,8 @@ fun WatchlistScreen(model: ChartModel, popup: String?, open: () -> Unit) {
     var listMenu by remember { mutableStateOf(popup == "lists") }
     val scope = rememberCoroutineScope()
     LaunchedEffect(Unit) { if (popup == "add") model.adding = true }
-    // Debug hooks popup=row:<i> (a row's menu) and contract-row:<i> (that menu's Contract submenu).
-    var rowMenu by remember { mutableStateOf(popup?.removePrefix("row:")?.removePrefix("contract-row:")?.toIntOrNull() ?: -1) }
+    // Debug hook: popup=row:<i> opens that row's menu.
+    var rowMenu by remember { mutableStateOf(popup?.removePrefix("row:")?.toIntOrNull() ?: -1) }
     val lists = model.listView.optJSONArray("lists").objects().map { it.text("id") to it.text("name") }
     val listId = model.listView.text("id")
     var tabMenu by remember { mutableStateOf<String?>(null) }
@@ -150,7 +150,6 @@ fun WatchlistScreen(model: ChartModel, popup: String?, open: () -> Unit) {
                             )
                             else CoreMenuItems(
                                 remember(symbol, model.listView) { model.listMenu("row", "symbol" to symbol) },
-                                startIn = if (popup?.startsWith("contract-row:") == true) "contract" else null,
                                 close = { rowMenu = -1 }, run = { id -> run(id, "symbol" to symbol) },
                             )
                         }

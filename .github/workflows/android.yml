@@ -40,27 +40,6 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      # README "Features" claim -> capture in the android-screenshots artifact (apps/android/ci/feature-shots.sh):
-      #   C2 1m / 24          c2-tf-1m, timeframes-custom       C3 auto, stretch   c3-stretch-auto-off, scale-*
-      #   C7 own-zone row     c7-tz-tokyo-live, tz-tokyo-15m    C10 label        c10-formula-label, c10-label-price-pane
-      #   C12 select, order   c12-select-line, select-volume, select-pane, arrange-all
-      #   C13 themes          c13-light-solar, theme-midnight, theme-custom-dark, theme-editor
-      #   I2 8 MA types       i2-ma-8-types, i2-ma-8-settings   I4 fixed period  i4-fixed-period, volume-profile
-      #   I5 venues, filter   i5-net-volume-settings, net-volume
-      #   S1 Deribit          s1-deribit-dvol                   S3 / S8          s3-us30-feeds, s3-us2000-feeds, s8-jp225-feeds, s8-kr200-feeds
-      #   S5 freshest; sign-in  s5-freshest-broker, s5-freshest-yahoo, s5-signin-ended-prompt, s5-signin-ended-settings
-      #   S6 cache            s6-cache-fill-{aapl,msft,btc}, s6-cache-online-financials, s6-cache-offline-financials, s6-cache-size
-      #                       (data kept between them: also the "0 KB in 0 files" fix)
-      #   P1 PF: chart        p1-pf-chart                       T4 damaged       t4-damaged-kept-aside, t4-damaged-settings-line, t4-damaged-files.txt
-      #   W3 search (FRED)    search-unrate, search-unemployment
-      #   Fixes: qqq-logo-light (QQQ logo), watchlist-badges-live (7203.T / VOD.L / US10Y prices), tf-12m-live (dividend
-      #   bubbles), grid-2x2 (legend)
-      #   C4 pan              c4-panned (pan)                   C5 own timeframe  c5-grid-own-timeframe (cell_tf)
-      #   C11 dividend card   c11-dividend-card (events=card-dividend)
-      #   D1 magnet, 11 tools d1-magnet-11-tools (popup=draw-tools)   I1 levels  i1-levels-edit
-      #   F3 35 presets       f3-strategy-presets, f3-strategy-presets.txt (the count from the log)
-      #   S7 quiet when idle  s7-idle-chart, s7-idle-requests.txt (net_log: requests in front vs after Home)
-      # Not captured on Android: I6 save as default (Android has no "Save as my default" in indicator settings).
       - name: Screenshots on an emulator
         uses: reactivecircus/android-emulator-runner@v2
         timeout-minutes: 45
@@ -82,13 +61,6 @@ jobs:
             timeout 120 adb shell am wait-for-broadcast-idle || true
             sleep 5
             adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS || true
-            adb shell am start -n io.github.chartizer/.MainActivity --es symbol SPY --es interval W --es hover 200,250 --es demo_fallback 1 --es ci_ready spy-weekly ; bash apps/android/ci/wait-ready.sh spy-weekly 60 ; adb exec-out screencap -p > apps/android/shots/spy-weekly.png
-            adb shell am force-stop io.github.chartizer
-            adb shell am start -n io.github.chartizer/.MainActivity --es symbol COINBASE:BTCUSD --es interval D --es studies BB,RSI --es demo_fallback 1 --es ci_ready btc-daily-studies ; bash apps/android/ci/wait-ready.sh btc-daily-studies 60 ; adb exec-out screencap -p > apps/android/shots/btc-daily-studies.png
-            adb shell am force-stop io.github.chartizer
-            adb shell am start -n io.github.chartizer/.MainActivity --es tab watchlist --es ci_ready watchlist ; bash apps/android/ci/wait-ready.sh watchlist 60 ; adb exec-out screencap -p > apps/android/shots/watchlist.png
-            adb shell am force-stop io.github.chartizer
-            adb shell "cmd uimode night yes" ; adb shell am start -n io.github.chartizer/.MainActivity --es symbol AAPL --es interval 1h --es studies VWAP,MACD --es demo_fallback 1 --es ci_ready aapl-hourly-dark ; bash apps/android/ci/wait-ready.sh aapl-hourly-dark 60 ; adb exec-out screencap -p > apps/android/shots/aapl-hourly-dark.png
             bash apps/android/ci/feature-shots.sh
             adb logcat -d | grep -iE "chartizer|AndroidRuntime|jna" | tail -60 > apps/android/shots/logcat.txt || true
             ls -la apps/android/shots

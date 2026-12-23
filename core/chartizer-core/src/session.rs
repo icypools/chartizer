@@ -188,13 +188,11 @@ pub struct Session {
     pub net_volume: HashMap<String, NetVolumeData>,
     /// "SYMBOL|interval" of the bars shown (a stretched price scale survives reloads of the same chart).
     pub(crate) bars_for: String,
-    /// The latest quote of a symbol (the shell's live quote: the stream's on Linux, Windows and Android, the Store's
-    /// on the Mac and iPhone): what the extended-hours price line reads. Used only while it is the chart's symbol.
+    /// The latest quote of a symbol (the stream's): what the extended-hours price line reads. Used only while it is the
+    /// chart's symbol.
     pub live_quote: Option<(String, crate::symbols::LiveQuote)>,
     /// The bars (`bars_key`) and the stream's traded size when `apply_live` last ran.
     live_traded: (String, f64),
-    /// A quote set by a debug hook (`demoExtended`), kept over the live one.
-    pub quote_pinned: bool,
 }
 
 /// Compare line colors, in order.
@@ -267,7 +265,6 @@ impl Session {
             bars_for: String::new(),
             live_quote: None,
             live_traded: Default::default(),
-            quote_pinned: false,
         }
     }
 
@@ -1162,20 +1159,6 @@ impl Session {
             }
             // Everything in the Settings window back to the shipped defaults.
             "timeZones" => crate::timezones::picker(v["query"].as_str().unwrap_or(""), &self.prefs, &self.symbol),
-            // Debug hook (CI screenshots, CHARTIZER_EXT_LINE): an after-hours quote on the chart's symbol, 0.6 % over
-            // the last close (`pct` to change it), kept over the live quotes.
-            "demoExtended" => {
-                if let Some(last) = self.chart.bars.last() {
-                    let pct = v["pct"].as_f64().unwrap_or(0.6);
-                    let ext = ((last.close * (1.0 + pct / 100.0)) * 100.0).round() / 100.0;
-                    let q = crate::symbols::LiveQuote { price: last.close, time: Some(last.time), ext: Some(ext), ext_time: Some(last.time + 3600.0), session: Some("post".into()) };
-                    self.quote_pinned = false;
-                    let sym = self.symbol.clone();
-                    self.set_live_quote(&sym, Some(q));
-                    self.quote_pinned = true;
-                }
-                self.extended_json()
-            }
             // Every bubble on screen, left to right; with "last" (a kind), the latest of that kind or null.
             "eventSpots" => {
                 let (w, h) = self.size;
@@ -2105,22 +2088,19 @@ impl Session {
         self.prefs.timeframes_json(self.interval.name())
     }
 
-    /// The live quote of `symbol` (None: none known). A pinned debug quote stays.
+    /// The live quote of `symbol` (None: none known).
     pub fn set_live_quote(&mut self, symbol: &str, q: Option<crate::symbols::LiveQuote>) {
-        if !self.quote_pinned {
-            self.live_quote = q.map(|q| (symbol.trim().to_uppercase(), q));
-        }
+        self.live_quote = q.map(|q| (symbol.trim().to_uppercase(), q));
     }
 
     /// Moves the chart's newest bar with its live quote, or starts the next bar (live.rs: never into an ended bar).
     /// `traded`: the size traded on the symbol's stream so far; what came since the last call goes into the bar.
-    /// Returns whether the bars changed. The Linux, Windows and Android shells' charts tick through here; the Mac and
-    /// iPhone keep their bars in the Store and ask `liveStep`.
+    /// Returns whether the bars changed.
     pub fn apply_live(&mut self, now: f64, rules: crate::live::Rules, traded: f64) -> bool {
         let key = self.bars_key();
         let seen = std::mem::replace(&mut self.live_traded, (key, traded));
         let Some((sym, q)) = self.live_quote.clone() else { return false };
-        if self.loading || self.quote_pinned || !sym.eq_ignore_ascii_case(self.symbol.trim()) || self.bars_for != self.live_traded.0 {
+        if self.loading || !sym.eq_ignore_ascii_case(self.symbol.trim()) || self.bars_for != self.live_traded.0 {
             return false;
         }
         let tz = crate::timezones::exchange_zone(&self.symbol);
@@ -2293,278 +2273,6 @@ pub fn demo_bars(n: usize, seed: u64, interval: Interval) -> Vec<Bar> {
             let h = o.max(c) * (1.0 + r() * 0.01);
             let l = o.min(c) * (1.0 - r() * 0.01);
             Bar { time: t0 + i as f64 * step, open: o, high: h, low: l, close: c, volume: (1e6 * (0.5 + r())).round() }
-        })
-        .collect()
-}
-
-/// The draw list as compact JSON for the C ABI: `[{"k":"f","p":[…],"c":[r,g,b,a]}, …]`. Path codes: 0 x y move,
-/// 1 x y line, 2 x y w h rect, 3 x y w h ellipse, 4 close. Kinds: f fill, s stroke (w width, d dash), g gradient
-/// (t top, b bottom, y0, y1), t text (s string, x, y, a 0 left / 1 center, z size, B bold, m mono), c clip (r rect),
-/// u unclip.
-pub fn ops_json(ops: &[crate::chart::Op]) -> String {
-    use crate::chart::{Anchor, Face, Op, Rgba, Seg, Weight};
-    use std::fmt::Write;
-    fn n(out: &mut String, v: f64) {
-        json_num(out, v)
-    }
-    // A list uses a handful of colors many times: each is formatted once.
-    let mut colors: Vec<([u32; 4], usize, usize)> = Vec::new();
-    let mut c = |out: &mut String, c: Rgba| {
-        let key = [c.r.to_bits(), c.g.to_bits(), c.b.to_bits(), c.a.to_bits()];
-        if let Some(&(_, at, len)) = colors.iter().find(|e| e.0 == key) {
-            out.extend_from_within(at..at + len);
-            return;
-        }
-        let at = out.len();
-        let _ = write!(out, "[{:.4},{:.4},{:.4},{:.4}]", c.r, c.g, c.b, c.a);
-        if colors.len() < 32 {
-            colors.push((key, at, out.len() - at));
-        }
-    };
-    fn p(out: &mut String, segs: &[Seg]) {
-        out.push('[');
-        let mut first = true;
-        let mut put = |out: &mut String, vals: &[f64]| {
-            for v in vals {
-                if !first {
-                    out.push(',');
-                }
-                first = false;
-                n(out, *v);
-            }
-        };
-        let mut seg = |out: &mut String, s: &Seg| match *s {
-            Seg::Move(x, y) => put(out, &[0.0, x, y]),
-            Seg::Line(x, y) => put(out, &[1.0, x, y]),
-            Seg::Rect(r) => put(out, &[2.0, r.x, r.y, r.w, r.h]),
-            Seg::Ellipse(r) => put(out, &[3.0, r.x, r.y, r.w, r.h]),
-            Seg::RoundRect(..) => {}
-            Seg::Close => put(out, &[4.0]),
-        };
-        for s in segs {
-            match s {
-                // The JSON list has no arcs: corners as short lines.
-                Seg::RoundRect(r, k) => crate::chart::round_rect_lines(*r, *k).iter().for_each(|s| seg(out, s)),
-                _ => seg(out, s),
-            }
-        }
-        out.push(']');
-    }
-    let mut out = String::with_capacity(ops.len() * 64);
-    out.push('[');
-    for (i, op) in ops.iter().enumerate() {
-        if i > 0 {
-            out.push(',');
-        }
-        match op {
-            Op::Fill { path, color } => {
-                out.push_str("{\"k\":\"f\",\"p\":");
-                p(&mut out, path);
-                out.push_str(",\"c\":");
-                c(&mut out, *color);
-            }
-            Op::Stroke { path, color, width, dash } => {
-                out.push_str("{\"k\":\"s\",\"p\":");
-                p(&mut out, path);
-                out.push_str(",\"c\":");
-                c(&mut out, *color);
-                out.push_str(",\"w\":");
-                n(&mut out, *width);
-                out.push_str(",\"d\":[");
-                for (j, d) in dash.iter().enumerate() {
-                    if j > 0 {
-                        out.push(',');
-                    }
-                    n(&mut out, *d);
-                }
-                out.push(']');
-            }
-            Op::Gradient { path, top, bottom, y0, y1 } => {
-                out.push_str("{\"k\":\"g\",\"p\":");
-                p(&mut out, path);
-                out.push_str(",\"t\":");
-                c(&mut out, *top);
-                out.push_str(",\"b\":");
-                c(&mut out, *bottom);
-                out.push_str(",\"y0\":");
-                n(&mut out, *y0);
-                out.push_str(",\"y1\":");
-                n(&mut out, *y1);
-            }
-            Op::Text { text, x, y, anchor, size, weight, face, color } => {
-                // The JSON list knows the leading and center anchors: the others become leading at the measured box.
-                let (mut x, mut y, mut a) = (*x, *y, 1);
-                if *anchor != Anchor::Center {
-                    a = 0;
-                    if *anchor != Anchor::Leading {
-                        let (w, h) = crate::chart::measure_text(text, *size, *weight, *face);
-                        let (ux, uy) = anchor.unit();
-                        x -= w * ux;
-                        y += h * (0.5 - uy);
-                    }
-                }
-                out.push_str("{\"k\":\"t\",\"s\":");
-                out.push_str(&serde_json::to_string(text).unwrap_or_default());
-                out.push_str(",\"x\":");
-                n(&mut out, x);
-                out.push_str(",\"y\":");
-                n(&mut out, y);
-                let _ = write!(out, ",\"a\":{},\"z\":", a);
-                n(&mut out, *size);
-                let _ = write!(out, ",\"B\":{},\"m\":{},\"w\":{},\"f\":{},\"c\":", *weight >= Weight::Semibold, *face == Face::Mono, *weight as u8, *face as u8);
-                c(&mut out, *color);
-            }
-            Op::Clip(r) => {
-                out.push_str("{\"k\":\"c\",\"r\":");
-                p(&mut out, &[Seg::Rect(*r)]);
-            }
-            Op::Unclip => out.push_str("{\"k\":\"u\""),
-        }
-        out.push('}');
-    }
-    out.push(']');
-    out
-}
-
-/// A draw-list number as `ops_json` writes it: rounded to hundredths, then printed as Rust prints that f64 (shortest
-/// form, no exponent, "-0" for a negative zero), without going through the float formatter for the usual sizes.
-pub fn json_num(out: &mut String, v: f64) {
-    use std::fmt::Write;
-    if !v.is_finite() {
-        out.push('0');
-        return;
-    }
-    let k = (v * 100.0).round();
-    if k.abs() >= 1e13 {
-        let _ = write!(out, "{}", k / 100.0);
-        return;
-    }
-    // Below 1e11 the hundredths are exact in the shortest form, so the digits of k are the digits printed.
-    if k.is_sign_negative() {
-        out.push('-');
-    }
-    let a = k.abs() as u64;
-    let _ = write!(out, "{}", a / 100);
-    let f = (a % 100) as u8;
-    if f != 0 {
-        out.push('.');
-        out.push((b'0' + f / 10) as char);
-        if f % 10 != 0 {
-            out.push((b'0' + f % 10) as char);
-        }
-    }
-}
-
-/// `ops_json` read back (a draw list that came through `cz_call`'s JSON). Unknown entries are skipped.
-pub fn ops_from_str(s: &str) -> Vec<crate::chart::Op> {
-    use crate::chart::{Anchor, Face, Op, Rect, Rgba, Seg, Weight};
-    let Ok(Value::Array(a)) = serde_json::from_str::<Value>(s) else {
-        return vec![];
-    };
-    let f = |v: &Value| v.as_f64().unwrap_or(0.0);
-    let col = |v: &Value| Rgba {
-        r: f(&v[0]) as f32,
-        g: f(&v[1]) as f32,
-        b: f(&v[2]) as f32,
-        a: f(&v[3]) as f32,
-    };
-    let path = |v: &Value| {
-        let p: Vec<f64> = v
-            .as_array()
-            .map(|a| a.iter().map(f).collect())
-            .unwrap_or_default();
-        let mut out = vec![];
-        let mut i = 0;
-        while i < p.len() {
-            let r = |j: usize| Rect {
-                x: p[j],
-                y: p[j + 1],
-                w: p[j + 2],
-                h: p[j + 3],
-            };
-            match p[i] as i64 {
-                0 if i + 2 < p.len() => {
-                    out.push(Seg::Move(p[i + 1], p[i + 2]));
-                    i += 3
-                }
-                1 if i + 2 < p.len() => {
-                    out.push(Seg::Line(p[i + 1], p[i + 2]));
-                    i += 3
-                }
-                2 if i + 4 < p.len() => {
-                    out.push(Seg::Rect(r(i + 1)));
-                    i += 5
-                }
-                3 if i + 4 < p.len() => {
-                    out.push(Seg::Ellipse(r(i + 1)));
-                    i += 5
-                }
-                4 => {
-                    out.push(Seg::Close);
-                    i += 1
-                }
-                _ => break,
-            }
-        }
-        out
-    };
-    a.iter()
-        .filter_map(|o| {
-            Some(match o["k"].as_str()? {
-                "f" => Op::Fill {
-                    path: path(&o["p"]),
-                    color: col(&o["c"]),
-                },
-                "s" => Op::Stroke {
-                    path: path(&o["p"]),
-                    color: col(&o["c"]),
-                    width: f(&o["w"]),
-                    dash: o["d"]
-                        .as_array()
-                        .map(|d| d.iter().map(f).collect())
-                        .unwrap_or_default(),
-                },
-                "g" => Op::Gradient {
-                    path: path(&o["p"]),
-                    top: col(&o["t"]),
-                    bottom: col(&o["b"]),
-                    y0: f(&o["y0"]),
-                    y1: f(&o["y1"]),
-                },
-                "t" => Op::Text {
-                    text: o["s"].as_str().unwrap_or("").to_string(),
-                    x: f(&o["x"]),
-                    y: f(&o["y"]),
-                    anchor: if o["a"].as_i64() == Some(1) {
-                        Anchor::Center
-                    } else {
-                        Anchor::Leading
-                    },
-                    size: f(&o["z"]),
-                    weight: match o["w"].as_i64() {
-                        Some(1) => Weight::Medium,
-                        Some(2) => Weight::Semibold,
-                        Some(3) => Weight::Bold,
-                        Some(_) => Weight::Regular,
-                        None if o["B"].as_bool().unwrap_or(o["B"].as_i64() == Some(1)) => Weight::Semibold,
-                        None => Weight::Regular,
-                    },
-                    face: match o["f"].as_i64() {
-                        Some(1) => Face::Digits,
-                        Some(2) => Face::Mono,
-                        Some(_) => Face::Plain,
-                        None if o["m"].as_bool().unwrap_or(o["m"].as_i64() == Some(1)) => Face::Mono,
-                        None => Face::Plain,
-                    },
-                    color: col(&o["c"]),
-                },
-                "c" => match path(&o["r"]).first() {
-                    Some(Seg::Rect(r)) => Op::Clip(*r),
-                    _ => return None,
-                },
-                "u" => Op::Unclip,
-                _ => return None,
-            })
         })
         .collect()
 }

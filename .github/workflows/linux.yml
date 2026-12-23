@@ -1,15 +1,15 @@
 name: Linux app
-# On a push to main: the x86_64 build and its downloads (AppImage, tarball). The app's checks (AI control, screenshots,
-# README claims: scripts/linux-checks.sh) run on the Mac's Ubuntu VM before the push (scripts/validate-local.sh), and
+# On a push to main: the x86_64 build and its downloads (AppImage, tarball). The app's checks (scripts/linux-checks.sh:
+# the app driven through AI control, screenshots) run on the Mac's Ubuntu VM before the push (scripts/validate-local.sh), and
 # here only when started by hand with "checks" ticked (Actions, "Run workflow").
 on:
   push:
     branches: [main]
-    paths: ["core/**", "apps/linux/**", "build.sh", "scripts/readme-claims.py", ".github/workflows/linux.yml"]
+    paths: ["core/**", "apps/linux/**", "build.sh", ".github/workflows/linux.yml"]
   workflow_dispatch:
     inputs:
       checks:
-        description: "Also run the app's checks (scripts/linux-checks.sh: AI control, screenshots, README claims)"
+        description: "Also run the app's checks (scripts/linux-checks.sh: the app through AI control, screenshots)"
         type: boolean
         default: false
 permissions:
@@ -40,7 +40,7 @@ jobs:
       # apps/linux/build.sh: cargo build --release in apps/linux, then chartizer-mcp in core.
       - name: Build (app and chartizer-mcp)
         run: ./build.sh linux
-      - name: Checks (AI control, screenshots, README claims)
+      - name: Checks (the app through AI control, screenshots)
         if: github.event_name == 'workflow_dispatch' && inputs.checks
         run: |
           $(scripts/linux-checks.sh deps)

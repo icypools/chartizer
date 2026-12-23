@@ -1,5 +1,5 @@
 //! Debug hooks for the checks and CI's captures, all on the first window: what opens at start (CHARTIZER_POPUP,
-//! CHARTIZER_SEARCH, CHARTIZER_NEW_WINDOW, CHARTIZER_IMPORT) and what is done once its charts have their bars (`loaded`;
+//! CHARTIZER_SEARCH, CHARTIZER_NEW_WINDOW) and what is done once its charts have their bars (`loaded`;
 //! the last is CHARTIZER_SCREENSHOT=<file>, which saves the window and quits). docs/dev.md has the list.
 
 use crate::{ci, env, pointer, prefs, settings, windows, Ui};
@@ -8,7 +8,7 @@ use gtk::glib;
 use serde_json::{json, Value};
 use std::cell::Cell;
 use std::rc::Rc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// What opens a while after the start.
 pub fn install(ui: &Rc<Ui>) {
@@ -21,8 +21,6 @@ pub fn install(ui: &Rc<Ui>) {
             "add" => ui.add_button.emit_clicked(),
             "prefs" => _ = prefs::open(&ui),
             "sync" => prefs::open(&ui).set_visible_page_name("sync"),
-            "prefs-appearance" => prefs::open(&ui).set_visible_page_name("appearance"),
-            "prefs-chart" => prefs::open(&ui).set_visible_page_name("chart"),
             "data-sources" => prefs::open(&ui).set_visible_page_name("data"),
             "theme-edit" => crate::themes::in_settings(&ui, "edit", json!({})),
             p => {
@@ -38,10 +36,6 @@ pub fn install(ui: &Rc<Ui>) {
     if let Some(q) = env("CHARTIZER_SEARCH") {
         let ui = ui.clone();
         ci::after(Duration::from_millis(1500), move || crate::toolbar::search(&ui, Some(&q)));
-    }
-    // An exported settings file merged in (Settings > Sync > Import…).
-    if let Some(p) = env("CHARTIZER_IMPORT") {
-        println!("{}", crate::sync::import_from(&p));
     }
     // A second window on QQQ, or a tab of this one.
     if let Some(how) = env("CHARTIZER_NEW_WINDOW") {
@@ -85,46 +79,26 @@ pub fn loaded(ui: &Rc<Ui>) {
             pointer::after(ui);
         });
     }
-    // RSI added, then MACD two seconds later, then one undo (RSI stays).
-    if env("CHARTIZER_UNDO_DEMO").is_some() {
-        later(1500, |ui| _ = ui.cmd(json!({"cmd": "addStudy", "kind": "RSI"})));
-        later(3500, |ui| _ = ui.cmd(json!({"cmd": "addStudy", "kind": "MACD"})));
-        later(4500, |ui| ui.run("undo", Value::Null));
-    }
     ci::loaded();
-    // Once settled (ci.rs: what the hooks above started is done, then a second without any);
-    // CHARTIZER_SCREENSHOT_DELAY=ms: at least that long after the bars.
+    // Once settled (ci.rs: what the hooks above started is done, then a second without any).
     if let Some(path) = env("CHARTIZER_SCREENSHOT") {
-        let min = Duration::from_millis(env("CHARTIZER_SCREENSHOT_DELAY").and_then(|d| d.parse().ok()).unwrap_or(0));
-        let (ui, t0) = (ui.clone(), Instant::now());
-        ci::when_settled(Duration::from_millis(1000), Duration::from_secs(60), move || {
-            glib::spawn_future_local(async move {
-                glib::timeout_future(min.saturating_sub(t0.elapsed())).await;
-                screenshot(ui, path).await;
-            });
-        });
+        let ui = ui.clone();
+        ci::when_settled(Duration::from_millis(1000), Duration::from_secs(60), move || _ = glib::spawn_future_local(screenshot(ui, path)));
     }
 }
 
-/// CHARTIZER_CHART_MENU=volume | pane | line: the chart's menu opened over the volume of a recent bar, in the bottom
-/// indicator pane, or on the first line (a moving average or an overlay indicator) found down a recent bar, which it
-/// selects as a click there would.
+/// CHARTIZER_CHART_MENU=volume | pane: the chart's menu opened over the volume of a recent bar, or in the bottom
+/// indicator pane, just above the time axis.
 fn chart_menu(ui: &Rc<Ui>) {
-    let Some(which) = env("CHARTIZER_CHART_MENU").filter(|w| w == "volume" || w == "pane" || w == "line") else { return };
+    let Some(which) = env("CHARTIZER_CHART_MENU").filter(|w| w == "volume" || w == "pane") else { return };
     let ui = ui.clone();
     ci::after(Duration::from_millis(2500), move || {
-        let at = if which == "line" {
-            let at = ui.cmd(json!({"cmd": "seriesSpot"}));
-            at["x"].as_f64().zip(at["y"].as_f64())
-        } else {
-            ui.with(|s| {
-                let plot = s.chart.plot_rect(s.size.0, s.size.1);
-                // "pane": in the bottom indicator pane, just above the time axis.
-                let y = if which == "pane" { s.size.1 - s.chart.time_axis_height() - 25.0 } else { plot.max_y() - 2.0 };
-                s.chart.frame(plot).map(|f| (f.x((f.end.max(40) - 40) as f64), y))
-            }).flatten()
-        };
-        let Some(at) = at else { return };
+        let at = ui.with(|s| {
+            let plot = s.chart.plot_rect(s.size.0, s.size.1);
+            let y = if which == "pane" { s.size.1 - s.chart.time_axis_height() - 25.0 } else { plot.max_y() - 2.0 };
+            s.chart.frame(plot).map(|f| (f.x((f.end.max(40) - 40) as f64), y))
+        });
+        let Some(at) = at.flatten() else { return };
         let menu = pointer::menu(&ui, at);
         ci::after(Duration::from_millis(500), move || eprintln!("chart menu shown: {}", menu.is_visible()));
     });

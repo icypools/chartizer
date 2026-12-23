@@ -147,7 +147,7 @@ public sealed partial class MainWindow
             if (pay == null) return;
             zoomedNote.Text = Text(pay, "zoomed");
             zoomedNote.Visibility = Shown(pay["zoomed"] != null);
-            payoff.Show((string?)pay["ops"] ?? "[]");
+            payoff.Show(Text(pay, "ops"));
             daysSlider.Maximum = (double?)pay["maxDays"] ?? 1;
             daysSlider.Value = (double?)pay["days"] ?? 0;
             daysLabel.Text = $"{W("options.date")}  {(string?)pay["dateLabel"]}";
@@ -448,11 +448,9 @@ public sealed partial class MainWindow
         Follow(host, "strategies", () => Act());
         Follow(host, "prefs", () => { if (grabbed == null) side.Width = Width(); Act(); });
         // Debug hooks (CI): CHARTIZER_OPTIONS_PRESET=<name> builds that strategy, CHARTIZER_OPTIONS_COLUMNS=1 opens the Columns picker, CHARTIZER_OPTIONS_SAVED=1 the Saved
-        // menu, CHARTIZER_PAYOFF_ZOOM=<factor> zooms the payoff chart around its middle.
+        // menu.
         foreach (var (key, button) in new[] { ("OPTIONS_COLUMNS", columnsButton), ("OPTIONS_SAVED", savedButton) })
             if (Debug(key) != null) button.Loaded += (_, _) => button.Flyout.ShowAt(button);
-        if (double.TryParse(Debug("PAYOFF_ZOOM"), System.Globalization.CultureInfo.InvariantCulture, out var factor))
-            payoff.Loaded += (_, _) => { Pointed("pinch", new(220, 0), new() { ["magnification"] = factor }); Pointed("pinchEnd"); };
         // (Before another symbol's dialog opens in its place.)
         dlg.Closed += (_, _) => Act("close");
         await dlg.ShowAsync();

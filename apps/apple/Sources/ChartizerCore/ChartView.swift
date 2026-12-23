@@ -32,7 +32,6 @@ private final class ChartRef {
 }
 
 #if os(macOS)
-@MainActor private var debugPreviewWindows: [NSWindow] = []
 #endif
 
 /// A chart of the core's: its draw list in one Canvas, the legend, the event card and the menus over it as views, and
@@ -79,7 +78,6 @@ struct ChartView: View {
             let drawn = chart.drawn
             let parts = parts(geo.size)
             let plot = parts.plot
-            let _ = registerCapture(geo.size)
             let shown = legendData(geo.size)
             ZStack(alignment: .topLeading) {
                 chartCanvas(size: geo.size, drawn: drawn)
@@ -276,34 +274,14 @@ struct ChartView: View {
         speak(); installScrollMonitor()
     }
 
-    /// Debug hooks for captures without clicks (docs/dev.md), once the chart has its data: CHARTIZER_POPOVER=ma opens the
-    /// averages' settings, or an indicator's short name (RSI, MACD…) its own; CHARTIZER_HOVER=x,y puts the pointer there;
-    /// CHARTIZER_SELECT=line|volume selects the front-most line, or the volume bars; CHARTIZER_CARD=earnings|dividend|upcoming
-    /// opens the card of the latest bubble of that kind in view.
+    /// Debug hooks for captures without clicks (docs/dev.md), once the chart has its data: CHARTIZER_HOVER=x,y puts the
+    /// pointer there; CHARTIZER_SELECT=line|volume selects the front-most line, or the volume bars;
+    /// CHARTIZER_CARD=earnings|dividend|upcoming opens the card of the latest bubble of that kind in view.
     private func debugHooks() {
         guard editable else { return }
         if let p = Platform.debug("HOVER")?.split(separator: ",").compactMap({ Double($0) }), p.count == 2 { pointer("move", CGPoint(x: p[0], y: p[1])) }
-        guard ["POPOVER", "SELECT", "CARD"].contains(where: { Platform.debug($0) != nil }) else { return }
+        guard ["SELECT", "CARD"].contains(where: { Platform.debug($0) != nil }) else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
-            if let p = Platform.debug("POPOVER") {
-                let study = (chart.command(any: ["cmd": "studies"]) as? [[String: Any]])?.first { $0.text("short").lowercased() == p.lowercased() }
-                let key = study.map { "st:" + $0.id } ?? p
-                #if os(macOS)
-                // In a window of its own, which window captures can find (a popover of a hidden copy isn't drawn).
-                let content: AnyView
-                switch p {
-                case "style": content = AnyView(ChartStyleSettings())
-                case "timezone": content = AnyView(TimeZonePicker().frame(width: 340, height: 440))
-                case "grid": content = AnyView(GridPanel())
-                default: content = AnyView(ScrollView { StudySettings(key: key) }.frame(height: 620))
-                }
-                let w = NSWindow(contentViewController: NSHostingController(rootView: content.environment(store)))
-                w.title = "Settings preview"; w.isReleasedWhenClosed = false; w.orderFront(nil)
-                debugPreviewWindows.append(w)
-                #else
-                store.lineSettings = key
-                #endif
-            }
             if let what = Platform.debug("SELECT") {
                 let keys = chart.command(["cmd": "layers"]).list("items").map(\.key)
                 if let k = keys.first(where: { ($0 == "volume") == (what == "volume") }) { select(k); chartFocused = true }
@@ -315,34 +293,18 @@ struct ChartView: View {
         }
     }
 
-    /// The chart itself, in one Canvas (timed with CHARTIZER_FRAME_BENCH). SwiftUI draws a canvas again only when what its
-    /// closure holds is another value: `drawn` is that, and has to be used in it.
+    /// The chart itself, in one Canvas. SwiftUI draws a canvas again only when what its closure holds is another value:
+    /// `drawn` is that, and has to be used in it.
     private func chartCanvas(size: CGSize, drawn: Int) -> some View {
         Canvas(rendersAsynchronously: false) { (ctx: inout GraphicsContext, _: CGSize) in
             guard drawn >= 0 else { return }
-            ChartCaptures.shared.timed { draw(ctx, size: size) }
-            if !chart.loading, chart.failed.isEmpty { ChartCaptures.shared.notePaint() }
-        }
-    }
-
-    /// Lets window captures draw this chart's canvas offscreen (ChartCaptures): the same `draw`, at the view's size.
-    private func registerCapture(_ size: CGSize) {
-        let view = self
-        ChartCaptures.shared.set(ref, chart: chart.cell) { (scale: CGFloat) -> (image: CGImage, frame: CGRect)? in
-            let canvas = Canvas(rendersAsynchronously: false) { ctx, _ in ChartCaptures.shared.timed { view.draw(ctx, size: size) } }
-                .frame(width: size.width, height: size.height)
-                .background(paper)
-                .environment(\.colorScheme, T.dark ? .dark : .light)
-            let r = ImageRenderer(content: canvas)
-            r.scale = scale
-            guard let img = r.cgImage else { return nil }
-            return (img, CGRect(origin: view.globalOrigin, size: size))
+            draw(ctx, size: size)
+            if !chart.loading, chart.failed.isEmpty { ChartFrames.count() }
         }
     }
 
     private func tearDown() {
         ref.speaking?.cancel()
-        ChartCaptures.shared.remove(ref)
         #if os(macOS)
         if let m = scrollMonitor { NSEvent.removeMonitor(m); scrollMonitor = nil }
         showCursor(nil)

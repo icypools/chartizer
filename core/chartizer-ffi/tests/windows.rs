@@ -330,6 +330,14 @@ fn windows_are_the_cores() {
     let news = call(&json!({"fn": "wait", "ms": 2000}));
     assert_eq!(news["open"]["windows"].as_array().map(Vec::len), Some(3), "{news}");
 
+    // The app is told when its light or dark look changes.
+    let looks = || (0..20).any(|_| call(&json!({"fn": "wait", "ms": 50}))["pages"].as_array().is_some_and(|p| p.contains(&json!("theme"))));
+    looks();
+    assert_eq!(agent("set_appearance", json!({"mode": "dark", "dark_theme": "midnight"}))["ok"], true);
+    assert!(looks() && call(&json!({"fn": "themeNow"}))["dark"] == true);
+    assert_eq!(agent("undo", json!({}))["ok"], true);
+    assert!(looks() && call(&json!({"fn": "themeNow"}))["dark"] == false);
+
     // AI control: a window, a grid, a chart's settings, and each one undone.
     window("windowPlace", &main, json!({"front": true}));
     assert_eq!(agent("list_windows", json!({}))["result"].as_array().map(Vec::len), Some(3));

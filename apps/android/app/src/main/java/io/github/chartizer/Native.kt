@@ -6,6 +6,7 @@ import com.sun.jna.Library
 import com.sun.jna.Native as Jna
 import com.sun.jna.NativeLong
 import com.sun.jna.Pointer
+import com.sun.jna.ptr.NativeLongByReference
 
 /** How wide and high a text is (cz_set_text_measure): `weight` 0 regular to 3 bold, `face` 0 plain, 1 even-width digits,
  *  2 monospaced; the size goes to `out` as two doubles. */
@@ -20,9 +21,16 @@ interface CoreLib : Library {
     fun cz_free(p: Pointer?)
     fun cz_call(json: String): Pointer?
     fun cz_set_text_measure(measure: TextMeasure)
-    fun cz_chart_render(chart: NativeLong, width: Double, height: Double): Pointer?
+    fun cz_chart_draw(chart: NativeLong, width: Double, height: Double): Pointer?
+    fun cz_drawlist_from_ops(ops: String): Pointer?
+    fun cz_drawlist_nums(list: Pointer, n: NativeLongByReference): Pointer?
+    fun cz_drawlist_text(list: Pointer, n: NativeLongByReference): Pointer?
+    fun cz_drawlist_free(list: Pointer)
     fun cz_chart_command(chart: NativeLong, json: String): Pointer?
 }
+
+/** A draw list of the core's (draw_list.rs): its numbers, and its texts in UTF-8. */
+class DrawList(val numbers: DoubleArray, val text: ByteArray)
 
 object Core {
     /** Held here: the core calls it for as long as the app runs, from any thread. */
@@ -49,6 +57,19 @@ object Core {
         val names = answer?.optJSONArray("turned").strings()
         if (names.isNotEmpty()) { if (main.looper.isCurrentThread) names.forEach(turned) else main.post { names.forEach(turned) } }
         return answer
+    }
+
+    /** A chart as it is drawn at a size (null: it is gone), or a page's from the "ops" its call answered. */
+    fun draw(chart: Long, width: Float, height: Float) = drawn(lib.cz_chart_draw(NativeLong(chart), width.toDouble(), height.toDouble()))
+    fun draw(ops: String) = drawn(lib.cz_drawlist_from_ops(ops))
+
+    private fun drawn(list: Pointer?): DrawList? {
+        if (list == null) return null
+        val n = NativeLongByReference()
+        val numbers = lib.cz_drawlist_nums(list, n)?.getDoubleArray(0, n.value.toInt()) ?: DoubleArray(0)
+        val text = lib.cz_drawlist_text(list, n)?.getByteArray(0, n.value.toInt()) ?: ByteArray(0)
+        lib.cz_drawlist_free(list)
+        return DrawList(numbers, text)
     }
 
     fun take(p: Pointer?): String? {

@@ -166,12 +166,6 @@ fn theme_colors_and_the_debug_hook() {
     let mut t = chartizer_core::theme::named("paper").clone();
     t.extended.clear();
     assert_eq!(t.extended_color(), "#E07B00");
-    let mut s = session(Interval::D1);
-    let r = s.command(&json!({"cmd": "demoExtended"}));
-    assert_eq!(r["session"], json!("post"));
-    // Kept over live quotes until the hook is gone.
-    s.set_live_quote("AVGO", None);
-    assert!(ext_tag(&render(&mut s)).is_some());
     // The chart draws the theme its prefs pick; a file without a pick is back at the shipped one.
     let classic = serde_json::to_value(chartizer_core::theme::named("classic")).unwrap();
     assert!(classic.get("extended").is_none(), "not written: theme answers and custom themes keep their shape");

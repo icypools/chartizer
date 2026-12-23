@@ -98,7 +98,7 @@ fun CurveSheet(model: ChartModel, onDismiss: () -> Unit) {
                     }
                     Canvas(Modifier.fillMaxWidth().height(260.dp).pointerInput(Unit) {
                         detectReading { x -> hoverX = (x / density).toDouble() }
-                    }) { drawIntoCanvas { ChartPainter.paint(it.nativeCanvas, m.optString("ops"), density) } }
+                    }) { drawIntoCanvas { ChartPainter.paint(it.nativeCanvas, Core.draw(m.optString("ops")), density) } }
                     m.optJSONObject("tip")?.let { tip ->
                         Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
                             Column(Modifier.padding(10.dp)) {

@@ -13,7 +13,7 @@ public sealed partial class OpsChart : Grid
 {
     private readonly Image image = new() { Stretch = Stretch.Fill };
     private CanvasImageSource? source;
-    private string ops = "[]";
+    private string ops = "";
 
     public OpsChart(double height)
     {
@@ -45,7 +45,8 @@ public sealed partial class OpsChart : Grid
                 image.Source = source;
             }
             using var ds = source.CreateDrawingSession(Microsoft.UI.Colors.Transparent);
-            ChartPainter.Paint(ds, source, ops);
+            using var list = Native.Draw(ops);
+            ChartPainter.Paint(ds, source, list);
         }
         catch (System.Runtime.InteropServices.COMException)
         {

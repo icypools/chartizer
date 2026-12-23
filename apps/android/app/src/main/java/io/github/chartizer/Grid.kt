@@ -11,7 +11,6 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.unit.dp
-import com.sun.jna.NativeLong
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -38,11 +37,11 @@ fun DrawScope.drawCharts(model: ChartModel, accent: androidx.compose.ui.graphics
         val f = frames.getOrNull(i) ?: return@forEachIndexed
         val chart = c.optLong("chart")
         if (i == model.active) keepClear(chart, f, listOfNotNull(model.legendBox))
-        val ops = Core.take(Core.lib.cz_chart_render(NativeLong(chart), f[2].toDouble(), f[3].toDouble())) ?: return@forEachIndexed
+        val list = Core.draw(chart, f[2], f[3]) ?: return@forEachIndexed
         nc.save()
         nc.translate(f[0] * density, f[1] * density)
         nc.clipRect(0f, 0f, f[2] * density, f[3] * density)
-        ChartPainter.paint(nc, ops, density)
+        ChartPainter.paint(nc, list, density)
         // The active chart has its legend and source label as views (LegendRows, SourceLabel).
         if (i != model.active) {
             drawCellLegend(nc, chart, f, density, text)

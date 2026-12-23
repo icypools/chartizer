@@ -191,8 +191,8 @@ pub(crate) fn call(name: &str, v: &Value) -> Option<Value> {
         "themes" => theme::picker(&prefs(), system_dark()),
         "themePreview" => {
             let size = |k: &str| v[k].as_f64().unwrap_or(0.0);
-            let ops = theme::lookup(id).map(|t| chartizer_core::session::ops_json(&chartizer_core::theme_preview::ops(&t, size("w"), size("h"))));
-            json!({"ops": ops.unwrap_or_else(|| "[]".into())})
+            let ops = theme::lookup(id).map(|t| chartizer_core::draw_list::json(&chartizer_core::theme_preview::ops(&t, size("w"), size("h"))));
+            json!({"ops": ops.unwrap_or_default()})
         }
         "themeEditor" => {
             let own = theme::custom();

@@ -1,8 +1,8 @@
 # Local Linux and Windows VMs
 
 `scripts/validate-local.sh` checks the Linux and Windows apps in two UTM virtual machines on the owner's Mac: it copies
-the working tree in over SSH, builds, runs `scripts/linux-checks.sh` / `scripts/windows-checks.ps1` (AI control,
-screenshots, README claims) and brings the evidence back to `validate-out/`. Both are ARM64; CI has the x86_64 builds.
+the working tree in over SSH, builds, runs `scripts/linux-checks.sh` / `scripts/windows-checks.ps1` (the
+running app through AI control, screenshots) and brings the evidence back to `validate-out/`. Both are ARM64; CI has the x86_64 builds.
 
 | VM | System | SSH host |
 |---|---|---|
@@ -16,11 +16,11 @@ Both sign in the account `dev` by themselves. The SSH hosts are in the Mac's `~/
 
 - `scripts/validate-local.sh linux` or `windows` (`--quick`: builds and tests only) starts a stopped VM with `utmctl` and
   stops it again.
-- Linux by hand: `ssh chartizer-linux`, then in a clone `./build.sh linux` and `scripts/linux-checks.sh [mcp|shots|claims]`.
+- Linux by hand: `ssh chartizer-linux`, then in a clone `./build.sh linux` and `scripts/linux-checks.sh [app|shots]`.
   On the VM's desktop: `XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-0 apps/linux/target/release/chartizer &`.
 - Windows by hand: `ssh chartizer-win`, then `cmd /c scripts\windows-checks\build-arm64.cmd` (a plain `bash -l` puts Git's
   `link` ahead of MSVC's and the core fails to link). The checks need the desktop session, which SSH doesn't have:
-  `powershell -File scripts\windows-checks\run-interactive.ps1 [shots|claims|mcp|all]`.
+  `powershell -File scripts\windows-checks\run-interactive.ps1 [app|shots|all]`.
 - The Linux checks keep their settings in a scratch folder, the Windows checks in the `dev` account's
   `%APPDATA%\Chartizer` (removed again).
 - Without an open UTM window, Windows draws app windows blank in desktop captures. The app's own pictures are fine, and

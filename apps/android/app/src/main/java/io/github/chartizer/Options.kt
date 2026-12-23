@@ -54,7 +54,7 @@ private val none get() = JSONObject()
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun OptionsSheet(model: ChartModel, startPreset: String?, columnsHook: Boolean = false, saveHook: String? = null, zoomHook: Double? = null, presetsHook: Boolean = false, onDismiss: () -> Unit) {
+fun OptionsSheet(model: ChartModel, startPreset: String?, columnsHook: Boolean = false, saveHook: String? = null, presetsHook: Boolean = false, onDismiss: () -> Unit) {
     // A phone's columns; a window with room (a tablet, a foldable open) has the desktops'.
     val phone = !model.beside
     // The chart's symbol; the title switches it in place (the chart follows).
@@ -65,13 +65,12 @@ fun OptionsSheet(model: ChartModel, startPreset: String?, columnsHook: Boolean =
     LaunchedEffect(symbol) { if (!desk.page.optString("symbol").equals(symbol, ignoreCase = true)) desk.act("symbol", "symbol" to symbol) }
     LaunchedEffect(phone) { desk.act("") }
     desk.Follow()
-    // Debug hooks: save=<name> saves the strategy shown under that name and opens Saved; zoom=<factor> zooms the payoff once.
+    // Debug hook: save=<name> saves the strategy shown under that name and opens Saved.
     var savedMenu by remember { mutableStateOf(false) }
     val built = !desk.page.isNull("payoff")
     LaunchedEffect(built) {
         if (!built) return@LaunchedEffect
         if (saveHook != null && !savedMenu) { desk.act("save", "name" to saveHook); savedMenu = true }
-        if (zoomHook != null) { desk.act("pointer", "phase" to "pinch", "x" to 200, "magnification" to zoomHook); desk.act("pointer", "phase" to "pinchEnd") }
     }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         sheetMaxWidth = if (phone) BottomSheetDefaults.SheetMaxWidth else Dp.Unspecified) {
@@ -152,7 +151,7 @@ private fun Payoff(pay: JSONObject, desk: Desk) {
         .onSizeChanged { desk.act("", "w" to it.width / density.toDouble(), "h" to it.height / density.toDouble()) }
         .pointerInput(Unit) { payoffGestures(density, desk) }
         .pointerInput(Unit) { detectTapGestures(onDoubleTap = { desk.act("pointer", "phase" to "double") }) }
-    ) { drawIntoCanvas { ChartPainter.paint(it.nativeCanvas, pay.optString("ops"), density) } }
+    ) { drawIntoCanvas { ChartPainter.paint(it.nativeCanvas, Core.draw(pay.optString("ops")), density) } }
     if (!pay.isNull("zoomed")) Text(pay.text("zoomed"), fontSize = 11.sp, color = dim)
     Labeled("options.date", pay.optString("dateLabel"))
     Slider(pay.optDouble("days").toFloat(), { desk.act("days", "v" to it.toDouble()) }, valueRange = 0f..pay.optDouble("maxDays", 1.0).toFloat())

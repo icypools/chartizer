@@ -143,6 +143,16 @@ pub(crate) fn change(d: Doc, f: impl FnOnce(&str) -> Option<String>) -> bool {
     was.is_some()
 }
 
+/// What follows from a chart's step that may have changed the preferences (session.rs `keep_prefs` saves them itself);
+/// `turn`: `docs::prefs_turn` before it.
+pub(crate) fn kept(turn: (u64, u64)) {
+    if turn != docs::prefs_turn() {
+        crate::windows::turned(Doc::Prefs.name());
+        follow(Doc::Prefs, "");
+        chartizer_data::stream::poke();
+    }
+}
+
 /// Sets keys of prefs.json (null: back to the default).
 pub(crate) fn set_prefs(keys: &Value) -> bool {
     change(Doc::Prefs, |t| Some(chartizer_core::prefs::edit(t, keys)))

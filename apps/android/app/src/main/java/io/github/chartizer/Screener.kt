@@ -33,8 +33,8 @@ import org.json.JSONObject
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ScreenerSheet(model: ChartModel, open: String? = null, onDismiss: () -> Unit) {
-    val desk = remember { Desk(model, "screenerDo", "screener", "tableKey", "table").apply { act("open", "name" to open, "list" to true) } }
+fun ScreenerSheet(model: ChartModel, onDismiss: () -> Unit) {
+    val desk = remember { Desk(model, "screenerDo", "screener", "tableKey", "table").apply { act("open", "list" to true) } }
     desk.Follow()
     // A picked screen shows its matches, or its editor.
     var editing by remember { mutableStateOf(false) }

@@ -299,21 +299,19 @@ pub(crate) fn build_tab(id: &str, beside: Option<&Rc<Ui>>) -> Rc<Ui> {
     ui
 }
 
-/// A native window for tabs, as large as it was (CHARTIZER_WINDOW_SIZE=WxH: for the checks of a narrow one).
+/// A native window for tabs, as large as it was.
 fn native_window(frame: &Value) -> (adw::ApplicationWindow, adw::TabView) {
     let tabs = adw::TabView::new();
     let body = adw::ToolbarView::new();
     body.add_top_bar(&adw::TabBar::builder().view(&tabs).autohide(true).build());
     body.set_content(Some(&tabs));
     let side = |v: &Value| v.as_f64().unwrap_or(0.0) as i32;
-    let size = match env("CHARTIZER_WINDOW_SIZE").and_then(|v| v.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)))) {
-        Some(asked) => asked,
-        None if frame.is_array() => (side(&frame[2]), side(&frame[3])),
-        None => {
-            let screen = gdk::Display::default().and_then(|d| d.monitors().item(0)).and_downcast::<gdk::Monitor>().map(|m| m.geometry());
-            let first = chartizer_ffi::call(&json!({"fn": "windowSize", "width": screen.map(|s| s.width()), "height": screen.map(|s| s.height())}));
-            (side(&first["width"]), side(&first["height"]))
-        }
+    let size = if frame.is_array() {
+        (side(&frame[2]), side(&frame[3]))
+    } else {
+        let screen = gdk::Display::default().and_then(|d| d.monitors().item(0)).and_downcast::<gdk::Monitor>().map(|m| m.geometry());
+        let first = chartizer_ffi::call(&json!({"fn": "windowSize", "width": screen.map(|s| s.width()), "height": screen.map(|s| s.height())}));
+        (side(&first["width"]), side(&first["height"]))
     };
     // Never narrower than the fully folded toolbar needs (800 px with a crypto feed's button).
     let window = adw::ApplicationWindow::builder().title("Chartizer").default_width(size.0).default_height(size.1).width_request(800).height_request(400).content(&body).build();

@@ -16,19 +16,13 @@ default windows/Chartizer/MainWindow.UserFiles.cs (double?)of["seconds"] ?? 4
 # Debug hooks and demo data for screenshots and tests (docs/dev.md): never run for a person.
 math apple/Sources/ChartizerCore/Hooks.swift p["listFlashes"] =
 rule apple/Sources/ChartizerCore/ChartView.swift k = keys.first(where: { ($0 == "volume"
-default apple/Sources/Chartizer/App.swift > 1 ? Double(parts[1]) ?? 10
-default apple/Sources/Chartizer/App.swift field=\(field ?? "none"
-text apple/Sources/ChartizerCore/ChartView.swift w.title = "Settings preview"
 text linux/src/grid.rs let long = "SPY · State Street SPDR S&P 500 ETF Trust · NYSEArca · D O 736.05 H 742.45 L 734.59 C 741.69 +12.23 (+1.68%)"
 list linux/src/main.rs for t in ["8 EMAs & MAs", "P&L on <date>", "a > b"
 math android/app/src/main/java/io/github/chartizer/Options.kt " + (0 until groups.length()).sumOf {
-file apple/Sources/Chartizer/App.swift typed.txt
 file apple/Sources/ChartizerCore/Hooks.swift *
-file apple/Sources/ChartizerCore/Theme.swift String(contentsOfFile: p
 file linux/src/ci.rs *
 file windows/Chartizer/App.xaml.cs *
 file windows/Chartizer/Ci.cs *
-file windows/Chartizer/MainWindow.Sync.cs x2 .result.txt"
 file windows/Chartizer/MainWindow.xaml.cs *
 
 # The time of day in the system's own clock (12 or 24 hours); the words around it are the core's.
@@ -43,7 +37,6 @@ list linux/src/options.rs atm { vec!["heading", "numeric", "accent"
 
 # Places and sizes on the screen, and a list turned into a dictionary.
 price android/app/src/main/java/io/github/chartizer/Options.kt (last - down).getDistance() >= viewConfiguration.touchSlop
-order apple/Sources/Chartizer/Control.swift ?? shown.max(by:
 math apple/Sources/ChartizerCore/DataSourcesView.swift l.list("sources").reduce(
 math apple/Sources/ChartizerCore/OptionsView.swift = cols.map { $0.width + 4 }.reduce(
 order windows/Chartizer/MainWindow.Windows.cs in open.Zip(order).OrderBy(x => !On(x.First, "tabShown"))
@@ -55,12 +48,6 @@ math linux/src/settings.rs g.add(&average(
 math linux/src/settings.rs fn average(
 math windows/Chartizer/MainWindow.Settings.cs card.Children.Add(Average(
 math windows/Chartizer/MainWindow.Settings.cs private Expander Average(
-
-# Measuring tools and self-tests for developers (docs/dev.md): nothing the app shows.
-format apple/Sources/ChartizerCore/ChartCapture.swift *
-order apple/Sources/ChartizerCore/ChartCapture.swift *
-file apple/Sources/ChartizerCore/ChartCapture.swift *
-keep apple/Sources/ChartizerCore/ChartCapture.swift *
 
 # The system's own transport under the core: the core says what to fetch and reads the answer, the broker gateway on this
 # computer and tastytrade's socket need Apple's TLS and WebSocket.

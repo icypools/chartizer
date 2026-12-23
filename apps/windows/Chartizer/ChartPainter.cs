@@ -1,5 +1,5 @@
 using System.Numerics;
-using System.Text.Json;
+using System.Text;
 using Microsoft.Graphics.Canvas;
 using Microsoft.Graphics.Canvas.Brushes;
 using Microsoft.Graphics.Canvas.Geometry;
@@ -9,77 +9,96 @@ using Windows.UI;
 
 namespace Chartizer;
 
-/// <summary>Paints the core's draw list (session::ops_json) with Win2D.</summary>
+/// <summary>Paints the core's draw list (draw_list.rs has its layout) with Win2D.</summary>
 internal static class ChartPainter
 {
-    private static Color C(JsonElement a) => Color.FromArgb(
-        (byte)Math.Round(a[3].GetDouble() * 255), (byte)Math.Round(a[0].GetDouble() * 255),
-        (byte)Math.Round(a[1].GetDouble() * 255), (byte)Math.Round(a[2].GetDouble() * 255));
-
-    private static float F(JsonElement e) => (float)e.GetDouble();
-
-    private static CanvasGeometry? Path(ICanvasResourceCreator rc, JsonElement p)
+    /// <summary>The list's numbers, one after the other.</summary>
+    private ref struct Reader(ReadOnlySpan<double> all)
     {
-        var v = new List<float>();
-        foreach (var x in p.EnumerateArray()) v.Add(F(x));
-        var open = false;
-        // Lines and moves go into one path builder; rectangles and ellipses are separate geometries.
-        var segments = new List<CanvasGeometry>();
-        int i = 0;
-        var builder = new CanvasPathBuilder(rc);
-        var any = false;
-        while (i < v.Count)
+        private readonly ReadOnlySpan<double> numbers = all;
+        private int at = 0;
+
+        public readonly bool More => at < numbers.Length;
+        public float Next() => (float)numbers[at++];
+        public int Int() => (int)numbers[at++];
+        public Vector2 Point() => new(Next(), Next());
+        public Rect Box() => new(numbers[at++], numbers[at++], Math.Max(0, numbers[at++]), Math.Max(0, numbers[at++]));
+
+        public Color Color()
         {
-            switch ((int)v[i])
-            {
-                case 0:
-                    if (open) builder.EndFigure(CanvasFigureLoop.Open);
-                    builder.BeginFigure(v[i + 1], v[i + 2]);
-                    open = true; any = true; i += 3; break;
-                case 1:
-                    if (!open) { builder.BeginFigure(v[i + 1], v[i + 2]); open = true; any = true; }
-                    else builder.AddLine(v[i + 1], v[i + 2]);
-                    i += 3; break;
-                case 2:
-                    segments.Add(CanvasGeometry.CreateRectangle(rc, v[i + 1], v[i + 2], Math.Max(0, v[i + 3]), Math.Max(0, v[i + 4])));
-                    i += 5; break;
-                case 3:
-                    segments.Add(CanvasGeometry.CreateEllipse(rc, v[i + 1] + v[i + 3] / 2, v[i + 2] + v[i + 4] / 2, v[i + 3] / 2, v[i + 4] / 2));
-                    i += 5; break;
-                case 4:
-                    if (open) { builder.EndFigure(CanvasFigureLoop.Closed); open = false; }
-                    i += 1; break;
-                default:
-                    i = v.Count; break;
-            }
+            byte r = Part(), g = Part(), b = Part(), a = Part();
+            return Windows.UI.Color.FromArgb(a, r, g, b);
         }
-        if (open) builder.EndFigure(CanvasFigureLoop.Open);
-        if (any) segments.Insert(0, CanvasGeometry.CreatePath(builder));
-        else builder.Dispose();
-        if (segments.Count == 0) return null;
-        if (segments.Count == 1) return segments[0];
-        return CanvasGeometry.CreateGroup(rc, segments.ToArray(), CanvasFilledRegionDetermination.Winding);
+
+        private byte Part() => (byte)Math.Round(numbers[at++] * 255);
     }
 
-    // A chart uses a handful of text styles: each format is made once, not for every label of every frame.
-    private static readonly Dictionary<(bool Mono, float Size, bool Bold, bool Center), CanvasTextFormat> formats = new();
+    private static CanvasGeometry Path(ICanvasResourceCreator rc, ref Reader n)
+    {
+        const float half = MathF.PI, quarter = MathF.PI / 2;
+        using var path = new CanvasPathBuilder(rc);
+        path.SetFilledRegionDetermination(CanvasFilledRegionDetermination.Winding);
+        var open = false;
+        void Start(Vector2 at) { End(CanvasFigureLoop.Open); path.BeginFigure(at); open = true; }
+        void End(CanvasFigureLoop loop) { if (open) path.EndFigure(loop); open = false; }
+        for (var left = n.Int(); left > 0; left--)
+        {
+            switch (n.Int())
+            {
+                case 1: Start(n.Point()); break;
+                case 2:
+                    var to = n.Point();
+                    if (open) path.AddLine(to); else Start(to);
+                    break;
+                case 3:
+                    var (x, y, r, b) = Edges(n.Box());
+                    Start(new(x, y));
+                    path.AddLine(r, y); path.AddLine(r, b); path.AddLine(x, b);
+                    End(CanvasFigureLoop.Closed);
+                    break;
+                case 4:
+                    var e = n.Box();
+                    Vector2 middle = new((float)(e.X + e.Width / 2), (float)(e.Y + e.Height / 2));
+                    float rx = (float)e.Width / 2, ry = (float)e.Height / 2;
+                    Start(middle with { X = middle.X + rx });
+                    path.AddArc(middle, rx, ry, 0, half); path.AddArc(middle, rx, ry, half, half);
+                    End(CanvasFigureLoop.Closed);
+                    break;
+                case 6:
+                    (x, y, r, b) = Edges(n.Box());
+                    var k = n.Next();
+                    Start(new(x + k, y));
+                    path.AddArc(new(r - k, y + k), k, k, -quarter, quarter); path.AddArc(new(r - k, b - k), k, k, 0, quarter);
+                    path.AddArc(new(x + k, b - k), k, k, quarter, quarter); path.AddArc(new(x + k, y + k), k, k, half, quarter);
+                    End(CanvasFigureLoop.Closed);
+                    break;
+                default: End(CanvasFigureLoop.Closed); break;
+            }
+        }
+        End(CanvasFigureLoop.Open);
+        return CanvasGeometry.CreatePath(path);
+    }
 
-    private static CanvasTextFormat Format(bool mono, float size, bool bold, bool center)
+    private static (float Left, float Top, float Right, float Bottom) Edges(Rect r) => ((float)r.Left, (float)r.Top, (float)r.Right, (float)r.Bottom);
+
+    // A chart uses a handful of text styles: each format is made once, not for every label of every frame.
+    private static readonly Dictionary<(bool Mono, float Size, bool Bold, float Across, float Down), CanvasTextFormat> formats = new();
+
+    /// <summary>A text style, at a point that is <paramref name="across"/> and <paramref name="down"/> its box (0, 0.5 or 1).</summary>
+    private static CanvasTextFormat Format(bool mono, float size, bool bold, float across, float down)
     {
         lock (formats)
         {
-            if (formats.TryGetValue((mono, size, bold, center), out var f)) return f;
-            f = new CanvasTextFormat
+            if (formats.TryGetValue((mono, size, bold, across, down), out var f)) return f;
+            return formats[(mono, size, bold, across, down)] = new CanvasTextFormat
             {
                 FontFamily = mono ? "Cascadia Mono, Consolas" : "Segoe UI Variable Text, Segoe UI",
                 FontSize = size,
                 FontWeight = bold ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal,
-                HorizontalAlignment = center ? CanvasHorizontalAlignment.Center : CanvasHorizontalAlignment.Left,
-                VerticalAlignment = CanvasVerticalAlignment.Center,
+                HorizontalAlignment = across switch { 0 => CanvasHorizontalAlignment.Left, 1 => CanvasHorizontalAlignment.Right, _ => CanvasHorizontalAlignment.Center },
+                VerticalAlignment = down switch { 0 => CanvasVerticalAlignment.Top, 1 => CanvasVerticalAlignment.Bottom, _ => CanvasVerticalAlignment.Center },
                 WordWrapping = CanvasWordWrapping.NoWrap,
             };
-            formats[(mono, size, bold, center)] = f;
-            return f;
         }
     }
 
@@ -89,78 +108,60 @@ internal static class ChartPainter
     public static (double Width, double Height) Measure(string text, float size, bool bold, bool mono)
     {
         if (sizes.TryGetValue((text, size, bold, mono), out var known)) return known;
-        using var layout = new CanvasTextLayout(CanvasDevice.GetSharedDevice(), text, Format(mono, size, bold, false), 0, 0);
+        using var layout = new CanvasTextLayout(CanvasDevice.GetSharedDevice(), text, Format(mono, size, bold, 0, 0.5f), 0, 0);
         // Prices change all day: start again now and then.
         if (sizes.Count > 4000) sizes.Clear();
         return sizes[(text, size, bold, mono)] = (layout.LayoutBoundsIncludingTrailingWhitespace.Width, layout.LayoutBounds.Height);
     }
 
-    public static void Paint(CanvasDrawingSession ds, ICanvasResourceCreator rc, string json)
+    public static void Paint(CanvasDrawingSession ds, ICanvasResourceCreator rc, Native.DrawList list)
     {
-        using var doc = JsonDocument.Parse(json);
+        var n = new Reader(list.Numbers);
         var layers = new Stack<CanvasActiveLayer>();
-        foreach (var op in doc.RootElement.EnumerateArray())
+        while (n.More)
         {
-            switch (op.GetProperty("k").GetString())
+            switch (n.Int())
             {
-                case "f":
+                case 1:
                 {
-                    using var g = Path(rc, op.GetProperty("p"));
-                    if (g != null) ds.FillGeometry(g, C(op.GetProperty("c")));
+                    var color = n.Color();
+                    using var g = Path(rc, ref n);
+                    ds.FillGeometry(g, color);
                     break;
                 }
-                case "s":
+                case 2:
                 {
-                    using var g = Path(rc, op.GetProperty("p"));
-                    if (g == null) break;
-                    var dash = op.GetProperty("d");
-                    var width = F(op.GetProperty("w"));
-                    if (dash.GetArrayLength() > 0)
-                    {
-                        // Win2D dash lengths are in multiples of the stroke width.
-                        var w = Math.Max(width, 0.01f);
-                        using var style = new CanvasStrokeStyle { CustomDashStyle = dash.EnumerateArray().Select(d => F(d) / w).ToArray() };
-                        ds.DrawGeometry(g, C(op.GetProperty("c")), width, style);
-                    }
-                    else ds.DrawGeometry(g, C(op.GetProperty("c")), width);
+                    var color = n.Color();
+                    var width = n.Next();
+                    // Win2D dash lengths are in multiples of the stroke width.
+                    var dash = new float[n.Int()];
+                    for (var i = 0; i < dash.Length; i++) dash[i] = n.Next() / Math.Max(width, 0.01f);
+                    using var style = dash.Length > 0 ? new CanvasStrokeStyle { CustomDashStyle = dash } : null;
+                    using var g = Path(rc, ref n);
+                    if (style != null) ds.DrawGeometry(g, color, width, style); else ds.DrawGeometry(g, color, width);
                     break;
                 }
-                case "g":
+                case 3:
                 {
-                    using var g = Path(rc, op.GetProperty("p"));
-                    if (g == null) break;
-                    var stops = new[]
-                    {
-                        new CanvasGradientStop { Position = 0, Color = C(op.GetProperty("t")) },
-                        new CanvasGradientStop { Position = 1, Color = C(op.GetProperty("b")) },
-                    };
-                    using var brush = new CanvasLinearGradientBrush(rc, stops)
-                    {
-                        StartPoint = new Vector2(0, F(op.GetProperty("y0"))),
-                        EndPoint = new Vector2(0, F(op.GetProperty("y1"))),
-                    };
+                    CanvasGradientStop[] stops = [new() { Position = 0, Color = n.Color() }, new() { Position = 1, Color = n.Color() }];
+                    using var brush = new CanvasLinearGradientBrush(rc, stops) { StartPoint = new(0, n.Next()), EndPoint = new(0, n.Next()) };
+                    using var g = Path(rc, ref n);
                     ds.FillGeometry(g, brush);
                     break;
                 }
-                case "t":
+                case 4:
                 {
-                    var fmt = Format(op.GetProperty("m").GetBoolean(), F(op.GetProperty("z")), op.GetProperty("B").GetBoolean(), op.GetProperty("a").GetInt32() == 1);
-                    // The anchor is the left edge or the center, vertically centered on y.
-                    var x = op.GetProperty("x").GetDouble();
-                    var y = op.GetProperty("y").GetDouble();
-                    var box = fmt.HorizontalAlignment == CanvasHorizontalAlignment.Center
-                        ? new Rect(x - 2000, y - 50, 4000, 100)
-                        : new Rect(x, y - 50, 4000, 100);
-                    ds.DrawText(op.GetProperty("s").GetString() ?? "", box, C(op.GetProperty("c")), fmt);
+                    var color = n.Color();
+                    var at = n.Point();
+                    float across = n.Next(), down = n.Next(), size = n.Next();
+                    int weight = n.Int(), face = n.Int(), start = n.Int(), length = n.Int();
+                    // (A box around the point, wide enough for any label.)
+                    ds.DrawText(Encoding.UTF8.GetString(list.Text.Slice(start, length)), new Rect(at.X - 4000 * across, at.Y - 100 * down, 4000, 100), color,
+                        Format(face == 2, size, weight >= 2, across, down));
                     break;
                 }
-                case "c":
-                {
-                    var r = op.GetProperty("r");
-                    layers.Push(ds.CreateLayer(1f, new Rect(r[1].GetDouble(), r[2].GetDouble(), Math.Max(0, r[3].GetDouble()), Math.Max(0, r[4].GetDouble()))));
-                    break;
-                }
-                case "u":
+                case 5: layers.Push(ds.CreateLayer(1f, n.Box())); break;
+                default:
                     if (layers.Count > 0) layers.Pop().Dispose();
                     break;
             }

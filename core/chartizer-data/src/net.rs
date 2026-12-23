@@ -202,8 +202,7 @@ fn logged(r: &Request, send: impl FnOnce() -> Result<(u16, Vec<u8>), String>) ->
     out
 }
 
-/// Debug hook `CHARTIZER_OFFLINE=1` (CI captures of the cache: a copy kept from an earlier run shown with no network):
-/// every request the core would send fails at once as a network error, logged like one. Read once.
+/// Debug hook `CHARTIZER_OFFLINE=1` (tests that must not reach the network): every request the core would send fails at once as a network error, logged like one. Read once.
 fn offline() -> bool {
     static OFF: LazyLock<bool> = LazyLock::new(|| std::env::var("CHARTIZER_OFFLINE").is_ok_and(|v| !v.is_empty() && v != "0"));
     *OFF

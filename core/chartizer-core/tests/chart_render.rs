@@ -101,7 +101,7 @@ fn watchlist_file_round_trip() {
 }
 
 #[test]
-fn session_and_ops_json() {
+fn session_draws() {
     use chartizer_core::session::*;
     let mut s = Session::new(false);
     s.set_bars(demo_bars(400, 7, chartizer_core::Interval::D1));
@@ -112,9 +112,8 @@ fn session_and_ops_json() {
     assert_eq!(s.chart.panes.len(), 1);
     assert!(s.legend().starts_with("SPY · W    O "));
     let ops = s.render(900.0, 600.0);
-    let v: serde_json::Value = serde_json::from_str(&ops_json(&ops)).unwrap();
-    assert_eq!(v.as_array().unwrap().len(), ops.len());
-    assert!(v.as_array().unwrap().iter().any(|o| o["k"] == "t"));
+    assert_eq!(chartizer_core::draw_list::DrawList::new(&ops).ops(), ops);
+    assert!(ops.iter().any(|o| matches!(o, Op::Text { .. })));
 }
 
 /// The price chart draws its layers in the visual order (crate::layers): shipped order when none is set, the given
@@ -140,25 +139,4 @@ fn layers_follow_the_visual_order() {
     let unclip = moved.iter().position(|o| matches!(o, Op::Unclip)).unwrap();
     assert_eq!(&moved[unclip - 1 - n..unclip - 1], volume);
     assert_ne!(moved, shipped);
-}
-
-#[test]
-fn draw_list_numbers_print_as_rust_prints_them() {
-    // json_num skips the float formatter: it must print what `format!("{}", rounded)` prints, for every size.
-    let reference = |v: f64| if v.is_finite() { format!("{}", (v * 100.0).round() / 100.0) } else { "0".into() };
-    let mut vals = vec![0.0, -0.0, -0.001, 0.004, 0.005, -0.005, 0.015, 1.0, -1.0, 0.1, 0.07, 12.345, 99.995, 1e10, 1e11 - 0.005, 1e11, -1e11,
-                        1e12, 3.3e13, 1e20, -7.25e15, f64::MAX, f64::MIN_POSITIVE, f64::NAN, f64::INFINITY, f64::NEG_INFINITY, 123456789.125];
-    let mut s = 0x9E3779B97F4A7C15u64;
-    for _ in 0..400_000 {
-        s = s.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
-        let u = (s >> 11) as f64 / (1u64 << 53) as f64;
-        let scale = 10f64.powi(((s >> 3) % 28) as i32 - 6);
-        vals.push((u - 0.5) * 2.0 * scale);
-        vals.push(f64::from_bits(s));
-    }
-    for v in vals {
-        let mut out = String::new();
-        chartizer_core::session::json_num(&mut out, v);
-        assert_eq!(out, reference(v), "{v:e}");
-    }
 }

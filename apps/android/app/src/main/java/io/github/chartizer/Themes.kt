@@ -45,8 +45,8 @@ private fun themeHex(c: Color): String {
 private fun ThemePreview(model: ChartModel, id: String, modifier: Modifier = Modifier) {
     androidx.compose.foundation.layout.Spacer(modifier.height(44.dp).drawWithCache {
         model.revision("themes")  // an edited theme draws again
-        val ops = core("themePreview", "id" to id, "w" to (size.width / density).toDouble(), "h" to (size.height / density).toDouble()).optString("ops", "[]")
-        onDrawBehind { drawIntoCanvas { ChartPainter.paint(it.nativeCanvas, ops, density) } }
+        val list = Core.draw(core("themePreview", "id" to id, "w" to (size.width / density).toDouble(), "h" to (size.height / density).toDouble()).optString("ops"))
+        onDrawBehind { drawIntoCanvas { ChartPainter.paint(it.nativeCanvas, list, density) } }
     })
 }
 

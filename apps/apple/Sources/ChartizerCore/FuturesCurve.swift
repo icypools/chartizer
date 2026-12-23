@@ -62,7 +62,7 @@ struct FuturesCurveView: View {
 
     private func chart(_ page: [String: Any]) -> some View {
         ZStack(alignment: .topLeading) {
-            Canvas { ctx, _ in DrawListPainter.paint(ctx, ops: page["ops"] as? String ?? "[]") }
+            Canvas { ctx, _ in DrawListPainter.paint(ctx, ops: page.text("ops")) }
             if let tip = page["tip"] as? [String: Any] {
                 let lines = tip.rows("lines")
                 VStack(alignment: .leading, spacing: 2) {

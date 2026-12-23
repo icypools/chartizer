@@ -128,7 +128,7 @@ fun App(model: ChartModel, extra: (String) -> String?) {
           Box(Modifier.weight(1f)) {
             if (tab == 0) watchlist()
             else if (tab == 2) SettingsScreen(model, extra("popup") == "zones" || zoneAsked, extra("popup") == "theme-edit", extra("popup") == "sync")
-            else ChartScreen(model, extra("popup"), extra("draw_demo") != null, extra("search"), extra("events"), extra("index_feed"), extra("select_series"), extra("screener"),
+            else ChartScreen(model, extra("popup"), extra("draw_demo") != null, extra("search"), extra("events"), extra("select_series"),
                 onZone = { zoneAsked = true; tab = 2 })
           }
           if (beside && tab == 1 && model.listShown) {
@@ -153,11 +153,11 @@ private fun sheetOf(popup: String): String? = when (popup) {
 }
 
 /** The page over the chart (ChartModel.sheet). Debug hooks: popup=options:<preset name>, then separated by "|": save=<name>
- *  (saves it and opens Saved), zoom=<factor> (the payoff zoomed around the spot), presets=1 (the Strategies menu open);
- *  popup=options-columns opens the Columns choice; `screener` opens that one of its screens. */
+ *  (saves it and opens Saved), presets=1 (the Strategies menu open);
+ *  popup=options-columns opens the Columns choice. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ChartSheet(model: ChartModel, popup: String?, screener: String?) {
+private fun ChartSheet(model: ChartModel, popup: String?) {
     val close = { model.sheet = null }
     when (val sheet = model.sheet) {
         null -> {}
@@ -173,14 +173,14 @@ private fun ChartSheet(model: ChartModel, popup: String?, screener: String?) {
         "arrange" -> ArrangeAllSheet(model, close)
         "timeframes" -> TimeframeSheet(model, onPick = { iv -> close(); model.timeframe(iv) }, onDismiss = close)
         "compare" -> CompareDialog(model, close)
-        "screener" -> ScreenerSheet(model, screener, close)
+        "screener" -> ScreenerSheet(model, close)
         "portfolio" -> PortfoliosSheet(model, popup == "portfolio-edit", close)
         "curve" -> CurveSheet(model, close)
         "financials" -> FinancialsSheet(model, close)
         "options" -> {
             val parts = popup?.takeIf { it.startsWith("options:") }?.substringAfter(":")?.split("|")
             val hooks = parts?.drop(1)?.associate { it.substringBefore("=") to it.substringAfter("=") } ?: emptyMap()
-            OptionsSheet(model, parts?.firstOrNull()?.ifEmpty { null }, popup == "options-columns", hooks["save"], hooks["zoom"]?.toDoubleOrNull(), hooks["presets"] != null, close)
+            OptionsSheet(model, parts?.firstOrNull()?.ifEmpty { null }, popup == "options-columns", hooks["save"], hooks["presets"] != null, close)
         }
         // A legend line's own settings ("ma", "st:<id>").
         else -> ChartSettingsSheet(model, sheet, close)
@@ -189,28 +189,13 @@ private fun ChartSheet(model: ChartModel, popup: String?, screener: String?) {
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun ChartScreen(model: ChartModel, popup: String? = null, drawDemo: Boolean = false, searchDemo: String? = null, eventsHook: String? = null, indexFeedHook: String? = null, selectHook: String? = null, screenerHook: String? = null, onZone: () -> Unit = {}) {
+fun ChartScreen(model: ChartModel, popup: String? = null, drawDemo: Boolean = false, searchDemo: String? = null, eventsHook: String? = null, selectHook: String? = null, onZone: () -> Unit = {}) {
     val search = rememberSearch(model, typed = searchDemo ?: "")
     // The header shows the chart's symbol and price (ChartHeader.kt); a tap on it turns it into the search field.
     var searching by remember { mutableStateOf(searchDemo != null) }
     fun endSearch() { search.text = ""; searching = false }
-    var typeMenu by remember { mutableStateOf(popup == "type-menu") }
-    var contractMenu by remember { mutableStateOf(popup == "contracts") }
-    // Debug hook: popup=undo removes the first indicator (a change of yours), then opens the menu with Undo / Redo;
-    // popup=undone also undoes it.
-    var undoHook by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        if (popup != "undo" && popup != "undone") return@LaunchedEffect
-        model.loaded()
-        val id = model.studies.firstOrNull()?.text("id") ?: return@LaunchedEffect
-        Ci.delay(1500) // past the second in which edits are one step: adding the launch's indicators is a step of its own
-        model.run("remove:st:$id")
-        Ci.delay(1200)
-        if (popup == "undone") model.run("undo")
-        Ci.delay(300) // (what can be undone now is told a moment later)
-        android.util.Log.i("Chartizer", "undo hook: removed $id, can undo ${model.canUndo}, can redo ${model.canRedo}")
-        undoHook = true
-    }
+    var typeMenu by remember { mutableStateOf(false) }
+    var contractMenu by remember { mutableStateOf(false) }
     // Debug hook: select_series=<key | pane> selects it (pane: the first pane's indicator).
     LaunchedEffect(selectHook, model.version) {
         if (selectHook == null || model.selectedSeries != null || model.loading) return@LaunchedEffect
@@ -228,9 +213,8 @@ fun ChartScreen(model: ChartModel, popup: String? = null, drawDemo: Boolean = fa
         if (!drawn || eventsHook == null) return@LaunchedEffect
         Ci.delay(500)
         model.edit("demoEvents")
-        // events=card-dividend: the latest dividend's card.
-        if (eventsHook.startsWith("card")) {
-            val spot = model.ask("eventSpots", "last" to if (eventsHook == "card-dividend") "dividend" else "earnings") ?: return@LaunchedEffect
+        if (eventsHook == "card") {
+            val spot = model.ask("eventSpots", "last" to "earnings") ?: return@LaunchedEffect
             model.pointer("tap", Offset(spot.optDouble("x").toFloat(), spot.optDouble("y").toFloat()) * density, density, "cell" to model.active)
         }
     }
@@ -288,10 +272,10 @@ fun ChartScreen(model: ChartModel, popup: String? = null, drawDemo: Boolean = fa
                 // The rest in the overflow menu, so the search field keeps its room on a phone.
                 Box {
                     IconButton(onClick = { moreMenu = true }) { Icon(Icons.Filled.MoreVert, w("more")) }
-                    DropdownMenu(expanded = moreMenu || undoHook, onDismissRequest = { moreMenu = false; undoHook = false }) {
+                    DropdownMenu(expanded = moreMenu, onDismissRequest = { moreMenu = false }) {
                         // The core's menu of this screen (windows/menu.rs "phone"), as on the iPhone.
                         val items = remember(model.version, model.canUndo, model.canRedo) { model.menu("phone") }
-                        CoreMenuItems(items, close = { moreMenu = false; undoHook = false }, run = { model.run(it) }, startIn = popup?.takeIf { it == "layouts" || it == "charts" })
+                        CoreMenuItems(items, close = { moreMenu = false }, run = { model.run(it) }, startIn = popup?.takeIf { it == "layouts" || it == "charts" })
                     }
                 }
                 }
@@ -334,7 +318,7 @@ fun ChartScreen(model: ChartModel, popup: String? = null, drawDemo: Boolean = fa
             val labelBottom = remember(model.version) { model.ask("parts")?.optDouble("sourceLabelBottom") ?: 0.0 }
             val frame = model.frames.getOrNull(model.active)
             Box(if (frame == null) Modifier.matchParentSize() else Modifier.offset(frame[0].dp, frame[1].dp).size(frame[2].dp, frame[3].dp)) {
-                SourceLabel(model, Modifier.align(Alignment.BottomStart).padding(start = 14.dp, end = 96.dp, bottom = labelBottom.dp), popup == "index-feed", indexFeedHook)
+                SourceLabel(model, Modifier.align(Alignment.BottomStart).padding(start = 14.dp, end = 96.dp, bottom = labelBottom.dp), popup == "index-feed")
                 ZoneCorner(model, Modifier.align(Alignment.BottomEnd), onZone)
             }
             if (model.version >= 0) LegendRows(model)
@@ -352,5 +336,5 @@ fun ChartScreen(model: ChartModel, popup: String? = null, drawDemo: Boolean = fa
             ReconnectBar(model, Modifier.align(Alignment.TopCenter))
         }
     }
-    ChartSheet(model, popup, screenerHook)
+    ChartSheet(model, popup)
 }

@@ -33,7 +33,7 @@ import Foundation
                 while true {
                     var p = store.here("probe")
                     p["flash"] = store.head.flash.seq
-                    p["paints"] = ChartCaptures.shared.paints
+                    p["paints"] = ChartFrames.drawn
                     p["listFlashes"] = store.listPanel.list("rows").prefix(8).map { Core.shared.cell($0.symbol).flash.seq }.reduce(0, +)
                     if let t = RustCore.text(p), t != last { try? t.write(toFile: path, atomically: true, encoding: .utf8); last = t }
                     try? await Task.sleep(for: .milliseconds(250))
@@ -50,36 +50,25 @@ import Foundation
     }
 
     private static func run(_ act: String, _ arg: String, _ store: Store) async {
-        func first(_ l: [[String: Any]], _ key: String) -> String? { l.first { $0.text(key).lowercased().hasPrefix(arg.lowercased()) }?.text(key) }
         switch act {
-        case "type":
-            let rows = store.chartAnswer(["cmd": "stylePage"]).list("rows")
-            if let t = first(rows.first { $0.id == "type" }?.list("options") ?? [], "value") { store.run("type:\(t)") }
-        case "run": store.run(arg)
-        case "log": store.edit(["cmd": "setScale", "log": true])
-        case "pct": store.edit(["cmd": "setScale", "percent": true])
         case "invert": store.edit(["cmd": "setScale", "inverted": true])
-        case "noauto": store.edit(["cmd": "setScale", "autoScale": false])
-        case "zoom": store.edit(["cmd": "setCandleWidth", "width": Double(arg) ?? 0])
         case "magnet": store.edit(["cmd": "magnet", "on": true])
-        case "tool": store.pick(tool: first(DrawingTool.all.map { ["name": $0.name] }, "name"))
-        case "cell": store.does("activate", ["cell": Int(arg) ?? 0])
-        case "tf": store.interval = arg
-        case "redo":
-            store.edit(["cmd": "setScale", "autoScale": false])
-            try? await Task.sleep(for: .seconds(1.2))
-            store.undo()
-        case "reset":
-            try? await Task.sleep(for: .seconds(1))
-            store.reset()
-        case "sync":
-            RustCore.answer("syncSet", ["enabled": true])
-            _ = await RustCore.later("syncNow")
+        case "tool": store.pick(tool: DrawingTool.all.first { $0.name.lowercased().hasPrefix(arg) }?.name)
         case "strategy":
             // After the options sheet loaded its chain (CHARTIZER_SHEET=options).
             try? await Task.sleep(for: .seconds(2))
             store.here("optionsDo", ["op": "preset", "name": arg])
         default: break
         }
+    }
+}
+
+/// The chart frames drawn on the screen, for scripts/mac-gestures.py; when the first came (seconds since 1970) goes to
+/// CHARTIZER_PAINT_LOG (scripts/resource-check.sh).
+@MainActor enum ChartFrames {
+    static private(set) var drawn = 0
+    static func count() {
+        drawn += 1
+        if drawn == 1, let p = Platform.debug("PAINT_LOG") { try? "\(Date().timeIntervalSince1970)\n".write(toFile: p, atomically: true, encoding: .utf8) }
     }
 }

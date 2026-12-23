@@ -113,9 +113,6 @@ private fun nameOf(ctx: Context, uri: Uri): String {
     return ctx.contentResolver.query(uri, arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null } ?: ""
 }
 
-/** What the last settings export or import did (the Sync section shows it). */
-val settingsFileStatus = mutableStateOf("")
-
 /** The Sync section of the Settings tab. */
 @Composable
 fun SyncSection(model: ChartModel) {
@@ -176,7 +173,7 @@ fun SyncSection(model: ChartModel) {
             )
         }
         // Export and import to a file: one document with every file in it, merged in on import.
-        var fileStatus by settingsFileStatus
+        var fileStatus by remember { mutableStateOf("") }
         val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
             if (uri != null) fileStatus = runCatching {
                 ctx.writeText(uri, core("syncExport").optString("text"))

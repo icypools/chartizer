@@ -1,7 +1,7 @@
 # Runs scripts/windows-checks.ps1 in the signed-in user's desktop session (a scheduled task, interactive), waits for it
 # and prints its log: over SSH a process has no desktop, so the app's windows and the screen captures need this. Used by
 # scripts/validate-local.sh on the Windows VM (whose dev account signs in automatically).
-#   powershell -File scripts\windows-checks\run-interactive.ps1 [shots|claims|mcp|all]
+#   powershell -File scripts\windows-checks\run-interactive.ps1 [app|shots|all]
 param([string]$What = 'all')
 $root = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 $log = Join-Path $root 'windows-checks.log'

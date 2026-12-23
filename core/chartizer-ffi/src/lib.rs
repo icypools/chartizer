@@ -3,10 +3,9 @@
 //! (`charts`): calls on it wait for each other, one about a chart that is gone does nothing.
 //!
 //! Flags are ints (0 / 1), not C `bool`, so every caller's marshaling (P/Invoke, JNA) agrees on their size.
-//! JSON shapes: the draw list is `session::ops_json`; quotes are `{"SPY":[price, previousClose], …}`.
+//! JSON shapes: a page's chart is `draw_list::json`; quotes are `{"SPY":[price, previousClose], …}`.
 
-use chartizer_core::session::{self, Session};
-use charts::with;
+use chartizer_core::session::Session;
 use std::ffi::{c_char, CStr, CString};
 
 pub mod agent;
@@ -344,21 +343,8 @@ fn list_call(f: &str, v: &serde_json::Value) -> serde_json::Value {
     }
 }
 
-/// The draw list for a `width` × `height` chart (points), as JSON. The chart first takes its symbol's live quote
-/// from the stream (`live_quote`).
-#[no_mangle]
-pub extern "C" fn cz_chart_render(h: usize, width: f64, height: f64) -> *mut c_char {
-    let ops = caught(|| {
-        with(h, |c| {
-            live_quote(c);
-            session::ops_json(&c.render(width, height))
-        })
-    });
-    out(|| ops.flatten().unwrap_or_else(|| "[]".into()))
-}
-
 /// Gives a chart its symbol's latest quote from the live stream (chartizer_data::stream: the watchlist's and the
-/// chart's symbols), for the extended-hours price line: Linux calls it before each render, cz_chart_render does.
+/// chart's symbols), for the extended-hours price line: Linux calls it before each render, cz_chart_draw does.
 pub fn live_quote(c: &mut Session) {
     let sym = c.symbol.clone();
     let q = chartizer_data::stream::quote(&sym).map(|q| chartizer_core::symbols::LiveQuote {
@@ -442,9 +428,10 @@ mod tests {
         charts::with(h, |c| c.set_bars(chartizer_core::session::demo_bars(200, 3, chartizer_core::Interval::D1)));
         let q = CString::new(json!({"cmd": "studies"}).to_string()).unwrap();
         assert_eq!(text(cz_chart_command(h, q.as_ptr())), "[]");
-        assert!(text(cz_chart_render(h, 800.0, 500.0)).starts_with("[{\"k\":\"f\""));
         charts::remove(h);
-        assert_eq!(text(cz_chart_render(h, 800.0, 500.0)), "[]", "gone");
+        let gone = cz_chart_draw(h, 800.0, 500.0);
+        let mut n = 9;
+        assert!(gone.is_null() && cz_drawlist_nums(gone, &mut n).is_null() && n == 0);
     }
 
     #[test]
@@ -488,8 +475,7 @@ mod tests {
         let open = serde_json::json!({"fn": "optionsDo", "desk": "test", "op": "open", "symbol": "SPY", "demo": true, "w": 420, "h": 250, "dark": true, "preset": "Call Calendar"});
         let v = call(open);
         assert_eq!((v["load"].as_bool(), v["chain"].is_null()), (Some(true), true), "{v}");
-        call(serde_json::json!({"fn": "optionsLoad", "desk": "test"}));
-        let v = call(serde_json::json!({"fn": "optionsDo", "desk": "test"}));
+        let v = std::iter::repeat_with(|| call(serde_json::json!({"fn": "optionsDo", "desk": "test"}))).find(|v| v["load"] == false).unwrap();
         assert_eq!((v["load"].as_bool(), v["chain"]["rows"].as_array().unwrap().len(), v["strategy"]["legs"].as_array().unwrap().len()), (Some(false), 31, 2));
         assert_ne!(v["strategy"]["legs"][0]["picks"][1]["text"], v["strategy"]["legs"][1]["picks"][1]["text"]);
         let v = call(serde_json::json!({"fn": "optionsDo", "desk": "test", "op": "days", "v": 5.2, "have": v["table"]}));

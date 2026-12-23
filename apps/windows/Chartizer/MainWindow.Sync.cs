@@ -116,14 +116,4 @@ public sealed partial class MainWindow
         var r = Call(new { fn = "syncImport", text });
         return (string?)r?["error"] ?? Text(r, "text");
     }
-
-    /// <summary>Debug hooks (CI): CHARTIZER_EXPORT=&lt;file&gt; exports the settings at start, CHARTIZER_IMPORT=&lt;file&gt;
-    /// imports one (the result is written next to it as .result.txt).</summary>
-    private static void SettingsBundleDebug()
-    {
-        if (Debug("EXPORT") is { } e)
-            File.WriteAllText(e + ".result.txt", ExportSettings(e));
-        if (Debug("IMPORT") is { } i)
-            File.WriteAllText(i + ".result.txt", ImportSettings(i));
-    }
 }

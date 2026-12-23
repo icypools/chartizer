@@ -315,8 +315,6 @@ struct ChartTab: View {
                             case "options": OptionsView(symbol: sym)
                             case "indicators": IndicatorPicker()
                             case "style": ScrollView { ChartStyleSettings() }
-                                    // Debug: CHARTIZER_SCROLL=bottom shows the end of the sheet.
-                                    .defaultScrollAnchor(Platform.debug("SCROLL") == "bottom" ? .bottom : .top)
                             case "portfolio": PortfolioView()
                             case "screener": ScreenerView()
                             default: EmptyView()

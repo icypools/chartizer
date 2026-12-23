@@ -75,7 +75,7 @@ fn chart(title: &str, h: f64, tips: &[Value], empty: Option<&str>, look: Look, d
     let at = look.x.and_then(|x| column_at(x, plot, tips.len()));
     json!({
         "title": title, "height": h, "axisWidth": AXIS_W, "empty": empty,
-        "ops": if empty.is_some() { String::new() } else { crate::session::ops_json(&draw(at)) },
+        "ops": if empty.is_some() { String::new() } else { crate::draw_list::json(&draw(at)) },
         "tip": at.map(|i| &tips[i]), "tipX": at.map(|i| (plot / tips.len() as f64 * (i as f64 + 0.5) + 8.0).min(plot - 130.0).max(0.0)),
     })
 }

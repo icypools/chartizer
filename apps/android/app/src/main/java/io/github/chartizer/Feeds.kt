@@ -27,7 +27,7 @@ import org.json.JSONObject
  *  price, a perpetual's funding and open interest under it; with sources to pick (a crypto coin's exchanges, an index
  *  name's) it opens their menu. */
 @Composable
-fun SourceLabel(model: ChartModel, modifier: Modifier = Modifier, openAtStart: Boolean = false, pickAtStart: String? = null) {
+fun SourceLabel(model: ChartModel, modifier: Modifier = Modifier, openAtStart: Boolean = false) {
     val sym = model.symbol
     val source = model.sources.getOrNull(model.active) ?: return
     val picks = source.optBoolean("menu")
@@ -36,8 +36,6 @@ fun SourceLabel(model: ChartModel, modifier: Modifier = Modifier, openAtStart: B
     var menu by remember(sym, open) { mutableStateOf<JSONObject?>(null) }
     LaunchedEffect(sym, open) { if (open) menu = Ci.io { model.here("feedMenu", "chart" to model.chart) } }
     fun pick(id: String) { model.here("feedPick", "chart" to model.chart, "id" to id) }
-    // Debug hook: index_feed=<perp|futures|cash|automatic> picks that source once at start.
-    LaunchedEffect(Unit) { if (pickAtStart != null) pick("indexFeed:$pickAtStart") }
     source.text("label").ifEmpty { null }?.let {
         Box(modifier) {
             Surface(shape = MaterialTheme.shapes.extraLarge, tonalElevation = 3.dp, color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),

@@ -162,7 +162,7 @@ public sealed partial class MainWindow : Window
         if (loaded || this != first) return;
         loaded = true;
         do await Ci.Delay(300); while (Canvas.ActualWidth == 0);
-        DrawDemoIfAsked(); ScaleDebug(); FlashDebug(); SettingsBundleDebug(); ChartDebug(); UndoDebug(); KeysDebug();
+        DrawDemoIfAsked(); ScaleDebug(); FlashDebug(); ChartDebug(); KeysDebug();
         Ci.MarkLoaded();
         // CHARTIZER_SCREENSHOT=<file>: captured there once settled (Ci.cs), then the app quits.
         if (Debug("SCREENSHOT") is not { } shot) return;
@@ -315,8 +315,9 @@ public sealed partial class MainWindow : Window
         var w = (float)Canvas.ActualWidth; var h = (float)Canvas.ActualHeight;
         using (var target = new CanvasRenderTarget(CanvasDevice.GetSharedDevice(), w, h, 192))
         {
+            using (var list = Native.Draw(chart, w, h))
             using (var ds = target.CreateDrawingSession())
-                ChartPainter.Paint(ds, target, Native.Render(chart, w, h));
+                ChartPainter.Paint(ds, target, list);
             await target.SaveAsync(Path.ChangeExtension(path, ".chart.png"));
         }
         // The whole window. Mica isn't part of a XAML capture, so the capture gets the solid color Mica falls back to.

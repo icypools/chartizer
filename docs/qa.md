@@ -83,8 +83,7 @@ For each: quote, change, extended hours, chart on 1m / 1h / D / W / M, name and 
 
 ## 7. AI control (Mac, Linux, Windows)
 
-- [ ] Every tool runs with valid input and returns a clear error on bad input (`scripts/control-compare.py` on the
-  Mac; the CI step "AI control (MCP)" on Linux and Windows)
+- [ ] `scripts/app-check.py` passes and its pictures are right (part of `scripts/validate-local.sh`)
 - [ ] State-changing tools are undoable
 - [ ] docs/mcp.md lists every tool
 

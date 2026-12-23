@@ -65,5 +65,8 @@ Good to know:
   and a perpetual for commodities such as USOIL.
 - `list_data_sources` says which source served a symbol, and each broker's `sign_in`.
 
-A new feature brings its tool in the registry and in this table. `scripts/linux-checks.sh mcp` and
-`scripts/windows-checks.ps1 mcp` drive the apps through the tools.
+- `screenshot` is the window as it is on the screen, on the Mac also when it is hidden or the screen is locked; with
+  Settings open there, it is the Settings window. While the display sleeps (or before macOS 14.4) the Mac's window draws
+  itself: without the glass, and with dark text on a dark theme.
+
+A new feature brings its tool in the registry and in this table. `scripts/app-check.py` drives the apps through the tools.

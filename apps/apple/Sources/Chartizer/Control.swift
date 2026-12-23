@@ -1,3 +1,4 @@
+import ScreenCaptureKit
 import SwiftUI
 
 /// AI control is the core's (serve.rs, agent.rs): the server, the tools, what they do and the steps to undo. What needs a
@@ -5,49 +6,52 @@ import SwiftUI
 @MainActor enum AppCommands {
     static func run(_ ask: [String: Any]) {
         let s = Core.shared.known(ask.text("window")) ?? Core.shared.front, page = ask.text("page")
-        var done: [String: Any] = ["id": ask["id"] ?? NSNull()]
+        let id = ask["id"] ?? NSNull()
         let settings = NSApp.windows.first { $0.identifier?.rawValue == "chartizer.settings" }
         switch ask.text("do") {
         case "screenshot":
-            if let png = windowPNG(s) { done["result"] = ["image_png_base64": png.base64EncodedString()] } else { done["error"] = W("noWindowToCapture") }
+            // Settings when it is open, unless the person is at the chart: a window of its own here, over the chart elsewhere.
+            Task {
+                let main = WindowTracker.nsWindow(s.id)
+                let png = await picture(of: settings?.isVisible == true && main?.isKeyWindow != true ? settings : main)
+                RustCore.answer("controlDone", png.map { ["id": id, "result": ["image_png_base64": $0.base64EncodedString()]] } ?? ["id": id, "error": W("noWindowToCapture")])
+            }
+            return
         case "close":
             if page.isEmpty { s.closePanels() }
             settings?.performClose(nil)
         case _ where page == "settings" && settings?.isVisible == true: settings?.makeKeyAndOrderFront(nil)
         default: s.open(page, ask)
         }
-        RustCore.answer("controlDone", done)
+        RustCore.answer("controlDone", ["id": id])
     }
 }
 
-/// PNG of a window's content.
-@MainActor func windowPNG(_ s: Store) -> Data? {
-    // The live chart's window; a panel can be wider than it.
-    let shown = NSApp.windows.filter { ($0.isVisible || $0.level.rawValue < 0) && $0.contentView != nil && $0.sheetParent == nil }
-    guard let main = WindowTracker.nsWindow(s.id) ?? shown.max(by: { $0.frame.width < $1.frame.width }) else { return nil }
-    // An open panel (Financials, Options, curve) is what's on screen: capture it instead.
-    // Otherwise the window's layer tree, which also holds the chart's canvas (cacheDisplay leaves it blank).
-    // A sheet attached to the window, else another window of the app in front of it (the portfolio panel).
-    let w = main.attachedSheet
-        ?? NSApp.orderedWindows.first { $0 !== main && WindowTracker.id(of: $0) == nil && $0.contentView != nil && ($0.isSheet || ($0.frame.width > 600 && $0.frame.height > 400)) }
-        ?? main
-    // A sheet: render its layer tree (content and title bar), which keeps materials and layer-drawn text
-    // that cacheDisplay drops; works while the screen is locked, unlike a window-server capture.
-    guard let v = w.contentView?.superview ?? w.contentView, let layer = v.layer else { return nil }
-    let scale = w.backingScaleFactor, size = v.bounds.size
-    guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width * scale), pixelsHigh: Int(size.height * scale),
-                                     bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
-                                     bytesPerRow: 0, bitsPerPixel: 0),
-          let ctx = NSGraphicsContext(bitmapImageRep: rep)?.cgContext else { return nil }
-    ctx.setFillColor(NSColor.windowBackgroundColor.cgColor); ctx.fill(CGRect(origin: .zero, size: CGSize(width: size.width * scale, height: size.height * scale)))
-    ctx.scaleBy(x: scale, y: scale)
-    layer.render(in: ctx)
-    // The chart canvases don't show in the layer tree: drawn offscreen and painted where they sit (main window only).
-    if w === main {
-        let charts = WindowTracker.id(of: main).flatMap(Core.shared.known)?.charts.map(\.cell) ?? []
-        for c in ChartCaptures.shared.images(scale: scale, charts: charts) {
-            ctx.draw(c.image, in: CGRect(x: c.frame.minX, y: size.height - c.frame.maxY, width: c.frame.width, height: c.frame.height))
+/// A window as the system shows it, with the panel open over it. Its own windows an app may capture without a permission;
+/// while the display sleeps the system shows none, and the window draws itself.
+@MainActor private func picture(of w: NSWindow?) async -> Data? {
+    guard let w else { return nil }
+    if #available(macOS 14.4, *), let shown = try? await SCShareableContent.currentProcess.windows.first(where: { $0.windowID == CGWindowID(w.windowNumber) }) {
+        let filter = SCContentFilter(desktopIndependentWindow: shown), config = SCStreamConfiguration()
+        config.width = Int(filter.contentRect.width * CGFloat(filter.pointPixelScale))
+        config.height = Int(filter.contentRect.height * CGFloat(filter.pointPixelScale))
+        config.showsCursor = false
+        config.ignoreShadowsSingleWindow = true
+        if let image = try? await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config) {
+            return NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
         }
     }
-    return rep.representation(using: .png, properties: [:])
+    // Its parts, then the whole over them, which leaves the chart's place empty.
+    func drawn(_ v: NSView) -> NSBitmapImageRep? {
+        let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds)
+        if let rep { v.cacheDisplay(in: v.bounds, to: rep) }
+        return rep
+    }
+    guard let content = (w.attachedSheet ?? w).contentView, let frame = content.superview, let all = frame.bitmapImageRepForCachingDisplay(in: frame.bounds) else { return nil }
+    NSGraphicsContext.saveGraphicsState()
+    NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: all)
+    w.effectiveAppearance.performAsCurrentDrawingAppearance { NSColor.windowBackgroundColor.setFill(); frame.bounds.fill() }
+    for v in content.subviews + [frame] { drawn(v)?.draw(in: v.convert(v.bounds, to: frame), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil) }
+    NSGraphicsContext.restoreGraphicsState()
+    return all.representation(using: .png, properties: [:])
 }

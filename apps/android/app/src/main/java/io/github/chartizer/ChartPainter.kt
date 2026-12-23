@@ -1,43 +1,47 @@
 package io.github.chartizer
 
+import android.graphics.Canvas
 import android.graphics.DashPathEffect
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
-import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
-import org.json.JSONArray
-import org.json.JSONObject
 
-/** Paints the core's draw list (session::ops_json) on an Android canvas; one chart point is `scale` pixels. */
+/** Paints the core's draw list (draw_list.rs has its layout) on an Android canvas; one chart point is `scale` pixels. */
 object ChartPainter {
-    private fun color(a: JSONArray): Int {
-        fun c(i: Int) = (a.getDouble(i).coerceIn(0.0, 1.0) * 255 + 0.5).toInt()
-        return android.graphics.Color.argb(c(3), c(0), c(1), c(2))
-    }
+    /** The list's numbers, one after the other. */
+    private class Reader(private val numbers: DoubleArray) {
+        private var at = 0
+        val more get() = at < numbers.size
+        fun next() = numbers[at++].toFloat()
+        fun int() = numbers[at++].toInt()
+        private fun part() = (numbers[at++] * 255 + 0.5).toInt()
+        fun color(): Int { val r = part(); val g = part(); val b = part(); return android.graphics.Color.argb(part(), r, g, b) }
 
-    private fun path(p: JSONArray): Path {
-        val path = Path()
-        var i = 0
-        var open = false
-        fun v(k: Int) = p.getDouble(i + k).toFloat()
-        while (i < p.length()) {
-            when (p.getInt(i)) {
-                0 -> { path.moveTo(v(1), v(2)); open = true; i += 3 }
-                1 -> { if (open) path.lineTo(v(1), v(2)) else { path.moveTo(v(1), v(2)); open = true }; i += 3 }
-                2 -> { path.addRect(v(1), v(2), v(1) + maxOf(0f, v(3)), v(2) + maxOf(0f, v(4)), Path.Direction.CW); i += 5 }
-                3 -> { path.addOval(RectF(v(1), v(2), v(1) + v(3), v(2) + v(4)), Path.Direction.CW); i += 5 }
-                4 -> { path.close(); open = false; i += 1 }
-                else -> i = p.length()
+        /** A box by its place and size, given as its edges. */
+        fun <T> box(use: (Float, Float, Float, Float) -> T): T {
+            val x = next(); val y = next()
+            return use(x, y, x + maxOf(0f, next()), y + maxOf(0f, next()))
+        }
+
+        fun path() = Path().apply {
+            repeat(int()) {
+                when (int()) {
+                    1 -> moveTo(next(), next())
+                    2 -> lineTo(next(), next())
+                    3 -> box { l, t, r, b -> addRect(l, t, r, b, Path.Direction.CW) }
+                    4 -> box { l, t, r, b -> addOval(l, t, r, b, Path.Direction.CW) }
+                    6 -> box { l, t, r, b -> next().let { addRoundRect(l, t, r, b, it, it, Path.Direction.CW) } }
+                    else -> close()
+                }
             }
         }
-        return path
     }
 
     /** The core's text style on a paint: `weight` 0 regular to 3 bold, `face` 0 plain, 1 even-width digits, 2 monospaced. */
-    private fun style(p: Paint, size: Double, weight: Int, face: Int) {
-        p.textSize = size.toFloat()
+    private fun style(p: Paint, size: Float, weight: Int, face: Int) {
+        p.textSize = size
         p.typeface = Typeface.create(if (face == 2) Typeface.MONOSPACE else Typeface.SANS_SERIF, 400 + 100 * weight, false)
         p.fontFeatureSettings = if (face == 1) "tnum" else null
     }
@@ -45,53 +49,44 @@ object ChartPainter {
     /** A text's width and height as `paint` draws it. */
     fun measure(text: String, size: Double, weight: Int, face: Int): DoubleArray {
         val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.LINEAR_TEXT_FLAG or Paint.SUBPIXEL_TEXT_FLAG)
-        style(p, size, weight, face)
+        style(p, size.toFloat(), weight, face)
         return doubleArrayOf(p.measureText(text).toDouble(), p.fontMetrics.let { it.descent - it.ascent }.toDouble())
     }
 
-    fun paint(canvas: android.graphics.Canvas, json: String, scale: Float) {
-        val ops = JSONArray(json)
-        canvas.save()
+    fun paint(canvas: Canvas, list: DrawList?, scale: Float) {
+        val n = Reader(list?.numbers ?: return)
+        val whole = canvas.save()
         canvas.scale(scale, scale)
-        val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+        val fill = Paint(Paint.ANTI_ALIAS_FLAG)
         val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.BUTT }
         val text = Paint(Paint.ANTI_ALIAS_FLAG)
-        var clips = 0
-        for (k in 0 until ops.length()) {
-            val op: JSONObject = ops.getJSONObject(k)
-            when (op.getString("k")) {
-                "f" -> { fill.shader = null; fill.color = color(op.getJSONArray("c")); canvas.drawPath(path(op.getJSONArray("p")), fill) }
-                "s" -> {
-                    stroke.color = color(op.getJSONArray("c"))
-                    stroke.strokeWidth = op.getDouble("w").toFloat()
-                    val d = op.getJSONArray("d")
-                    stroke.pathEffect = if (d.length() > 0) DashPathEffect(FloatArray(d.length()) { d.getDouble(it).toFloat() }, 0f) else null
-                    canvas.drawPath(path(op.getJSONArray("p")), stroke)
-                }
-                "g" -> {
-                    fill.shader = LinearGradient(0f, op.getDouble("y0").toFloat(), 0f, op.getDouble("y1").toFloat(),
-                        color(op.getJSONArray("t")), color(op.getJSONArray("b")), Shader.TileMode.CLAMP)
-                    canvas.drawPath(path(op.getJSONArray("p")), fill)
-                    fill.shader = null
-                }
-                "t" -> {
-                    text.color = color(op.getJSONArray("c"))
-                    style(text, op.getDouble("z"), op.getInt("w"), op.getInt("f"))
-                    text.textAlign = if (op.getInt("a") == 1) Paint.Align.CENTER else Paint.Align.LEFT
-                    val fm = text.fontMetrics
-                    val y = op.getDouble("y").toFloat() - (fm.ascent + fm.descent) / 2
-                    canvas.drawText(op.getString("s"), op.getDouble("x").toFloat(), y, text)
-                }
-                "c" -> {
-                    val r = op.getJSONArray("r")
-                    canvas.save(); clips++
-                    val x = r.getDouble(1).toFloat(); val y = r.getDouble(2).toFloat()
-                    canvas.clipRect(x, y, x + r.getDouble(3).toFloat(), y + r.getDouble(4).toFloat())
-                }
-                "u" -> if (clips > 0) { canvas.restore(); clips-- }
+        while (n.more) when (n.int()) {
+            1 -> { fill.color = n.color(); canvas.drawPath(n.path(), fill) }
+            2 -> {
+                stroke.color = n.color()
+                stroke.strokeWidth = n.next()
+                val dash = FloatArray(n.int()) { n.next() }
+                stroke.pathEffect = if (dash.isEmpty()) null else DashPathEffect(dash, 0f)
+                canvas.drawPath(n.path(), stroke)
             }
+            3 -> {
+                val top = n.color(); val bottom = n.color()
+                fill.color = android.graphics.Color.BLACK
+                fill.shader = LinearGradient(0f, n.next(), 0f, n.next(), top, bottom, Shader.TileMode.CLAMP)
+                canvas.drawPath(n.path(), fill)
+                fill.shader = null
+            }
+            4 -> {
+                text.color = n.color()
+                val x = n.next(); val y = n.next(); val across = n.next(); val down = n.next()
+                style(text, n.next(), n.int(), n.int())
+                text.textAlign = when (across) { 0f -> Paint.Align.LEFT; 1f -> Paint.Align.RIGHT; else -> Paint.Align.CENTER }
+                val f = text.fontMetrics
+                canvas.drawText(String(list.text, n.int(), n.int(), Charsets.UTF_8), x, y - f.ascent - (f.descent - f.ascent) * down, text)
+            }
+            5 -> { canvas.save(); n.box { l, t, r, b -> canvas.clipRect(l, t, r, b) } }
+            else -> if (canvas.saveCount > whole + 1) canvas.restore()
         }
-        while (clips-- > 0) canvas.restore()
-        canvas.restore()
+        canvas.restoreToCount(whole)
     }
 }

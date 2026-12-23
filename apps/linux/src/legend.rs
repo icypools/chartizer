@@ -289,26 +289,6 @@ pub fn install(ui: &Rc<Ui>) {
     crate::widgets::css(CSS);
     let u = ui.clone();
     ui.legend_fold.connect_clicked(move |_| u.run("foldLegend", Value::Null));
-    // Debug hooks, once the chart shows: CHARTIZER_LEGEND_MENU=<n> opens the n-th line's menu (from 1: the rows,
-    // the compares, the panes), CHARTIZER_LEGEND_HOVER=<n> shows it as under the pointer.
-    for (var, menu) in [("CHARTIZER_LEGEND_MENU", true), ("CHARTIZER_LEGEND_HOVER", false)] {
-        let Some(n) = crate::env(var).and_then(|n| n.parse::<usize>().ok()) else { continue };
-        let u = ui.clone();
-        crate::ci::after(std::time::Duration::from_millis(2500), move || {
-            let mut rows: Vec<gtk::Widget> = std::iter::successors(u.legend_rows.first_child(), |w| w.next_sibling()).filter(|w| w.can_target()).collect();
-            rows.extend(std::iter::successors(u.compare_chips.first_child(), |w| w.next_sibling()));
-            rows.extend(u.pane_rows.borrow().iter().map(|r| r.clone().upcast()));
-            let Some(row) = rows.into_iter().nth(n.saturating_sub(1)) else { return };
-            if menu {
-                pick(&u, row.downcast_ref().expect("a line"), Some((&row, 40.0, 8.0)));
-            } else {
-                row.set_state_flags(gtk::StateFlags::PRELIGHT, false);
-                if let Some(b) = row.last_child() {
-                    b.set_visible(true);
-                }
-            }
-        });
-    }
 }
 
 /// The chart in words as its accessible label, a second after the first of the changes (new bars, the crosshair).

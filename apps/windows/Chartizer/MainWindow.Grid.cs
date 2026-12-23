@@ -136,7 +136,7 @@ public sealed partial class MainWindow
         {
             var f = frames[i];
             if (i == active) KeepClear(chart, new(LegendPanel.Margin.Left - f.X, LegendPanel.Margin.Top - f.Y, LegendPanel.ActualWidth, LegendPanel.ActualHeight));
-            var ops = Native.Render(cells[i], f.Width, f.Height);
+            using var list = Native.Draw(cells[i], f.Width, f.Height);
             var parts = CommandOn(cells[i], new { cmd = "parts", w = f.Width, h = f.Height });
             // Where the source label sits: on the price chart, above indicator panes and the time axis (core
             // Chart::source_label_bottom at this size).
@@ -151,7 +151,7 @@ public sealed partial class MainWindow
             ds.Transform = Matrix3x2.CreateTranslation((float)f.X, (float)f.Y);
             using (ds.CreateLayer(1, new Windows.Foundation.Rect(0, 0, f.Width, f.Height)))
             {
-                ChartPainter.Paint(ds, sender, ops);
+                ChartPainter.Paint(ds, sender, list);
                 if (i != active && cells.Count > 1)
                 {
                     DrawCellLegend(ds, cells[i]);

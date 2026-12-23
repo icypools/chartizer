@@ -1,6 +1,6 @@
 //! The open windows with their charts, for every app: which charts a window has and how they are arranged, what each
 //! shows, its zoom, what is loaded and when, what is saved and what is one step to undo. An app makes a native window for
-//! each one here, draws its charts (`cz_chart_render`) and hands on what the person does; what changed by itself (bars
+//! each one here, draws its charts (`cz_chart_draw`) and hands on what the person does; what changed by itself (bars
 //! that arrived, a price, an agent, a sync) comes with `wait`.
 //!
 //! - `windowSaved` → {"front","windows": [{"id","frame","tabGroup","tabShown"}]}: the windows to open at start, the first alone
@@ -570,10 +570,7 @@ pub fn command(chart: usize, v: &Value) -> Option<Value> {
             touched(chart, switched, true);
         }
     }
-    if turn != docs::prefs_turn() {
-        turned(Doc::Prefs.name());
-        stream::poke();
-    }
+    docs_call::kept(turn);
     Some(r)
 }
 

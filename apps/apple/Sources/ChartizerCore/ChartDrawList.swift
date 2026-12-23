@@ -27,7 +27,7 @@ extension CoreChart {
     }
 }
 
-/// Paints a core draw list (swift_chart.rs `encode`) with SwiftUI's canvas.
+/// Paints a core draw list (draw_list.rs has its layout) with SwiftUI's canvas.
 enum DrawListPainter {
     /// The context being painted, which measures the core's labels while it renders.
     nonisolated(unsafe) static var measuring: GraphicsContext?

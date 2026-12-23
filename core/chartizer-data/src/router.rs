@@ -289,26 +289,19 @@ fn stocks_quotes(syms: &[String], r: Route) -> HashMap<String, Quote> {
         yahoo.insert(s, q);
     }
     let mut out = HashMap::new();
-    let fake = fake_fresh();
     for s in syms {
-        // Debug hook CHARTIZER_FAKE_FRESH: a made-up broker answer this poll, judged like a real one.
-        let faked = fake.and_then(|(fb, stale)| yahoo.get(s).map(|y| (fb, fake_quote(y, stale))));
-        let (b, bq, answer) = match (brokered.get(s), faked) {
-            (Some((b, bq)), _) => (*b, *bq, None),
-            (None, Some((b, q))) => (b, q, Some(Some(q))),
-            (None, None) => {
-                if let Some(q) = yahoo.remove(s) {
-                    if r.brokers {
-                        broker::note_quote(s, YAHOO, q.session);
-                    }
-                    out.insert(s.clone(), q);
+        let Some(&(b, bq)) = brokered.get(s) else {
+            if let Some(q) = yahoo.remove(s) {
+                if r.brokers {
+                    broker::note_quote(s, YAHOO, q.session);
                 }
-                continue;
+                out.insert(s.clone(), q);
             }
+            continue;
         };
         // The broker's answer was noted when it was asked (broker::route_quotes); Yahoo's is noted here.
         let y = asked.contains(s).then(|| yahoo.get(s).copied());
-        let (source, mut q) = match fresh::with(|t| fresh::decide(t, s, &[(b.title(), answer), (YAHOO, y)])) {
+        let (source, mut q) = match fresh::with(|t| fresh::decide(t, s, &[(b.title(), None), (YAHOO, y)])) {
             Some((1, q)) => (YAHOO, q),
             // A broker with nothing from the overnight session loses to Yahoo's overnight price (fresh::overnight_wins).
             Some((_, q)) if fresh::with(|t| t.cached(s, YAHOO)).is_some_and(|y| fresh::overnight_wins(&q, &y)) => (YAHOO, fresh::with(|t| t.cached(s, YAHOO)).unwrap()),
@@ -339,30 +332,6 @@ const YAHOO: &str = "Yahoo";
 const YAHOO_CHECK_SECS: f64 = 15.0;
 
 static YAHOO_CHECKED: LazyLock<Mutex<HashMap<String, f64>>> = LazyLock::new(Default::default);
-
-/// Debug hook `CHARTIZER_FAKE_FRESH=<broker id>[:stale]` (CI captures of the freshest-quote rule; no account, no
-/// credential, nothing saved): every stock, ETF or index quote also gets a made-up answer from that broker, built from
-/// Yahoo's: its newest trade after hours, 0.5 % above Yahoo's price, minutes newer than Yahoo's newest (so
-/// `fresh::decide` picks the broker and the source label reads "<Broker> · after hours · Yahoo history"); with `:stale`
-/// an hour older than Yahoo's (Yahoo wins). Read once.
-fn fake_fresh() -> Option<(broker::BrokerId, bool)> {
-    static F: LazyLock<Option<(broker::BrokerId, bool)>> = LazyLock::new(|| {
-        let v = std::env::var("CHARTIZER_FAKE_FRESH").ok()?;
-        let (id, rest) = v.split_once(':').unwrap_or((v.as_str(), ""));
-        Some((broker::BrokerId::from_id(id.trim())?, rest.trim() == "stale"))
-    });
-    *F
-}
-
-/// The made-up broker quote of `fake_fresh` for Yahoo's quote `y`.
-fn fake_quote(y: &Quote, stale: bool) -> Quote {
-    let base = y.newest().unwrap_or_else(crate::net::now);
-    if stale {
-        return Quote { time: Some(base - 3600.0), ext: None, ext_label: None, ext_time: None, ..*y };
-    }
-    let t = crate::net::now().max(base + 3.0 * fresh::TOLERANCE_SECS);
-    Quote { ext: Some(y.price * 1.005), ext_label: Some("post"), ext_time: Some(t), session: Some("post"), ..*y }
-}
 
 /// A plain symbol's, a formula's ("AAPL/COST", "(NVDA+AMD)/2") or a portfolio's ("PF:NAME", "PFGEO:NAME") bars.
 /// `tz`: the device's zone, which daily and longer bars from different markets are matched by date in.

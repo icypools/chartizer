@@ -414,8 +414,7 @@ pub fn open(ui: &Rc<Ui>, builder: bool) {
     }
     install_payoff(&d, &payoff);
     // Debug hooks: CHARTIZER_OPTIONS_PRESET=<name> builds that strategy; for CI's screenshots, once loaded,
-    // CHARTIZER_OPTIONS_SAVE=<name> saves it and opens the Saved menu, CHARTIZER_OPTIONS_COLUMNS opens the columns and
-    // CHARTIZER_PAYOFF_ZOOM=<factor> zooms the payoff chart around its middle.
+    // CHARTIZER_OPTIONS_SAVE=<name> saves it and opens the Saved menu, CHARTIZER_OPTIONS_COLUMNS opens the columns.
     let later = |ms: u64, f: Box<dyn FnOnce()>| crate::ci::after(std::time::Duration::from_millis(ms), f);
     if let Some(name) = env("CHARTIZER_OPTIONS_SAVE") {
         let d = d.clone();
@@ -426,10 +425,6 @@ pub fn open(ui: &Rc<Ui>, builder: bool) {
     }
     if env("CHARTIZER_OPTIONS_COLUMNS").is_some() {
         later(2500, Box::new(move || cols.popup()));
-    }
-    if let Some(f) = env("CHARTIZER_PAYOFF_ZOOM").and_then(|f| f.parse::<f64>().ok()) {
-        let d = d.clone();
-        later(4000, Box::new(move || d.act("pointer", json!({"phase": "pinch", "x": 220.0, "magnification": f}))));
     }
     d.act("open", json!({"symbol": symbol, "builder": builder, "preset": env("CHARTIZER_OPTIONS_PRESET"), "w": 440.0, "h": 260.0}));
     let again = || {

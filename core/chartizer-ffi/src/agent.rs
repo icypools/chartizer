@@ -78,6 +78,14 @@ fn data(window: &str, name: &str, args: &Value) -> Value {
     answer(r)
 }
 
+/// A command on a chart itself.
+fn run_on(chart: usize, name: &str, args: &Value, state: &Value) -> Option<Value> {
+    let turn = chartizer_core::docs::prefs_turn();
+    let r = with(chart, |s| c::run(Some(s), &json!({"command": name, "args": args, "state": state})));
+    crate::docs_call::kept(turn);
+    r
+}
+
 /// A command on the window's active chart. `told`: the person sees that an agent did it.
 fn on_chart(window: &str, name: &str, args: &Value, told: bool) -> Value {
     let _held = hold();
@@ -93,7 +101,7 @@ fn on_chart(window: &str, name: &str, args: &Value, told: bool) -> Value {
     }
     let shown = |s: &chartizer_core::session::Session| (s.symbol.clone(), s.interval);
     let was = with(chart, |s| shown(s));
-    let Some(mut r) = with(chart, |s| c::run(Some(s), &json!({"command": name, "args": args, "state": state}))) else { return fail(word("noAnswer")) };
+    let Some(mut r) = run_on(chart, name, args, &state) else { return fail(word("noAnswer")) };
     if r["mutates"] == true || r["changes"].as_object().is_some_and(|c| !c.is_empty()) {
         w::touched(chart, with(chart, |s| shown(s)) != was, true);
         take(window, &mut r);
@@ -113,7 +121,7 @@ fn on_other_chart(window: &str, k: usize, name: &str, args: &Value) -> Value {
     let (Some(chart), Some((_, mut state))) = (w::chart_at(window, k), w::chart_state(window)) else { return fail(word("appNotReady")) };
     state["grid"]["active"] = json!(k);
     state["ownStep"] = json!(true);
-    let Some(r) = with(chart, |s| c::run(Some(s), &json!({"command": name, "args": args, "state": state}))) else { return fail(word("noAnswer")) };
+    let Some(r) = run_on(chart, name, args, &state) else { return fail(word("noAnswer")) };
     if r["mutates"] == true {
         c::note_cell(window, k, &r["before"]);
         w::touched(chart, false, true);

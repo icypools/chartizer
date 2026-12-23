@@ -100,7 +100,7 @@ public sealed partial class MainWindow
     {
         const double w = 62, h = 44;
         var chart = new OpsChart(h) { Width = w };
-        chart.Show((string?)Call(new { fn = "themePreview", id, w, h })?["ops"] ?? "[]");
+        chart.Show(Text(Call(new { fn = "themePreview", id, w, h }), "ops"));
         return chart;
     }
 

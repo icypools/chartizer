@@ -232,28 +232,6 @@ struct ContentView: View {
         NotificationCenter.default.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated { magnet(false) }
         }
-        // Debug hook CHARTIZER_TYPE=<text>:<ms between keys>:<seconds after launch>, in a test copy: the text typed
-        // over the chart as key presses, then what the search field holds written to
-        // <data dir>/typed.txt. Checks that fast typing loses no letter.
-        if let dir = Platform.debug("DATA_DIR"), let ask = Platform.debug("TYPE") {
-            let parts = ask.split(separator: ":").map(String.init)
-            let (text, gap, after) = (parts.first ?? "", (parts.count > 1 ? Double(parts[1]) ?? 10 : 10) / 1000, parts.count > 2 ? Double(parts[2]) ?? 8 : 8)
-            DispatchQueue.main.asyncAfter(deadline: .now() + after) {
-                SearchKeys.testing = true
-                for (i, ch) in text.enumerated() {
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3 + gap * Double(i)) {
-                        if let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                                                    windowNumber: NSApp.keyWindow?.windowNumber ?? 0, context: nil, characters: String(ch), charactersIgnoringModifiers: String(ch), isARepeat: false, keyCode: 0) {
-                            NSApp.postEvent(e, atStart: false)
-                        }
-                    }
-                }
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3 + gap * Double(text.count) + 1.0) {
-                    let field = (SearchKeys.window?.firstResponder as? NSTextView)?.string
-                    try? "store=\(store.searchText) field=\(field ?? "none")".write(toFile: dir + "/typed.txt", atomically: true, encoding: .utf8)
-                }
-            }
-        }
         NSEvent.addLocalMonitorForEvents(matching: .keyDown, handler: key)
     }
 
@@ -261,7 +239,7 @@ struct ContentView: View {
         if store.showSearch {
             // In the search field a letter goes in as a capital at once (the field showed the typed lowercase
             // letter until its next redraw).
-            if let tv = SearchKeys.window?.firstResponder as? NSTextView {
+            if let tv = NSApp.keyWindow?.firstResponder as? NSTextView {
                 // The field has just taken focus, which selects what was typed while the panel opened: the
                 // caret goes after it before this key lands, so the key adds to it (NVDA, never VDA). Done here,
                 // on the key itself, because a timer can run after the key.
@@ -293,7 +271,7 @@ struct ContentView: View {
             return nil
         }
         // Only over a chart: not with a panel or Settings in front.
-        guard let key = SearchKeys.window, !(key.firstResponder is NSTextView), key.attachedSheet == nil,
+        guard let key = NSApp.keyWindow, !(key.firstResponder is NSTextView), key.attachedSheet == nil,
               key.sheetParent == nil, WindowTracker.id(of: key) != nil else { return e }
         let mods = e.modifierFlags.intersection([.command, .control, .option])
         guard mods.isEmpty, let ch = e.charactersIgnoringModifiers,
@@ -724,10 +702,6 @@ struct SectionHeader: View {
     static var handler: ((UInt16, NSEvent.ModifierFlags) -> Bool)?
     /// True from the panel's opening until the first key that reaches its focused field (the app's key monitor).
     static var fresh = false
-    /// The window whose first responder the search keys go by: the key window (a hidden test copy has none: the
-    /// CHARTIZER_TYPE hook takes the one whose field has the focus).
-    static var testing = false
-    static var window: NSWindow? { testing ? NSApp.windows.first { $0.firstResponder is NSTextView } : NSApp.keyWindow }
 }
 
 struct SearchPanel: View {
@@ -814,7 +788,7 @@ struct SearchPanel: View {
             // what was typed meanwhile by the key monitor, on the next key: SearchKeys.fresh.)
             for delay in [0.0, 0.05, 0.15] {
                 DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
-                    if !(SearchKeys.window?.firstResponder is NSTextView) { focused = false; focused = true }
+                    if !(NSApp.keyWindow?.firstResponder is NSTextView) { focused = false; focused = true }
                 }
             }
         }
@@ -1427,7 +1401,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             for n in [NSWindow.didUpdateNotification, NSWindow.didBecomeKeyNotification, NSWindow.didBecomeMainNotification] {
                 NotificationCenter.default.addObserver(forName: n, object: nil, queue: .main) { push($0) }
             }
-            // CHARTIZER_PUSH_EVERY=<s> spaces that timer out (scripts/idle-wakeups.sh: its ten wake-ups a second
+            // CHARTIZER_PUSH_EVERY=<s> spaces that timer out (scripts/resource-check.sh: its ten wake-ups a second
             // would hide the app's own).
             let every = Double(Platform.debug("PUSH_EVERY") ?? "") ?? 0.1
             Timer.scheduledTimer(withTimeInterval: max(0.1, every), repeats: true) { push($0) }

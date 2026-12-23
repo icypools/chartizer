@@ -1,8 +1,9 @@
 //! Frame timings for a 2 × 2 grid of charts with studies (no criterion): the recompute after new bars, a frame's draw
-//! list, the draw list as JSON (what Windows and Android take each frame) and a pan frame.
+//! list, that list as the numbers the apps take each frame, and a pan frame.
 //!
 //!   cargo test --release -p chartizer-core --test frame_bench -- --ignored --nocapture
-use chartizer_core::session::{demo_bars, ops_json, Session};
+use chartizer_core::draw_list::DrawList;
+use chartizer_core::session::{demo_bars, Session};
 use chartizer_core::Interval;
 use std::time::Instant;
 
@@ -36,7 +37,7 @@ fn frame_bench() {
     let (w, h) = (720.0, 450.0);
     let recompute = time(50, || grid.iter_mut().for_each(|s| s.recompute()));
     let render = time(200, || grid.iter_mut().for_each(|s| drop(s.render(w, h))));
-    let json = time(200, || grid.iter_mut().for_each(|s| drop(ops_json(&s.render(w, h)))));
+    let list = time(200, || grid.iter_mut().for_each(|s| drop(DrawList::new(&s.render(w, h)))));
     let mut dx = 3.0;
     let pan = time(200, || {
         dx = -dx;
@@ -56,5 +57,5 @@ fn frame_bench() {
         })
     });
     println!("2x2 grid, 5000 daily bars each, median µs for all four charts:");
-    println!("  recompute {recompute:.0}  render {render:.0}  render+json {json:.0}  pan frame {pan:.0}  tick (bars, recompute, render) {tick:.0}");
+    println!("  recompute {recompute:.0}  render {render:.0}  render+list {list:.0}  pan frame {pan:.0}  tick (bars, recompute, render) {tick:.0}");
 }

@@ -61,7 +61,7 @@ public sealed partial class MainWindow
         void Drag(double y, double dy)
         {
             // (The core takes the axis' place from the size it last drew at.)
-            Native.Render(chart, Canvas.ActualWidth, Canvas.ActualHeight);
+            Native.Draw(chart, Canvas.ActualWidth, Canvas.ActualHeight).Dispose();
             var x = Canvas.ActualWidth - 20;
             Pointer("down", new(x, y));
             Pointer("move", new(x, y + dy));

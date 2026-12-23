@@ -142,6 +142,18 @@ pub enum Anchor {
 }
 
 impl Anchor {
+    pub const ALL: [Anchor; 9] = [
+        Anchor::Leading,
+        Anchor::Center,
+        Anchor::Trailing,
+        Anchor::Top,
+        Anchor::Bottom,
+        Anchor::TopLeading,
+        Anchor::TopTrailing,
+        Anchor::BottomLeading,
+        Anchor::BottomTrailing,
+    ];
+
     /// The anchor as a fraction of the text's width and height from its top left.
     pub fn unit(self) -> (f64, f64) {
         match self {

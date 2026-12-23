@@ -200,7 +200,7 @@ private fun FinChart(c: JSONObject, read: (Float) -> Unit) {
     val density = LocalDensity.current.density
     val at by rememberUpdatedState(read)
     Box(Modifier.fillMaxWidth().height(c.optInt("height").dp)) {
-        Canvas(Modifier.fillMaxSize().pointerInput(Unit) { detectReading { x -> at(x / density) } }) { drawIntoCanvas { ChartPainter.paint(it.nativeCanvas, c.text("ops"), density) } }
+        Canvas(Modifier.fillMaxSize().pointerInput(Unit) { detectReading { x -> at(x / density) } }) { drawIntoCanvas { ChartPainter.paint(it.nativeCanvas, Core.draw(c.text("ops")), density) } }
         val tip = c.optJSONArray("tip").pairs()
         if (tip.isNotEmpty()) Surface(Modifier.offset(c.optDouble("tipX").dp, 20.dp),
             shape = RoundedCornerShape(6.dp), color = MaterialTheme.colorScheme.surfaceContainerHighest, shadowElevation = 2.dp) {

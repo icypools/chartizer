@@ -40,10 +40,6 @@ if [[ $INSTALL == 1 ]]; then
 else
   DIST=${CHARTIZER_DIST:-dist}
 fi
-if [[ "${CHARTIZER_RUST_CORE:-}" == "0" ]]; then
-  echo "error: CHARTIZER_RUST_CORE=0 (the Swift-only app) is gone: the app needs the Rust core." >&2
-  exit 1
-fi
 scripts/build-rust-core.sh macos
 swift build -c release --arch arm64 --disable-index-store --package-path "$PKG" --scratch-path "$BUILD"
 APP=$DIST/Chartizer.app

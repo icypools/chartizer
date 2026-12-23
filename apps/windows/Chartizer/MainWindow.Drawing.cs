@@ -175,7 +175,7 @@ public sealed partial class MainWindow
     private void DrawDemoIfAsked()
     {
         if (Debug("DRAW_DEMO") == null) return;
-        Native.Render(chart, Canvas.ActualWidth, Canvas.ActualHeight);
+        Native.Draw(chart, Canvas.ActualWidth, Canvas.ActualHeight).Dispose();
         Cmd(new { cmd = "demoDrawings" });
         RefreshDrawTools();
         Canvas.Invalidate();

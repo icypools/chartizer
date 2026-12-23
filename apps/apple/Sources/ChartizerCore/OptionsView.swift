@@ -498,7 +498,7 @@ private struct PayoffChart: View {
     }
 
     var body: some View {
-        let ops = o.payoff?["ops"] as? String ?? "[]"
+        let ops = o.payoff?.text("ops") ?? ""
         Canvas { ctx, _ in DrawListPainter.paint(ctx, ops: ops) }
             .onContinuousHover { phase in
                 if case .active(let p) = phase { wheel.x = p.x; if !dragging { pointer("move", p) } } else { wheel.x = nil; pointer("leave") }

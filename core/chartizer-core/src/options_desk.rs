@@ -612,7 +612,7 @@ impl OptionsDesk {
             let last = s.first_expiry().map(|e| oc::dte(e, now).max(0) as f64).unwrap_or(0.0);
             let date = now + self.days_forward.min(last) * 86_400.0;
             let (mut stats, ops) = ov::payoff(s, self.spot, now, date, self.iv_shift, l.w, l.h, l.dark, self.hover);
-            stats["ops"] = json!(crate::session::ops_json(&ops));
+            stats["ops"] = json!(crate::draw_list::json(&ops));
             stats["zoomed"] = json!(s.view.is_some().then(|| w(if l.phone { "options.zoomedHintPhone" } else { "options.zoomedHint" })));
             stats
         });
