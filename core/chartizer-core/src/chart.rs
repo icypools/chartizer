@@ -4,7 +4,7 @@
 //!
 //! Coordinates are points, origin top left. Text is placed by an anchor point; the painter measures it.
 
-use crate::format::{pane_label, pct, price_in};
+use crate::format::{pane_label, pct, fmt};
 use crate::indicators::{LineStyle, StudyOutput};
 use crate::model::Interval;
 use crate::ta::{max2, min2};
@@ -19,6 +19,11 @@ pub const AXIS_WIDTH: f64 = 76.0;
 pub const TIME_AXIS_HEIGHT: f64 = 24.0;
 /// The extended-hours tag's height (two lines).
 const EXT_TAG: f64 = 30.0;
+
+/// A price for a tag on the axis, short enough for it.
+fn tag_text(v: f64) -> String {
+    crate::format::tag_price(v, |t| fit_size(t, 11.0, Weight::Semibold) >= 10.0)
+}
 
 /// The size a price tag's text takes so all of it fits the axis: `size`, smaller for a very long price.
 fn fit_size(text: &str, size: f64, weight: Weight) -> f64 {
@@ -627,7 +632,7 @@ impl Chart {
             ticks.iter().map(|(p, _)| pct(*p)).collect()
         } else {
             let prices: Vec<f64> = ticks.iter().map(|(p, _)| *p).collect();
-            crate::format::axis_prices(&prices, &self.symbol, |t| measure_text(t, 11.0, Weight::Regular, mono).0 <= AXIS_WIDTH - 10.0)
+            crate::format::axis_prices(&prices, |t| measure_text(t, 11.0, Weight::Regular, mono).0 <= AXIS_WIDTH - 10.0)
         };
         if let Some(u) = unit {
             ops.push(Op::Text {
@@ -691,18 +696,18 @@ impl Chart {
         self.profile_axis_tags(&mut ops, &f, plot);
         let last_shown = y > plot.y && y < plot.max_y();
         if last_shown {
-            let label = if o.percent { pct(f.label_from_v(f.v(last.close, None))) } else { price_in(last.close, &self.symbol) };
+            let label = if o.percent { pct(f.label_from_v(f.v(last.close, None))) } else { tag_text(last.close) };
             self.tag(&mut ops, label, y, plot.max_x(), ink, 20.0, 11.0);
         }
         if let Some((p, ey)) = ext {
-            let value = if o.percent { pct(f.label_from_v(f.v(p, None))) } else { price_in(p, &self.symbol) };
+            let value = if o.percent { pct(f.label_from_v(f.v(p, None))) } else { tag_text(p) };
             // Two lines inside the axis, so it never covers a candle; clear of the last price's tag (20 tall).
             let ty = crate::axis::clear_tag_y(last_shown.then_some(y), ey, (20.0 + EXT_TAG) / 2.0, plot.y, plot.max_y());
             self.ext_tag(&mut ops, value, ty, plot.max_x(), ext_color);
         }
         for c in &self.compares {
             if let Some((y, v)) = compare_tag(&f, &c.values) {
-                let label = if o.percent { pct(v) } else { price_in(v, &c.name) };
+                let label = if o.percent { pct(v) } else { tag_text(v) };
                 self.tag(&mut ops, label, y, plot.max_x(), self.tc(&c.color), 20.0, 11.0);
             }
         }
@@ -730,7 +735,7 @@ impl Chart {
                 cross.ln(x, full.max_y());
                 ops.push(Op::Stroke { path: cross.0, color: text.opacity(0.5), width: 1.0, dash: vec![4.0, 4.0] });
                 if let Some(pv) = c.price {
-                    let label = if o.percent { pct(f.label_from_v(f.v(pv, None))) } else { price_in(pv, &self.symbol) };
+                    let label = if o.percent { pct(f.label_from_v(f.v(pv, None))) } else { tag_text(pv) };
                     self.tag(&mut ops, label, hy, plot.max_x(), Rgba::hex(&t.tag), 20.0, 11.0);
                 }
                 let bt = self.bars[i].time;

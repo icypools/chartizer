@@ -54,8 +54,8 @@ fn formats_match_swift() {
         assert_eq!(compact(v), s(&f["compact"]), "compact({v:?})");
         assert_eq!(pct(v), s(&f["pct"]), "pct({v:?})");
         // (The core groups the thousands, which Swift's didn't.)
-        assert_eq!(fmt_change("", v, 100.0).replace(',', ""), s(&f["change"]), "change({v:?})");
-        assert_eq!(fmt_change("", v, 2e9), s(&f["change_big"]), "change big({v:?})");
+        assert_eq!(fmt_change(v, 100.0).replace(',', ""), s(&f["change"]), "change({v:?})");
+        assert_eq!(fmt_change(v, 2e9), s(&f["change_big"]), "change big({v:?})");
     }
     for n in g["nice"].as_array().unwrap() {
         assert_eq!(nice_step(num(&n[0])).to_bits(), num(&n[1]).to_bits(), "nice_step({})", num(&n[0]));

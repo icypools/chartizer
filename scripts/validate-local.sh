@@ -91,6 +91,8 @@ run_linux() {
     ssh "$LINUX_SSH" 'cd ~/chartizer-validate && scripts/linux-checks.sh all' < /dev/null > "$o/checks.log" 2>&1; local st=$?
     ssh "$LINUX_SSH" 'cd ~/chartizer-validate/apps/linux && tar -czf - shots 2>/dev/null' | tar -xzf - -C "$o" 2>/dev/null
     [[ $st == 0 ]] || { result "linux: FAIL checks (validate-out/linux/checks.log)$(claims_note "$o/shots/claims" linux/shots/claims)"; return 1; }
+    # A panic in a GTK callback leaves the window open, so the shots alone don't fail.
+    ! grep -q "panicked at" "$o/checks.log" || { result "linux: FAIL the app panicked (validate-out/linux/checks.log)$(claims_note "$o/shots/claims" linux/shots/claims)"; return 1; }
   fi
   result "linux: ok (ARM64)$(claims_note "$o/shots/claims" linux/shots/claims)"
 }

@@ -455,7 +455,8 @@ fn broker_row(r: &Value, l: &Value, ui: &Rc<Ui>, open: &Rc<RefCell<Option<String
 
     let help = gtk::MenuButton::builder().icon_name("help-about-symbolic").valign(gtk::Align::Center).css_classes(["flat"]).tooltip_text(text("helpTip")).build();
     help.set_popover(Some(&help_popover(r, ui)));
-    row.add_suffix(&help);
+    // One suffix, so they keep this order (the row puts each new suffix in front of the others).
+    let tools = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     // Only the "Connected" section is ranked: the others have no arrows.
     for (icon, delta, tip, enabled) in [("go-up-symbolic", -1, w("up"), r["canUp"] == true), ("go-down-symbolic", 1, w("down"), r["canDown"] == true)] {
         if r["position"].is_null() {
@@ -464,8 +465,10 @@ fn broker_row(r: &Value, l: &Value, ui: &Rc<Ui>, open: &Rc<RefCell<Option<String
         let b = gtk::Button::builder().icon_name(icon).valign(gtk::Align::Center).css_classes(["flat"]).tooltip_text(tip).sensitive(enabled).build();
         let (id, reload, open) = (id.clone(), reload.clone(), open.clone());
         b.connect_clicked(move |_| reload(&said(run_quick(json!({"fn": "brokerMove", "broker": id, "delta": delta})), &id, &open)));
-        row.add_suffix(&b);
+        tools.append(&b);
     }
+    tools.append(&help);
+    row.add_suffix(&tools);
 
     // The setup, inside the expander.
     let blurb = gtk::Label::builder().label(r["blurb"].as_str().unwrap_or("")).wrap(true).xalign(0.0).css_classes(["dim-label"]).build();
@@ -538,12 +541,14 @@ fn broker_row(r: &Value, l: &Value, ui: &Rc<Ui>, open: &Rc<RefCell<Option<String
         form: Rc::new(|| {}),
         done: Rc::new(reload),
     };
-    let buttons = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).spacing(8).margin_start(12).margin_end(12).margin_top(8).margin_bottom(8).build();
+    // Four of them (an ended sign-in) are wider than the dialog: they go on to a second line.
+    let buttons = gtk::FlowBox::builder().selection_mode(gtk::SelectionMode::None).max_children_per_line(4).column_spacing(8).row_spacing(8).halign(gtk::Align::Start).margin_start(12).margin_end(12).margin_top(8).margin_bottom(8).build();
     let button = |label: String, class: &[&str], shows: bool, act: &'static str| {
-        let b = gtk::Button::builder().label(label).visible(shows).css_classes(class.to_vec()).build();
+        let b = gtk::Button::builder().label(label).css_classes(class.to_vec()).build();
         let (steps, id, values) = (steps.clone(), id.clone(), values.clone());
         b.connect_clicked(move |b| steps.run(act, &id, json!({"values": if act == "connect" { values() } else { Value::Null }}), b));
-        buttons.append(&b);
+        // Only the buttons shown take a place, and Tab goes from button to button.
+        buttons.append(&gtk::FlowBoxChild::builder().child(&b).visible(shows).focusable(false).build());
     };
     let set_up = r["setUp"] == true;
     // Connected before, the broker ended the sign-in: Reconnect with the keys already saved (no form to fill).

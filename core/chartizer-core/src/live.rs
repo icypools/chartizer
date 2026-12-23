@@ -74,7 +74,10 @@ pub fn step(last: &Bar, interval: Interval, tz: Tz, q: &LiveQuote, now: f64, vol
         // stamps its days: whole days after the newest). Longer bars, and prices without a time, move the newest.
         if interval == Interval::D1 {
             if let Some(t) = q.time.filter(|t| t.is_finite()) {
-                let (day, bar_day) = (crate::expr::bucket(t, interval, tz), crate::expr::bucket(last.time, interval, tz));
+                let bar_day = crate::expr::bucket(last.time, interval, tz);
+                // Around the clock (crypto, FX) the day turns at midnight; a futures day starts the evening before,
+                // which `bucket`'s six hours cover.
+                let day = if tz == Tz::UTC { (t / 86_400.0).floor() * 86_400.0 } else { crate::expr::bucket(t, interval, tz) };
                 if day < bar_day {
                     return Step::None;
                 }

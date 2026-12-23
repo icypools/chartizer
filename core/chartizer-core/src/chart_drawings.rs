@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::drawings::{elapsed, index_of, snap_price, time_at_index, ChartPoint, Drawing, DrawingTool, Outline};
-use crate::format::{pct, price_in};
+use crate::format::{pct, fmt};
 
 const FIB_LEVELS: [(f64, &str); 7] =
     [(0.0, "#787B86"), (0.236, "#F23645"), (0.382, "#FF9800"), (0.5, "#4CAF50"), (0.618, "#089981"), (0.786, "#00BCD4"), (1.0, "#787B86")];
@@ -146,7 +146,7 @@ impl Chart {
                     stroke(ops, line_path((x0, y), (x1, y)), col);
                     // Left of the levels, unless that runs into the drawing tools' strip along the plot's left edge
                     // (or off the plot): then just inside them, clear of the strip.
-                    let text = format!("{} ({})", trim_num(lvl), price_in(price, &self.symbol));
+                    let text = format!("{} ({})", trim_num(lvl), fmt(price));
                     if x0 - 4.0 - label_size(&text).0 < plot.x + LEFT_STRIP {
                         self.label(ops, text, (x0 + 4.0).max(plot.x + LEFT_STRIP), y - 8.0, col, Anchor::Leading, boxes);
                     } else {
@@ -165,7 +165,7 @@ impl Chart {
                 stroke(ops, line_path((a.0, r.y + r.h / 2.0), (b.0, r.y + r.h / 2.0)), col);
                 let dp = d.b.price - d.a.price;
                 let nb = safe_int((index_of(&self.bars, d.b.time) - index_of(&self.bars, d.a.time)).round());
-                let text = format!("{} ({})  {} bars · {}", price_in(dp, &self.symbol), pct(dp / d.a.price * 100.0), nb, elapsed(d.b.time - d.a.time, self.interval.is_intraday()));
+                let text = format!("{} ({})  {} bars · {}", fmt(dp), pct(dp / d.a.price * 100.0), nb, elapsed(d.b.time - d.a.time, self.interval.is_intraday()));
                 let (w, h) = (label_size(&text).0 + 12.0, 20.0);
                 let near = if up { r.y - 2.0 - h } else { r.max_y() + 2.0 };
                 let far = if up { r.max_y() + 2.0 } else { r.y - 2.0 - h };
@@ -198,8 +198,8 @@ impl Chart {
                 let (reward, risk) = ((d.b.price - d.a.price).abs(), (stop.price - d.a.price).abs());
                 let rr = if risk > 0.0 { reward / risk } else { 0.0 };
                 let mid = (a.0 + x1) / 2.0;
-                self.label(ops, format!("Target {} ({})", price_in(d.b.price, &self.symbol), pct((d.b.price / d.a.price - 1.0) * 100.0)), mid, b.1 + if b.1 < a.1 { -10.0 } else { 10.0 }, upc, Anchor::Center, boxes);
-                self.label(ops, format!("Stop {} ({})", price_in(stop.price, &self.symbol), pct((stop.price / d.a.price - 1.0) * 100.0)), mid, s.1 + if s.1 > a.1 { 10.0 } else { -10.0 }, dnc, Anchor::Center, boxes);
+                self.label(ops, format!("Target {} ({})", fmt(d.b.price), pct((d.b.price / d.a.price - 1.0) * 100.0)), mid, b.1 + if b.1 < a.1 { -10.0 } else { 10.0 }, upc, Anchor::Center, boxes);
+                self.label(ops, format!("Stop {} ({})", fmt(stop.price), pct((stop.price / d.a.price - 1.0) * 100.0)), mid, s.1 + if s.1 > a.1 { 10.0 } else { -10.0 }, dnc, Anchor::Center, boxes);
                 let kind = if d.tool == DrawingTool::LongPosition { "Long" } else { "Short" };
                 self.label(ops, format!("{kind}  R:R {rr:.2}"), mid, a.1 - 9.0, self.tc(&t.text), Anchor::Center, boxes);
             }
@@ -228,7 +228,7 @@ impl Chart {
             }
             DrawingTool::HorizontalRay | DrawingTool::HorizontalLine => {
                 stroke(ops, outline_path(&self.outline(d, f, plot)), c);
-                self.label(ops, price_in(d.a.price, &self.symbol), plot.max_x() - 4.0, a.1 - 9.0, c, Anchor::Trailing, boxes);
+                self.label(ops, fmt(d.a.price), plot.max_x() - 4.0, a.1 - 9.0, c, Anchor::Trailing, boxes);
             }
             _ => stroke(ops, outline_path(&self.outline(d, f, plot)), c),
         }

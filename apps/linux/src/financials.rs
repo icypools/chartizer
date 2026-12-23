@@ -143,7 +143,7 @@ fn caption(text: &str) -> gtk::Label {
 
 /// A drawing area that asks the core for its draw list at its current width.
 fn chart_area(height: &Value, ops: impl Fn(f64) -> Vec<chartizer_core::chart::Op> + 'static) -> gtk::DrawingArea {
-    let a = gtk::DrawingArea::builder().content_height(height.as_i64().unwrap_or_default() as i32).hexpand(true).build();
+    let a = gtk::DrawingArea::builder().content_height(height.as_f64().unwrap_or_default() as i32).hexpand(true).build();
     a.set_draw_func(move |_, cr, w, _| paint::paint(cr, &ops(w as f64)));
     a
 }
@@ -191,7 +191,7 @@ fn fill_rows(table: &gtk::Grid, v: &Value) {
         }
         table.attach(&cells, 0, r as i32, 1, 1);
         let t = gtk::Label::builder().label(row["title"].as_str().unwrap_or("")).css_classes(["caption", "dim-label"]).xalign(0.0).margin_start(6);
-        let t = t.width_request(v["axisWidth"].as_i64().unwrap_or_default() as i32 - 6).max_width_chars(1).ellipsize(gtk::pango::EllipsizeMode::End).build();
+        let t = t.width_request((v["axisWidth"].as_f64().unwrap_or_default() as i32 - 6).max(-1)).max_width_chars(1).ellipsize(gtk::pango::EllipsizeMode::End).build();
         table.attach(&t, 1, r as i32, 1, 1);
     }
 }

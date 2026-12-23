@@ -1110,16 +1110,17 @@ fn fin_summary(sym: &str) -> Result<chartizer_core::financials::Financials, Data
         encode(sym)
     );
     // An answer without a result is asked again with a new session.
+    let mut failed = DataError::BadResponse(format!("No summary for {sym}"));
     for attempt in 0..2 {
-        let v = yahoo_crumb(attempt > 0).and_then(|c| session_json(&format!("{url}&crumb={}", encode(&c))));
-        if let Ok(v) = v {
-            let r = &v["quoteSummary"]["result"][0];
-            if r.is_object() {
-                return Ok(chartizer_core::financials::parse_summary(r));
+        match yahoo_crumb(attempt > 0).and_then(|c| session_json(&format!("{url}&crumb={}", encode(&c)))) {
+            Ok(v) if v["quoteSummary"]["result"][0].is_object() => {
+                return Ok(chartizer_core::financials::parse_summary(&v["quoteSummary"]["result"][0]));
             }
+            Err(e @ DataError::Network(_)) => failed = e,
+            _ => {}
         }
     }
-    Err(DataError::BadResponse(format!("No summary for {sym}")))
+    Err(failed)
 }
 
 fn nasdaq_forecasts(sym: &str) -> Vec<chartizer_core::financials::Forecast> {
@@ -1245,7 +1246,8 @@ pub fn financials_cached(symbol: &str) -> Option<(chartizer_core::financials::Fi
 
 /// A company's financials: Yahoo timeseries and quoteSummary, SEC filings and Nasdaq
 /// forecasts fetched in parallel and merged; cached in memory for 30 minutes and kept on disk as the compact
-/// `to_json` (net::cache_dir()/fin, what the window shows, for `financials_cached`).
+/// `to_json` (net::cache_dir()/fin, what the window shows, for `financials_cached`). With Yahoo out of reach the copy
+/// kept is better than the rest alone: an error then, and what little came is never kept.
 pub fn financials(symbol: &str) -> Result<chartizer_core::financials::Financials, DataError> {
     use chartizer_core::financials::assemble;
     let cache = fin_mem();
@@ -1266,15 +1268,22 @@ pub fn financials(symbol: &str) -> Result<chartizer_core::financials::Financials
     let summary = std::thread::spawn(move || fin_summary(&s2));
     let filings = std::thread::spawn(move || sec_series(&raw));
     let forecasts = std::thread::spawn(move || nasdaq_forecasts(&s3));
-    let ts = series.join().ok().and_then(Result::ok).unwrap_or_default();
-    let summary = summary.join().ok().and_then(Result::ok);
+    let (ts, summary) = (series.join().unwrap_or_else(|_| Ok(Default::default())), summary.join().ok());
+    let lost = [ts.as_ref().err(), summary.as_ref().and_then(|s| s.as_ref().err())].into_iter().flatten().find(|e| matches!(e, DataError::Network(_))).map(|e| e.to_string());
+    let (ts, summary) = (ts.unwrap_or_default(), summary.and_then(Result::ok));
     let sec = filings.join().unwrap_or_default();
     let forecasts = forecasts.join().unwrap_or_default();
+    if let Some(e) = lost.as_ref().filter(|_| financials_cached(symbol).is_some()) {
+        return Err(DataError::Network(e.clone()));
+    }
     let mut f = assemble(summary, ts, sec, &forecasts)
         .ok_or_else(|| DataError::BadResponse(format!("No financial data for {}", symbols::display(symbol))))?;
     // A forward rate several times what was paid (a one-off payment annualized): what was paid.
     if f.dividend_rate.is_some() {
         chartizer_core::financials::settle_dividend_rate(&mut f, &dividends(symbol).0, now().t);
+    }
+    if lost.is_some() {
+        return Ok(f);
     }
     if let Some(file) = fin_file(&sym) {
         cache::write(&file, serde_json::json!({"fetched": now().t, "f": f.to_json()}).to_string().as_bytes());

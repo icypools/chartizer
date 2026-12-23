@@ -33,9 +33,12 @@ fn a_scroll_becomes_the_margin_of_the_next_chart() {
 
 #[test]
 fn the_axis_says_its_unit() {
-    assert!(texts(&mut session("SPY")).contains(&"USD".into()));
-    let won = texts(&mut session("000660.KS"));
-    assert!(won.contains(&"KRW".into()) && !won.iter().any(|t| t.ends_with(".00")), "{won:?}");
+    // The currency is the one the source gave, however the ticker is written.
+    for (symbol, currency) in [("SPY", "USD"), ("KRX:000660", "KRW"), ("000660.KS", "KRW")] {
+        assert!(!texts(&mut session(symbol)).contains(&currency.into()), "{symbol} before its source said");
+        chartizer_core::names::note_currency(symbol, currency);
+        assert!(texts(&mut session(symbol)).contains(&currency.into()), "{symbol}");
+    }
     assert!(texts(&mut session("^GSPC")).contains(&"pts".into()));
     let mut s = session("SPY");
     s.chart.options.percent = true;

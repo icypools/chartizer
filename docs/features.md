@@ -15,8 +15,9 @@ Where each platform stands: [parity.md](parity.md).
   (`set_time_zone` `show_local`)
 - Right margin: empty bars between the last candle and the price axis when a chart opens or goes back to the latest
   bar (6 by default; Settings, `set_zoom` `right_margin`). Scrolling sets it: the space you leave is kept for every chart
-- The price axis names its currency or unit at the top (USD, KRW, GBp, US¢, pts, %). Won prices have no decimals; large
-  prices are written in full, and shortened without losing digits (1.188M) only where a label doesn't fit the axis
+- The price axis names its currency or unit at the top (USD, KRW, GBp, US¢, pts, %), as the data source says. A price is
+  written by its size alone, for every symbol: two decimals from 1, none from 100,000 (1,201,000), and shortened
+  without losing digits (1.188M) only where a label or a price tag doesn't fit the axis
 - Click a line on the chart (a moving average, an indicator, a compare), a volume bar, a volume profile or an
   indicator pane, or its legend line, to select it: it's drawn bolder and its legend line is outlined. Delete removes it
   (the volume and the moving averages too: they are indicators, added back from the indicator picker), Esc deselects, ⌘Z brings it back. On iPhone tap it, then Remove

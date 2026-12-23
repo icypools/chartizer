@@ -78,7 +78,7 @@ fn grid<C: ChartCell>(first: C) {
 
 fn demo<C: ChartCell>(first: C) {
     let (mut w, mut c) = (Window::default(), vec![first]);
-    assert_eq!(run(&mut w, &mut c, json!({"op": "demo", "grid": "1x2", "sizes": "1;0.7,0.3", "symbols": ["SPY", "QQQ", "IWM"]})).load, [1]);
+    assert_eq!(run(&mut w, &mut c, json!({"op": "demo", "name": "1x2", "sizes": "1;0.7,0.3", "symbols": ["SPY", "QQQ", "IWM"]})).load, [1]);
     assert_eq!((c[1].symbol(), w.shares.inner[0].clone()), ("QQQ".to_string(), vec![0.7, 0.3]));
     assert!(w.panel(&c, &Value::Null)["shared"].is_object());
     assert_eq!(run(&mut w, &mut c, json!({"op": "reset"})), Done::default());

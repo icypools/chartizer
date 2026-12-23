@@ -85,7 +85,6 @@ default apple/Sources/Chartizer/Validate.swift *
 format apple/Sources/ChartizerCore/ChartCapture.swift *
 order apple/Sources/ChartizerCore/ChartCapture.swift *
 text apple/Sources/ChartizerCore/FirstRun.swift *
-price apple/Sources/ChartizerCore/UITestProbe.swift *
 math apple/Sources/ChartizerCore/UITestProbe.swift *
 
 # A set written in a fixed order, or two compared: the order means nothing.

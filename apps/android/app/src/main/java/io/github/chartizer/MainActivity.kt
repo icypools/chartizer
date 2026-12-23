@@ -580,7 +580,7 @@ fun ChartScreen(model: ChartModel, demo: Boolean, popup: String? = null, drawDem
     }
     // Debug hook: popup=layouts opens the menu at Layouts.
     var layoutAsk by remember { mutableStateOf<JSONObject?>(null) }
-    var moreMenu by remember { mutableStateOf(popup == "layouts") }
+    var moreMenu by remember { mutableStateOf(popup == "layouts" || popup == "charts") }
     var financials by remember { mutableStateOf(popup?.startsWith("financials") == true) }
     var curve by remember { mutableStateOf(popup == "curve") }
     var portfolios by remember { mutableStateOf(popup == "portfolios" || popup == "portfolio-edit") }
@@ -678,7 +678,7 @@ fun ChartScreen(model: ChartModel, demo: Boolean, popup: String? = null, drawDem
                                 id == "arrange" -> arrange = true
                                 else -> model.runWindowMenu(id)?.let { layoutAsk = it.optJSONObject("ask") } ?: model.runMenu(id)
                             }
-                        }, startIn = if (popup == "layouts") "layouts" else null)
+                        }, startIn = popup?.takeIf { it == "layouts" || it == "charts" })
                     }
                     LayoutNameDialog(model, layoutAsk) { layoutAsk = null }
                 }

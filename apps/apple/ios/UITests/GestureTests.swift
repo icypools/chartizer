@@ -163,7 +163,7 @@ final class GestureTests: XCTestCase {
         wait("bars") { ($0["bars"] as? Int ?? 0) > 50 }
         app.buttons["Drawing tools"].firstMatch.tap()
         let magnetBefore = probe()["magnet"] as? Bool ?? false
-        app.buttons["Magnet mode: snap to high, low, open or close"].firstMatch.tap()
+        app.buttons["Magnet: snap points to the nearest high, low, open or close"].firstMatch.tap()
         wait("magnet toggled") { ($0["magnet"] as? Bool) == !magnetBefore }
         app.buttons["Trend Line"].firstMatch.tap()
         wait("trend line tool") { ($0["tool"] as? String) == "Trend line" }
@@ -182,7 +182,7 @@ final class GestureTests: XCTestCase {
         del.tap()
         wait("drawing deleted") { ($0["drawings"] as? Int) == 0 }
         // Magnet back as it was.
-        app.buttons["Magnet mode: snap to high, low, open or close"].firstMatch.tap()
+        app.buttons["Magnet: snap points to the nearest high, low, open or close"].firstMatch.tap()
     }
 
     // MARK: A long press: the crosshair, and the chart menu at it

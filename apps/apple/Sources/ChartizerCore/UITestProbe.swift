@@ -6,8 +6,8 @@ import Foundation
 ///   layouts, zoom, price-axis stretch, drawings, magnet, payoff zoom, tick flashes) is written there as JSON, so a
 ///   test can check what a long-press, pinch or drag did. A simulator app can write a path on the Mac, which the test
 ///   runner reads.
-/// - `CHARTIZER_FAKE_TICKS=1`: the first symbols of the current watchlist and the chart's symbol tick up and down
-///   every 0.6 s, so the price flash can be seen when markets are closed.
+/// - `CHARTIZER_FAKE_TICKS=1`: the core flashes the first symbols of the current watchlist and the chart's symbol
+///   up and down every 0.6 s, as for a trade, so the flash can be seen when markets are closed.
 @MainActor
 enum UITestProbe {
     private static var started = false
@@ -35,10 +35,7 @@ enum UITestProbe {
                     var syms: [String] = Array(listed.prefix(8))
                     if let s = store.selectedSymbol { syms.append(s) }
                     for s in Set(syms) {
-                        guard let q = store.quotes[s] else { continue }
-                        var n = Quote(price: q.price * (up ? 1.0005 : 0.9995), previousClose: q.previousClose)
-                        n.ext = q.ext; n.extLabel = q.extLabel
-                        store.quotes[s] = n
+                        _ = RustCore.call("streamFlash", ["symbol": s, "up": up])
                     }
                     up.toggle()
                 }

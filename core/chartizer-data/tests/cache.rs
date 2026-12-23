@@ -83,3 +83,33 @@ fn cache_rules() {
     net::set_transport(None);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn financials_kept_without_yahoo() {
+    let _serial = serial();
+    let dir = std::env::temp_dir().join(format!("cz-cache-fin-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("fin")).unwrap();
+    net::set_cache_dir(dir.to_str().unwrap());
+    // Nasdaq answers, Yahoo is out of reach.
+    net::set_transport(Some(Box::new(|r: &net::Request| {
+        if !r.url.contains("api.nasdaq.com") {
+            return Err("no connection".into());
+        }
+        let row = r#"{"fiscalEnd":"Mar 2027","consensusEPSForecast":"1.50","highEPSForecast":"1.60","lowEPSForecast":"1.40","noOfEstimates":"5"}"#;
+        Ok((200, format!(r#"{{"data":{{"quarterlyForecast":{{"rows":[{row}]}},"yearlyForecast":{{"rows":[{row}]}}}}}}"#).into_bytes()))
+    })));
+    // Nothing kept: what came is shown, not kept.
+    let _ = chartizer_data::financials("KEPT");
+    let file = dir.join("fin").join("KEPT.json");
+    assert!(!file.exists());
+    // A copy kept stays as it is, and the failure is said.
+    let full = chartizer_core::fin_view::demo(net::now());
+    let text = serde_json::json!({"fetched": 1.0, "f": full.to_json()}).to_string();
+    std::fs::write(&file, &text).unwrap();
+    assert!(matches!(chartizer_data::financials("KEPT"), Err(chartizer_data::DataError::Network(_))));
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
+    assert!(chartizer_data::financials_cached("KEPT").is_some());
+    net::set_transport(None);
+    let _ = std::fs::remove_dir_all(&dir);
+}

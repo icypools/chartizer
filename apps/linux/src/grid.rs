@@ -568,7 +568,7 @@ pub fn restore(state: &Shared, ui: &Rc<Ui>) {
         // Different symbols in each chart, from the watchlist, for screenshots; CHARTIZER_GRID_SIZES="0.7,0.3;0.3,0.7"
         // moves the dividers (the rows' shares, then each row's cells').
         let syms: Vec<String> = state.borrow().lists.current().symbols.iter().filter(|s| !chartizer_core::watchlist::is_header(s)).cloned().collect();
-        let _ = run(state, ui, json!({"op": "demo", "grid": g, "sizes": env("CHARTIZER_GRID_SIZES"), "symbols": syms}));
+        let _ = run(state, ui, json!({"op": "demo", "name": g, "sizes": env("CHARTIZER_GRID_SIZES"), "symbols": syms}));
     } else if !one {
         restore_windows(state, ui);
     }

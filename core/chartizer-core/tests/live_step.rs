@@ -121,3 +121,20 @@ fn us_overnight_window() {
     let p = us_overnight_periods(ny(20, 21, 20));
     assert!(p.contains(&(ny(20, 20, 0), ny(20, 28, 0))));
 }
+
+/// Bitcoin's day is UTC's: until midnight a trade moves today's bar, also in the evening (it started an empty second bar
+/// at 18:00 UTC).
+#[test]
+fn a_round_the_clock_day_rolls_at_midnight_utc() {
+    let utc = chrono_tz::Tz::UTC;
+    let start = 1_797_897_600.0; // 2026-12-22 00:00 UTC
+    let day = Bar { time: start, open: 100.0, high: 110.0, low: 90.0, close: 101.0, volume: 5.0 };
+    for h in [0.1, 12.0, 18.1, 23.9] {
+        let t = start + h * 3600.0;
+        let q = LiveQuote { price: 102.0, time: Some(t), ..Default::default() };
+        assert_eq!(step(&day, Interval::D1, utc, &q, t, 0.0, OPEN), Step::Move(Bar { close: 102.0, ..day }), "{h}");
+    }
+    let t = start + 86_460.0;
+    let q = LiveQuote { price: 102.0, time: Some(t), ..Default::default() };
+    assert!(matches!(step(&day, Interval::D1, utc, &q, t, 0.0, OPEN), Step::Add(b) if b.time == start + 86_400.0));
+}

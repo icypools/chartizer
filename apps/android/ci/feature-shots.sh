@@ -60,7 +60,7 @@ shot kraken-btc --es demo "$(q '')" --es demo_fallback 1 --es symbol "$(q 'KRAKE
 shot binance-btc --es demo "$(q '')" --es demo_fallback 1 --es symbol "$(q 'BINANCE:BTCUSDT')" --es interval 1h
 shot okx-btc --es demo "$(q '')" --es demo_fallback 1 --es symbol "$(q 'OKX:BTCUSDT')" --es interval D
 shot search-btc-venues --es search btc
-shot grid-sheet --es popup grid
+shot grid-menu --es popup charts
 shot layouts-menu --es popup layouts
 shot events-card --es events card
 shot extended-line --es symbol AAPL --es interval D --es ext_line 1

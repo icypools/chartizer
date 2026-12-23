@@ -46,7 +46,7 @@ mod windows;
 mod zoom;
 
 use adw::prelude::*;
-use chartizer_core::format::price_in;
+use chartizer_core::format::fmt;
 use chartizer_core::session::Session;
 use chartizer_core::watchlist::{self, WatchlistFile};
 use chartizer_data::Quote;
@@ -433,9 +433,9 @@ pub(crate) fn fill_list(state: &Shared, ui: &Rc<Ui>) {
         last.append(&ext);
         let chg = gtk::Label::builder().xalign(1.0).width_chars(lists::CHANGE_CHARS).css_classes(["numeric"]).build();
         if let Some(q) = st.quotes.get(s) {
-            price.set_label(&price_in(q.price, s));
-            lists::set_ext(&ext, s, q);
-            chg.set_markup(&lists::change_markup(s, q, dark));
+            price.set_label(&fmt(q.price));
+            lists::set_ext(&ext, q);
+            chg.set_markup(&lists::change_markup(q, dark));
         } else {
             lists::show_missing(s, &price, &ext);
         }

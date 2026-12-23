@@ -107,7 +107,8 @@ fn decimal(v: f64, d: usize) -> String {
     s
 }
 
-/// A price: two decimals from 1 up, about four significant digits below 1, 1.726T / 312.4B for huge values.
+/// A price, by its size alone: two decimals from 1 up (none from 100,000: 1,201,000), about four significant digits
+/// below 1, 1.726T / 312.4B for huge values.
 pub fn fmt(v: f64) -> String {
     let a = v.abs();
     if a >= 1e9 && a.is_finite() {
@@ -124,26 +125,10 @@ pub fn fmt(v: f64) -> String {
     decimal(v, decimals(a))
 }
 
-/// A symbol's price: `fmt`, but a listing in a currency without cents (won, yen) has none it doesn't need: 1,188,000,
-/// and 155.3 for a yen stock under 1,000, which trades in tenths.
-pub fn price_in(v: f64, symbol: &str) -> String {
-    let a = v.abs();
-    if a >= 1e9 || !v.is_finite() {
-        return fmt(v);
-    }
-    match crate::symbols::centless(symbol) {
-        None => fmt(v),
-        Some(tenths) => {
-            let t = decimal(v, usize::from(tenths && a < 1000.0));
-            t.strip_suffix(".0").map(str::to_string).unwrap_or(t)
-        }
-    }
-}
-
 /// The price axis' labels: each price in full, or when one of them is wider than `fits` allows, all shortened with the
 /// digits that tell neighbors apart (1.188M beside 1.190M, never 1.2M).
-pub fn axis_prices(ticks: &[f64], symbol: &str, fits: impl Fn(&str) -> bool) -> Vec<String> {
-    let full: Vec<String> = ticks.iter().map(|v| price_in(*v, symbol)).collect();
+pub fn axis_prices(ticks: &[f64], fits: impl Fn(&str) -> bool) -> Vec<String> {
+    let full: Vec<String> = ticks.iter().map(|v| fmt(*v)).collect();
     if full.iter().all(|t| fits(t)) {
         return full;
     }
@@ -156,9 +141,22 @@ pub fn axis_prices(ticks: &[f64], symbol: &str, fits: impl Fn(&str) -> bool) -> 
     (0..=4).find(|d| exact(*d)).or_else(|| (0..=6).find(|d| apart(&label(*d)))).map(label).unwrap_or(full)
 }
 
+/// A price in a tag on the axis: in full, or when that is wider than `fits` allows without its decimals, or else
+/// shortened with as many digits as fit (12.0105M).
+pub fn tag_price(v: f64, fits: impl Fn(&str) -> bool) -> String {
+    let full = fmt(v);
+    let a = v.abs();
+    if a < 1e3 || fits(&full) {
+        return full;
+    }
+    let (div, unit) = [(1e12, "T"), (1e9, "B"), (1e6, "M"), (1e3, "K")].into_iter().find(|(d, _)| a >= *d).unwrap_or((1.0, ""));
+    let short = (0..=4).rev().map(|d| format!("{}{unit}", decimal(v / div, d)));
+    std::iter::once(decimal(v, 0)).filter(|_| a < 1e9).chain(short).find(|t| fits(t)).unwrap_or(full)
+}
+
 /// The decimals a price of this size is shown with.
 fn decimals(a: f64) -> usize {
-    if a >= 1.0 || a == 0.0 { 2 } else { (3 - a.log10().floor() as i64).clamp(4, 10) as usize }
+    if a >= 1e5 { 0 } else if a >= 1.0 || a == 0.0 { 2 } else { (3 - a.log10().floor() as i64).clamp(4, 10) as usize }
 }
 
 /// 1.23T, 4.56B, 7.89M, 1.2K, or a whole number.
@@ -206,16 +204,16 @@ pub fn change_pct(v: f64) -> (String, i8) {
 /// price, the day's percent change and its direction, and with a pre-market, after-hours or overnight price, that
 /// price with its session ("post 728.41") and its own move from the last price. `move` is the top quote's
 /// "+9.03 (+2.75%)". Directions: 1 up, -1 down, 0 flat (the shells pick the theme's colors).
-pub fn quote_text(symbol: &str, price: f64, prev: f64, ext: Option<f64>, ext_label: Option<&str>) -> serde_json::Value {
+pub fn quote_text(price: f64, prev: f64, ext: Option<f64>, ext_label: Option<&str>) -> serde_json::Value {
     let pc = if prev != 0.0 { (price - prev) / prev * 100.0 } else { 0.0 };
     let (change, dir) = change_pct(pc);
-    let mv = move_text(symbol, price - prev, pc, price).0;
-    let mut v = serde_json::json!({"price": self::price_in(price, symbol), "change": change, "dir": dir, "move": mv});
+    let mv = move_text(price - prev, pc, price).0;
+    let mut v = serde_json::json!({"price": fmt(price), "change": change, "dir": dir, "move": mv});
     if let (Some(e), Some(l)) = (ext, ext_label.filter(|l| !l.is_empty())) {
         let (xc, xd) = change_pct(if price != 0.0 { (e - price) / price * 100.0 } else { 0.0 });
-        v["ext"] = serde_json::json!(format!("{l} {}", self::price_in(e, symbol)));
+        v["ext"] = serde_json::json!(format!("{l} {}", fmt(e)));
         v["extLabel"] = serde_json::json!(l);
-        v["extPrice"] = serde_json::json!(self::price_in(e, symbol));
+        v["extPrice"] = serde_json::json!(fmt(e));
         v["extChange"] = serde_json::json!(xc);
         v["extDir"] = serde_json::json!(xd);
     }
@@ -224,14 +222,14 @@ pub fn quote_text(symbol: &str, price: f64, prev: f64, ext: Option<f64>, ext_lab
 
 /// A move as the top quote and the chart's legend show it, "+9.03 (+2.75%)" ("0.00 (0.00%)" when it rounds to nothing),
 /// and its direction.
-pub fn move_text(symbol: &str, change: f64, percent: f64, price: f64) -> (String, i8) {
+pub fn move_text(change: f64, percent: f64, price: f64) -> (String, i8) {
     let (p, dir) = change_pct(percent);
-    let ch = fmt_change(symbol, change, price);
+    let ch = fmt_change(change, price);
     (format!("{} ({p})", if dir == 0 { ch.trim_start_matches(['+', '-']) } else { &ch }), dir)
 }
 
 /// Signed change in the price's own decimals, compact (−423.1M) when the price itself is in the billions.
-pub fn fmt_change(symbol: &str, c: f64, price: f64) -> String {
+pub fn fmt_change(c: f64, price: f64) -> String {
     let s = if c >= 0.0 { "+" } else { "-" };
     if price.abs() >= 1e9 {
         return format!("{s}{}", compact(c.abs()));
@@ -244,17 +242,8 @@ pub fn fmt_change(symbol: &str, c: f64, price: f64) -> String {
         let int: Vec<&str> = int.as_bytes().rchunks(3).rev().filter_map(|c| std::str::from_utf8(c).ok()).collect();
         frac.map_or(int.join(","), |f| format!("{}.{f}", int.join(",")))
     };
-    match crate::symbols::centless(symbol) {
-        // A yen stock under 1,000 moves in tenths; its change has one decimal only when it needs it.
-        Some(tenths) => {
-            let t = grouped(printf_f(c.abs(), usize::from(tenths && price.abs() < 1000.0), false));
-            format!("{s}{}", t.strip_suffix(".0").unwrap_or(&t))
-        }
-        None => {
-            let t = printf_f(c, decimals(price.abs()), true);
-            format!("{}{}", &t[..1], grouped(t[1..].to_string()))
-        }
-    }
+    let t = printf_f(c, decimals(price.abs()), true);
+    format!("{}{}", &t[..1], grouped(t[1..].to_string()))
 }
 
 /// An indicator pane's axis label: fixed precision when the indicator has one, else by size.
@@ -315,29 +304,35 @@ mod quote_tests {
     }
 
     #[test]
-    fn prices_without_cents() {
-        assert_eq!(price_in(1_188_000.0, "000660.KS"), "1,188,000");
-        assert_eq!(price_in(1_188_000.0, "SPY"), "1,188,000.00");
-        assert_eq!((price_in(155.3, "9432.T"), price_in(155.0, "9432.T"), price_in(3021.0, "7203.T")), ("155.3".into(), "155".into(), "3,021".into()));
-        assert_eq!(fmt_change("000660.KS", -59000.0, 1_188_000.0), "-59,000");
-        assert_eq!(fmt_change("BTC-USD", 1234.5, 98000.0), "+1,234.50");
-        // An exchange rate and a formula keep their decimals.
-        assert_eq!(price_in(1388.25, "USDKRW=X"), "1,388.25");
-        assert_eq!(price_in(1.2345, "000660.KS/005930.KS"), "1.23");
+    fn prices_by_size() {
+        assert_eq!((fmt(1_201_000.0), fmt(728_123.45), fmt(99_999.5)), ("1,201,000".into(), "728,123".into(), "99,999.50".into()));
+        assert_eq!((fmt(62_000.0), fmt(728.7), fmt(1.2345)), ("62,000.00".into(), "728.70".into(), "1.23".into()));
+        assert_eq!(fmt_change(-59_000.0, 1_188_000.0), "-59,000");
+        assert_eq!(fmt_change(1234.5, 98_000.0), "+1,234.50");
     }
 
     #[test]
     fn axis_labels_shorten_together() {
         let narrow = |t: &str| t.chars().count() <= 8;
-        assert_eq!(axis_prices(&[1_188_000.0, 1_190_000.0, 1_200_000.0], "000660.KS", narrow), ["1.188M", "1.190M", "1.200M"]);
-        assert_eq!(axis_prices(&[1_100_000.0, 1_200_000.0], "000660.KS", narrow), ["1.1M", "1.2M"]);
-        assert_eq!(axis_prices(&[900_000.0, 1_000_000.0], "000660.KS", |_| true), ["900,000", "1,000,000"]);
-        assert_eq!(axis_prices(&[700.0, 720.0], "SPY", narrow), ["700.00", "720.00"]);
+        assert_eq!(axis_prices(&[1_188_000.0, 1_190_000.0, 1_200_000.0], narrow), ["1.188M", "1.190M", "1.200M"]);
+        assert_eq!(axis_prices(&[1_100_000.0, 1_200_000.0], narrow), ["1.1M", "1.2M"]);
+        assert_eq!(axis_prices(&[900_000.0, 1_000_000.0], |_| true), ["900,000", "1,000,000"]);
+        assert_eq!(axis_prices(&[700.0, 720.0], narrow), ["700.00", "720.00"]);
+    }
+
+    #[test]
+    fn tags_stay_inside_the_axis() {
+        let narrow = |t: &str| t.chars().count() <= 9;
+        assert_eq!(tag_price(1_201_000.0, narrow), "1,201,000");
+        assert_eq!(tag_price(3_165_880.58, narrow), "3,165,881");
+        assert_eq!(tag_price(12_010_500.0, narrow), "12.0105M");
+        assert_eq!(tag_price(728_123.45, |t| t.len() <= 6), "728.1K");
+        assert_eq!(tag_price(728.7, |_| false), "728.70");
     }
 
     #[test]
     fn quote_rows() {
-        let q = quote_text("SPY", 337.76, 328.73, Some(336.77), Some("night"));
+        let q = quote_text(337.76, 328.73, Some(336.77), Some("night"));
         assert_eq!(q["price"], "337.76");
         assert_eq!(q["change"], "+2.75%");
         assert_eq!(q["dir"], 1);
@@ -345,11 +340,11 @@ mod quote_tests {
         assert_eq!(q["ext"], "night 336.77");
         assert_eq!(q["extChange"], "-0.29%");
         assert_eq!(q["extDir"], -1);
-        let flat = quote_text("SPY", 266.81, 266.81, Some(266.80), Some("night"));
+        let flat = quote_text(266.81, 266.81, Some(266.80), Some("night"));
         assert_eq!(flat["change"], "0.00%");
         assert_eq!(flat["dir"], 0);
         assert_eq!(flat["move"], "0.00 (0.00%)");
         assert_eq!(flat["extChange"], "0.00%");
-        assert!(quote_text("SPY", 10.0, 9.0, None, None).get("ext").is_none());
+        assert!(quote_text(10.0, 9.0, None, None).get("ext").is_none());
     }
 }

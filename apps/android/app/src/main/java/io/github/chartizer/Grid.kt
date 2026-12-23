@@ -181,7 +181,7 @@ fun ChartModel.startWindow() {
 /** The `grid` extra (RxC, a debug hook): each chart a different watchlist symbol; with `grid_sizes`, "0.7,0.3;0.3,0.7":
  *  the rows' shares, then each row's cells', as dragged dividers. */
 fun ChartModel.demoGrid(grid: String, sizes: String?) {
-    editWindow(JSONObject().put("op", "demo").put("grid", grid).put("sizes", sizes).put("symbols", JSONArray(rows.filter { !it.section }.map { it.symbol })), note = false)
+    editWindow(JSONObject().put("op", "demo").put("name", grid).put("sizes", sizes).put("symbols", JSONArray(rows.filter { !it.section }.map { it.symbol })), note = false)
 }
 
 /** Tells a chart at `f` what covers it (`boxes`, dp in the charts' area), so its drawings' labels stay clear. */

@@ -75,6 +75,19 @@ Shot "perp-funding" @{ CHARTIZER_SYMBOL = "HYPERLIQUID:BTCUSD.P"; CHARTIZER_INTE
 Get-Content "shots\perp-funding.png.header.txt" -ErrorAction SilentlyContinue | Write-Host
 # Menus and flyouts are popups outside a XAML capture: take those from the desktop, once the app has written
 # CHARTIZER_READY (its data loaded, its debug hooks done: Ci.cs; 60 s at most) instead of after a fixed time.
+# What the app's windows, menus and dialogs hold, as a screen reader hears it: a VM without an open display draws them
+# blank (docs/vms.md).
+function Spoken($id) {
+  Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+  $ui = [System.Windows.Automation.AutomationElement]
+  $own = New-Object System.Windows.Automation.PropertyCondition $ui::ProcessIdProperty, $id
+  foreach ($w in $ui::RootElement.FindAll('Children', $own)) {
+    foreach ($e in $w.FindAll('Descendants', [System.Windows.Automation.Condition]::TrueCondition)) {
+      $c = $e.Current; $r = $c.BoundingRectangle
+      if ($c.Name -and -not $r.IsEmpty) { "$($c.ControlType.ProgrammaticName -replace '.*\.')`t$($c.Name)`t$([int]$r.X),$([int]$r.Y) $([int]$r.Width)x$([int]$r.Height)$(if (-not $c.IsEnabled) { ' disabled' })" }
+    }
+  }
+}
 function Desktop($name, $vars, $wait = 0) {
   Remove-Item env:CHARTIZER_SCREENSHOT -ErrorAction SilentlyContinue
   foreach ($k in $vars.Keys) { Set-Item "env:$k" $vars[$k] }
@@ -92,6 +105,7 @@ function Desktop($name, $vars, $wait = 0) {
   $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
   [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
   $bmp.Save("$PWD\shots\$name.png")
+  Spoken $p.Id | Set-Content "$PWD\shots\$name.txt"
   if (-not $p.HasExited) { $p.Kill() }
   foreach ($k in $vars.Keys) { Remove-Item "env:$k" }
 }

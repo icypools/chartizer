@@ -84,23 +84,6 @@ pub fn crypto_product(raw: &str) -> Option<String> {
     Some(format!("{b}-{}", if q == "USDT" || q == "USDC" { "USD" } else { &q }))
 }
 
-/// The listing's Yahoo suffix ("KS"); None for a US ticker, an index, an exchange rate, a future, crypto or a formula.
-fn listing_suffix(raw: &str) -> Option<&str> {
-    let (root, suffix) = raw.trim().rsplit_once('.')?;
-    let plain = !root.is_empty() && root.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
-    (plain && suffix.chars().all(|c| c.is_ascii_uppercase())).then_some(suffix)
-}
-
-/// The symbol is priced in a currency without cents: Some(true) when its cheap stocks trade in tenths (yen),
-/// Some(false) in whole units only (won).
-pub fn centless(raw: &str) -> Option<bool> {
-    match listing_suffix(raw)? {
-        "KS" | "KQ" => Some(false),
-        "T" => Some(true),
-        _ => None,
-    }
-}
-
 /// What the numbers on a symbol's price axis are: a currency ("USD", "KRW", "GBp"), "%" for a yield, "pts" for an
 /// index; None when nobody says (a formula's ratio, an economic series, a portfolio). `known`: the currency its quotes
 /// gave (names.rs `currency`).
@@ -127,34 +110,8 @@ pub fn price_unit(raw: &str, now: Now, known: Option<&str>) -> Option<String> {
         AssetClass::Crypto => return i.currency.clone().map(|c| if c == "USDT" || c == "USDC" { "USD".into() } else { c }),
         _ => {}
     }
-    if let Some(k) = known.filter(|k| !k.is_empty()) {
-        // Yahoo's name for US cents (grains).
-        return Some(if k == "USX" { "US¢".into() } else { k.to_string() });
-    }
-    if i.asset_class != AssetClass::Equity {
-        return None;
-    }
-    let by_suffix = match listing_suffix(&u) {
-        Some("KS" | "KQ") => "KRW",
-        Some("T") => "JPY",
-        Some("TW" | "TWO") => "TWD",
-        Some("HK") => "HKD",
-        Some("SS" | "SZ") => "CNY",
-        Some("L") => "GBp",
-        Some("DE" | "F" | "PA" | "AS" | "MI" | "MC" | "HE") => "EUR",
-        Some("SW") => "CHF",
-        Some("TO" | "V") => "CAD",
-        Some("AX") => "AUD",
-        Some("NS" | "BO") => "INR",
-        Some("SI") => "SGD",
-        Some("SA") => "BRL",
-        Some("ST") => "SEK",
-        Some("CO") => "DKK",
-        Some("OL") => "NOK",
-        Some(_) => return None,
-        None => "USD",
-    };
-    Some(by_suffix.into())
+    // What the source said, whatever the ticker looks like ("USX" is Yahoo's name for US cents, the grains).
+    known.filter(|k| !k.is_empty()).map(|k| if k == "USX" { "US¢".into() } else { k.to_string() })
 }
 
 const CURRENCIES: [&str; 25] = [
@@ -894,13 +851,17 @@ mod unit_tests {
         let n = crate::names::now();
         let u = |s: &str| price_unit(s, n, None).unwrap_or_default();
         for (s, want) in [
-            ("SPY", "USD"), ("BRK-B", "USD"), ("000660.KS", "KRW"), ("7203.T", "JPY"), ("VOD.L", "GBp"), ("SAP.DE", "EUR"),
+            ("SPY", ""), ("000660.KS", ""),
             ("^GSPC", "pts"), ("^N225", "pts"), ("^TNX", "%"), ("US10Y", "%"), ("COINBASE:BTCUSD", "USD"), ("BTC-USD", "USD"),
             ("USDKRW=X", "KRW"), ("EURUSD", "USD"), ("FRED:UNRATE", ""), ("AAPL/MSFT", ""), ("PF:SIXTY_FORTY", ""),
         ] {
             assert_eq!(u(s), want, "{s}");
         }
         assert_eq!(price_unit("ZC1!", n, Some("USX")).as_deref(), Some("US¢"));
-        assert_eq!(price_unit("CL1!", n, Some("USD")).as_deref(), Some("USD"));
+        // A listing is in what its source says, under any of its names.
+        for s in ["000660.KS", "KRX:000660"] {
+            assert_eq!(price_unit(s, n, Some("KRW")).as_deref(), Some("KRW"));
+        }
+        assert_eq!(price_unit("VOD.L", n, Some("GBp")).as_deref(), Some("GBp"));
     }
 }

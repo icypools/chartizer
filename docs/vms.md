@@ -54,3 +54,6 @@ the steps above: the Ubuntu VM from `noble-server-cloudimg-arm64.img` with a clo
 attached as SCSI: UTM's USB CD isn't seen early enough), the Windows VM from the ISO with an `Autounattend.xml` disc
 built from UTM's guest tools ISO (drivers on it; display `virtio-ramfb`, disk NVMe; a key press at "Press any key to
 boot from CD" through the QEMU monitor, `-monitor tcp:127.0.0.1:45454,server,nowait`, `sendkey ret`).
+
+Without an open UTM window the Windows VM draws app windows blank in screen captures; the app's own pictures (`Shot`)
+are fine, and each desktop capture has a `.txt` beside it with what the windows, menus and dialogs hold.

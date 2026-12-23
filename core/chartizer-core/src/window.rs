@@ -554,7 +554,7 @@ impl Window {
                 }
             }
             "demo" => {
-                let p = op["grid"].as_str().and_then(GridPreset::parse).filter(|p| p.count() <= MAX_CELLS).ok_or_else(|| format!("Up to {MAX_CELLS} charts"))?;
+                let p = op["name"].as_str().and_then(GridPreset::parse).filter(|p| p.count() <= MAX_CELLS).ok_or_else(|| format!("Up to {MAX_CELLS} charts"))?;
                 let mut load = self.set_preset(cells, p);
                 if let Some(s) = op["sizes"].as_str().and_then(|t| GridShares::parse(&self.preset, t)) {
                     self.shares = s;

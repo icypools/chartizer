@@ -296,7 +296,7 @@ pub fn quote(state: &Shared, ui: &Rc<Ui>) {
     let bar = &ui.bar;
     let shown = {
         let st = state.borrow();
-        st.quotes.get(&st.s.symbol).map(|q| (lists::quote_text(&st.s.symbol, q), st.s.chart.theme.dark))
+        st.quotes.get(&st.s.symbol).map(|q| (lists::quote_text(q), st.s.chart.theme.dark))
     };
     let had = (bar.quote.is_visible(), bar.has_ext.get());
     bar.quote.set_visible(shown.is_some());

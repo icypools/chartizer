@@ -16,7 +16,7 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
         "dateParse" => Ok(json!({"r": crate::date_parse(v)})),
         "words" => Ok(chartizer_core::words::all(st(&v["platform"]))),
         // A quote's text (format.rs `quote_text`): {q: [price, previousClose, ext?, extLabel?]}.
-        "quoteText" => Ok(crate::quote_text_of(v["symbol"].as_str().unwrap_or(""), &v["q"])),
+        "quoteText" => Ok(crate::quote_text_of(&v["q"])),
         "listView" | "listMenu" | "listRun" | "searchView" | "searchChoice" => Ok(crate::list_call(f, v)),
         // The iCloud sync's status line (CloudSync.swift's state): {"state","synced","changes","error"}.
         "syncStatusText" => {

@@ -552,7 +552,7 @@ public sealed partial class MainWindow
         if (IsMainWindow && Env("CHARTIZER_GRID", "") is { Length: > 0 } g)
             EditWindow(new JsonObject
             {
-                ["op"] = "demo", ["grid"] = g, ["sizes"] = Environment.GetEnvironmentVariable("CHARTIZER_GRID_SIZES"),
+                ["op"] = "demo", ["name"] = g, ["sizes"] = Environment.GetEnvironmentVariable("CHARTIZER_GRID_SIZES"),
                 ["symbols"] = new JsonArray(rows.Where(r => !r.IsSection).Select(r => (JsonNode)r.Symbol).ToArray()),
             });
         restored = true;

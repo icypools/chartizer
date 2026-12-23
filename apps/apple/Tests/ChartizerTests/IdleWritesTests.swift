@@ -28,8 +28,8 @@ import Observation
 
     func testMeasuringCopiesFollowTheShapeOnly() {
         let a = Quote(price: 332.67, previousClose: 338.65), b = Quote(price: 333.21, previousClose: 338.65)
-        XCTAssertEqual(TopQuoteMeasure.shape(QuoteTextCache.shared.text(a, "SPY")), TopQuoteMeasure.shape(QuoteTextCache.shared.text(b, "SPY")))
-        XCTAssertNotEqual(TopQuoteMeasure.shape(QuoteTextCache.shared.text(a, "SPY")), TopQuoteMeasure.shape(QuoteTextCache.shared.text(Quote(price: 1332.67, previousClose: 338.65), "SPY")))
-        XCTAssertNotEqual(TopQuoteMeasure.shape(QuoteTextCache.shared.text(a, "SPY")), TopQuoteMeasure.shape(QuoteTextCache.shared.text(Quote(price: 340.5, previousClose: 338.65), "SPY")))
+        XCTAssertEqual(TopQuoteMeasure.shape(QuoteTextCache.shared.text(a)), TopQuoteMeasure.shape(QuoteTextCache.shared.text(b)))
+        XCTAssertNotEqual(TopQuoteMeasure.shape(QuoteTextCache.shared.text(a)), TopQuoteMeasure.shape(QuoteTextCache.shared.text(Quote(price: 1332.67, previousClose: 338.65))))
+        XCTAssertNotEqual(TopQuoteMeasure.shape(QuoteTextCache.shared.text(a)), TopQuoteMeasure.shape(QuoteTextCache.shared.text(Quote(price: 340.5, previousClose: 338.65))))
     }
 }
