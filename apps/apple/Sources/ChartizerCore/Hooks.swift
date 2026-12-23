@@ -33,6 +33,7 @@ import Foundation
                 while true {
                     var p = store.here("probe")
                     p["flash"] = store.head.flash.seq
+                    p["paints"] = ChartCaptures.shared.paints
                     p["listFlashes"] = store.listPanel.list("rows").prefix(8).map { Core.shared.cell($0.symbol).flash.seq }.reduce(0, +)
                     if let t = RustCore.text(p), t != last { try? t.write(toFile: path, atomically: true, encoding: .utf8); last = t }
                     try? await Task.sleep(for: .milliseconds(250))

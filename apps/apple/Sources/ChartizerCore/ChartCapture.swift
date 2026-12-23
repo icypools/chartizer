@@ -40,11 +40,13 @@ import ImageIO
     /// Debug hook `CHARTIZER_PAINT_LOG=<file>`: the time (seconds since 1970) of the first chart frame drawn on screen
     /// with bars, written once (scripts/resource-check.sh's launch time).
     private static let paintLog = ProcessInfo.processInfo.environment["CHARTIZER_PAINT_LOG"]
-    private var painted = false
+    /// The chart frames drawn on screen (scripts/mac-gestures.py).
+    private(set) var paints = 0
 
     func notePaint() {
-        guard let p = Self.paintLog, !painted, !offscreen else { return }
-        painted = true
+        guard !offscreen else { return }
+        paints += 1
+        guard let p = Self.paintLog, paints == 1 else { return }
         try? String(format: "%.3f\n", Date().timeIntervalSince1970).write(toFile: p, atomically: true, encoding: .utf8)
     }
 

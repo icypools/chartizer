@@ -3,7 +3,8 @@
 //! - `validate` {"spec"?} → {"text"}: every feed's bars in every timeframe looked over (validate.rs), from the free
 //!   sources alone. `spec` "SYMBOL|timeframe|time prefix": the bars around that time (UTC) instead. Blocks for minutes.
 //! - `firstRun` {"window"} → {"ok","differences",…}: a fresh install shows the shipped defaults (ui_state.rs).
-//! - `probe` {"window"} → what a gesture changes (lists, layouts, zoom, drawings, the payoff's view), for the UI tests.
+//! - `probe` {"window"} → what a gesture changes (lists, layouts, zoom, the chart's view and crosshair, drawings, the
+//!   payoff's view), for the UI tests.
 //! - `fakeTicks` {"window","up"}: a trade's flash on the list's first symbols and the chart's.
 
 use chartizer_core::docs::{self, Doc};
@@ -80,10 +81,14 @@ fn probe(window: &str) -> Value {
         json!({
             "bars": s.chart.bars.len(), "drawings": s.drawings.get(&s.symbol).map_or(0, Vec::len), "tool": tool["tool"], "magnet": tool["magnet"],
             "studies": s.studies.iter().map(|r| r.study.kind.name()).collect::<Vec<_>>(),
+            "size": [s.size.0, s.size.1], "view": [s.chart.visible_count, s.chart.right_offset], "auto": s.chart.options.auto_scale,
+            "crosshair": s.chart.hover_time(s.size.0, s.size.1),
+            "spot": s.command(&json!({"cmd": "eventSpots"})).as_array().and_then(|l| l.last()).map(|p| json!([p["x"], p["y"]])),
         })
     })
     .unwrap_or_default();
     p["symbol"] = shown["symbol"].clone();
+    p["card"] = json!(crate::windows::card_now(window).is_some());
     p["list"] = json!(list.map(|l| &l.name));
     p["sections"] = json!(sections);
     p["layout"] = layouts["name"].clone();

@@ -66,7 +66,7 @@ signed with this computer's debug key. For an Intel computer's emulator: `ANDROI
 Run `scripts/install-hooks.sh` once after cloning; the hooks and the lines they want in a commit message are in
 `CLAUDE.md`. Tests: `cargo test --workspace` in `core/`;
 `CHARTIZER_DATA_DIR=$(mktemp -d) TZ=America/New_York swift test --package-path apps/apple` (without the data folder some
-reach the real Keychain); `scripts/ios-smoke.sh` and `scripts/ios-ui-tests.sh` on a throwaway simulator. Everything
+reach the real Keychain); `scripts/mac-gestures.py`, a mouse on the built Mac app; `scripts/ios-smoke.sh` and `scripts/ios-ui-tests.sh` on a throwaway simulator. Everything
 before a push to main: `scripts/validate-local.sh` ([dev.md](dev.md)).
 
 ## Automatic clean-up

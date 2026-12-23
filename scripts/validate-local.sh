@@ -2,7 +2,7 @@
 # Validates the working tree on this Mac and in the local Linux and Windows VMs before a push to main: the checks CI
 # used to run on every push (.github/workflows), here instead. CI keeps the x86_64 builds and the release packages.
 #   scripts/validate-local.sh [mac] [ios] [linux] [windows] [android] [--quick]     (default: all five)
-#     mac      cargo tests (core), Swift tests, definition of done, ./build.sh mac, size budget, README claims
+#     mac      cargo tests (core), Swift tests, definition of done, ./build.sh mac, size budget, the mouse (mac-gestures.py), README claims
 #     ios      ./build.sh ios sim and the iOS smoke test (scripts/ios-ui-tests.sh, the gesture tests, stays separate)
 #     linux    the tree copied into the Ubuntu VM, ./build.sh linux, scripts/linux-checks.sh (AI control, shots, claims)
 #     windows  the tree copied into the Windows VM, ./build.sh windows, scripts/windows-checks.ps1 (shots, claims, AI control)
@@ -61,6 +61,7 @@ run_mac() {
   scripts/check-dod.sh > "$o/dod.log" 2>&1 || { result "mac: FAIL definition of done (validate-out/mac/dod.log)"; return 1; }
   ./build.sh mac > "$o/build.log" 2>&1 || { result "mac: FAIL build (validate-out/mac/build.log)"; return 1; }
   scripts/size-budget.sh dist/Chartizer.app > "$o/size.log" 2>&1 || { result "mac: FAIL size budget (validate-out/mac/size.log)"; return 1; }
+  scripts/mac-gestures.py > "$o/gestures.log" 2>&1 || { result "mac: FAIL the mouse (validate-out/mac/gestures.log)"; return 1; }
   if [[ $QUICK == 0 ]]; then
     scripts/mac-claims.sh "$o/claims" > "$o/claims.log" 2>&1
   fi
