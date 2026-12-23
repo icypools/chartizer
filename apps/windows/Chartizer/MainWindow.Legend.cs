@@ -178,7 +178,7 @@ public sealed partial class MainWindow
                 text.Inlines.Add(new Run { Text = "● ", Foreground = HexBrush(dot) });
                 text.Inlines.Add(new Run { Text = title, FontWeight = FontWeights.SemiBold });
             }
-            else if (title != "") text.Inlines.Add(new Run { Text = title, Foreground = window.Secondary });
+            else if (title != "") text.Inlines.Add(new Run { Text = title, Foreground = Secondary });
             foreach (var x in r?["values"] as JsonArray ?? new JsonArray())
             {
                 var run = new Run { Text = (text.Inlines.Count > 0 ? "  " : "") + ((string?)x?["text"] ?? "") };
@@ -188,10 +188,10 @@ public sealed partial class MainWindow
                     if ((bool?)x?["dim"] == true) col.A = 90;
                     run.Foreground = new SolidColorBrush(col);
                 }
-                else if ((bool?)x?["dim"] == true) run.Foreground = window.Secondary;
+                else if ((bool?)x?["dim"] == true) run.Foreground = Secondary;
                 text.Inlines.Add(run);
             }
-            if ((string?)r?["note"] is { Length: > 0 } note) text.Inlines.Add(new Run { Text = "  " + note, Foreground = window.Secondary });
+            if ((string?)r?["note"] is { Length: > 0 } note) text.Inlines.Add(new Run { Text = "  " + note, Foreground = Secondary });
             ToolTipService.SetToolTip(text, (string?)r?["tip"]);
             var list = r?["buttons"] as JsonArray ?? new JsonArray();
             var mark = list.ToJsonString();

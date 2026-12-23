@@ -28,10 +28,11 @@ public sealed partial class MainWindow
             return text;
         }
         // The cloud services' folders on this computer, then any other.
-        var choose = new Button { Content = W("sync.choose"), Flyout = CoreMenu(Call(new { fn = "syncChoices" })?["items"], id => Took(Call(new { fn = "syncChoose", id }))) };
+        var choose = new Button { Content = W("sync.choose") };
         var now = new Button { Content = W("sync.now") };
         var folder = Line(W("sync.folder"), choose);
         var status = Line(W("sync.status"), now);
+        choose.Flyout = CoreMenu(Call(new { fn = "syncChoices" })?["items"], id => Took(Call(new { fn = "syncChoose", id })));
         if (On(Status(), "envFolder"))
         {
             choose.IsEnabled = false;
