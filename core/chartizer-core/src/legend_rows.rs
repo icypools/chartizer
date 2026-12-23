@@ -10,7 +10,7 @@ use serde_json::{json, Value};
 impl Session {
     /// The axis corner's texts, as `legend_rows` gives them.
     pub fn zone_corner(&self) -> Value {
-        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0);
+        let now = crate::unix_now();
         let title = crate::timezones::title(&self.prefs.time_zone, &self.symbol);
         json!({
             "zone": crate::timezones::abbr(crate::timezones::zone(&self.prefs.time_zone, &self.symbol), now),
@@ -106,8 +106,7 @@ impl Session {
     /// (or null), `folded` the rows folded → {"lines":[{"x","y" (the line's middle, in the chart),"width","runs"}]}.
     pub fn legend_lines(&mut self, v: &Value) -> Value {
         let n = |v: &Value| v.as_f64().unwrap_or(0.0);
-        let t = &v["tools"];
-        let tools = t.is_object().then(|| crate::chart::Rect { x: n(&t["x"]), y: n(&t["y"]), w: n(&t["w"]), h: n(&t["h"]) });
+        let tools = crate::chart::Rect::from_json(&v["tools"]);
         let (ox, oy) = (n(&v["x"]), n(&v["y"]));
         self.fit_visible_vwap();
         let l = self.rows_for(false);
@@ -248,7 +247,7 @@ impl Session {
             .map(|(_, e)| {
                 let d = crate::events::day_label(e.time);
                 match (e.kind, e.value) {
-                    (crate::events::EventKind::Dividend, Some(v)) => format!("Dividend {d}  {}", crate::vwap::fmt_g(v)),
+                    (crate::events::EventKind::Dividend, Some(v)) => format!("Dividend {d}  {}", crate::format::printf_g(v, 6)),
                     (crate::events::EventKind::Dividend, None) => format!("Dividend {d}"),
                     _ => format!("Earnings report {d}"),
                 }

@@ -76,12 +76,7 @@ private class PortfolioDesk(val model: ChartModel, val scope: CoroutineScope, va
     /** A step (portfolio_desk.rs `act`) and its answer; what it needs from the network follows in the background. */
     fun act(op: String, vararg args: Pair<String, Any?>) {
         if (!open) return
-        val typing = op == "set" || op == "holding"
-        val req = JSONObject().put("fn", "portfolioDo").put("op", op)
-        if (!typing) {
-            val lists = runCatching { JSONObject(model.watchlistJson) }.getOrNull()
-            req.put("file", model.portfoliosText()).put("lists", lists?.optJSONArray("watchlists")).put("list", lists?.optString("selectedListID"))
-        }
+        val req = JSONObject().put("fn", "portfolioDo").put("op", op).put("file", model.portfoliosText()).put("lists", model.watchlistJson)
         for ((k, v) in args) req.put(k, v ?: JSONObject.NULL)
         val r = callJson(req) ?: return
         if (op == "close") { open = false; return }
@@ -90,7 +85,7 @@ private class PortfolioDesk(val model: ChartModel, val scope: CoroutineScope, va
         r.optJSONObject("chart")?.let { model.portfolioOnChart(JSONObject().put("chart", it), chartScope, demo); return close() }
         page = r
         if (r.optBoolean("load")) scope.launch {
-            Ci.io { call(JSONObject().put("fn", "portfolioRun").put("typing", typing)) }
+            Ci.io { call(JSONObject().put("fn", "portfolioRun")) }
             act("")
         }
     }
@@ -160,19 +155,13 @@ fun PortfoliosSheet(model: ChartModel, chartScope: CoroutineScope, demo: Boolean
     }
     // A row's menu, and the question before its Delete.
     var rowMenu by remember { mutableStateOf<String?>(null) }
-    var deleting by remember { mutableStateOf(false) }
-    fun runRow(op: String, id: String) {
-        when (op) {
-            "chart" -> desk.act("chart", "id" to id)
-            "edit", "duplicate" -> { desk.act(op, "id" to id); editing = true }
-            // The question is about the open one.
-            "delete" -> { desk.act("edit", "id" to id); deleting = true }
-        }
+    var question by remember { mutableStateOf<JSONObject?>(null) }
+    fun runItem(item: String, id: String? = null) {
+        desk.act("menu", "item" to item, "id" to id)
+        question = desk.page.takeIf { it.asks }
+        if (question == null && item != "chart") editing = true
     }
-    if (deleting) AlertDialog(onDismissRequest = { deleting = false },
-        title = { Text(p.text("deleteTitle")) }, text = { Text(p.text("deleteText")) },
-        confirmButton = { TextButton(onClick = { deleting = false; desk.act("delete"); editing = false }) { Text(w("delete")) } },
-        dismissButton = { TextButton(onClick = { deleting = false }) { Text(w("cancel")) } })
+    question?.let { StepQuestion(it, close = { question = null }) { op, _ -> desk.act(op); editing = false } }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp).fillMaxHeight(0.92f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -205,7 +194,7 @@ fun PortfoliosSheet(model: ChartModel, chartScope: CoroutineScope, demo: Boolean
                 p.text("problem").takeIf { it.isNotEmpty() }?.let { Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.error) }
                 for (x in p.optJSONArray("portfolios").objects()) Box {
                   DropdownMenu(rowMenu == x.text("id"), { rowMenu = null }) {
-                      CoreMenuItems(x.optJSONArray("menu") ?: JSONArray(), close = { rowMenu = null }, run = { runRow(it, x.text("id")) })
+                      CoreMenuItems(x.optJSONArray("menu") ?: JSONArray(), close = { rowMenu = null }, run = { runItem(it, x.text("id")) })
                   }
                   ListItem(
                     headlineContent = { Text(x.text("name"), fontWeight = FontWeight.SemiBold) },
@@ -213,10 +202,10 @@ fun PortfoliosSheet(model: ChartModel, chartScope: CoroutineScope, demo: Boolean
                     trailingContent = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             x.text("gainText").takeIf { it.isNotEmpty() }?.let { Text(it, color = moveColor(if (x.optBoolean("up")) 1 else -1)) }
-                            IconButton(onClick = { runRow("edit", x.text("id")) }) { Icon(Icons.Filled.Edit, x.text("editHelp")) }
+                            IconButton(onClick = { runItem("edit", x.text("id")) }) { Icon(Icons.Filled.Edit, x.text("editHelp")) }
                         }
                     },
-                    modifier = Modifier.combinedClickable(onLongClick = { rowMenu = x.text("id") }) { runRow("chart", x.text("id")) },
+                    modifier = Modifier.combinedClickable(onLongClick = { rowMenu = x.text("id") }) { runItem("chart", x.text("id")) },
                   )
                 }
                 p.text("draftName").takeIf { it.isNotEmpty() }?.let { d -> ListItem(headlineContent = { Text(d, color = dim) }, modifier = Modifier.clickable { editing = true }) }
@@ -299,8 +288,8 @@ fun PortfoliosSheet(model: ChartModel, chartScope: CoroutineScope, demo: Boolean
                 Button(onClick = { desk.act("chart") }, enabled = p.optBoolean("canChart")) { Text(w("openChart")) }
                 if (p.optBoolean("saved")) {
                     if (p.optBoolean("canRevert")) OutlinedButton(onClick = { desk.act("revert") }) { Text(w("revert")) }
-                    IconButton(onClick = { desk.act("duplicate") }) { Icon(Icons.Filled.ContentCopy, w("duplicate")) }
-                    IconButton(onClick = { deleting = true }) { Icon(Icons.Filled.Delete, w("delete")) }
+                    IconButton(onClick = { runItem("duplicate") }) { Icon(Icons.Filled.ContentCopy, w("duplicate")) }
+                    IconButton(onClick = { runItem("delete") }) { Icon(Icons.Filled.Delete, w("delete")) }
                 }
             }
         }

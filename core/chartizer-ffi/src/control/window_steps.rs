@@ -29,7 +29,7 @@ fn push(core: bool, steps: Vec<Value>) {
     let mut l = STEPS.lock().unwrap_or_else(|e| e.into_inner());
     l.push(Entry { mark: undo_mark(), core, steps });
     // As deep as the core's stack keeps.
-    if l.len() > 50 {
+    if l.len() > super::UNDO_DEPTH {
         l.remove(0);
     }
 }

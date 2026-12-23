@@ -3,6 +3,7 @@
 //! what was done (`act`), saves the file the answer names, draws `view`, and runs what `work` gives in the background
 //! when the answer says "load" (chartizer-ffi: `portfolioDo`, `portfolioRun`).
 
+use crate::portfolio::CURRENCIES;
 use crate::portfolio::{self, Holding, Portfolio, PortfolioResult};
 use crate::portfolios::{self as pfs, PortfoliosFile, SavedHolding, SavedPortfolio};
 use crate::watchlist::{self, Watchlist};
@@ -46,6 +47,8 @@ pub struct PortfolioDesk {
     turn: u64,
     basket: Option<String>,
     running: bool,
+    /// The last step was typed: what it needs waits for the end of it.
+    pub typing: bool,
     /// Symbols and series already asked for, so one that never comes isn't asked for again.
     asked: HashSet<String>,
 }
@@ -61,33 +64,7 @@ fn typed(v: &Value) -> Option<String> {
 
 /// "USD · US Dollar".
 fn currency_label(code: &str) -> String {
-    let name = match code {
-        "USD" => "US Dollar",
-        "EUR" => "Euro",
-        "GBP" => "British Pound",
-        "JPY" => "Japanese Yen",
-        "CHF" => "Swiss Franc",
-        "CAD" => "Canadian Dollar",
-        "AUD" => "Australian Dollar",
-        "NZD" => "New Zealand Dollar",
-        "HKD" => "Hong Kong Dollar",
-        "SGD" => "Singapore Dollar",
-        "CNY" => "Chinese Yuan",
-        "SEK" => "Swedish Krona",
-        "NOK" => "Norwegian Krone",
-        "DKK" => "Danish Krone",
-        "KRW" => "South Korean Won",
-        "INR" => "Indian Rupee",
-        "TWD" => "New Taiwan Dollar",
-        "BRL" => "Brazilian Real",
-        "MXN" => "Mexican Peso",
-        "ZAR" => "South African Rand",
-        "ILS" => "Israeli New Shekel",
-        "PLN" => "Polish Zloty",
-        "TRY" => "Turkish Lira",
-        _ => return code.into(),
-    };
-    format!("{code} · {name}")
+    CURRENCIES.iter().find(|c| c.0 == code).map_or(code.into(), |c| format!("{code} · {}", c.1))
 }
 
 impl PortfolioDesk {
@@ -157,25 +134,27 @@ impl PortfolioDesk {
         true
     }
 
-    /// One step: `op` and what it needs, with what the shell has read again for any op but typing: "file"
-    /// (portfolios.json's text), "lists" (the watchlists, `[{"id","name","symbols"}]`) and "list" (the shown one's
-    /// id). The answer: "file" (its new text, to save), "chart" (what to chart: `Session::chart_portfolio`), "listEdit"
-    /// (a watchlist edit to make).
+    /// One step: `op` and what it needs, with what the shell has read again: "file" (portfolios.json's text) and
+    /// "lists" (watchlists.json's). The answer: "file" (its new text, to save), "chart" (what to chart:
+    /// `Session::chart_portfolio`), "listEdit" (a watchlist edit to make), "confirm" {title, message, button, op} (the
+    /// question before that step).
     ///
     /// Ops: `open` {symbol?, compares?, netVolume?, demo?} (the chart's portfolio, else the first, else a new one),
     /// `edit` {id}, `new`, `newFrom` {list}, `newBasket` {id}, `duplicate` {id?}, `delete` {id?}, `save`, `revert`, `set`
     /// {name|start|startValue|base|rebalance|dividends|geo|netVolume}, `addHolding`, `holding` {i, symbol|weight|short|
     /// currency (null: automatic)}, `removeHolding` {i}, `addToList`, `chart` {id?} (a saved one as it is; without an id
-    /// the one being edited, saved first), `close`.
+    /// the one being edited, saved first), `menu` {item, id?} (an item of a portfolio's menu, or Delete of the open one), `close`.
     pub fn act(&mut self, v: &Value) -> Map<String, Value> {
         let mut out = Map::new();
         if let Some(t) = v["file"].as_str() {
             self.file = PortfoliosFile::parse(t);
         }
-        if v["lists"].is_array() {
-            self.lists = watchlist::lists_from(&v["lists"]);
-            self.list = v["list"].as_str().unwrap_or("").into();
+        if !v["lists"].is_null() {
+            let f = crate::list_ui::lists_of(v);
+            self.list = f.watchlists.get(f.current_index()).map(|l| l.id.clone()).unwrap_or_default();
+            self.lists = f.watchlists;
         }
+        self.typing = matches!(v["op"].as_str(), Some("set" | "holding"));
         let before = self.file.clone();
         let st = |k: &str| v[k].as_str().unwrap_or("");
         let id = v["id"].as_str().map(String::from).or(self.draft.as_ref().map(|d| d.id.clone())).unwrap_or_default();
@@ -235,6 +214,15 @@ impl PortfolioDesk {
                     }
                 }
             }
+            // The question names the open one: the portfolio whose menu it is, first.
+            "menu" if st("item") == "delete" => {
+                if self.draft.as_ref().is_none_or(|d| d.id != id) {
+                    self.show_id(&id);
+                }
+                let name = self.saved().map_or("", |p| &p.name);
+                out.insert("confirm".into(), json!({"op": "delete", "title": named("deleteNamed", name), "message": w("deletePortfolioNote"), "button": w("delete")}));
+            }
+            "menu" => return self.act(&json!({"op": st("item"), "id": v["id"]})),
             "close" => {
                 *self = PortfolioDesk { form: self.form, turn: self.turn + 1, ..Default::default() };
                 return out;
@@ -347,8 +335,8 @@ impl PortfolioDesk {
         }
     }
 
-    /// The window: `{"title","badge","saved","dirty","canSave","canRevert","saveLabel","canChart","problem","running","deleteTitle",
-    /// "deleteText","note","draftName"(a new one, not in the list yet)|null,"from":{"lists":[{"id","label"}],"baskets":
+    /// The window: `{"title","badge","saved","dirty","canSave","canRevert","saveLabel","canChart","problem","running",
+    /// "note","draftName"(a new one, not in the list yet)|null,"from":{"lists":[{"id","label"}],"baskets":
     /// [{"id","label"}]},"portfolios":[{"id","name","symbol","summary","gainText"|null,"up","selected","chartHelp",
     /// "editHelp"}],"form","editor":{…}}`; the editor is `portfolios::view`'s holdings, "now", problems and rules with
     /// the texts as typed.
@@ -402,8 +390,6 @@ impl PortfolioDesk {
             // Why the last step did nothing (a basket that has no symbols, a name that is taken).
             "problem": self.error,
             "running": self.running,
-            "deleteTitle": named("deleteNamed", self.saved().map_or(&d.name, |p| &p.name)),
-            "deleteText": w("deletePortfolioNote"),
             "note": w("portfoliosNote"),
             "draftName": (!saved).then(|| named("newNamed", &d.name)),
             "from": {
@@ -436,7 +422,7 @@ mod tests {
     fn open() -> PortfolioDesk {
         let mut d = PortfolioDesk::default();
         let lists = json!([{"id": LIST, "name": "Tech", "symbols": ["###Chips", "NVDA", "AMD", "NVDA"]}, {"id": "A1B2C3D4-0000-4000-8000-00000000000B", "name": "Empty", "symbols": []}]);
-        d.act(&json!({"op": "open", "file": "", "lists": lists, "list": LIST}));
+        d.act(&json!({"op": "open", "file": "", "lists": lists, "selected": LIST}));
         d
     }
 
@@ -463,6 +449,11 @@ mod tests {
         let v = d.view(&Nothing);
         assert_eq!((&v["badge"], &v["editor"]["addToList"]), (&json!(""), &json!("Add PF:MIX to Tech")));
         assert_eq!(d.act(&json!({"op": "addToList"}))["listEdit"], json!({"op": "add", "symbol": "PF:MIX", "list": LIST}));
+        // A menu's Delete asks first; what needs no question is done.
+        let mine = f.portfolios[0].id.clone();
+        let ask = d.act(&json!({"op": "menu", "item": "delete", "id": mine}));
+        assert_eq!((ask["confirm"]["op"].as_str(), ask["confirm"]["title"].as_str(), ask.contains_key("file")), (Some("delete"), Some("Delete “Mix”?"), false));
+        assert_eq!(d.act(&json!({"op": "menu", "item": "chart", "id": mine}))["chart"]["symbol"], "PF:MIX");
         // An edit can be taken back; the last one deleted leaves a new one.
         d.act(&json!({"op": "removeHolding", "i": 0}));
         assert_eq!(d.view(&Nothing)["badge"], "Edited");

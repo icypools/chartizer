@@ -13,16 +13,16 @@ final class ScreenerDesk {
     var editor: FinPage { FinPage(page.v["editor"] as? [String: Any] ?? [:]) }
 
     /// A step (screener_desk.rs `act`) and its answer; a run follows in the background.
-    func act(_ op: String, _ args: [String: Any] = [:], _ store: Store? = nil) {
+    @discardableResult func act(_ op: String, _ args: [String: Any] = [:], _ store: Store? = nil) -> [String: Any] {
         var a = args
         a["desk"] = id
         a["op"] = op
         if table != nil, let k = page.string("tableKey") { a["have"] = k }
         if let store {
             a["prefs"] = LocalPrefs.shared.fileText()
-            a["lists"] = store.watchlists.map { ["id": $0.id.uuidString, "name": $0.name, "symbols": $0.symbols] as [String: Any] }
+            a = store.aboutLists(a)
         }
-        guard let r = RustCore.call("screenerDo", a) else { return }
+        guard let r = RustCore.call("screenerDo", a) else { return [:] }
         if let t = r["table"] as? [String: Any] { table = FinPage(t) } else if !(r["tableKey"] is String) { table = nil }
         page = FinPage(r)
         if let store {
@@ -39,6 +39,7 @@ final class ScreenerDesk {
                 act("")
             }
         }
+        return r
     }
 }
 
@@ -50,17 +51,17 @@ struct ScreenerView: View {
     @Environment(Store.self) private var store
     @Environment(\.dismiss) private var dismiss
     @StateVar private var desk = ScreenerDesk()
-    @StateVar private var naming: Naming?
-    @StateVar private var nameText = ""
-    @StateVar private var confirmDelete = false
-    @StateVar private var confirmReset = false
-
-    private enum Naming: Identifiable { case saveAs, rename; var id: Int { self == .saveAs ? 0 : 1 } }
+    @StateVar private var question = StepQuestion()
 
     private var page: FinPage { desk.page }
     private var editor: FinPage { desk.editor }
     private func text(_ k: String) -> String { page.string(k) ?? "" }
     private func act(_ op: String, _ args: [String: Any] = [:]) { desk.act(op, args, store) }
+
+    /// A menu's item, for the screen it is for or the open one; the core says what to ask first.
+    private func run(_ item: String, _ id: String? = nil) {
+        question = StepQuestion(desk.act("menu", ["item": item, "id": id ?? NSNull()], store)) { act($0, $1) }
+    }
 
     /// A value of the screen being edited, changed with `set`.
     private func field<T>(_ k: String, _ fallback: T) -> Binding<T> {
@@ -77,23 +78,8 @@ struct ScreenerView: View {
             }
             .onDisappear { desk.act("close") }
             .onChange(of: store.screens) { _, _ in act("") }
-            .alert(naming == .rename ? SW("renameTitle") : SW("saveTitle"), isPresented: Binding(get: { naming != nil }, set: { if !$0 { naming = nil } })) {
-                TextField(SW("screenName"), text: $nameText)
-                Button(SW("save")) { act(naming == .rename ? "rename" : "saveAs", ["name": nameText]) }
-                    .disabled(NameAsk.typed(nameText) == nil)
-                Button(SW("cancel"), role: .cancel) {}
-            }
-            .confirmationDialog(text("deleteTitle"), isPresented: $confirmDelete, titleVisibility: .visible) {
-                Button(SW("deleteButton"), role: .destructive) { act("delete") }
-            }
-            .confirmationDialog(SW("resetTitle"), isPresented: $confirmReset, titleVisibility: .visible) {
-                Button(SW("resetButton"), role: .destructive) { act("reset") }
-            } message: { Text(SW("resetBody")) }
+            .stepQuestion($question)
     }
-
-    private func duplicate() { nameText = text("copyName"); naming = .saveAs }
-    private func rename() { nameText = text("name"); naming = .rename }
-    private func save() { if page.bool("saved") { act("save") } else { duplicate() } }
 
     @ViewBuilder private var content: some View {
         #if os(iOS)
@@ -136,7 +122,7 @@ struct ScreenerView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { PanelCloseButton() }
                 ToolbarItem(placement: .principal) { screenMenu }
-                ToolbarItem(placement: .confirmationAction) { Button(SW("save")) { save() }.disabled(!page.bool("canSave")) }
+                ToolbarItem(placement: .confirmationAction) { Button(SW("save")) { run("save") }.disabled(!page.bool("canSave")) }
             }
         }
         #else
@@ -174,9 +160,9 @@ struct ScreenerView: View {
                     if running { ProgressView().controlSize(.small) }
                     Text(text("problem")).font(.callout).foregroundStyle(.red).lineLimit(2)
                     Spacer()
-                    if page.bool("saved") { Button(SW("delete"), role: .destructive) { confirmDelete = true } }
+                    if page.bool("saved") { Button(SW("delete"), role: .destructive) { run("delete") } }
                     if page.bool("canRevert") { Button(SW("revert")) { act("revert") } }
-                    Button(SW(page.bool("saved") ? "save" : "saveAs")) { save() }.disabled(!page.bool("canSave"))
+                    Button(SW(page.bool("saved") ? "save" : "saveAs")) { run("save") }.disabled(!page.bool("canSave"))
                 }
                 .padding(.horizontal, 14).padding(.vertical, 10)
                 Divider()
@@ -198,12 +184,12 @@ struct ScreenerView: View {
             Divider()
             HStack(spacing: 4) {
                 Button { act("new") } label: { Image(systemName: "plus").frame(width: 22, height: 20) }.help(SW("newScreen"))
-                Button { duplicate() } label: { Image(systemName: "plus.square.on.square").frame(width: 22, height: 20) }
+                Button { run("duplicate") } label: { Image(systemName: "plus.square.on.square").frame(width: 22, height: 20) }
                     .help(SW("duplicate"))
-                Button { confirmDelete = true } label: { Image(systemName: "minus").frame(width: 22, height: 20) }.help(SW("deleteButton")).disabled(!page.bool("saved"))
+                Button { run("delete") } label: { Image(systemName: "minus").frame(width: 22, height: 20) }.help(SW("deleteButton")).disabled(!page.bool("saved"))
                 Spacer()
                 Menu {
-                    Button(SW("reset")) { confirmReset = true }.disabled(!page.bool("canReset"))
+                    Button(SW("reset")) { run("reset") }.disabled(!page.bool("canReset"))
                 } label: { Image(systemName: "ellipsis.circle").frame(width: 22, height: 20) }
                     .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help(SW("more"))
             }
@@ -223,16 +209,7 @@ struct ScreenerView: View {
         .help(summary)
         .listRowBackground(Capsule().fill(s.bool("selected") ? Color.accentColor.opacity(0.12) : .clear).padding(.horizontal, 6))
         .contextMenu {
-            CoreMenuItems(items: s.v.list("menu")) { id in
-                // All but Run work on the open screen.
-                act("pick", ["id": s.id, "run": id == "run"])
-                switch id {
-                case "duplicate": duplicate()
-                case "rename": rename()
-                case "delete": confirmDelete = true
-                default: break
-                }
-            }
+            CoreMenuItems(items: s.v.list("menu")) { run($0, s.id) }
         }
     }
     #endif
@@ -245,16 +222,16 @@ struct ScreenerView: View {
                 Section(g.title) { ForEach(g.list("screens"), id: \.id) { s in Button(s.string("name") ?? "") { act("pick", ["id": s.id]) } } }
             }
             Section {
-                Button { duplicate() } label: { Label(SW("duplicate"), systemImage: "plus.square.on.square") }
+                Button { run("duplicate") } label: { Label(SW("duplicate"), systemImage: "plus.square.on.square") }
                 if page.bool("saved") {
-                    Button { rename() } label: { Label(SW("rename"), systemImage: "pencil") }
-                    Button(role: .destructive) { confirmDelete = true } label: { Label(SW("delete"), systemImage: "trash") }
+                    Button { run("rename") } label: { Label(SW("rename"), systemImage: "pencil") }
+                    Button(role: .destructive) { run("delete") } label: { Label(SW("delete"), systemImage: "trash") }
                 }
                 if page.bool("canRevert") {
                     Button { act("revert") } label: { Label(SW("revert"), systemImage: "arrow.uturn.backward") }
                 }
                 if page.bool("canReset") {
-                    Button(role: .destructive) { confirmReset = true } label: { Label(SW("reset"), systemImage: "arrow.counterclockwise") }
+                    Button(role: .destructive) { run("reset") } label: { Label(SW("reset"), systemImage: "arrow.counterclockwise") }
                 }
             }
         } label: {

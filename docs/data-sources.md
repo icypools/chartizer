@@ -4,6 +4,7 @@ All free; quotes may be delayed depending on the exchange. The same feeds on eve
 chartizer-data).
 
 - Yahoo Finance: stock, ETF, index, futures and FX bars and quotes; symbol search; option chains; estimates; dividends
+- Nasdaq Trader: the daily list of US-listed stocks and ETFs, so a search shows them as you type, before Yahoo answers
 - SEC EDGAR: reported financials (10-Q / 10-K) and the older earnings dates, each with the EPS that quarter
   reported. The app asks as itself, with no email or other personal detail
 - Nasdaq: consensus EPS forecasts for later quarters and years, and the last four reports with their consensus. Each
@@ -33,7 +34,8 @@ series, not SEC's multi-MB raw answer; each ticker's SEC company number once loo
 their 36 px image. The Financials window shows the last copy at once with a small spinner while it refreshes (a
 failed refresh keeps it); event markers appear under the chart when they arrive and never hold the chart back. Logos
 are checked again in the background after a week (If-Modified-Since, else the bytes compared) and replaced only when
-they changed. The folder is capped at 200 MB: the least recently used files go first, checked on writes. **Settings →
+they changed. The exchanges' market lists and
+the US listings are downloaded again once a day (`day_list.rs`). The folder is capped at 200 MB: the least recently used files go first, checked on writes. **Settings →
 Data Sources → Cache** shows its size and **Clear cache** empties it (settings, layouts and watchlists aren't in it).
 
 ## Brokerage accounts (optional)

@@ -17,10 +17,8 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
             net::set_cache_dir(st(&v["cacheDir"]));
             Ok(json!({}))
         }
-        // The Financials window: its words and a tab's content, as the other apps' (lib.rs `fin_view_call`); a failure
-        // comes back as "none" with its heading.
-        "finWords" => Ok(chartizer_core::fin_view::words(v["phone"].as_bool() == Some(true), v["tab"].as_str())),
-        "eventDetail" => Ok(crate::event_detail_call(v)),
+        // A Financials tab's content, as the other apps' (lib.rs `fin_view_call`); a failure comes back as "none" with
+        // its heading.
         "finView" => Ok({
             let mut r = crate::fin_view_call(v);
             if let Some(e) = r.as_object_mut().and_then(|o| o.remove("error")) {
@@ -28,9 +26,6 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
             }
             r
         }),
-        // The Options window, as the other apps' (options_call.rs).
-        "optionsDo" | "optionsLoad" | "optionsWords" | "optionsState" => Ok(crate::options_call::dispatch(f, v).unwrap_or_default()),
-        "panelsFor" => Ok(crate::panels_for(v)),
         // The Portfolios window (see `portfolio_desk_call`).
         "portfolioDo" | "portfolioRun" | "portfoliosChanged" => {
             let (r, tz) = (route_setup(v), route_tz(v));
@@ -38,8 +33,6 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
                 let _ = chartizer_data::router::bars(&p.symbol(), chartizer_core::Interval::D1, r, tz);
             }), r))
         }
-        // The Screener window (see `screener_call`).
-        "screenerDo" | "screenerRun" | "screenerWords" => Ok(crate::screener_call(f, v)),
         // Logos (logos.rs): what the disk holds, a fetch or background check, keeping the downsampled image.
         // Which logo a symbol gets (chartizer_core::logo): `{"symbol"}` → `{"kind", …}`.
         "logoKind" => Ok(chartizer_core::logo::kind(st(&v["symbol"]), chartizer_core::names::now()).to_json()),
@@ -50,7 +43,7 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
             Ok(json!({ "png": l.png.map(|p| p.display().to_string()), "miss": l.miss, "due": l.due }))
         }
         "logoFetch" => {
-            let urls: Vec<String> = v["urls"].as_array().map(|a| a.iter().filter_map(|u| u.as_str().map(String::from)).collect()).unwrap_or_default();
+            let urls: Vec<String> = chartizer_core::texts(&v["urls"]);
             let start = v["start"].as_u64().unwrap_or(0) as usize;
             Ok(match chartizer_data::logos::fetch(st(&v["key"]), &urls, start, v["check"].as_bool().unwrap_or(false), net::now()) {
                 chartizer_data::logos::Fetch::New { bytes, hash, index } => json!({ "new": B64.encode(bytes), "hash": hash, "index": index }),
@@ -65,12 +58,6 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
         "logoMiss" => {
             chartizer_data::logos::note_miss(st(&v["key"]));
             Ok(json!({}))
-        }
-        // The cache folder: its size (Settings), "Clear cache".
-        "cacheStatus" => Ok(chartizer_data::cache::status().to_json()),
-        "cacheClear" => {
-            let (n, b) = chartizer_data::cache::clear();
-            Ok(json!({ "files": n, "bytes": b }))
         }
         // A chart's bars, compares and events (load.rs `answer`), with the broker hub's state.
         "chartLoad" => {

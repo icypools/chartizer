@@ -428,6 +428,14 @@ pub fn copy_name(id: &str, name: &str) -> String {
     if id == DEFAULT_LAYOUT_ID || name.is_empty() { String::new() } else { format!("{name} Copy") }
 }
 
+/// Takes the symbol and the compares out of a saved chart: the setup alone.
+pub fn without_symbols(l: &mut Value) {
+    if let Some(o) = l.as_object_mut() {
+        o.remove("symbol");
+        o.remove("compares");
+    }
+}
+
 /// ChartLayout.sameSetup (`a` against `b`, both in Swift's shape): the same chart setup, ignoring ids, names and the
 /// grid; hidden series as a set; no layers equal to none; `a` without a symbol (or compares) matches any.
 pub fn same_setup(a: &Value, b: &Value) -> bool {
@@ -448,9 +456,7 @@ pub fn same_setup(a: &Value, b: &Value) -> bool {
                 .unwrap_or_default(),
         )
     };
-    let set = |v: &Value| -> std::collections::BTreeSet<String> {
-        v.as_array().map(|x| x.iter().filter_map(|s| s.as_str().map(String::from)).collect()).unwrap_or_default()
-    };
+    let set = |v: &Value| -> std::collections::BTreeSet<String> { crate::texts(v).into_iter().collect() };
     let layers = |v: &Value| if v.is_null() { json!([]) } else { v.clone() };
     let opt = |k: &str| a.get(k).is_none_or(Value::is_null) || a[k] == b[k];
     // The volume is on unless saved as off (layouts from before it could be removed have no key).

@@ -10,25 +10,8 @@ use chartizer_core::watchlist::{self as wl, Lists};
 use serde_json::{json, Value};
 
 pub fn dispatch(f: &str, v: &Value) -> Option<R> {
-    known(f).then(|| run(f, v))
-}
-
-const FNS: &[&str] = &[
-    "wlLoad", "wlSave", "wlDefaults", "wlApply", "syncMerge", "syncFiles",
-    "window", 
-    "themesLoad", "themeCreate", "themeDuplicate", "themeRename", "themeSetColor", "themeSetMonospaced", "themeReset", "themeDelete", "themeExport",
-    "themeImport", "themePreview", "themePicker", "themeNow", "themeUi",
-    "flags", "flagEdit",
-    "userFileRead", "userFileRestore", "userFileSave", "userFilesAside", "userFilesAsideRemove",
-];
-
-fn known(f: &str) -> bool {
-    FNS.contains(&f)
-}
-
-fn run(f: &str, v: &Value) -> R {
     use chartizer_core::userfile;
-    match f {
+    Some(match f {
         // Every app's own files go through these (userfile.rs): a file that doesn't read is moved aside, never
         // written over, and a notice is kept for `syncWait`; saves are whole (temp file + rename).
         // With "shellRestore": the app reads its sync folder itself (iCloud Drive, Android's picked folder): a damaged
@@ -66,26 +49,7 @@ fn run(f: &str, v: &Value) -> R {
             l.to_json()
         }),
         "syncFiles" => Ok(json!({"files": sync::FILES.iter().map(|f| f.0).collect::<Vec<_>>()})),
-        // A window's edit or read (window.rs `Window::call`) on the Apple apps' charts, saved setups in `cells`; what the
-        // app decodes comes back as text.
-        "window" => {
-            let mut cells = parsed(&v["cells"])?.as_array().cloned().unwrap_or_default();
-            let mut q = v.clone();
-            for k in ["grid", "snapshot"] {
-                if q[k].is_string() {
-                    q[k] = parsed(&q[k])?;
-                }
-            }
-            let mut r = chartizer_core::window::Window::call(&mut cells, &q);
-            if r["error"].is_string() {
-                return Ok(json!({"refused": r["error"]}));
-            }
-            if r["grid"].is_object() {
-                r["grid"] = json!(r["grid"].to_string());
-                r["cells"] = json!(Value::Array(cells).to_string());
-            }
-            Ok(r)
-        }
+        "window" => window(v),
         // The theme to draw with, by the picks and the system's mode: {"appearance", "lightTheme", "darkTheme",
         // "systemDark"} → the colors the app's own views take, whether it shows dark, and the picks (a deleted theme's: Paper's).
         "themeNow" => {
@@ -97,24 +61,36 @@ fn run(f: &str, v: &Value) -> R {
                       "showsDark": p.is_dark(sys), "lightTheme": p.light_theme, "darkTheme": p.dark_theme}))
         }
         "themePicker" => Ok(theme::picker(st(&v["light"]), st(&v["dark"]), st(&v["showing"]), st(&v["appearance"]))),
-        // The theme list's and editor's words, and the editor's color groups.
-        "themeUi" => Ok(json!({"words": chartizer_core::theme::ui_words(), "groups": chartizer_core::theme::color_keys_json()})),
-        // The custom themes: every app's functions (lib.rs `themes_call`).
-        f if f.starts_with("theme") => {
-            let mut v = v.clone();
-            v["fn"] = json!(f);
-            Ok(crate::themes_call(&v))
-        }
         // The symbol flags (chartizer_core::flags):
         // `{"prefs": text of the keys}` → the flags' view; `{"prefs", "op"}` → `{"prefs"}` (the new text), or
         // `{"refused"}` with the sentence for the person (not "error": RustCore.call drops an answer that has one).
-        "flags" => Ok(chartizer_core::flags::view(st(&v["prefs"]))),
         "flagEdit" => Ok(match chartizer_core::flags::edit(st(&v["prefs"]), &v["op"]) {
             Ok(t) => json!({"prefs": t}),
             Err(e) => json!({"refused": e}),
         }),
-        other => Err(format!("unknown fn swift.{other}")),
+        _ => return None,
+    })
+}
+
+/// A window's edit or read (window.rs `Window::call`) on the Apple apps' charts, saved setups in `cells`; what the app
+/// decodes comes back as text.
+fn window(v: &Value) -> R {
+    let mut cells = parsed(&v["cells"])?.as_array().cloned().unwrap_or_default();
+    let mut q = v.clone();
+    for k in ["grid", "snapshot"] {
+        if q[k].is_string() {
+            q[k] = parsed(&q[k])?;
+        }
     }
+    let mut r = chartizer_core::window::Window::call(&mut cells, &q);
+    if r["error"].is_string() {
+        return Ok(json!({"refused": r["error"]}));
+    }
+    if r["grid"].is_object() {
+        r["grid"] = json!(r["grid"].to_string());
+        r["cells"] = json!(Value::Array(cells).to_string());
+    }
+    Ok(r)
 }
 
 /// A value Swift's encoder wrote, sent as its JSON text (so numbers aren't read by Foundation on the way).

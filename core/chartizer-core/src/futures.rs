@@ -185,9 +185,9 @@ fn yahoo_suffix(exchange: &str) -> Option<&'static str> {
     })
 }
 
-/// Micro and mini contracts list the same months as their full-size root.
-fn curve_root(r: &str) -> Option<&'static str> {
-    Some(match r {
+/// A micro or mini contract's full-size root (MES → ES), which lists the same months; any other root as it is.
+pub fn full_size(r: &str) -> &str {
+    match r {
         "MES" => "ES",
         "MNQ" => "NQ",
         "M2K" => "RTY",
@@ -199,8 +199,16 @@ fn curve_root(r: &str) -> Option<&'static str> {
         "MHG" => "HG",
         "M6E" => "6E",
         "M6B" => "6B",
-        _ => return None,
-    })
+        "M6A" => "6A",
+        "XC" => "ZC",
+        "XW" => "ZW",
+        "XK" => "ZS",
+        "FDXM" => "FDAX",
+        "VXM" => "VX",
+        "MBT" => "BTC",
+        "MET" => "ETH",
+        _ => r,
+    }
 }
 
 /// The Yahoo ticker of a dated contract (ZCZ6 -> ZCZ26.CBT) or of the Nth nearest contract (CL2! -> CLG27.NYM); None
@@ -215,7 +223,7 @@ pub fn yahoo_contract(raw: &str, now: Now) -> Option<String> {
     if n < 2 {
         return None;
     }
-    let spec = CurveSpec::of(&format!("{}1!", curve_root(&f.root).unwrap_or(&f.root)), now)?;
+    let spec = CurveSpec::of(&format!("{}1!", full_size(&f.root)), now)?;
     let live: Vec<(String, f64)> = spec.contracts(now.t).into_iter().filter(|c| !expired(spec.root, c.1, now.t)).collect();
     if (live.len() as i64) < n {
         return None;
@@ -330,12 +338,10 @@ impl CurveSpec {
         let up = raw.to_uppercase();
         let sym = split(&up, ':').last().copied().unwrap_or("");
         let alias = match sym {
-            "USOIL" | "WTI" => Some("CL"),
-            "UKOIL" | "BRENT" => Some("BZ"),
+            "BRENT" => Some("BZ"),
             "NATGAS" | "NGAS" => Some("NG"),
             "XAUUSD" => Some("GC"),
-            "XAGUSD" | "SILVER" => Some("SI"),
-            "COPPER" => Some("HG"),
+            "XAGUSD" => Some("SI"),
             "XPTUSD" => Some("PL"),
             "XPDUSD" => Some("PA"),
             "SPX" => Some("ES"),
@@ -469,7 +475,7 @@ pub fn contract_choices(raw: &str, now: Now) -> Vec<ContractChoice> {
     if yahoo_suffix(f.exchange).is_none() {
         return vec![];
     }
-    let Some(spec) = curve(curve_root(&f.root).unwrap_or(&f.root)) else { return vec![] };
+    let Some(spec) = curve(full_size(&f.root)) else { return vec![] };
     // (month, year) of each live contract, nearest first.
     let live: Vec<(i64, i64)> = spec
         .contracts(now.t)

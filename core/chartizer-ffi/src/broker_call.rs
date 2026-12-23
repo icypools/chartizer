@@ -233,7 +233,7 @@ fn answer(v: &Value) -> Value {
             list(v)
         }
         "brokerOrder" => {
-            let ids = |k: &str| -> Vec<String> { v[k].as_array().into_iter().flatten().filter_map(|x| x.as_str().map(String::from)).collect() };
+            let ids = |k: &str| -> Vec<String> { chartizer_core::texts(&v[k]) };
             broker::set_order(broker::normalize_order(&ids("order")), ids("off").iter().filter_map(|x| BrokerId::from_id(x)).collect());
             json!({})
         }

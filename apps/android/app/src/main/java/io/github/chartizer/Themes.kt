@@ -133,7 +133,6 @@ private fun ThemeMenu(model: ChartModel, f: JSONObject, open: Boolean, close: ()
             when (item) {
                 "edit" -> onEdit(id)
                 "duplicate" -> make(JSONObject().put("fn", "themeDuplicate").put("id", id))
-                "customize" -> make(JSONObject().put("fn", "themeCreate").put("name", tw("copyName", name)).put("from", id))
                 "export" -> export(id)
                 "delete" -> deleting = true
             }
@@ -277,7 +276,7 @@ fun CustomThemesSection(model: ChartModel, onEdit: (String) -> Unit) {
                     val f = families[k]
                     ListItem(headlineContent = { Text(f.optString("name")) }, modifier = Modifier.clickable {
                         newFrom = false
-                        val r = model.themeEdit(JSONObject().put("fn", "themeCreate").put("name", tw("defaultName")).put("from", f.optString("id")))
+                        val r = model.themeEdit(JSONObject().put("fn", "themeCreate").put("from", f.optString("id")))
                         error = r.optString("error").takeIf { it.isNotEmpty() }
                         r.optJSONObject("theme")?.let { t -> onEdit(t.optString("id")) }
                     })
@@ -334,7 +333,7 @@ fun ThemeEditorSheet(model: ChartModel, themeId: String, onDismiss: () -> Unit) 
             item {
                 val lightId = t.getJSONObject("light").optString("id")
                 val darkId = t.getJSONObject("dark").optString("id")
-                val inUse = model.prefs.optString("lightTheme") == lightId && model.prefs.optString("darkTheme") == darkId
+                val inUse = remember(rev, id, model.prefs.toString()) { model.ask("choices")?.optJSONArray("families").objects().any { it.optString("id") == id && it.optBoolean("picked") } }
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilledTonalButton(enabled = !inUse, onClick = { model.setPref(JSONObject().put("lightTheme", lightId).put("darkTheme", darkId)) }) { Text(if (inUse) tw("inUse") else tw("useButton")) }
                     OutlinedButton(onClick = {

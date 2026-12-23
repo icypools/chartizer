@@ -22,7 +22,7 @@ internal static partial class Native
     [LibraryImport(Lib)] private static partial IntPtr cz_chart_symbol(IntPtr h);
     [LibraryImport(Lib)] private static partial IntPtr cz_chart_interval(IntPtr h);
     [LibraryImport(Lib)] private static partial IntPtr cz_chart_render(IntPtr h, double width, double height);
-    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] private static partial IntPtr cz_display(string symbol);
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] private static partial IntPtr cz_symbol_name(string symbol);
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] private static partial IntPtr cz_watchlists(string json, string seed);
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] private static partial IntPtr cz_watchlist_apply(string json, string op);
 
@@ -95,7 +95,7 @@ internal static partial class Native
     internal static string Render(IntPtr h, double w, double hgt) => Take(cz_chart_render(h, w, hgt)) ?? "[]";
     /// <summary>Seconds a timer waits when the core didn't say (a call that failed): it must not spin. No setting.</summary>
     internal const double Pause = 60;
-    internal static string Display(string symbol) => Take(cz_display(symbol)) ?? symbol;
+    internal static string Display(string symbol) => Take(cz_symbol_name(symbol)) ?? symbol;
     internal static string Watchlists(string json, string seed) => Take(cz_watchlists(json, seed)) ?? "";
     /// <summary>Stateless core helpers, JSON in and out (grid presets and frames, layouts.json edits).</summary>
     internal static string Call(string json) => Take(cz_call(json)) ?? "null";

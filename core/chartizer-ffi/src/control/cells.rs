@@ -23,7 +23,7 @@ pub(super) fn run(ctx: &mut Ctx, name: &str, a: &Args) -> Option<R> {
 /// is checked as the Mac does, though nothing here depends on it.
 fn target(ctx: &Ctx, a: &Args) -> Result<(Value, String), String> {
     let c = &ctx.state["cells"];
-    let ids: Vec<String> = c["ids"].as_array().map(|v| v.iter().filter_map(|x| x.as_str().map(str::to_string)).collect()).unwrap_or_default();
+    let ids: Vec<String> = chartizer_core::texts(&c["ids"]);
     if ids.is_empty() {
         return Err("No chart window".into());
     }

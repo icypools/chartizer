@@ -8,26 +8,7 @@ use crate::Bar;
 
 const NAN: f64 = f64::NAN;
 
-/// Colors shared by the indicators (Theme.swift, `enum Palette`).
-pub mod palette {
-    pub const BLUE: &str = "#2962FF";
-    pub const ORANGE: &str = "#FF6D00";
-    pub const PURPLE: &str = "#7E57C2";
-    pub const TEAL: &str = "#00897B";
-    pub const SKY: &str = "#2196F3";
-    pub const MAGENTA: &str = "#9C27B0";
-    pub const DARK_RED: &str = "#B71C1C";
-    pub const GREEN: &str = "#43A047";
-    pub const CORAL: &str = "#FF5252";
-    pub const PINK: &str = "#EC407A";
-    pub const UP: &str = "#089981";
-    pub const DOWN: &str = "#F23645";
-    pub const HIST_UP: &str = "#26A69A";
-    pub const HIST_DOWN: &str = "#EF5350";
-    pub const HIST_UP_SOFT: &str = "#B2DFDB";
-    pub const HIST_DOWN_SOFT: &str = "#FFCDD2";
-    pub const GRAY: &str = "#787B86";
-}
+pub use crate::theme::palette;
 use palette as P;
 
 macro_rules! kinds {

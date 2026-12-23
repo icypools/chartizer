@@ -182,8 +182,8 @@ public sealed partial class MainWindow
         var locked = (bool?)ds["locked"] == true;
         lockButton!.IsChecked = locked;
         ((FontIcon)lockButton.Content).Glyph = locked ? "\uE72E" : "\uE785";
-        ToolTipService.SetToolTip(lockButton, locked ? W("unlockChartHelp") : W("lockChart"));
-        clearDrawingsButton!.IsEnabled = (int?)ds["count"] > 0;
+        ToolTipService.SetToolTip(lockButton, (string?)ds["lockTip"]);
+        clearDrawingsButton!.IsEnabled = (bool?)ds["canClear"] == true;
         var selected = ds["selected"] != null;
         drawColorButton!.Visibility = deleteDrawingButton!.Visibility = selected ? Visibility.Visible : Visibility.Collapsed;
         if (selected)

@@ -23,27 +23,21 @@ final class PortfolioDesk {
     }
 
     /// A step (`act`) and its answer; what it needs from the network follows in the background.
-    func act(_ op: String, _ args: [String: Any] = [:]) {
-        guard let store else { return }
-        let typing = op == "set" || op == "holding"
-        var a: [String: Any] = ["desk": id, "op": op]
-        if !typing {
-            a["file"] = store.portfolios
-            a["lists"] = store.watchlists.map { ["id": $0.id.uuidString, "name": $0.name, "symbols": $0.symbols] as [String: Any] }
-            a["list"] = store.currentList?.id.uuidString ?? ""
-        }
-        a.merge(args) { _, new in new }
-        guard let r = RustCore.call("portfolioDo", a) else { return }
+    @discardableResult func act(_ op: String, _ args: [String: Any] = [:]) -> [String: Any] {
+        guard let store else { return [:] }
+        let a: [String: Any] = store.aboutLists(["desk": id, "op": op, "file": store.portfolios])
+        guard let r = RustCore.call("portfolioDo", a.merging(args) { _, new in new }) else { return [:] }
         if let t = r["file"] as? String { store.portfolios = t }
         if let e = r["listEdit"] as? [String: Any] { store.applyListEdit(e); store.refreshQuotes(); return act("") }
-        if let c = r["chart"] as? [String: Any] { store.chartPortfolio(c); return close() }
+        if let c = r["chart"] as? [String: Any] { store.chartPortfolio(c); close(); return r }
         page = FinPage(r)
-        guard page.bool("load") else { return }
-        let ask: [String: Any] = ["desk": id, "typing": typing].merging(RustRoute.args(brokers: true)) { x, _ in x }
+        guard page.bool("load") else { return r }
+        let ask: [String: Any] = ["desk": id].merging(RustRoute.args(brokers: true)) { x, _ in x }
         Task {
             if let r = await RustData.reply("portfolioRun", ask) { RustRoute.apply(r, brokers: true) }
             act("")
         }
+        return r
     }
 }
 
@@ -53,7 +47,7 @@ struct PortfolioView: View {
     @Environment(Store.self) private var store
     @Environment(\.dismiss) private var dismiss
     @StateVar private var desk = PortfolioDesk()
-    @StateVar private var confirmDelete = false
+    @StateVar private var question = StepQuestion()
 
     private var page: FinPage { desk.page }
     private var ed: FinPage { desk.editor }
@@ -95,7 +89,7 @@ struct PortfolioView: View {
                 form
                 Divider()
                 HStack {
-                    if page.bool("saved") { Button(W("deleteMore"), role: .destructive) { confirmDelete = true } }
+                    if page.bool("saved") { Button(W("deleteMore"), role: .destructive) { run("delete") } }
                     Spacer()
                     if page.bool("canRevert") { Button(W("revert")) { desk.act("revert") } }
                     Button(text("saveLabel")) { desk.act("save") }.disabled(!page.bool("canSave"))
@@ -134,11 +128,13 @@ struct PortfolioView: View {
         .contentShape(Rectangle())
     }
 
-    /// A saved portfolio's menu: "chart", "edit", "duplicate" and "delete", which asks about the open one.
+    /// A menu's item, for the portfolio it is for or the open one; the core says what to ask first.
+    private func run(_ item: String, _ id: String? = nil) {
+        question = StepQuestion(desk.act("menu", ["item": item, "id": id ?? NSNull()])) { desk.act($0, $1) }
+    }
+
     private func rowMenu(_ r: Row) -> some View {
-        CoreMenuItems(items: r.p.v.list("menu")) { id in
-            if id == "delete" { desk.act("edit", ["id": r.id]); confirmDelete = true } else { desk.act(id, ["id": r.id]) }
-        }
+        CoreMenuItems(items: r.p.v.list("menu")) { run($0, r.id) }
     }
 
     private func pencil(_ r: Row, _ w: CGFloat, _ h: CGFloat) -> some View {
@@ -171,7 +167,7 @@ struct PortfolioView: View {
                     .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help(W("newPortfolioHelp"))
                 Button { desk.act("duplicate") } label: { Image(systemName: "plus.square.on.square").frame(width: 22, height: 20) }
                     .help(W("duplicate")).disabled(!page.bool("saved"))
-                Button { confirmDelete = true } label: { Image(systemName: "minus").frame(width: 22, height: 20) }.help(W("delete")).disabled(!page.bool("saved"))
+                Button { run("delete") } label: { Image(systemName: "minus").frame(width: 22, height: 20) }.help(W("delete")).disabled(!page.bool("saved"))
                 Spacer()
             }
             .buttonStyle(.borderless).padding(6)
@@ -186,7 +182,7 @@ struct PortfolioView: View {
             Menu { fromItems } label: { Label(W("newFromWatchlist"), systemImage: "list.bullet.rectangle") }
             if page.bool("saved") {
                 Button { desk.act("duplicate") } label: { Label(W("duplicate"), systemImage: "plus.square.on.square") }
-                Button(role: .destructive) { confirmDelete = true } label: { Label(W("delete"), systemImage: "trash") }
+                Button(role: .destructive) { run("delete") } label: { Label(W("delete"), systemImage: "trash") }
             }
         } label: {
             HStack(spacing: 4) {
@@ -302,9 +298,7 @@ struct PortfolioView: View {
             } header: { Text(W("chart")) } footer: { Text(W("openChartNote")) }
         }
         .formStyle(.grouped)
-        .confirmationDialog(text("deleteTitle"), isPresented: $confirmDelete) {
-            Button(W("delete"), role: .destructive) { desk.act("delete") }
-        } message: { Text(text("deleteText")) }
+        .stepQuestion($question)
     }
 
     /// The core's table: a row a holding (weight at the start, now, P&L), then the value line.

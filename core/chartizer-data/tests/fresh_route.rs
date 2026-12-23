@@ -109,7 +109,7 @@ fn without_a_broker_the_label_says_yahoo_and_its_session() {
     net::set_transport(Some(Box::new(move |r: &net::Request| {
         if r.url.contains("finance.yahoo.com/v8/finance/chart/AAPL") { Ok((200, yahoo.clone())) } else { Err(format!("offline: {}", r.url)) }
     })));
-    assert!(!broker::any_active(broker::Capability::Quotes));
+    assert!(broker::active(broker::Capability::Quotes).is_empty());
     assert_eq!(quotes(true).price, 338.65);
     assert_eq!(chartizer_data::source::label("AAPL").as_deref(), Some("Yahoo · after hours"));
     net::set_transport(None);

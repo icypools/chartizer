@@ -45819,26 +45819,7 @@
       "cnbc" : null,
       "crypto_parts" : null,
       "crypto_product" : null,
-      "curve" : {
-        "count" : 24,
-        "exchange" : "NYM",
-        "months" : [
-          1,
-          2,
-          3,
-          4,
-          5,
-          6,
-          7,
-          8,
-          9,
-          10,
-          11,
-          12
-        ],
-        "name" : "WTI Crude Oil",
-        "root" : "CL"
-      },
+      "curve" : null,
       "display" : "WTI",
       "dvol" : null,
       "fred" : null,

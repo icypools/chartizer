@@ -678,12 +678,12 @@ struct MobileDrawingBar: View {
                         Image(systemName: store.locked ? "lock.fill" : "lock.open").frame(width: 36, height: 34)
                             .foregroundStyle(store.locked ? Color.accentColor : .primary)
                     }
-                    .accessibilityLabel(store.locked ? W("unlockChart") : W("lockChart"))
+                    .accessibilityLabel(drawn.text("lockTip"))
                     SelectedDrawingButtons(state: drawn, size: CGSize(width: 36, height: 34))
                     Button(role: .destructive) { store.edit(["cmd": "clearDrawings"]) } label: {
                         Image(systemName: "trash").frame(width: 36, height: 34)
                     }
-                    .disabled(drawn["count"] as? Int == 0)
+                    .disabled(drawn["canClear"] as? Bool != true)
                     .accessibilityLabel(W("removeDrawings"))
                     Button { store.stopDrawing(); close() } label: {
                         Image(systemName: "xmark").font(.subheadline.weight(.semibold)).frame(width: 36, height: 34)

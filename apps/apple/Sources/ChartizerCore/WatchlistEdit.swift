@@ -101,6 +101,31 @@ extension View {
     func namePrompt(_ ask: Binding<NameAsk?>) -> some View { modifier(NamePrompt(ask: ask)) }
 }
 
+/// The question a desk's answer asks before a step ("ask" for a name, "confirm" for a yes; screener_desk.rs,
+/// portfolio_desk.rs), and then that step.
+struct StepQuestion {
+    var name: NameAsk?
+    var confirm: CoreMenuConfirm.Pending?
+
+    init() {}
+    @MainActor init(_ r: [String: Any], act: @escaping @MainActor (_ op: String, _ args: [String: Any]) -> Void) {
+        if let q = r["ask"] as? [String: Any] { name = NameAsk(q) { act(q.text("op"), ["name": $0]) } }
+        if let c = r["confirm"] as? [String: Any] {
+            confirm = .init(title: c.text("title"), message: c.text("message"), button: c.text("button")) { act(c.text("op"), [:]) }
+        }
+    }
+}
+
+extension View {
+    func stepQuestion(_ q: Binding<StepQuestion>) -> some View {
+        namePrompt(q.name)
+            .confirmationDialog(q.wrappedValue.confirm?.title ?? "", isPresented: Binding(get: { q.wrappedValue.confirm != nil }, set: { if !$0 { q.wrappedValue.confirm = nil } }),
+                                titleVisibility: .visible, presenting: q.wrappedValue.confirm) { c in
+                Button(c.button, role: .destructive) { c.run() }
+            } message: { c in if !c.message.isEmpty { Text(c.message) } }
+    }
+}
+
 private struct NamePrompt: ViewModifier {
     @Binding var ask: NameAsk?
     #if os(macOS)

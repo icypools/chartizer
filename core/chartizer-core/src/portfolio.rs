@@ -469,10 +469,31 @@ pub fn quote(p: &Portfolio, r: &PortfolioResult, quotes: &HashMap<String, (f64, 
     Some((now, prev))
 }
 
-/// Currencies a portfolio can be based in.
-pub const CURRENCIES: &[&str] = &[
-    "USD", "EUR", "GBP", "JPY", "CHF", "CAD", "AUD", "NZD", "HKD", "SGD", "CNY", "SEK", "NOK", "DKK", "KRW", "INR", "TWD", "BRL",
-    "MXN", "ZAR", "ILS", "PLN", "TRY",
+/// Currencies a portfolio can be based in, with their names.
+pub const CURRENCIES: &[(&str, &str)] = &[
+    ("USD", "US Dollar"),
+    ("EUR", "Euro"),
+    ("GBP", "British Pound"),
+    ("JPY", "Japanese Yen"),
+    ("CHF", "Swiss Franc"),
+    ("CAD", "Canadian Dollar"),
+    ("AUD", "Australian Dollar"),
+    ("NZD", "New Zealand Dollar"),
+    ("HKD", "Hong Kong Dollar"),
+    ("SGD", "Singapore Dollar"),
+    ("CNY", "Chinese Yuan"),
+    ("SEK", "Swedish Krona"),
+    ("NOK", "Norwegian Krone"),
+    ("DKK", "Danish Krone"),
+    ("KRW", "South Korean Won"),
+    ("INR", "Indian Rupee"),
+    ("TWD", "New Taiwan Dollar"),
+    ("BRL", "Brazilian Real"),
+    ("MXN", "Mexican Peso"),
+    ("ZAR", "South African Rand"),
+    ("ILS", "Israeli New Shekel"),
+    ("PLN", "Polish Zloty"),
+    ("TRY", "Turkish Lira"),
 ];
 
 /// A quote currency as a major currency and the factor from the quoted unit: GBp (pence) → GBP × 0.01.

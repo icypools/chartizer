@@ -301,7 +301,7 @@ struct ChartView: View {
             if r.hide { eventPopover = nil; return }
             // The core picks the bubble (control::event_card, as on Linux and Windows): of the type asked, the nearest
             // to the date within 4 days; next_earnings without a date: that bubble wherever it is in view.
-            let pick = RustCore.call("eventCard", ["spots": markerSpots().map(\.spot), "args": r.args])
+            let pick = RustCore.call("controlEventCard", ["spots": markerSpots().map(\.spot), "args": r.args])
             if let spot = pick?["spot"] as? [String: Any] {
                 eventPopover = EventPop(spot: spot)
                 store.eventCardReply = ["shown": pick?["shown"] as? String ?? ""]

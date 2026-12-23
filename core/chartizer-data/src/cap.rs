@@ -242,7 +242,6 @@ pub fn quote_from(s: &str, inp: &Inputs, now: f64) -> Option<Quote> {
 
 // MARK: - Fetching with the disk cache
 
-const UA: &str = "Mozilla/5.0 (Macintosh) Chartizer";
 
 fn dir() -> Option<PathBuf> {
     net::cache_dir().map(|d| d.join("cryptocap"))
@@ -288,7 +287,7 @@ fn get(key: &str, url: &str, ttl: f64) -> Result<Arc<Vec<u8>>, DataError> {
             }
         }
     }
-    match net::get(url, &[("User-Agent", UA), ("Accept", "application/json")], 20) {
+    match net::get(url, &[("User-Agent", net::UA), ("Accept", "application/json")], 20) {
         Ok(d) => {
             if let Some(f) = &file {
                 let _ = std::fs::create_dir_all(f.parent().unwrap());

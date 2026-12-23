@@ -51,7 +51,7 @@ impl StudyRecord {
             StudyKind::VpFixed => format!("VP {} {n0}", self.extra.get("period").and_then(Value::as_str).unwrap_or("auto")),
             k if s.params.is_empty() => k.short().to_string(),
             k => {
-                let ps: Vec<String> = s.params.iter().map(|&x| if x == x.round() { format!("{}", x as i64) } else { crate::vwap::fmt_g(x) }).collect();
+                let ps: Vec<String> = s.params.iter().map(|&x| if x == x.round() { format!("{}", x as i64) } else { crate::format::printf_g(x, 6) }).collect();
                 format!("{} {}", k.short(), ps.join(" "))
             }
         }
@@ -219,8 +219,8 @@ impl StudyRecord {
             let v = self.study.vwap_options();
             let anchor = match v.anchor.as_deref() {
                 None => json!("auto (session intraday, year on daily and longer)"),
-                Some(a) => match a.strip_prefix("t:").and_then(|t| t.parse::<i64>().ok()).and_then(|t| chrono::DateTime::from_timestamp(t, 0)) {
-                    Some(d) => json!(d.format("%Y-%m-%dT%H:%M:%SZ").to_string()),
+                Some(a) => match a.strip_prefix("t:").and_then(|t| t.parse::<i64>().ok()) {
+                    Some(t) => json!(crate::strategies::iso(t)),
                     None => json!(a),
                 },
             };

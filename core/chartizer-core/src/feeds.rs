@@ -27,51 +27,6 @@ impl FeedDelay {
 
 const ICE: [&str; 7] = ["BZ=F", "KC=F", "CC=F", "SB=F", "CT=F", "OJ=F", "DX=F"];
 
-const INDICES: [(&str, i64, &str); 14] = [
-    ("^N225", 20, "Osaka"),
-    ("^FTSE", 15, "LSE"),
-    ("^GDAXI", 15, "Xetra"),
-    ("^FCHI", 15, "Euronext"),
-    ("^STOXX50E", 15, "Stoxx"),
-    ("^HSI", 15, "HKEX"),
-    ("^KS11", 20, "KRX"),
-    ("^AXJO", 20, "ASX"),
-    ("^BSESN", 15, "BSE"),
-    ("^NSEI", 15, "NSE"),
-    ("^GSPTSE", 15, "TSX"),
-    ("^TWII", 20, "TWSE"),
-    ("000001.SS", 30, "SSE"),
-    ("^MOVE", 15, "ICE"),
-];
-
-const EXCHANGES: [(&str, i64, &str); 25] = [
-    ("T", 20, "Tokyo"),
-    ("HK", 15, "HKEX"),
-    ("KS", 20, "KRX"),
-    ("KQ", 20, "KOSDAQ"),
-    ("TW", 20, "TWSE"),
-    ("SS", 30, "Shanghai"),
-    ("SZ", 30, "Shenzhen"),
-    ("AX", 20, "ASX"),
-    ("L", 15, "LSE"),
-    ("DE", 15, "Xetra"),
-    ("F", 15, "Frankfurt"),
-    ("PA", 15, "Euronext Paris"),
-    ("AS", 15, "Euronext Amsterdam"),
-    ("MI", 15, "Milan"),
-    ("MC", 15, "Madrid"),
-    ("SW", 15, "SIX"),
-    ("ST", 15, "Stockholm"),
-    ("CO", 15, "Copenhagen"),
-    ("OL", 15, "Oslo"),
-    ("TO", 15, "TSX"),
-    ("V", 15, "TSXV"),
-    ("NS", 15, "NSE"),
-    ("BO", 15, "BSE"),
-    ("SA", 15, "B3"),
-    ("MX", 20, "BMV"),
-];
-
 /// None = real-time (or as close as the free feed gets): US stocks / ETFs, US indices, FX, crypto, CNBC's yields.
 /// `effective`: the market an index name shows (`index_effective`), None for any other symbol.
 pub fn feed_delay(raw: &str, effective: Option<&str>, now: Now) -> Option<FeedDelay> {
@@ -101,17 +56,7 @@ pub fn feed_delay(raw: &str, effective: Option<&str>, now: Now) -> Option<FeedDe
         let ice = ICE.contains(&y.as_str()) || y.ends_with(".NYB");
         return Some(FeedDelay::delayed(10, if ice { "Yahoo/ICE" } else { "Yahoo/CME" }));
     }
-    if y.starts_with('^') {
-        return INDICES.iter().find(|i| i.0 == y).map(|i| FeedDelay::delayed(i.1, &format!("Yahoo/{}", i.2)));
-    }
-    // A suffix of two letters or more (Swift measured from the dot, so ".T" or ".L" never matched).
-    if let Some(dot) = y.rfind('.') {
-        if y[dot..].chars().count() > 2 {
-            let suffix = &y[dot + 1..];
-            return EXCHANGES.iter().find(|e| e.0 == suffix).map(|e| FeedDelay::delayed(e.1, &format!("Yahoo/{}", e.2)));
-        }
-    }
-    None
+    crate::exchanges::of(&y).filter(|e| e.delay > 0).map(|e| FeedDelay::delayed(e.delay, &format!("Yahoo/{}", e.source)))
 }
 
 /// What automatic picks: futures when a connected broker carries them (`futures_live`), else the perpetual, else the

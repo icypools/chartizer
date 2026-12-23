@@ -78,10 +78,18 @@ pub fn crypto_parts(raw: &str) -> Option<(String, String, String)> {
     None
 }
 
+/// The dollar and the stablecoins priced as one.
+pub const USD_LIKE: [&str; 3] = ["USD", "USDT", "USDC"];
+
+/// A quote currency as shown: a dollar stablecoin is the dollar.
+pub fn as_usd(quote: &str) -> &str {
+    if USD_LIKE.contains(&quote) { "USD" } else { quote }
+}
+
 /// "BASE-QUOTE" (stablecoins shown as USD) if the symbol is crypto, else None.
 pub fn crypto_product(raw: &str) -> Option<String> {
     let (_, b, q) = crypto_parts(raw)?;
-    Some(format!("{b}-{}", if q == "USDT" || q == "USDC" { "USD" } else { &q }))
+    Some(format!("{b}-{}", as_usd(&q)))
 }
 
 /// What the numbers on a symbol's price axis are: a currency ("USD", "KRW", "GBp"), "%" for a yield, "pts" for an
@@ -105,7 +113,7 @@ pub fn price_unit(raw: &str, now: Now, known: Option<&str>) -> Option<String> {
         _ if cap_series(&u).is_some() => return Some("USD".into()),
         AssetClass::Index => return Some("pts".into()),
         _ if index_family(&u).is_some() => return Some("pts".into()),
-        AssetClass::Crypto => return i.currency.clone().map(|c| if c == "USDT" || c == "USDC" { "USD".into() } else { c }),
+        AssetClass::Crypto => return i.currency.as_deref().map(|c| as_usd(c).to_string()),
         _ => {}
     }
     // What the source said, whatever the ticker looks like ("USX" is Yahoo's name for US cents, the grains).
@@ -353,37 +361,26 @@ pub fn display(raw: &str) -> String {
     out
 }
 
-/// A company (stock/ETF on Yahoo) that can have earnings: not an index, future, FX pair, crypto, bond, macro series or
-/// formula.
-pub fn has_financials(raw: &str, now: Now) -> bool {
-    if crypto_product(raw).is_some()
+/// The Yahoo ticker of a stock or ETF; None for an index, future, FX pair, crypto, bond, macro series or formula.
+fn share(raw: &str, now: Now) -> Option<String> {
+    let other = crypto_product(raw).is_some()
         || cap_series(raw).is_some()
         || cnbc_symbol(raw).is_some()
         || fred_series(raw).is_some()
         || dvol_currency(raw).is_some()
-        || Expr::parse(raw).is_some()
-        || raw.ends_with('!')
-        || FuturesInfo::of(raw, now).is_some()
-    {
-        return false;
-    }
+        || Expr::parse(raw).is_some();
     let y = yahoo(raw, now);
-    !y.starts_with('^') && !y.ends_with("=F") && !y.ends_with("=X") && !y.contains("-USD")
+    (!other && !y.starts_with('^') && !y.ends_with("=F") && !y.ends_with("=X")).then_some(y)
+}
+
+/// A company (stock/ETF on Yahoo) that can have earnings.
+pub fn has_financials(raw: &str, now: Now) -> bool {
+    !raw.ends_with('!') && FuturesInfo::of(raw, now).is_none() && share(raw, now).is_some_and(|y| !y.contains("-USD"))
 }
 
 /// US-listed stock or ETF on Yahoo (has pre/post-market sessions).
 pub fn has_extended_session(raw: &str, now: Now) -> bool {
-    if crypto_product(raw).is_some()
-        || cap_series(raw).is_some()
-        || cnbc_symbol(raw).is_some()
-        || fred_series(raw).is_some()
-        || dvol_currency(raw).is_some()
-        || Expr::parse(raw).is_some()
-    {
-        return false;
-    }
-    let y = yahoo(raw, now);
-    !y.starts_with('^') && !y.ends_with("=F") && !y.ends_with("=X") && !y.contains('.')
+    share(raw, now).is_some_and(|y| !y.contains('.'))
 }
 
 /// Crypto market-cap series (CryptoCap.swift): "CRYPTOCAP:TOTAL", "CRYPTOCAP:BTC.D", or the bare dominance / TOTAL names.

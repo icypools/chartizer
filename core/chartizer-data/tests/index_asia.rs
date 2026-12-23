@@ -124,7 +124,6 @@ fn nkd_through_brokers_like_es() {
 fn live() {
     use chartizer_core::Interval;
     let dir = std::env::temp_dir().join(format!("chartizer-index-asia-{}", std::process::id()));
-    chartizer_data::crypto::set_cache_dir(dir.to_str().unwrap());
     chartizer_data::net::set_cache_dir(dir.to_str().unwrap());
     let _ = chartizer_data::crypto::directory();
     for (sym, iv, min) in [

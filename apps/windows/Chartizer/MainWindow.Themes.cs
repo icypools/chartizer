@@ -116,7 +116,6 @@ public sealed partial class MainWindow
         {
             case "edit": Edit(id); break;
             case "duplicate": Edit((string?)ThemeEdit(new JsonObject { ["fn"] = "themeDuplicate", ["id"] = id })?["theme"]?["id"]); break;
-            case "customize": Edit((string?)ThemeEdit(new JsonObject { ["fn"] = "themeCreate", ["name"] = TW("copyName", name), ["from"] = id })?["theme"]?["id"]); break;
             case "export": _ = ExportTheme(id); break;
             case "delete":
                 AskAt(tile, TW("deleteTitle", name) + "\n" + TW("deleteBody"), TW("deleteButton"), () =>
@@ -236,8 +235,8 @@ public sealed partial class MainWindow
         var create = new Button { Content = W("create"), Style = (Style)Application.Current.Resources["AccentButtonStyle"], VerticalAlignment = VerticalAlignment.Bottom };
         create.Click += (_, _) =>
         {
-            var baseId = from.SelectedIndex >= 0 && from.SelectedIndex < fams.Count ? fams[from.SelectedIndex].Item1 : "paper";
-            if (ThemeEdit(new JsonObject { ["fn"] = "themeCreate", ["name"] = TW("defaultName"), ["from"] = baseId }, error)?["theme"] is not { } nt) return;
+            var baseId = fams.ElementAtOrDefault(from.SelectedIndex).Item1;
+            if (ThemeEdit(new JsonObject { ["fn"] = "themeCreate", ["from"] = baseId }, error)?["theme"] is not { } nt) return;
             pendingThemeEdit = (string?)nt["id"];
             prefsDialog?.Hide();
         };
@@ -345,12 +344,7 @@ public sealed partial class MainWindow
 
             var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
             string lightId = (string?)t["light"]?["id"] ?? "", darkId = (string?)t["dark"]?["id"] ?? "";
-            bool inUse;
-            lock (chartLock)
-            {
-                var p = JsonNode.Parse(Native.Command(chart, "{\"cmd\":\"prefs\"}"));
-                inUse = (string?)p?["lightTheme"] == lightId && (string?)p?["darkTheme"] == darkId;
-            }
+            var inUse = (bool?)Cmd(new { cmd = "choices" })?["families"]?.AsArray().FirstOrDefault(f => (string?)f!["id"] == id)?["picked"] == true;
             var use = new Button { Content = inUse ? TW("inUse") : TW("use"), IsEnabled = !inUse };
             use.Click += (_, _) => { SetPref(new JsonObject { ["lightTheme"] = lightId, ["darkTheme"] = darkId }); use.Content = TW("inUse"); use.IsEnabled = false; };
             var dup = new Button { Content = TW("duplicate") };

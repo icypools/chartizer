@@ -1,7 +1,7 @@
 //! Live quotes: websocket messages per venue, subscriptions, the bad-tick guard and tick flashes (no network).
 
 use chartizer_core::crypto::{Pair, Venue};
-use chartizer_data::stream::{self, parse_ticks, subscribe_messages, ws_id, Board};
+use chartizer_data::stream::{self, parse_trades, subscribe_messages, ws_id, Board};
 use chartizer_data::Quote;
 use std::time::{Duration, Instant};
 
@@ -22,13 +22,14 @@ fn venue_ids_and_messages() {
     assert_eq!(subscribe_messages(Venue::Coinbase, &many, true, &mut id).len(), 3);
     assert!(subscribe_messages(Venue::Okx, &["BTC-USDT".into()], false, &mut id)[0].contains("unsubscribe"));
 
-    assert_eq!(parse_ticks(Venue::Coinbase, r#"{"type":"ticker","product_id":"BTC-USD","price":"64000.5","last_size":"0.01"}"#), vec![("BTC-USD".into(), 64000.5, 0.01)]);
-    assert!(parse_ticks(Venue::Coinbase, r#"{"type":"heartbeat","product_id":"BTC-USD"}"#).is_empty());
-    assert_eq!(parse_ticks(Venue::Kraken, r#"{"channel":"trade","data":[{"symbol":"BTC/USD","price":64001.1,"qty":0.5}]}"#)[0].1, 64001.1);
-    assert_eq!(parse_ticks(Venue::Binance, r#"{"e":"trade","s":"BTCUSDT","p":"64002","q":"1"}"#)[0].0, "btcusdt");
-    assert_eq!(parse_ticks(Venue::Okx, r#"{"arg":{},"data":[{"instId":"BTC-USDT","px":"64003","sz":"2"}]}"#)[0].2, 2.0);
-    assert!(parse_ticks(Venue::Okx, "pong").is_empty());
-    assert!(parse_ticks(Venue::Coinbase, r#"{"type":"ticker","product_id":"BTC-USD","price":"0"}"#).is_empty());
+    let ticks = |v: Venue, t: &str| parse_trades(v, t).into_iter().map(|t| (t.id, t.price, t.size)).collect::<Vec<(String, f64, f64)>>();
+    assert_eq!(ticks(Venue::Coinbase, r#"{"type":"ticker","product_id":"BTC-USD","price":"64000.5","last_size":"0.01"}"#), vec![("BTC-USD".into(), 64000.5, 0.01)]);
+    assert!(ticks(Venue::Coinbase, r#"{"type":"heartbeat","product_id":"BTC-USD"}"#).is_empty());
+    assert_eq!(ticks(Venue::Kraken, r#"{"channel":"trade","data":[{"symbol":"BTC/USD","price":64001.1,"qty":0.5}]}"#)[0].1, 64001.1);
+    assert_eq!(ticks(Venue::Binance, r#"{"e":"trade","s":"BTCUSDT","p":"64002","q":"1"}"#)[0].0, "btcusdt");
+    assert_eq!(ticks(Venue::Okx, r#"{"arg":{},"data":[{"instId":"BTC-USDT","px":"64003","sz":"2"}]}"#)[0].2, 2.0);
+    assert!(ticks(Venue::Okx, "pong").is_empty());
+    assert!(ticks(Venue::Coinbase, r#"{"type":"ticker","product_id":"BTC-USD","price":"0"}"#).is_empty());
 }
 
 #[test]

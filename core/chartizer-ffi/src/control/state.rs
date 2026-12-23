@@ -9,10 +9,7 @@ fn layout_info(ctx: &Ctx) -> (Value, bool, Vec<Value>) {
     let f = ctx.layouts();
     let cur = f.layout(&f.current_id());
     let mut now = ctx.state["layoutCapture"].clone();
-    if let Some(o) = now.as_object_mut() {
-        o.remove("symbol");
-        o.remove("compares");
-    }
+    chartizer_core::layouts::without_symbols(&mut now);
     (cur["name"].clone(), !same_setup(&now, &cur), saved_layouts::all(&f).iter().map(|l| l["name"].clone()).collect())
 }
 

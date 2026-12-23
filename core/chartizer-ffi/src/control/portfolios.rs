@@ -97,7 +97,7 @@ fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
             if f.find(&n).is_some() {
                 return Err(format!("There's already a portfolio {n}: use update_portfolio"));
             }
-            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0);
+            let now = chartizer_core::unix_now();
             let mut p = SavedPortfolio::new(watchlist::new_id(), &n, now);
             p.holdings.clear();
             p.start = a_year_before(now);

@@ -755,10 +755,13 @@ impl CustomThemes {
         t
     }
 
-    /// A copy named "<name> 2"…
+    /// A copy to change: "<name> 2"… of one's own, "<name> Custom" of a built-in family.
     pub fn duplicate(&mut self, id: &str) -> Option<CustomTheme> {
-        let t = self.theme(id)?.clone();
-        Some(self.create(&t.name, &t.id))
+        let name = match self.theme(id) {
+            Some(t) => t.name.clone(),
+            None => ui_words()["copyName"].as_str()?.replace("{name}", &families().iter().find(|f| f.id == id)?.name),
+        };
+        Some(self.create(&name, id))
     }
 
     pub fn rename(&mut self, id: &str, name: &str) -> Option<CustomTheme> {
@@ -910,7 +913,7 @@ pub fn picker(light: &str, dark: &str, showing: &str, appearance: &str) -> Value
             f["menu"] = if f["custom"] == true {
                 serde_json::json!([item("edit", "editItem"), item("duplicate", "duplicate"), item("export", "export"), {"id": "delete", "label": word("deleteButton"), "icon": "trash", "destructive": true}])
             } else {
-                serde_json::json!([item("customize", "customizeCopy")])
+                serde_json::json!([item("duplicate", "customizeCopy")])
             };
             f["tile"] = word("tile").replace("{name}", f["name"].as_str().unwrap_or_default()).into();
             (f["lightPicked"], f["darkPicked"], f["picked"]) = (l.into(), d.into(), (l && d).into());

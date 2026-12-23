@@ -305,16 +305,6 @@ pub fn legs(symbol: &str, portfolio: Option<(&[HoldingRef], &str)>) -> Vec<Leg> 
         .collect()
 }
 
-/// A crypto market as the venue plan needs it.
-pub struct PairRef<'a> {
-    pub venue: &'a str,
-    pub title: &'a str,
-    pub base: &'a str,
-    pub quote: &'a str,
-    pub perp: bool,
-    pub symbol: &'a str,
-}
-
 /// Whether a venue is left out by hand: an excluded entry matches its code or its title, in any case ("okx", "OKX",
 /// "Coinbase", "coinbase"). The one rule on every platform.
 pub fn is_excluded(excluded: &[String], code: &str, title: &str) -> bool {
@@ -347,26 +337,4 @@ pub fn assemble(per_leg: &[Series], legs: &[Leg]) -> (Series, Series, Vec<(Strin
     let (net, gross) = combine(per_leg, &signs);
     let holdings = legs.iter().zip(per_leg).map(|(l, s)| (l.name.clone(), s.iter().map(|(t, v)| (*t, v * l.sign)).collect())).collect();
     (net, gross, holdings)
-}
-
-/// Where a line's values come from.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Source {
-    Net,
-    Gross,
-    Holding(usize),
-    /// The chart's own dollar volume, bar by bar.
-    Own,
-    /// The chart's own dollar volume per bucketed time (the first bar's), lined up on the bars.
-    OwnFirst,
-}
-
-/// A line of the indicator as the Mac and iPhone draw it: name, color, histogram (then every bar is colored:
-/// `palette::DOWN` below zero, the line's color otherwise), and where its values come from.
-#[derive(Clone, Debug, PartialEq)]
-pub struct LineSpec {
-    pub name: String,
-    pub color: String,
-    pub histogram: bool,
-    pub source: Source,
 }

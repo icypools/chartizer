@@ -4,7 +4,7 @@
 //! By default TradeStation's refresh tokens don't end; a key set to rotating tokens asks for a new sign-in each day.
 //! Untested with a live account: written against TradeStation's API specification and its own example responses.
 
-use super::http::{json, Req, Transport};
+use super::http::{json, token_get, Req, Transport};
 use super::oauth::{encode, form_body, sorted_query};
 use super::schwab::TokenPair;
 use super::{list, num, str_of, time_of, BrokerError, Ctx};
@@ -76,20 +76,9 @@ fn access_token(ctx: &Ctx) -> Result<String, BrokerError> {
     Ok(at.to_string())
 }
 
-/// A market request; a refused access token is dropped and the request made once more with a fresh one.
+/// A market request.
 fn get(ctx: &Ctx, path: &str, q: &[(&str, String)]) -> Result<Value, BrokerError> {
-    let send = || {
-        let r = Req::get(format!("{BASE}{path}{}", sorted_query(q))).header("Authorization", format!("Bearer {}", access_token(ctx)?)).header("Accept", "application/json");
-        json(ctx.http.as_ref(), &r)
-    };
-    let cached = ctx.tokens.get(ACCESS_KEY, ctx.now).is_some();
-    match send() {
-        Err(BrokerError::Auth(_)) if cached => {
-            ctx.tokens.clear_prefix(ACCESS_KEY);
-            send()
-        }
-        r => r,
-    }
+    token_get(ctx, ACCESS_KEY, access_token, &format!("{BASE}{path}{}", sorted_query(q)))
 }
 
 pub fn quotes(ctx: &Ctx, syms: &[String]) -> Result<HashMap<String, Quote>, BrokerError> {

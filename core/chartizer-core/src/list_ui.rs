@@ -8,8 +8,9 @@ use serde_json::{json, Value};
 
 /// The lists a call is about: `{"file": watchlists.json's text}` or `{"lists": [{"id","name","symbols"}], "selected"}`.
 pub fn lists_of(v: &Value) -> WatchlistFile {
-    v["file"].as_str().and_then(WatchlistFile::parse).unwrap_or_else(|| WatchlistFile {
-        version: 2,
+    // A window that sends a file of its own (portfolios.json) has the watchlists' text in "lists".
+    v["lists"].as_str().or(v["file"].as_str()).and_then(WatchlistFile::parse).unwrap_or_else(|| WatchlistFile {
+        version: watchlist::FILE_VERSION,
         watchlists: watchlist::lists_from(&v["lists"]),
         selected_list_id: v["selected"].as_str().map(String::from),
     })
@@ -80,7 +81,7 @@ pub fn menu(f: &WatchlistFile, v: &Value) -> Value {
             "flags": crate::flags::view(v["prefs"].as_str().unwrap_or("")),
         })),
         "section" => {
-            let keys: Vec<String> = v["collapsed"].as_array().into_iter().flatten().filter_map(|x| x.as_str().map(String::from)).collect();
+            let keys: Vec<String> = crate::texts(&v["collapsed"]);
             let folded = is_collapsed(&l.id, v["section"].as_str().unwrap_or(""), &keys);
             crate::menus::section_header(&json!({"collapsed": folded}))
         }

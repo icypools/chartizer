@@ -55,18 +55,19 @@ pub fn merge_json(base: Option<&str>, local: &str, remote: &str, local_newer: bo
     let r: Value = serde_json::from_str(remote)?;
     let mut m = merge(b.as_ref(), &l, &r, local_newer);
     if let (Value::Object(d), Value::Object(ld)) = (&mut m, &l) {
-        for k in local_only {
-            match ld.get(*k) {
-                Some(v) => {
-                    d.insert(k.to_string(), v.clone());
-                }
-                None => {
-                    d.remove(*k);
-                }
-            }
-        }
+        keep_keys(d, ld, local_only);
     }
     Ok(crate::swift_json::serialization(&m))
+}
+
+/// Puts `own`'s values of `keys` in `into` (a key it doesn't have goes).
+fn keep_keys(into: &mut Map<String, Value>, own: &Map<String, Value>, keys: &[&str]) {
+    for k in keys {
+        match own.get(*k) {
+            Some(v) => into.insert(k.to_string(), v.clone()),
+            None => into.remove(*k),
+        };
+    }
 }
 
 pub fn merge(b: Option<&Value>, l: &Value, r: &Value, local_newer: bool) -> Value {
@@ -335,16 +336,7 @@ pub(crate) fn keep_local_only(remote: &str, local: Option<&str>, keys: &[&str]) 
     let (Ok(Value::Object(mut r)), Ok(Value::Object(l))) = (serde_json::from_str::<Value>(remote), serde_json::from_str::<Value>(local)) else {
         return Ok(remote.to_string());
     };
-    for k in keys {
-        match l.get(*k) {
-            Some(v) => {
-                r.insert(k.to_string(), v.clone());
-            }
-            None => {
-                r.remove(*k);
-            }
-        }
-    }
+    keep_keys(&mut r, &l, keys);
     Ok(crate::swift_json::serialization(&Value::Object(r)))
 }
 
@@ -837,7 +829,7 @@ impl SyncState {
             enabled: v["enabled"].as_bool().unwrap_or(DEFAULT_ENABLED),
             folder: v["folder"].as_str().filter(|s| !s.is_empty()).map(String::from),
             last_sync: v["lastSync"].as_f64(),
-            last_changes: v["lastChanges"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default(),
+            last_changes: crate::texts(&v["lastChanges"]),
             error: v["error"].as_str().map(String::from),
         }
     }
@@ -882,10 +874,6 @@ impl SyncState {
             self.last_sync = Some(now);
         }
     }
-}
-
-pub fn now_secs() -> f64 {
-    SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0)
 }
 
 // MARK: - The export file

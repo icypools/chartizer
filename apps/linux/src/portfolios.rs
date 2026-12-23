@@ -108,14 +108,7 @@ impl Desk {
         if self.syncing.get() {
             return;
         }
-        let typing = matches!(op, "set" | "holding");
-        let mut req = json!({"fn": "portfolioDo", "desk": self.id, "op": op});
-        if !typing {
-            let st = self.state.borrow();
-            req["file"] = json!(read());
-            req["lists"] = st.lists.watchlists.iter().map(|w| json!({"id": w.id, "name": w.name, "symbols": w.symbols})).collect();
-            req["list"] = json!(st.lists.current().id);
-        }
+        let mut req = json!({"fn": "portfolioDo", "desk": self.id, "op": op, "file": read(), "lists": self.state.borrow().lists.to_json()});
         if let (Some(r), Some(a)) = (req.as_object_mut(), args.as_object()) {
             r.extend(a.clone());
         }
@@ -138,13 +131,15 @@ impl Desk {
         if r["load"] == true {
             let d = self.clone();
             glib::spawn_future_local(async move {
-                let req = json!({"fn": "portfolioRun", "desk": d.id, "typing": typing});
+                let req = json!({"fn": "portfolioRun", "desk": d.id});
                 let _ = crate::ci::blocking(move || chartizer_ffi::call(&req)).await;
                 if d.win.root().is_some() {
                     d.act("", json!({}));
                 }
             });
         }
+        let d = self.clone();
+        crate::lists::ask_step(&self.ui, &r, move |op, args| d.act(op, args));
     }
 
     fn show(self: &Rc<Self>, r: &Value) {
@@ -171,13 +166,6 @@ impl Desk {
             self.fill_form(&r["editor"]);
         }
         self.refresh(r);
-    }
-
-    /// Deletes the open portfolio, once confirmed.
-    fn ask_delete(self: &Rc<Self>) {
-        let ask = json!({"title": self.last.borrow()["deleteTitle"], "message": self.last.borrow()["deleteText"], "button": crate::w("delete")});
-        let d = self.clone();
-        crate::lists::ask_confirm(&self.ui, &ask, move || d.act("delete", json!({})));
     }
 
     fn fill_side(self: &Rc<Self>, r: &Value) {
@@ -548,23 +536,16 @@ pub fn open(state: &Shared, ui: &Rc<Ui>) {
     }
     {
         let d = desk.clone();
-        b.delete.connect_clicked(move |_| d.ask_delete());
+        b.delete.connect_clicked(move |_| d.act("menu", json!({"item": "delete"})));
     }
-    // A row's own menu ("<action>|<id>"): what works on the open portfolio opens it first.
+    // A row's own menu ("<action>|<id>").
     {
         let a = gio::SimpleAction::new("row", Some(glib::VariantTy::STRING));
         let d = desk.clone();
         a.connect_activate(move |_, v| {
             let t = v.and_then(|v| v.get::<String>()).unwrap_or_default();
-            let Some((act, id)) = t.split_once('|') else { return };
-            if act == "chart" {
-                return d.act("chart", json!({"id": id}));
-            }
-            d.act("edit", json!({"id": id}));
-            match act {
-                "duplicate" => d.act("duplicate", json!({})),
-                "delete" => d.ask_delete(),
-                _ => {}
+            if let Some((item, id)) = t.split_once('|') {
+                d.act("menu", json!({"item": item, "id": id}));
             }
         });
         let group = gio::SimpleActionGroup::new();

@@ -26,8 +26,8 @@ struct CustomTheme: Decodable, Identifiable {
 
     /// The theme list's and editor's words and the editor's color groups (`[{group, keys: [{key, title}], swatches}]`): the core's.
     static let ui: (words: [String: String], groups: [[String: Any]]) = {
-        let r = RustCore.call("themeUi", [:]) ?? [:]
-        return (r["words"] as? [String: String] ?? [:], r["groups"] as? [[String: Any]] ?? [])
+        let r = RustCore.call("themesList", [:]) ?? [:]
+        return (r["words"] as? [String: String] ?? [:], r["colorKeys"] as? [[String: Any]] ?? [])
     }()
     static func word(_ k: String, name: String = "") -> String {
         (ui.words[k] ?? "").replacingOccurrences(of: "{name}", with: name)
@@ -274,7 +274,7 @@ struct ThemePicker: View {
                             case "duplicate": editing = try? store.editTheme("themeDuplicate", ["id": id])
                             case "export": exporting = (name, SettingsDocument(data: CustomThemes.shared.export(id)))
                             case "delete": deleting = (id, name)
-                            default: create(CustomTheme.word("copyName", name: name), from: id)
+                            default: break
                             }
                         }
                     }
@@ -282,7 +282,7 @@ struct ThemePicker: View {
                     .accessibilityAddTraits(picked ? .isSelected : [])
                 }
                 // New theme: a copy of the current one, opened in the editor.
-                Button { create(CustomTheme.word("defaultName"), from: families.first { $0["current"] as? Bool == true }?.text("id") ?? "") } label: {
+                Button { create(from: families.first { $0["current"] as? Bool == true }?.text("id") ?? "") } label: {
                     VStack(alignment: .leading, spacing: 3) {
                         RoundedRectangle(cornerRadius: 6).strokeBorder(Color.secondary.opacity(0.4), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
                             .frame(height: 56)
@@ -324,6 +324,6 @@ struct ThemePicker: View {
     }
 
     /// A new theme, picked at once and opened in the editor.
-    private func create(_ name: String, from base: String) { editing = try? store.editTheme("themeCreate", ["name": name, "from": base]) }
+    private func create(from base: String) { editing = try? store.editTheme("themeCreate", ["from": base]) }
 }
 

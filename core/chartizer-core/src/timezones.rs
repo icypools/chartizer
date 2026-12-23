@@ -10,10 +10,6 @@ pub const EXCHANGE: &str = "exchange";
 pub const UTC: &str = "utc";
 pub const LOCAL: &str = "local";
 
-fn now() -> f64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0)
-}
-
 /// This device's zone (New York when the system doesn't say).
 pub fn local_zone() -> Tz {
     iana_time_zone::get_timezone().ok().and_then(|id| id.parse().ok()).unwrap_or(chrono_tz::America::New_York)
@@ -43,7 +39,7 @@ pub fn second_zone(primary: Tz, mine: Tz, show_local: bool, intraday: bool, now:
 
 /// The exchange's zone for a symbol.
 pub fn exchange_zone(symbol: &str) -> Tz {
-    exchange_zone_at(symbol, Now::new(now(), chrono_tz::America::New_York))
+    exchange_zone_at(symbol, Now::new(crate::unix_now(), chrono_tz::America::New_York))
 }
 
 /// The exchange's zone for a symbol at `now` (futures years are read against it). An index name
@@ -75,36 +71,7 @@ pub fn exchange_zone_at(symbol: &str, now: Now) -> Tz {
     if y.ends_with("=F") || crate::futures::FuturesInfo::of(symbol, now).is_some() {
         return America::Chicago;
     }
-    let index = [
-        ("^N225", "Asia/Tokyo"),
-        ("^KS11", "Asia/Seoul"),
-        ("^KS200", "Asia/Seoul"),
-        ("^FTSE", "Europe/London"),
-        ("^GDAXI", "Europe/Berlin"),
-        ("^FCHI", "Europe/Paris"),
-        ("^HSI", "Asia/Hong_Kong"),
-        ("^STOXX50E", "Europe/Berlin"),
-        ("^AXJO", "Australia/Sydney"),
-    ];
-    if let Some((_, z)) = index.iter().find(|(s, _)| *s == y) {
-        return z.parse().unwrap_or(America::New_York);
-    }
-    if let Some(dot) = y.rfind('.') {
-        let suffixes = [
-            ("L", "Europe/London"), ("TO", "America/Toronto"), ("V", "America/Toronto"), ("DE", "Europe/Berlin"),
-            ("F", "Europe/Berlin"), ("PA", "Europe/Paris"), ("AS", "Europe/Amsterdam"), ("BR", "Europe/Brussels"),
-            ("MI", "Europe/Rome"), ("MC", "Europe/Madrid"), ("SW", "Europe/Zurich"), ("ST", "Europe/Stockholm"),
-            ("OL", "Europe/Oslo"), ("CO", "Europe/Copenhagen"), ("HE", "Europe/Helsinki"), ("T", "Asia/Tokyo"),
-            ("HK", "Asia/Hong_Kong"), ("SS", "Asia/Shanghai"), ("SZ", "Asia/Shanghai"), ("KS", "Asia/Seoul"),
-            ("KQ", "Asia/Seoul"), ("TW", "Asia/Taipei"), ("SI", "Asia/Singapore"), ("AX", "Australia/Sydney"),
-            ("NZ", "Pacific/Auckland"), ("NS", "Asia/Kolkata"), ("BO", "Asia/Kolkata"), ("SA", "America/Sao_Paulo"),
-            ("MX", "America/Mexico_City"), ("JO", "Africa/Johannesburg"), ("TA", "Asia/Jerusalem"),
-        ];
-        if let Some((_, z)) = suffixes.iter().find(|(s, _)| *s == &y[dot + 1..]) {
-            return z.parse().unwrap_or(America::New_York);
-        }
-    }
-    America::New_York
+    crate::exchanges::of(&y).map(|e| e.zone).unwrap_or(America::New_York)
 }
 
 /// The zone a setting means for a symbol.
@@ -207,7 +174,7 @@ pub fn city(id: &str) -> String {
 /// The setting's name in menus: "Exchange (New York, UTC−5)", "UTC", "Local (Berlin, UTC+1)", "Tokyo (UTC+9)".
 pub fn title(setting: &str, symbol: &str) -> String {
     let tz = zone(setting, symbol);
-    title_with(setting, tz.name(), seconds_from_gmt(tz, now()) as i64)
+    title_with(setting, tz.name(), seconds_from_gmt(tz, crate::unix_now()) as i64)
 }
 
 /// The setting's name in menus, given the zone it means (`zone_id`) and that zone's offset now (`secs`).
@@ -228,13 +195,13 @@ pub fn title_with(setting: &str, zone_id: &str, secs: i64) -> String {
 
 /// The switch for the second row of times, with this device's zone ("Also Show My Time Zone (CET)").
 pub fn also_mine() -> String {
-    format!("{} ({})", crate::words::w("alsoMyZone"), abbr(local_zone(), now()))
+    format!("{} ({})", crate::words::w("alsoMyZone"), abbr(local_zone(), crate::unix_now()))
 }
 
 /// Every zone id, or those matching a search (city, id, offset like "utc+9", or its abbreviation: "jst").
 pub fn search(query: &str) -> Vec<String> {
     let q = query.trim().to_lowercase();
-    let t = now();
+    let t = crate::unix_now();
     chrono_tz::TZ_VARIANTS
         .iter()
         .filter(|z| {
@@ -252,7 +219,7 @@ pub fn picker(query: &str, recents: &[String], symbol: &str) -> serde_json::Valu
     use crate::words::w;
     use serde_json::json;
     let row = |id: &str| json!({"id": id, "title": title(id, symbol)});
-    let all: Vec<_> = search(query).iter().map(|id| json!({"id": id, "title": format!("{} ({})", id.replace('_', " "), offset(zone(id, symbol), now()))})).collect();
+    let all: Vec<_> = search(query).iter().map(|id| json!({"id": id, "title": format!("{} ({})", id.replace('_', " "), offset(zone(id, symbol), crate::unix_now()))})).collect();
     if !query.trim().is_empty() {
         return json!([{"title": w("matches"), "rows": all}]);
     }

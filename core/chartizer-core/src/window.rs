@@ -197,9 +197,8 @@ impl Window {
         let mut l = cells[self.active].setup();
         l["id"] = json!(crate::watchlist::new_id());
         l["name"] = json!(name);
-        if let (false, Some(o)) = (include_symbol, l.as_object_mut()) {
-            o.remove("symbol");
-            o.remove("compares");
+        if !include_symbol {
+            crate::layouts::without_symbols(&mut l);
         }
         if cells.len() > 1 {
             l["grid"] = self.snapshot(cells);
@@ -214,10 +213,7 @@ impl Window {
         let mut m = file.menu();
         let cur = file.layout(&file.current_id());
         let mut now = cells[self.active].setup();
-        if let Some(o) = now.as_object_mut() {
-            o.remove("symbol");
-            o.remove("compares");
-        }
+        crate::layouts::without_symbols(&mut now);
         m["modified"] = json!(!same_setup(&now, &cur));
         m["items"] = crate::menus::layouts(&m);
         m["name"] = cur["name"].clone();
@@ -382,9 +378,8 @@ impl Window {
         self.set_preset(cells, p);
         for (k, l) in g["cells"].as_array().into_iter().flatten().enumerate().take(n) {
             let mut l = l.clone();
-            if let (true, Some(o)) = (keep_symbols && k < had, l.as_object_mut()) {
-                o.remove("symbol");
-                o.remove("compares");
+            if keep_symbols && k < had {
+                crate::layouts::without_symbols(&mut l);
             }
             cells[k].restore(&l);
         }

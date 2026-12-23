@@ -278,3 +278,17 @@ impl Transport for Fake {
             .ok_or_else(|| format!("no fake route for {}", r.url))
     }
 }
+
+/// A GET with a broker's short-lived access token; a refused one is dropped and the request made once more with a fresh
+/// one, so only a refused refresh token ends the sign-in.
+pub(super) fn token_get(ctx: &super::Ctx, key: &str, token: fn(&super::Ctx) -> Result<String, BrokerError>, url: &str) -> Result<Value, BrokerError> {
+    let send = || json(ctx.http.as_ref(), &Req::get(url.to_string()).header("Authorization", format!("Bearer {}", token(ctx)?)).header("Accept", "application/json"));
+    let cached = ctx.tokens.get(key, ctx.now).is_some();
+    match send() {
+        Err(BrokerError::Auth(_)) if cached => {
+            ctx.tokens.clear_prefix(key);
+            send()
+        }
+        r => r,
+    }
+}

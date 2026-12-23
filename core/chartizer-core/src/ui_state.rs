@@ -170,10 +170,6 @@ fn describe_strings(a: &[String]) -> String {
     format!("[{}]", a.iter().map(|s| debug_string(s)).collect::<Vec<_>>().join(", "))
 }
 
-fn strings(v: &Value) -> Vec<String> {
-    v.as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default()
-}
-
 /// Store.firstRunReport: `state` holds symbol, interval, movingAverages, studies (kinds), volume, watchlists (`[name, symbols…]`
 /// each), appearance, lightTheme, darkTheme, chartStyle, the five scale switches, chartTimeZone, showLocalTime,
 /// rightMargin and layerOrder; `default_lists` the first-run watchlists in the same shape.
@@ -194,12 +190,12 @@ pub fn first_run_report(state: &Value, default_lists: &[Vec<String>]) -> Value {
     let shipped_mas = p["movingAverages"].as_array().cloned().unwrap_or_default();
     check("moving averages", mas.iter().map(key).collect::<Vec<_>>() == shipped_mas.iter().map(key).collect::<Vec<_>>(),
           describe_strings(&mas.iter().filter_map(crate::records::MovingAverage::from_json).map(|m| crate::averages_ui::label(&m)).collect::<Vec<_>>()));
-    let studies = strings(&state["studies"]);
+    let studies = crate::texts(&state["studies"]);
     check("indicators", studies.is_empty(), describe_strings(&studies));
     // The Volume indicator (on when the state doesn't say).
     let vol = state["volume"].as_bool().unwrap_or(true);
     check("volume", Some(vol) == p["volume"].as_bool(), vol.to_string());
-    let lists: Vec<Vec<String>> = state["watchlists"].as_array().map(|a| a.iter().map(strings).collect()).unwrap_or_default();
+    let lists: Vec<Vec<String>> = state["watchlists"].as_array().map(|a| a.iter().map(crate::texts).collect()).unwrap_or_default();
     check("watchlists", lists == default_lists, describe_strings(&lists.iter().map(|l| l.first().cloned().unwrap_or_default()).collect::<Vec<_>>()));
     let s = |k: &str| state[k].as_str().unwrap_or("").to_string();
     check("appearance", s("appearance") == p["appearance"], s("appearance"));
@@ -213,7 +209,7 @@ pub fn first_run_report(state: &Value, default_lists: &[Vec<String>]) -> Value {
     check("show local time", Some(lt) == p["showLocalTime"].as_bool(), lt.to_string());
     let rm = state["rightMargin"].as_i64().unwrap_or(0);
     check("right margin", Some(rm) == p["rightMargin"].as_i64(), rm.to_string());
-    let layers = strings(&state["layerOrder"]);
+    let layers = crate::texts(&state["layerOrder"]);
     check("visual order", layers.is_empty(), describe_strings(&layers));
     json!({
         "ok": diffs.is_empty(), "differences": diffs, "symbol": sym.unwrap_or(""), "interval": iv,

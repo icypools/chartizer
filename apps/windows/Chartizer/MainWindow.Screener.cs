@@ -72,26 +72,24 @@ public sealed partial class MainWindow
         dlg.Resources["ContentDialogMaxHeight"] = 860.0;
 
         // A step (screener_desk.rs `act`) and its answer drawn; a run follows in the background.
+        FrameworkElement? asking = null;
         void Act(string op, JsonObject? args = null)
         {
             if (syncing) return;
-            var typing = op is "min" or "max" or "name" or "choice";
             var req = args ?? new JsonObject();
             req["fn"] = "screenerDo";
             req["desk"] = windowId;
-            req["op"] = op == "name" ? "set" : op;
+            req["op"] = op;
             req["have"] = (string?)last["tableKey"];
-            if (!typing)
-            {
-                req["prefs"] = PrefsText();
-                req["lists"] = JsonNode.Parse(watchlistJson)?["watchlists"]?.DeepClone();
-            }
+            req["prefs"] = PrefsText();
+            req["lists"] = watchlistJson;
             if (Call(req) is not JsonObject r) return;
             if (r["prefs"] is JsonObject prefs) WriteKeys(prefs);
             if (r["listEdit"] is JsonObject edit) Edit((JsonObject)edit.DeepClone());
             syncing = true;
-            Show(r, typing);
+            Show(r);
             syncing = false;
+            if (asking != null) AskStep(asking, r, Act);
             if ((bool?)r["load"] == true) _ = Run();
         }
         async Task Run()
@@ -103,25 +101,21 @@ public sealed partial class MainWindow
 
         Button? save = null, revert = null;
 
-        // A saved or built-in screen's menu, on the screen it is for.
-        void RunItem(string item, string id)
+        // A menu's item, for the screen it is for or the open one; what the core asks first is asked beside `at`.
+        void RunItem(string item, FrameworkElement at, string? id = null)
         {
-            Act("pick", new JsonObject { ["id"] = id, ["run"] = item == "run" });
-            switch (item)
-            {
-                case "duplicate": AskNameAt(list, Text(last, "copyName"), n => Act("saveAs", new JsonObject { ["name"] = n })); break;
-                case "rename": AskNameAt(list, Text(last, "name"), n => Act("rename", new JsonObject { ["name"] = n })); break;
-                case "delete": AskAt(list, Text(last, "deleteTitle"), W("deleteButton"), () => Act("delete")); break;
-            }
+            asking = at;
+            Act("menu", new JsonObject { ["item"] = item, ["id"] = id });
+            asking = null;
         }
 
         // Each part is drawn again only when it changed; never the form for what is being set in it.
-        void Show(JsonObject r, bool typing)
+        void Show(JsonObject r)
         {
             var old = last;
             last = r;
             if (!JsonNode.DeepEquals(old["sections"], r["sections"])) RenderSide();
-            if (!typing && !(JsonNode.DeepEquals(old["editor"], r["editor"]) && JsonNode.DeepEquals(old["name"], r["name"]) && JsonNode.DeepEquals(old["saved"], r["saved"]) && JsonNode.DeepEquals(old["canReset"], r["canReset"]))) RenderForm();
+            if ((bool?)r["typing"] != true && !(JsonNode.DeepEquals(old["editor"], r["editor"]) && JsonNode.DeepEquals(old["name"], r["name"]) && JsonNode.DeepEquals(old["saved"], r["saved"]) && JsonNode.DeepEquals(old["canReset"], r["canReset"]))) RenderForm();
             if (save != null) save.IsEnabled = (bool?)r["canSave"] == true;
             if (revert != null) revert.Visibility = (bool?)r["canRevert"] == true ? Visibility.Visible : Visibility.Collapsed;
             var error = Text(r, "problem");
@@ -153,7 +147,7 @@ public sealed partial class MainWindow
                     row.Children.Add(new TextBlock { Text = Text(s, "summary"), FontSize = 11, Foreground = Secondary, TextTrimming = TextTrimming.CharacterEllipsis });
                     ToolTipService.SetToolTip(row, Text(s, "summary"));
                     var (id, menu) = (Text(s, "id"), s!["menu"]);
-                    MenuOn(row, () => CoreMenu(menu, item => RunItem(item, id)));
+                    MenuOn(row, () => CoreMenu(menu, item => RunItem(item, list, id)));
                     list.Items.Add(row);
                     if ((bool?)s!["selected"] == true) list.SelectedItem = row;
                 }
@@ -235,10 +229,10 @@ public sealed partial class MainWindow
         }
 
         // A button that asks first, in a flyout.
-        Button Asks(string label, string question, string yes, string op)
+        Button Asks(string label, string item)
         {
             var b = new Button { Content = label };
-            b.Click += (_, _) => AskAt(b, question, yes, () => Act(op));
+            b.Click += (_, _) => RunItem(item, b);
             return b;
         }
 
@@ -250,7 +244,7 @@ public sealed partial class MainWindow
 
             var top = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
             var nameBox = new TextBox { Header = W("name"), Text = Text(last, "name"), PlaceholderText = Text(last, "title"), Width = 200 };
-            nameBox.TextChanged += (_, _) => Act("name", new JsonObject { ["name"] = nameBox.Text });
+            nameBox.TextChanged += (_, _) => Act("set", new JsonObject { ["name"] = nameBox.Text });
             top.Children.Add(nameBox);
             void Choice(string header, string all, string key, double width, string? tip = null)
             {
@@ -356,14 +350,12 @@ public sealed partial class MainWindow
             actions.Children.Add(revert);
             if (isSaved)
             {
-                var copy = new Button { Content = MainWindow.W("duplicate") };
-                copy.Click += (_, _) => Act("saveAs", new JsonObject { ["name"] = Text(last, "copyName") });
-                actions.Children.Add(copy);
+                actions.Children.Add(Asks(MainWindow.W("duplicate"), "duplicate"));
+                actions.Children.Add(Asks(W("delete"), "delete"));
             }
-            if (isSaved) actions.Children.Add(Asks(W("delete"), Text(last, "deleteTitle"), W("deleteButton"), "delete"));
             if ((bool?)last["canReset"] == true)
             {
-                var reset = Asks(W("reset"), W("resetTitle") + " " + W("resetBody"), W("resetButton"), "reset");
+                var reset = Asks(W("reset"), "reset");
                 ToolTipService.SetToolTip(reset, W("resetHelp"));
                 actions.Children.Add(reset);
             }

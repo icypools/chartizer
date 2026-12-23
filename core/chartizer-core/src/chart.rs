@@ -69,6 +69,11 @@ pub struct Rect {
 }
 
 impl Rect {
+    /// {x, y, w, h}; None when it isn't one.
+    pub fn from_json(v: &serde_json::Value) -> Option<Rect> {
+        let n = |k: &str| v[k].as_f64().unwrap_or(0.0);
+        v.is_object().then(|| Rect { x: n("x"), y: n("y"), w: n("w"), h: n("h") })
+    }
     pub fn max_x(&self) -> f64 {
         self.x + self.w
     }
@@ -585,12 +590,6 @@ impl Chart {
         crate::axis::sync_index(self.bars.len(), |i| self.bars[i].time, t)
     }
 
-    /// The x of time `t` in a chart of this size (the sync line's place), when that bar is on screen.
-    pub fn time_x(&self, t: f64, width: f64, height: f64) -> Option<f64> {
-        let f = self.frame(self.plot_rect(width, height))?;
-        let i = self.sync_index(t).filter(|i| *i >= f.start && *i < f.end)?;
-        Some(f.x(i as f64))
-    }
 
     pub fn date_label(&self, t: f64) -> String {
         let d = local(t, self.tz);

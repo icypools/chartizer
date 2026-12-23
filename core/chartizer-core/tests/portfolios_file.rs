@@ -1,4 +1,5 @@
 //! portfolios.json in the Swift app's shape, the editor's edits and its view.
+use chartizer_core::format::printf_g;
 use chartizer_core::portfolio::{build, Input, Rebalance};
 use chartizer_core::portfolios::*;
 use chartizer_core::{Bar, Interval};
@@ -27,7 +28,7 @@ fn reads_and_writes_the_swift_file() {
     // Fractional seconds and offsets are read too.
     let g = PortfoliosFile::parse(&SWIFT.replace("2024-01-02T14:30:00Z", "2024-01-02T15:30:00.250+01:00"));
     assert_eq!(g.portfolios[0].start, 1_704_205_800.25);
-    assert_eq!(iso8601(g.portfolios[0].start), "2024-01-02T14:30:00Z");
+    assert_eq!(g.portfolios[0].to_value()["start"], "2024-01-02T14:30:00Z");
     // Nothing, junk or an empty file: no portfolios. An empty list writes as Swift does.
     assert!(PortfoliosFile::parse("").portfolios.is_empty());
     assert!(PortfoliosFile::parse("{oops").portfolios.is_empty());
@@ -46,11 +47,11 @@ fn lookup_and_names() {
     assert_eq!(f.new_name("Café"), "Café");
     assert_eq!(f.new_name("café 2"), "café 2 2");
     assert_eq!(f.copy_name("Income/Growth"), "Income/Growth Copy");
-    assert_eq!(g4(60.0), "60");
-    assert_eq!(g4(33.33333), "33.33");
-    assert_eq!(g4(100.0), "100");
-    assert_eq!(g4(0.0), "0");
-    assert_eq!(g4(12345.0), "1.234e+04");
+    assert_eq!(printf_g(60.0, 4), "60");
+    assert_eq!(printf_g(33.33333, 4), "33.33");
+    assert_eq!(printf_g(100.0, 4), "100");
+    assert_eq!(printf_g(0.0, 4), "0");
+    assert_eq!(printf_g(12345.0, 4), "1.234e+04");
 }
 
 #[test]

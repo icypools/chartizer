@@ -6,6 +6,7 @@
 //! "crypto.feeds", the Feed menu) is used alone.
 
 use super::{coinbase, DataError, Quote};
+use crate::day_list::DayList;
 use crate::net::{arrays, objects, swift_bool, swift_num as num, swift_split};
 use chartizer_core::bars::{clean, resample};
 use chartizer_core::crypto::{feed_for, Directory, Pair, Venue};
@@ -30,10 +31,6 @@ fn get(url: &str) -> Result<Value, DataError> {
         }
     }
     unreachable!()
-}
-
-fn now() -> f64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0)
 }
 
 /// The largest of `bases` (minutes) that divides the timeframe; 1440 (daily candles) for daily and longer.
@@ -147,56 +144,20 @@ fn fetch_lists(old: Option<&Directory>) -> Directory {
 
 // MARK: The directory (cached a day)
 
-struct Dir {
-    dir: Option<Arc<Directory>>,
-    fetched: f64,
-    /// The last download attempt (offline, it isn't retried for 5 minutes).
-    tried: f64,
-}
+static LISTS: DayList<Directory> = DayList::new(
+    "crypto-markets.json",
+    read_lists,
+    |old, t| {
+        let d = fetch_lists(old);
+        let file = json!({"fetched": t, "markets": d.to_json()}).to_string();
+        d.is_loaded().then_some((d, file))
+    },
+    // What was charted without the lists came from Coinbase.
+    crate::shelf::sources_changed,
+);
 
-fn dir_state() -> &'static Mutex<Dir> {
-    static D: OnceLock<Mutex<Dir>> = OnceLock::new();
-    D.get_or_init(|| {
-        let (dir, fetched) = read_cache().map(|(d, t)| (Some(Arc::new(d)), t)).unwrap_or((None, 0.0));
-        Mutex::new(Dir { dir, fetched, tried: 0.0 })
-    })
-}
-
-fn cache_dir_override() -> &'static Mutex<Option<std::path::PathBuf>> {
-    static C: OnceLock<Mutex<Option<std::path::PathBuf>>> = OnceLock::new();
-    C.get_or_init(|| Mutex::new(None))
-}
-
-/// Where to keep the market lists (an app's own cache folder, e.g. on Android); else the user's cache folder.
-pub fn set_cache_dir(dir: &str) {
-    if dir.is_empty() {
-        return;
-    }
-    if let Ok(mut c) = cache_dir_override().lock() {
-        *c = Some(std::path::PathBuf::from(dir));
-    }
-    let mut g = dir_state().lock().unwrap_or_else(|e| e.into_inner());
-    if g.dir.is_none() {
-        if let Some((d, t)) = read_cache() {
-            g.dir = Some(Arc::new(d));
-            g.fetched = t;
-        }
-    }
-}
-
-fn cache_path() -> Option<std::path::PathBuf> {
-    if let Some(d) = cache_dir_override().lock().ok().and_then(|c| c.clone()) {
-        return Some(d.join("crypto-markets.json"));
-    }
-    let base = std::env::var_os("XDG_CACHE_HOME")
-        .map(std::path::PathBuf::from)
-        .or_else(|| std::env::var_os("LOCALAPPDATA").map(std::path::PathBuf::from))
-        .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".cache")))?;
-    Some(base.join("chartizer").join("crypto-markets.json"))
-}
-
-fn read_cache() -> Option<(Directory, f64)> {
-    let v: Value = serde_json::from_str(&std::fs::read_to_string(cache_path()?).ok()?).ok()?;
+fn read_lists(file: &str) -> Option<(Directory, f64)> {
+    let v: Value = serde_json::from_str(file).ok()?;
     let mut d = Directory::from_json(&v["markets"]);
     // The HIP-3 perpetuals the index names use are listed whatever the cached list (one saved before a market was
     // added there still has them).
@@ -208,61 +169,20 @@ fn read_cache() -> Option<(Directory, f64)> {
     d.is_loaded().then(|| (d, v["fetched"].as_f64().unwrap_or(0.0)))
 }
 
-fn write_cache(d: &Directory, t: f64) {
-    if let Some(p) = cache_path() {
-        if let Some(dir) = p.parent() {
-            let _ = std::fs::create_dir_all(dir);
-        }
-        let _ = std::fs::write(p, json!({"fetched": t, "markets": d.to_json()}).to_string());
-    }
-}
-
-/// The exchanges' market lists, downloaded when missing or a day old (blocks then; run off the UI thread).
+/// The exchanges' market lists, downloaded when missing or a day old (blocks then; run off the UI thread). Offline with
+/// no list yet: an empty directory, which routes everything to Coinbase.
 pub fn directory() -> Arc<Directory> {
-    if let Some(d) = fresh() {
-        return d;
-    }
-    // One download at a time; whoever waited finds the fresh lists.
-    static FETCH: Mutex<()> = Mutex::new(());
-    let _g = FETCH.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(d) = fresh() {
-        return d;
-    }
-    refresh()
-}
-
-fn fresh() -> Option<Arc<Directory>> {
-    let g = dir_state().lock().unwrap_or_else(|e| e.into_inner());
-    match &g.dir {
-        Some(d) if now() - g.fetched < 86_400.0 || now() - g.tried < 300.0 => Some(d.clone()),
-        None if now() - g.tried < 300.0 => Some(Arc::new(Directory::default())),
-        _ => None,
-    }
+    LISTS.today().unwrap_or_default()
 }
 
 /// The lists already in memory or in the cache, with no network (the instant part of a search).
 pub fn directory_cached() -> Option<Arc<Directory>> {
-    dir_state().lock().ok()?.dir.clone()
+    LISTS.cached()
 }
 
-/// Downloads the market lists now.
-pub fn refresh() -> Arc<Directory> {
-    let old = directory_cached();
-    let d = fetch_lists(old.as_deref());
-    let mut g = dir_state().lock().unwrap_or_else(|e| e.into_inner());
-    g.tried = now();
-    if d.is_loaded() {
-        let t = now();
-        write_cache(&d, t);
-        // The first lists: what was charted without them came from Coinbase.
-        if g.dir.is_none() {
-            crate::shelf::sources_changed();
-        }
-        g.dir = Some(Arc::new(d));
-        g.fetched = t;
-    }
-    // Offline with no list yet: an empty directory routes everything to Coinbase, as the Coinbase-only app did.
-    g.dir.clone().unwrap_or_default()
+/// The lists for a search: those there are, at once (`DayList::soon`).
+pub fn directory_soon() -> Arc<Directory> {
+    LISTS.soon().unwrap_or_default()
 }
 
 // MARK: Feed choice per symbol (prefs.json "crypto.feeds")
@@ -516,7 +436,7 @@ pub fn bars_with_sources(raw: &str, interval: Interval, picked: bool) -> Result<
     let others: Vec<Pair> = dir
         .feeds(raw)
         .into_iter()
-        .filter(|o| !o.perp && *o != p && o.venue != p.venue && ["USD", "USDC", "USDT"].contains(&o.quote.as_str()))
+        .filter(|o| !o.perp && *o != p && o.venue != p.venue && chartizer_core::symbols::USD_LIKE.contains(&o.quote.as_str()))
         .collect();
     let got: Vec<(Pair, Vec<Bar>)> = others
         .into_iter()

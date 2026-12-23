@@ -227,7 +227,7 @@ impl Financials {
             statements,
             from_sec: v["fromSEC"].as_bool().unwrap_or(false),
             release_revenue: v["releaseRevenue"].as_array().map(|a| a.iter().filter_map(Value::as_f64).collect()).unwrap_or_default(),
-            estimate_sources: v["estimateSources"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default(),
+            estimate_sources: crate::texts(&v["estimateSources"]),
         })
     }
 }
@@ -291,53 +291,78 @@ pub fn fiscal_year_label(end: f64) -> String {
 
 // MARK: JSON helpers
 
-/// A number, or a numeric string (read as Swift's `Double(String)`: hexadecimal "0x1p3" too).
+/// A number (a boolean is 1 or 0), or a string `swift_double` reads.
 pub fn num(v: &Value) -> Option<f64> {
     match v {
         Value::Number(n) => n.as_f64(),
-        Value::String(s) => s.parse().ok().or_else(|| hex_float(s)),
+        Value::String(s) => swift_double(s),
         Value::Bool(b) => Some(if *b { 1.0 } else { 0.0 }),
         _ => None,
     }
 }
 
-/// "0x1.8p1", "-0x10": a C hexadecimal float (lowercase "0x", as Swift's `Double(String)` takes it).
-fn hex_float(s: &str) -> Option<f64> {
-    let (neg, rest) = match s.as_bytes().first()? {
+/// Swift's `Double(String)`: a decimal, a hexadecimal float ("0x1p3") or an "inf" / "infinity" / "nan" spelling,
+/// with an optional sign and nothing around it.
+pub fn swift_double(s: &str) -> Option<f64> {
+    if s.is_empty() || s.starts_with(|c: char| c.is_whitespace()) || s.ends_with(|c: char| c.is_whitespace()) {
+        return None;
+    }
+    let (neg, rest) = match s.as_bytes()[0] {
         b'-' => (true, &s[1..]),
         b'+' => (false, &s[1..]),
         _ => (false, s),
     };
-    let body = rest.strip_prefix("0x")?;
-    let (mant, exp) = match body.find(['p', 'P']) {
-        Some(i) => (&body[..i], Some(&body[i + 1..])),
-        None => (body, None),
+    if rest.len() > 2 && (rest.starts_with("0x") || rest.starts_with("0X")) {
+        let v = hex_float(&rest[2..])?;
+        return Some(if neg { -v } else { v });
+    }
+    if rest.starts_with(['+', '-']) {
+        return None;
+    }
+    s.parse::<f64>().ok()
+}
+
+/// The digits of a hexadecimal float after "0x": hex digits, an optional point and more, an optional "p" exponent.
+fn hex_float(s: &str) -> Option<f64> {
+    let (mant, exp) = match s.find(['p', 'P']) {
+        Some(i) => (&s[..i], s[i + 1..].parse::<i32>().ok()?),
+        None => (s, 0),
     };
     let (int, frac) = mant.split_once('.').unwrap_or((mant, ""));
     if int.is_empty() && frac.is_empty() {
         return None;
     }
-    let mut v = 0.0f64;
-    for c in int.chars() {
-        v = v * 16.0 + c.to_digit(16)? as f64;
-    }
-    let mut scale = 1.0 / 16.0;
-    for c in frac.chars() {
-        v += c.to_digit(16)? as f64 * scale;
-        scale /= 16.0;
-    }
-    let e: i32 = match exp {
-        Some(e) => {
-            let digits = e.strip_prefix(['+', '-']).unwrap_or(e);
-            if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
-                return None;
+    let mut m: u64 = 0;
+    let mut e = exp;
+    let mut sticky = false;
+    let mut digits = 0;
+    for (i, c) in int.chars().chain(frac.chars()).enumerate() {
+        let d = c.to_digit(16)? as u64;
+        let in_frac = i >= int.len();
+        if m == 0 && d == 0 {
+            if in_frac {
+                e -= 4;
             }
-            e.parse().unwrap_or(if e.starts_with('-') { -10_000 } else { 10_000 })
+            continue;
         }
-        None => 0,
-    };
-    let v = v * 2f64.powi(e);
-    Some(if neg { -v } else { v })
+        if digits < 15 {
+            m = m * 16 + d;
+            digits += 1;
+            if in_frac {
+                e -= 4;
+            }
+        } else {
+            sticky |= d != 0;
+            if !in_frac {
+                e += 4;
+            }
+        }
+    }
+    if sticky {
+        m = m << 1 | 1;
+        e -= 1;
+    }
+    Some(m as f64 * 2f64.powi(e))
 }
 
 /// An array whose elements are all objects (Swift's `as? [[String: Any]]`, which gives nothing when one isn't).

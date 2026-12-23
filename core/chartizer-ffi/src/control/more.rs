@@ -78,6 +78,7 @@ pub(super) fn registry_more() -> Vec<Command> {
 
 /// Settings window sections (SettingsSection.allCases).
 pub const SECTIONS: [&str; 6] = ["general", "appearance", "chart", "data", "sync", "ai"];
+const SECTION_TITLES: [&str; 6] = ["General", "Appearance", "Chart", "Data Sources", "Sync", "AI Control"];
 
 fn preset_names() -> Vec<&'static str> {
     chartizer_core::presets::PRESETS.iter().map(|p| p.name).collect()
@@ -103,7 +104,6 @@ pub fn event_card(spots: &Value, args: &Value, now: f64) -> Value {
     let dated = args["date"].as_str().is_some();
     // The Mac reads the date as midnight UTC.
     let at = args["date"].as_str().and_then(|d| parse_time(&json!(d))).unwrap_or(now);
-    let day = |t: f64| iso(t)[..10].to_string();
     let name = |k: Option<&str>| match k {
         Some("dividend") => "dividend",
         Some("upcoming") => "next earnings",
@@ -356,14 +356,13 @@ pub(super) struct Snap {
 }
 
 pub(super) static HISTORY: Mutex<History> = Mutex::new(History { undo: vec![], redo: vec![], last_note: 0.0 });
-const HISTORY_DEPTH: usize = 50;
 
 pub(super) fn push_edit(snap: Snap) {
     if let Ok(mut h) = HISTORY.lock() {
         h.undo.push(snap);
         let n = h.undo.len();
-        if n > HISTORY_DEPTH {
-            h.undo.drain(..n - HISTORY_DEPTH);
+        if n > UNDO_DEPTH {
+            h.undo.drain(..n - UNDO_DEPTH);
         }
         h.redo.clear();
     }
@@ -744,8 +743,7 @@ struct Tokens {
 
 static TOKENS: Mutex<Tokens> =
     Mutex::new(Tokens { undo: vec![], redo: vec![], agent: vec![], last_note: 0.0, next: 1, snaps: std::collections::BTreeMap::new(), pending: None });
-/// The Mac's depths: 50 steps of the person's changes, 30 of an agent's.
-const TOKEN_DEPTH: usize = 50;
+/// How many of an agent's steps the Mac keeps (of the person's: `UNDO_DEPTH`).
 const AGENT_TOKEN_DEPTH: usize = 30;
 
 pub(super) fn history(a: &Args) -> Value {
@@ -796,7 +794,7 @@ pub(super) fn history_op(op: &str, snap: Option<Value>) -> Result<Map<String, Va
                     t.pending = Some(tok);
                 }
                 t.undo.push(tok);
-                trim(&mut t.undo, TOKEN_DEPTH, &mut dropped);
+                trim(&mut t.undo, UNDO_DEPTH, &mut dropped);
                 dropped.append(&mut t.redo);
             }
             t.last_note = n;
@@ -954,20 +952,8 @@ fn panes(ctx: &mut Ctx, name: &str, a: &Args) -> R {
 
 // MARK: - Visual order (Layers.swift; kept in prefs.json "chart.layers")
 
-fn layer_studies(s: &Session) -> Vec<lay::LayerStudy<'_>> {
-    s.studies.iter().map(|r| (r.id.as_str(), r.study.kind)).collect()
-}
-
-fn layers_present(s: &Session) -> Vec<String> {
-    lay::present(&layer_studies(s), !s.averages.is_empty(), s.volume, &s.compare_symbols)
-}
-
-fn layers_resolve(order: &[String], present: &[String], s: &Session) -> Vec<String> {
-    lay::resolve(order, present, &layer_studies(s))
-}
-
 fn layer_title(key: &str, s: &Session) -> String {
-    lay::title(key, &layer_studies(s))
+    lay::title(key, &s.layer_studies())
 }
 
 fn layer_key(s: &Session, raw: &str) -> Result<String, String> {
@@ -978,7 +964,7 @@ fn layer_key(s: &Session, raw: &str) -> Result<String, String> {
         "drawings" | "drawing" => return Ok("drawings".into()),
         _ => {}
     }
-    let present = layers_present(s);
+    let present = s.layers_present();
     if present.iter().any(|k| k == raw) {
         return Ok(raw.into());
     }
@@ -996,7 +982,7 @@ fn layer_key(s: &Session, raw: &str) -> Result<String, String> {
 }
 
 fn layer_list(s: &Session, order: &[String]) -> Value {
-    let items: Vec<Value> = layers_resolve(order, &layers_present(s), s)
+    let items: Vec<Value> = lay::resolve(order, &s.layers_present(), &s.layer_studies())
         .iter()
         .map(|k| {
             let item = k.strip_prefix("st:").or_else(|| k.strip_prefix("cmp:")).unwrap_or(k);
@@ -1018,16 +1004,16 @@ pub(super) fn layers(ctx: &mut Ctx, name: &str, a: &Args) -> R {
     }
     if let Some(o) = a.0["order"].as_array() {
         let keys = o.iter().filter_map(Value::as_str).map(|k| layer_key(s, k)).collect::<Result<Vec<_>, _>>()?;
-        order = layers_resolve(&keys, &layers_present(s), s);
+        order = lay::resolve(&keys, &s.layers_present(), &s.layer_studies());
     }
     if let Some(item) = a.str("item") {
         let m = a.str("move").filter(|m| ["front", "forward", "backward", "back"].contains(&m.as_str())).ok_or("move: front, forward, backward or back")?;
         let k = layer_key(s, &item)?;
-        let present = layers_present(s);
-        if !layers_resolve(&order, &present, s).contains(&k) {
+        let present = s.layers_present();
+        if !lay::resolve(&order, &present, &s.layer_studies()).contains(&k) {
             return Err("Not on the chart".into());
         }
-        let Some(cur) = lay::moved(&order, &k, &m, &present, &layer_studies(s)) else {
+        let Some(cur) = lay::moved(&order, &k, &m, &present, &s.layer_studies()) else {
             return Err(format!("{} is already at the {}", layer_title(&k, s), if m == "front" || m == "forward" { "front" } else { "back" }));
         };
         order = lay::stored(cur, &present);
@@ -1043,8 +1029,6 @@ pub(super) fn layers(ctx: &mut Ctx, name: &str, a: &Args) -> R {
     }
     Ok(out)
 }
-
-// MARK: - Watchlist sections
 
 // MARK: - Settings
 
@@ -1128,9 +1112,8 @@ fn setting_value(ctx: &Ctx, key: &str) -> Value {
 }
 
 fn settings_values(ctx: &Ctx, only: Option<&str>) -> Value {
-    let titles = [("general", "General"), ("appearance", "Appearance"), ("chart", "Chart"), ("data", "Data Sources"), ("sync", "Sync"), ("ai", "AI Control")];
     let mut out = Map::new();
-    for (sec, title) in titles {
+    for (sec, title) in SECTIONS.into_iter().zip(SECTION_TITLES) {
         if only.is_some_and(|o| o != sec) {
             continue;
         }
@@ -1146,12 +1129,11 @@ fn settings_values(ctx: &Ctx, only: Option<&str>) -> Value {
 }
 
 pub(super) fn section_of(raw: &str) -> Result<&'static str, String> {
-    let r = raw.to_lowercase().replace(' ', "_");
-    let titles = [("general", "general"), ("appearance", "appearance"), ("chart", "chart"), ("data", "data_sources"), ("sync", "sync"), ("ai", "ai_control")];
-    if let Some((s, _)) = titles.iter().find(|(s, t)| *s == r || *t == r) {
+    let r = raw.replace('_', " ");
+    if let Some((s, _)) = SECTIONS.into_iter().zip(SECTION_TITLES).find(|(s, t)| s.eq_ignore_ascii_case(&r) || t.eq_ignore_ascii_case(&r)) {
         return Ok(s);
     }
-    if r == "brokers" {
+    if r.eq_ignore_ascii_case("brokers") {
         return Ok("data");
     }
     Err(format!("Unknown section {raw}: use {}", SECTIONS.join(", ")))
@@ -1251,15 +1233,12 @@ pub(super) fn data_value(key: &str) -> Value {
     }
 }
 
-/// The brokers' order and on / off into prefs.json ("data.sources", "data.sources.off").
+/// The brokers' order and on / off into prefs.json.
 fn save_broker_order(ctx: &mut Ctx) {
-    use chartizer_data::broker;
-    let order: Vec<&str> = broker::order().iter().map(|b| b.id()).collect();
-    let mut off: Vec<&str> = broker::disabled().iter().map(|b| b.id()).collect();
-    off.sort();
     edit_prefs(ctx, |m| {
-        m.insert("data.sources".into(), json!(order));
-        set_or_remove(m, "data.sources.off", json!(off));
+        for (k, v) in chartizer_data::broker::order_prefs() {
+            set_or_remove(m, &k, v);
+        }
     });
 }
 
@@ -1311,7 +1290,7 @@ fn brokers(ctx: &mut Ctx, name: &str, a: &Args) -> R {
         }
         "set_data_sources" => {
             let ids = |k: &str| -> Result<Vec<BrokerId>, String> {
-                let names: Vec<String> = a.0[k].as_array().map(|x| x.iter().filter_map(|v| v.as_str().map(String::from)).collect()).unwrap_or_default();
+                let names: Vec<String> = chartizer_core::texts(&a.0[k]);
                 broker_ids(&names)
             };
             let o = ids("order")?;
@@ -1365,23 +1344,15 @@ fn crypto(ctx: &mut Ctx, name: &str, a: &Args) -> R {
         return Ok(json!({"symbol": sym, "choice": chartizer_data::crypto::feed(&sym).unwrap_or_else(|| "default".into()),
             "in_use": chartizer_data::crypto::pair(&sym).map(|p| p.symbol()), "default": d.resolve(&sym).map(|p| p.symbol()), "feeds": feeds}));
     }
-    let f = a.need("feed")?;
-    if f.eq_ignore_ascii_case("default") {
-        let next = chartizer_core::crypto::set_feed_in_prefs(&prefs, &sym, None);
-        chartizer_data::crypto::load_feeds(&next);
-        set_prefs_text(ctx, next);
-        ctx.reload();
-        return Ok(json!({"symbol": sym, "feed": "default"}));
-    }
-    let f = f.to_uppercase();
-    if !chartizer_data::crypto::directory().feeds(&sym).iter().any(|p| p.symbol() == f) {
+    let f = Some(a.need("feed")?.to_uppercase()).filter(|f| f != "DEFAULT");
+    if let Some(f) = f.as_ref().filter(|f| !chartizer_data::crypto::directory().feeds(&sym).iter().any(|p| p.symbol() == **f)) {
         return Err(format!("{f} isn't one of {sym}'s feeds; see list_crypto_feeds"));
     }
-    let next = chartizer_core::crypto::set_feed_in_prefs(&prefs, &sym, Some(&f));
+    let next = chartizer_core::crypto::set_feed_in_prefs(&prefs, &sym, f.as_deref());
     chartizer_data::crypto::load_feeds(&next);
     set_prefs_text(ctx, next);
     ctx.reload();
-    Ok(json!({"symbol": sym, "feed": f}))
+    Ok(json!({"symbol": sym, "feed": f.unwrap_or_else(|| "default".into())}))
 }
 
 // MARK: - Index feeds and perp stats
@@ -1443,14 +1414,6 @@ impl chartizer_data::portfolio::Leaf for DemoLeaf {
     }
 }
 
-fn r2(v: f64) -> Value {
-    if v.is_finite() { json!((v * 100.0).round() / 100.0) } else { Value::Null }
-}
-
-fn r4(v: f64) -> Value {
-    if v.is_finite() { json!((v * 10_000.0).round() / 10_000.0) } else { Value::Null }
-}
-
 fn portfolio_series(ctx: &mut Ctx, a: &Args) -> R {
     use chartizer_core::portfolios::PortfoliosFile;
     let file = PortfoliosFile::parse(&ctx.portfolios_text());
@@ -1490,9 +1453,9 @@ fn portfolio_series(ctx: &mut Ctx, a: &Args) -> R {
     let rows: Vec<Value> = (start..res.bars.len())
         .map(|k| {
             let b = &res.bars[k];
-            let w: Map<String, Value> = names.iter().enumerate().map(|(i, n)| (n.clone(), r4(res.weights.get(k).and_then(|w| w.get(i)).copied().unwrap_or(0.0)))).collect();
-            let mut d = json!({"time": iso(b.time), "open": r2(b.open), "high_bound": r2(b.high), "low_bound": r2(b.low), "close": r2(b.close),
-                "geometric": r2(res.geometric.get(k).map(|g| g.close).unwrap_or(f64::NAN)), "weights": w});
+            let w: Map<String, Value> = names.iter().enumerate().map(|(i, n)| (n.clone(), round(res.weights.get(k).and_then(|w| w.get(i)).copied().unwrap_or(0.0), 4))).collect();
+            let mut d = json!({"time": iso(b.time), "open": round(b.open, 2), "high_bound": round(b.high, 2), "low_bound": round(b.low, 2), "close": round(b.close, 2),
+                "geometric": round(res.geometric.get(k).map(|g| g.close).unwrap_or(f64::NAN), 2), "weights": w});
             if let Some(nv) = &nv {
                 if let Some(row) = nv["bars"].as_array().and_then(|rows| rows.iter().find(|r| r["time"] == json!(iso(b.time)))) {
                     d["net_dollar_volume"] = row["net"].clone();
@@ -1502,13 +1465,12 @@ fn portfolio_series(ctx: &mut Ctx, a: &Args) -> R {
             d
         })
         .collect();
-    let day = |t: f64| iso(t)[..10].to_string();
     let mut out = json!({
-        "symbol": p.symbol(), "timeframe": iv.name(), "bars": rows, "cash": r2(res.cash),
+        "symbol": p.symbol(), "timeframe": iv.name(), "bars": rows, "cash": round(res.cash, 2),
         "started": res.started_at.map(iso), "rebalances": res.rebalances.iter().map(|t| day(*t)).collect::<Vec<_>>(),
         "holdings": p.holdings.iter().enumerate().map(|(k, h)| json!({"symbol": h.holding.symbol, "side": if h.holding.short { "short" } else { "long" },
-            "start_weight": h.holding.weight, "weight_now": r2(res.weights.last().and_then(|w| w.get(k)).copied().unwrap_or(0.0) * 100.0),
-            "pnl": r2(res.pnl.get(k).copied().unwrap_or(0.0))})).collect::<Vec<_>>(),
+            "start_weight": h.holding.weight, "weight_now": round(res.weights.last().and_then(|w| w.get(k)).copied().unwrap_or(0.0) * 100.0, 2),
+            "pnl": round(res.pnl.get(k).copied().unwrap_or(0.0), 2)})).collect::<Vec<_>>(),
         "note": "high_bound / low_bound assume every holding at its extreme at once.",
     });
     if let Some(nv) = nv {

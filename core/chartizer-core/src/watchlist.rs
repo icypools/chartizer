@@ -124,15 +124,12 @@ pub fn uuid_from(bytes: [u8; 16]) -> String {
 /// the futures, and are read as GC1! and ZC1!.
 pub const FILE_VERSION: i64 = 2;
 
-fn from_version_1(symbols: Vec<String>) -> Vec<String> {
-    symbols
-        .into_iter()
-        .map(|s| match s.as_str() {
-            "GOLD" => "GC1!".to_string(),
-            "CORN" => "ZC1!".to_string(),
-            _ => s,
-        })
-        .collect()
+pub fn from_version_1(symbol: String) -> String {
+    match symbol.as_str() {
+        "GOLD" => "GC1!".into(),
+        "CORN" => "ZC1!".into(),
+        _ => symbol,
+    }
 }
 
 impl WatchlistFile {
@@ -140,7 +137,7 @@ impl WatchlistFile {
         let mut f: WatchlistFile = serde_json::from_str(json).ok()?;
         for w in &mut f.watchlists {
             let rows = std::mem::take(&mut w.symbols);
-            w.symbols = one_row_each(if f.version < FILE_VERSION { from_version_1(rows) } else { rows });
+            w.symbols = one_row_each(if f.version < FILE_VERSION { rows.into_iter().map(from_version_1).collect() } else { rows });
         }
         f.version = FILE_VERSION;
         if f.watchlists.is_empty() { None } else { Some(f) }
@@ -408,7 +405,7 @@ fn list_edit(lists: &mut Vec<Watchlist>, selected: &mut Option<String>, op: &Val
             }
         }
         "syncPortfolios" => {
-            let symbols = op["symbols"].as_array().into_iter().flatten().filter_map(|x| x.as_str().map(String::from)).collect();
+            let symbols = crate::texts(&op["symbols"]);
             for r in op["renames"].as_array().into_iter().flatten() {
                 if let (Some(from), Some(to)) = (r[0].as_str(), r[1].as_str()) {
                     lists.iter_mut().flat_map(|w| &mut w.symbols).filter(|s| *s == from).for_each(|s| *s = to.into());
@@ -536,7 +533,7 @@ pub fn parse_swift(text: &str) -> Option<(Vec<Watchlist>, Option<String>)> {
     let mut lists = o.get("watchlists")?.as_array()?.iter().map(list_from).collect::<Option<Vec<_>>>()?;
     if o["version"].as_f64().unwrap_or(0.0) < FILE_VERSION as f64 {
         for w in &mut lists {
-            w.symbols = one_row_each(from_version_1(std::mem::take(&mut w.symbols)));
+            w.symbols = one_row_each(std::mem::take(&mut w.symbols).into_iter().map(from_version_1).collect());
         }
     }
     let selected = match o.get("selectedListID") {

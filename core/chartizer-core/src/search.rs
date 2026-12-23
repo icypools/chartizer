@@ -220,36 +220,6 @@ pub(crate) const BY_CODE: &[(&str, &str, &str)] = &[
     ("NIM", "🇺🇸", "NASDAQ"),
 ];
 
-pub(crate) const BY_SUFFIX: &[(&str, &str, &str)] = &[
-    ("T", "🇯🇵", "Tokyo"),
-    ("TW", "🇹🇼", "Taiwan"),
-    ("TWO", "🇹🇼", "Taipei Exchange"),
-    ("KS", "🇰🇷", "Korea"),
-    ("KQ", "🇰🇷", "KOSDAQ"),
-    ("HK", "🇭🇰", "Hong Kong"),
-    ("SS", "🇨🇳", "Shanghai"),
-    ("SZ", "🇨🇳", "Shenzhen"),
-    ("L", "🇬🇧", "London"),
-    ("DE", "🇩🇪", "Xetra"),
-    ("F", "🇩🇪", "Frankfurt"),
-    ("PA", "🇫🇷", "Euronext Paris"),
-    ("AS", "🇳🇱", "Euronext Amsterdam"),
-    ("MI", "🇮🇹", "Milan"),
-    ("MC", "🇪🇸", "Madrid"),
-    ("SW", "🇨🇭", "SIX Swiss"),
-    ("TO", "🇨🇦", "Toronto"),
-    ("V", "🇨🇦", "TSX Venture"),
-    ("AX", "🇦🇺", "ASX"),
-    ("NS", "🇮🇳", "India NSE"),
-    ("BO", "🇮🇳", "India BSE"),
-    ("SI", "🇸🇬", "Singapore"),
-    ("SA", "🇧🇷", "B3 São Paulo"),
-    ("ST", "🇸🇪", "Stockholm"),
-    ("CO", "🇩🇰", "Copenhagen"),
-    ("OL", "🇳🇴", "Oslo"),
-    ("HE", "🇫🇮", "Helsinki"),
-    ("TA", "🇮🇱", "Tel Aviv"),
-];
 fn flag(p: &(&str, &str, &str)) -> String {
     format!("{} {}", p.1, p.2)
 }
@@ -292,10 +262,8 @@ pub fn exchange_name(symbol: &str, code: Option<&str>, display: Option<&str>, no
     if y.ends_with("=X") {
         return "🌐 FX".into();
     }
-    if let Some(dot) = y.rfind('.') {
-        if let Some(p) = BY_SUFFIX.iter().find(|p| p.0 == &y[dot + 1..]) {
-            return flag(p);
-        }
+    if let Some(e) = crate::exchanges::by_suffix(&y) {
+        return format!("{} {}", crate::exchanges::flag(e.country), e.name);
     }
     if let Some(d) = display.filter(|d| !d.is_empty()) {
         return d.to_string();
@@ -385,6 +353,13 @@ mod pick_tests {
     }
 
     #[test]
+    fn kinds_and_words() {
+        assert_eq!(["EQUITY", "MUTUAL_FUND", "INDX", "etf", "Option", ""].map(super::kind_name), ["stock", "fund", "index", "ETF", "option", ""]);
+        let has = |t, q| super::starts_word(t, q);
+        assert!(has("invesco qqq trust", "qqq") && has("bank of america", "of am") && has("s&p 500", "p 5") && !has("metaqqq", "qqq") && !has("apple", "x"));
+    }
+
+    #[test]
     fn top_unless_moved() {
         // Typed "ANT": the instant list had a watchlist match (name "…Constant Maturity") first; Yahoo's answer puts ANT on top.
         assert_eq!(super::pick_after_update(None, &["ANT", "ANTD", "DGS3MO"]), 0);
@@ -442,6 +417,19 @@ pub fn search_local(q: &str, watchlist: &[String], now: Now) -> Vec<SearchHit> {
     out
 }
 
+/// A source's name for a kind of instrument (Yahoo's quoteType, a broker's asset type) as a hit's kind.
+pub fn kind_name(source: &str) -> String {
+    match source.to_uppercase().as_str() {
+        "EQUITY" | "STOCK" => "stock".into(),
+        "ETF" => "ETF".into(),
+        "MUTUALFUND" | "MUTUAL_FUND" | "MF" => "fund".into(),
+        "INDEX" | "INDX" => "index".into(),
+        "FUTURE" | "FUTURES" => "futures".into(),
+        "CURRENCY" | "FOREX" => "FX".into(),
+        _ => source.to_lowercase(),
+    }
+}
+
 /// Yahoo's search answer (v1/finance/search) as hits: crypto as Coinbase pairs, futures as continuous 1! symbols,
 /// option contracts left out.
 pub fn parse_yahoo_search(v: &Value, now: Now) -> Vec<SearchHit> {
@@ -464,12 +452,7 @@ pub fn parse_yahoo_search(v: &Value, now: Now) -> Vec<SearchHit> {
                 }
                 "futures".into()
             }
-            "INDEX" => "index".into(),
-            "CURRENCY" => "FX".into(),
-            "ETF" => "ETF".into(),
-            "MUTUALFUND" => "fund".into(),
-            "EQUITY" => "stock".into(),
-            other => other.to_lowercase(),
+            other => kind_name(other),
         };
         let mut name = q["shortname"].as_str().or(q["longname"].as_str()).unwrap_or("").to_string();
         // "Micro Gold Futures,Feb-2027": the continuous 1! symbol has no fixed month; drop it.
@@ -563,6 +546,18 @@ pub fn trim_spaces(s: &str) -> &str {
     s.trim_matches(sp)
 }
 
+/// Whether `text` has `q` at the start of a word.
+pub fn starts_word(text: &str, q: &str) -> bool {
+    text.match_indices(q).any(|(i, _)| !text[..i].ends_with(char::is_alphanumeric))
+}
+
+/// Whether a hit is the very symbol typed: "AAPL", "CL1!", "BRK.B" for BRK-B; not COINBASE:BTCUSD for "BTC".
+pub fn is_typed(h: &SearchHit, q: &str) -> bool {
+    let q = trim_spaces(q).to_lowercase();
+    let sym = h.symbol.to_lowercase();
+    sym == q || sym == q.replace('.', "-") || symbols::display(&h.symbol).to_lowercase() == q
+}
+
 /// Orders search results (the owner's rule, 2026-12-19): the symbol typed exactly first, then stocks and ETFs, then
 /// futures, indexes and the other listed instruments, then crypto and perpetuals; inside a group by how well the
 /// hit matches (symbol starts with the query, a word of the name starts with it, anything else). The sort is stable,
@@ -573,21 +568,20 @@ pub fn rank(hits: &mut [SearchHit], q: &str) {
         return;
     }
     let key = |h: &SearchHit| -> (u8, u8) {
-        let disp = symbols::display(&h.symbol).to_lowercase();
-        let sym = h.symbol.to_lowercase();
-        // "BTC" typed: COINBASE:BTCUSD is not the symbol itself; "AAPL" or "CL1!" is.
-        if disp == lq || sym == lq {
+        if is_typed(h, &lq) {
             return (0, 0);
         }
+        let disp = symbols::display(&h.symbol).to_lowercase();
+        let sym = h.symbol.to_lowercase();
         let group = match h.kind.as_str() {
-            "" | "stock" | "ETF" | "fund" | "equity" => 1,
+            "" | "stock" | "ETF" | "fund" => 1,
             "crypto" | "perp" => 3,
             _ => 2,
         };
         let bare = sym.rsplit(':').next().unwrap_or(&sym);
         let quality = if disp.starts_with(&lq) || bare.starts_with(&lq) {
             0
-        } else if h.name.to_lowercase().split(|c: char| !c.is_alphanumeric()).any(|w| w.starts_with(&lq)) || h.name.to_lowercase().starts_with(&lq) {
+        } else if starts_word(&h.name.to_lowercase(), &lq) {
             1
         } else {
             2

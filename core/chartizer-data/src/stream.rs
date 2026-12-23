@@ -15,7 +15,7 @@
 //! through `cz_call`). Non-crypto symbols are asked for at the pace pace.rs gives (as often as before while their market
 //! is open, at the next session while it's closed); a hidden window asks for nothing and streams nothing.
 
-use crate::Quote;
+use crate::{net, Quote};
 use chartizer_core::crypto::{Pair, Venue};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -260,11 +260,6 @@ pub fn parse_trades(v: Venue, text: &str) -> Vec<Trade> {
         _ => {}
     }
     out
-}
-
-/// Trades in one websocket message: (market id as subscribed, price, size); finite prices only.
-pub fn parse_ticks(v: Venue, text: &str) -> Vec<(String, f64, f64)> {
-    parse_trades(v, text).into_iter().filter(|t| t.price.is_finite()).map(|t| (t.id, t.price, t.size)).collect()
 }
 
 /// The bad-tick guard (Store.acceptPrice): a price more than 20 % (crypto) or 12 % (everything else) away from the
@@ -678,7 +673,7 @@ fn poller() {
             update_subscriptions(if visible { &syms } else { &[] });
         }
         let now = Instant::now();
-        let t = wall();
+        let t = net::now();
         let (want, next) = {
             let Ok(mut s) = shared().lock() else { return };
             let streamed: Vec<String> = if visible { syms.iter().filter(|x| s.streamed.contains_key(*x)).cloned().collect() } else { vec![] };
@@ -741,10 +736,6 @@ fn poller() {
     }
 }
 
-fn wall() -> f64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0)
-}
-
 /// Whether a market's live price is its trades: not for the Hyperliquid markets quoted at their mark price (they
 /// trade a few times an hour; polled instead, `symbols::hip3_mark_quoted`).
 pub fn streams_trades(p: &Pair) -> bool {
@@ -798,7 +789,7 @@ fn record(v: Venue, trades: Vec<Trade>) {
             }
             let previous_close = s.board.quotes.get(&sym).map(|q| q.previous_close).unwrap_or(t.price);
             *s.traded.entry(sym.clone()).or_default() += t.size;
-            s.board.set(&sym, Quote { price: t.price, previous_close, time: t.time.or(Some(wall())), ..Default::default() }, now);
+            s.board.set(&sym, Quote { price: t.price, previous_close, time: t.time.or(Some(net::now())), ..Default::default() }, now);
             changed = true;
             if s.charts.contains(&sym) {
                 s.chart_ticks.insert(sym);
@@ -846,9 +837,9 @@ pub fn socket_event(v: Venue, id: u64, e: SocketEvent) {
         let Ok(mut l) = links().lock() else { return };
         let Some(link) = l.get_mut(&v) else { return };
         if matches!(e, SocketEvent::Failed) {
-            link.failed(id, wall())
+            link.failed(id, net::now())
         } else {
-            link.heard(id, wall());
+            link.heard(id, net::now());
             false
         }
     };
@@ -884,7 +875,7 @@ fn shell_sockets() {
         let mut next: Option<f64> = None;
         for v in Venue::ALL {
             let (acts, due) = match links().lock() {
-                Ok(mut l) => l.get_mut(&v).map(|l| l.step(&wanted(v), wall())).unwrap_or_default(),
+                Ok(mut l) => l.get_mut(&v).map(|l| l.step(&wanted(v), net::now())).unwrap_or_default(),
                 Err(_) => return,
             };
             for a in &acts {
@@ -895,7 +886,7 @@ fn shell_sockets() {
                 (a, b) => a.or(b),
             };
         }
-        let sleep = Duration::from_secs_f64(next.map_or(3600.0, |t| (t - wall()).clamp(0.05, 3600.0)));
+        let sleep = Duration::from_secs_f64(next.map_or(3600.0, |t| (t - net::now()).clamp(0.05, 3600.0)));
         let Ok(g) = shared().lock() else { return };
         let _ = wake().wait_timeout_while(g, sleep, |s| s.sockets == seen);
     }
@@ -910,14 +901,14 @@ fn venue_thread(v: Venue) {
     let mut ws: Option<Ws> = None;
     let mut id = 0;
     loop {
-        let (acts, due) = link.step(&wanted(v), wall());
+        let (acts, due) = link.step(&wanted(v), net::now());
         for a in acts {
             let ok = match (a, ws.as_mut()) {
                 (Act::Open(url, n), _) => {
                     id = n;
-                    ws = connect(url).ok().map(|x| x.0);
+                    ws = connect(url).ok();
                     // Connecting took a while: the silence counts from here.
-                    link.heard_open(id, wall());
+                    link.heard_open(id, net::now());
                     ws.is_some()
                 }
                 (Act::Send(t), Some(w)) => w.send(Message::text(t)).is_ok(),
@@ -930,14 +921,14 @@ fn venue_thread(v: Venue) {
                 (_, None) => true,
             };
             if !ok {
-                link.failed(id, wall());
+                link.failed(id, net::now());
                 ws = None;
                 break;
             }
         }
         let Some(w) = ws.as_mut() else {
             // Until the next try, or for as long as there is nothing to stream on this venue.
-            let sleep = Duration::from_secs_f64(due.map_or(3600.0, |t| (t - wall()).clamp(0.05, 60.0)));
+            let sleep = Duration::from_secs_f64(due.map_or(3600.0, |t| (t - net::now()).clamp(0.05, 60.0)));
             let empty = due.is_none();
             if let Ok(g) = shared().lock() {
                 let _ = wake().wait_timeout_while(g, sleep, |_| !empty || wanted(v).is_empty());
@@ -946,7 +937,7 @@ fn venue_thread(v: Venue) {
         };
         match w.read() {
             Ok(msg) => {
-                link.heard(id, wall());
+                link.heard(id, net::now());
                 match &msg {
                     Message::Text(t) => record(v, parse_trades(v, t.as_str())),
                     Message::Binary(b) => record(v, parse_trades(v, &String::from_utf8_lossy(b))),
@@ -955,7 +946,7 @@ fn venue_thread(v: Venue) {
             }
             Err(tungstenite::Error::Io(e)) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {}
             Err(_) => {
-                link.failed(id, wall());
+                link.failed(id, net::now());
                 ws = None;
             }
         }
@@ -963,10 +954,10 @@ fn venue_thread(v: Venue) {
 }
 
 #[cfg(feature = "native-http")]
-type Ws = tungstenite::WebSocket<tungstenite::stream::MaybeTlsStream<std::net::TcpStream>>;
+pub(crate) type Ws = tungstenite::WebSocket<tungstenite::stream::MaybeTlsStream<std::net::TcpStream>>;
 
 #[cfg(feature = "native-http")]
-fn connect(url: &str) -> Result<(Ws, ()), String> {
+pub(crate) fn connect(url: &str) -> Result<Ws, String> {
     use std::net::{TcpStream, ToSocketAddrs};
     let rest = url.strip_prefix("wss://").ok_or("not wss")?;
     let authority = rest.split('/').next().unwrap_or("");
@@ -981,7 +972,7 @@ fn connect(url: &str) -> Result<(Ws, ()), String> {
     if let tungstenite::stream::MaybeTlsStream::Rustls(s) = ws.get_ref() {
         s.sock.set_read_timeout(Some(Duration::from_millis(500))).ok();
     }
-    Ok((ws, ()))
+    Ok(ws)
 }
 
 #[cfg(feature = "native-http")]

@@ -5,7 +5,7 @@
 //! Numbers never go through decimal text, so nothing is lost on the way: a scalar is its bit pattern as 16 hex digits
 //! (as in the golden files), an array of numbers is base64 of its little-endian bytes, and bars are base64 of six
 //! numbers each (time, open, high, low, close, volume). A request that can't be read answers `{"error"}`, and a panic
-//! answers `{"error":"panic"}`: the Swift side then keeps its own result.
+//! answers `{"error":"panic"}`.
 
 use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine;
@@ -26,13 +26,6 @@ pub fn call(v: &Value) -> Value {
 fn dispatch(f: &str, v: &Value) -> R {
     match f {
         f if f.starts_with("broker") || f == "sourceLabel" => Ok(crate::swift_broker::call(f, v)),
-        "fredSetKey" | "fredStatus" => Ok(crate::fred_call::call(f, v)),
-        // show_event_card: the bubble meant among the chart's (control::event_card, as Linux and Windows pick it).
-        "eventCard" => {
-            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0);
-            Ok(crate::control::event_card(&v["spots"], &v["args"], now))
-        }
-        "syncExport" | "syncImport" => Ok(crate::sync_call::call(v)),
         other => crate::swift_pure::dispatch(other, v).or_else(|| crate::swift_files::dispatch(other, v)).or_else(|| crate::swift_prefs::dispatch(other, v)).or_else(|| crate::swift_data::dispatch(other, v)).or_else(|| crate::swift_feeds::dispatch(other, v)).unwrap_or_else(|| shared(other, v)),
     }
 }
@@ -52,10 +45,6 @@ fn shared(f: &str, v: &Value) -> R {
 
 pub(crate) fn hex(x: f64) -> Value {
     Value::String(format!("{:016x}", x.to_bits()))
-}
-
-pub(crate) fn opt_hex(x: Option<f64>) -> Value {
-    x.map(hex).unwrap_or(Value::Null)
 }
 
 pub(crate) fn flag(v: &Value) -> bool {

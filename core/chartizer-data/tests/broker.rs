@@ -500,7 +500,7 @@ fn hub_routing_status_and_order() {
     broker::set_transport(Some(Arc::new(Fake::new().on("api.tradier.com", 401, ""))));
     assert!(route_quotes(&["AAPL".into()]).is_empty());
     assert!(matches!(status(BrokerId::Tradier), Status::NeedsSignIn(_)));
-    assert!(!any_active(Capability::Quotes));
+    assert!(active(Capability::Quotes).is_empty());
 
     // Settings rows.
     let rows = sources_json(false);
@@ -606,7 +606,7 @@ fn unconnected_brokers_make_no_requests() {
         }
         for b in BrokerId::ALL {
             assert!(!is_on(b) && !is_connected(b));
-            assert!(!any_active(Capability::Quotes));
+            assert!(active(Capability::Quotes).is_empty());
         }
     };
     // Nothing stored.

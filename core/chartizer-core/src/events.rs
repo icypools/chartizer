@@ -78,7 +78,7 @@ impl Spot {
             "kind": self.kind.name(), "time": self.time, "date": day_label(self.time), "value": self.value,
             "estimate": self.estimate, "x": self.x, "y": self.y, "color": format!("#{:02X}{:02X}{:02X}",
                 (self.color.r * 255.0).round() as u8, (self.color.g * 255.0).round() as u8, (self.color.b * 255.0).round() as u8),
-            "title": self.title(), "shown": self.shown(), "merged": self.merged, "ahead": self.kind == EventKind::Dividend && self.time > now_secs(),
+            "title": self.title(), "shown": self.shown(), "merged": self.merged, "ahead": self.kind == EventKind::Dividend && self.time > crate::unix_now(),
         })
     }
 
@@ -97,7 +97,7 @@ impl Spot {
             n => format!(" (+{n} earlier)"),
         };
         match self.kind {
-            EventKind::Dividend if self.time > now_secs() => format!("Upcoming dividend · ex {d}"),
+            EventKind::Dividend if self.time > crate::unix_now() => format!("Upcoming dividend · ex {d}"),
             EventKind::Dividend => format!("Dividend · ex {d}{more}"),
             EventKind::Upcoming => format!("Next earnings · {d}"),
             EventKind::Earnings => format!("Earnings · {d}{more}"),
@@ -111,10 +111,6 @@ pub fn upcoming_dividend(ex_date: Option<f64>, rate: Option<f64>, paid_last_year
     let t = ex_date.filter(|t| *t > now)?;
     let amount = rate.filter(|r| *r > 0.0 && (1..=12).contains(&paid_last_year)).map(|r| (r / paid_last_year as f64 * 10_000.0).round() / 10_000.0);
     Some((t, amount))
-}
-
-fn now_secs() -> f64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0)
 }
 
 /// "Mar 3 '25" in New York time (OptionDays.label).

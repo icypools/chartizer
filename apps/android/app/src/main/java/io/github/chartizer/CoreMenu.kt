@@ -110,16 +110,32 @@ object CoreMenuConfirm {
 @Composable
 fun CoreMenuConfirmDialog() {
     val (c, run) = CoreMenuConfirm.pending ?: return
+    ConfirmDialog(c, { CoreMenuConfirm.pending = null }) { CoreMenuConfirm.pending = null; run() }
+}
+
+/** The question a desk's answer asks before a step ("ask" for a name, "confirm"), then that step (`act`: its op and arguments). */
+@Composable
+fun StepQuestion(r: JSONObject, close: () -> Unit, act: (String, JSONObject) -> Unit) {
+    r.optJSONObject("ask")?.let { q -> NameDialog(q.optString("title"), q.optString("name"), q.optString("placeholder"), close) { act(q.optString("op"), JSONObject().put("name", it)) } }
+    r.optJSONObject("confirm")?.let { c -> ConfirmDialog(c, close) { act(c.optString("op"), JSONObject()); close() } }
+}
+
+/** Whether a desk's answer asks something first. */
+val JSONObject.asks get() = has("ask") || has("confirm")
+
+/** {title, message, button}: `run` on a yes. */
+@Composable
+private fun ConfirmDialog(c: JSONObject, close: () -> Unit, run: () -> Unit) {
     androidx.compose.material3.AlertDialog(
-        onDismissRequest = { CoreMenuConfirm.pending = null },
+        onDismissRequest = close,
         title = { Text(c.optString("title")) },
-        text = { Text(c.optString("message")) },
+        text = c.optString("message").takeIf { it.isNotEmpty() }?.let { { Text(it) } },
         confirmButton = {
-            androidx.compose.material3.TextButton(onClick = { CoreMenuConfirm.pending = null; run() }) {
+            androidx.compose.material3.TextButton(onClick = run) {
                 Text(c.optString("button"), color = MaterialTheme.colorScheme.error)
             }
         },
-        dismissButton = { androidx.compose.material3.TextButton(onClick = { CoreMenuConfirm.pending = null }) { Text(w("cancel")) } },
+        dismissButton = { androidx.compose.material3.TextButton(onClick = close) { Text(w("cancel")) } },
     )
 }
 

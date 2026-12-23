@@ -13,6 +13,34 @@ pub fn printf_f(v: f64, d: usize, plus: bool) -> String {
     if plus && !s.starts_with('-') { format!("+{s}") } else { s }
 }
 
+/// C `printf("%.<digits>g")`: that many significant digits, no zeros at the end.
+pub fn printf_g(v: f64, digits: i32) -> String {
+    if v == 0.0 || !v.is_finite() {
+        return if v == 0.0 { "0".into() } else { printf_f(v, 0, false) };
+    }
+    let e = format!("{:.*e}", digits as usize - 1, v);
+    let (m, exp) = e.split_once('e').unwrap_or((&e, "0"));
+    let exp: i32 = exp.parse().unwrap_or(0);
+    let trim = |s: &str| if s.contains('.') { s.trim_end_matches('0').trim_end_matches('.').to_string() } else { s.to_string() };
+    if !(-4..digits).contains(&exp) {
+        return format!("{}e{}{:02}", trim(m), if exp < 0 { '-' } else { '+' }, exp.abs());
+    }
+    trim(&printf_f(v, (digits - 1 - exp) as usize, false))
+}
+
+/// "3487.71" → "3,487.71": thousands separators in digits without a sign.
+pub fn thousands(digits: &str) -> String {
+    let (whole, frac) = digits.split_at(digits.find('.').unwrap_or(digits.len()));
+    let mut out = String::new();
+    for (i, c) in whole.chars().enumerate() {
+        if i > 0 && (whole.len() - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out + frac
+}
+
 /// A round step near `raw` (1, 2 or 5 × a power of ten), for axis labels.
 pub fn nice_step(raw: f64) -> f64 {
     if !(raw > 0.0 && raw.is_finite()) {
@@ -92,13 +120,7 @@ fn decimal(v: f64, d: usize) -> String {
         frac.push(0);
     }
     let int_s: String = int_part.iter().map(|x| (b'0' + x) as char).collect();
-    let mut grouped = String::new();
-    for (i, c) in int_s.chars().enumerate() {
-        if i > 0 && (int_s.len() - i) % 3 == 0 {
-            grouped.push(',');
-        }
-        grouped.push(c);
-    }
+    let grouped = thousands(&int_s);
     let mut s = if neg { format!("-{grouped}") } else { grouped };
     if d > 0 {
         s.push('.');
@@ -237,13 +259,8 @@ pub fn fmt_change(c: f64, price: f64) -> String {
     if !c.is_finite() {
         return printf_f(c, decimals(price.abs()), true);
     }
-    let grouped = |t: String| {
-        let (int, frac) = t.split_once('.').map_or((t.as_str(), None), |(i, f)| (i, Some(f)));
-        let int: Vec<&str> = int.as_bytes().rchunks(3).rev().filter_map(|c| std::str::from_utf8(c).ok()).collect();
-        frac.map_or(int.join(","), |f| format!("{}.{f}", int.join(",")))
-    };
     let t = printf_f(c, decimals(price.abs()), true);
-    format!("{}{}", &t[..1], grouped(t[1..].to_string()))
+    format!("{}{}", &t[..1], thousands(&t[1..]))
 }
 
 /// An indicator pane's axis label: fixed precision when the indicator has one, else by size.

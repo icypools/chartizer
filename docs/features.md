@@ -171,7 +171,9 @@ On the Mac, Linux and Windows (⌘ is Ctrl off the Mac, ⌥ is Alt); ⌘? lists 
 - Symbol search (its rows, menus, texts and what Return opens are the core's, list_ui.rs): each result has + (a section
   or the end of the shown list, which opens it too, or another list; a check when it's already there) and the compare
   button (the toolbar's ⊕). A typed formula is charted as it is. Return opens the top result (or the row you moved to with ↑↓), ⌘Return compares, ⌥Return adds. Symbols
-  already in a watchlist say which ones. `open_panel` with `search` takes a `query`.
+  already in a watchlist say which ones. The symbol typed is on top, then stocks and ETFs, then futures and indices, then
+  crypto and perpetuals, from the first letter on: US stocks and ETFs and the exchanges' coins come from lists kept on the
+  device, the rest when the online sources (asked at the same time) answer. `open_panel` with `search` takes a `query`.
 
 ## Data
 

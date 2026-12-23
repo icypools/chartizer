@@ -76,16 +76,7 @@ pub fn iv_shift_text(shift: f64) -> String {
 
 /// "3,487.71", "97,451": `v` (not negative) with `decimals` and thousands separators.
 pub fn grouped(v: f64, decimals: usize) -> String {
-    let t = printf_f(v, decimals, false);
-    let (whole, frac) = t.split_once('.').map_or((t.as_str(), ""), |(a, b)| (a, b));
-    let mut out = String::new();
-    for (k, c) in whole.chars().enumerate() {
-        if k > 0 && (whole.len() - k) % 3 == 0 {
-            out.push(',');
-        }
-        out.push(c);
-    }
-    if frac.is_empty() { out } else { format!("{out}.{frac}") }
+    crate::format::thousands(&printf_f(v, decimals, false))
 }
 
 /// A P&L in the hover readout: "+$97,451", "−$135,000", "+$12.50" (cents under $100), "$0".
@@ -313,7 +304,7 @@ const WORDS: &[(&str, &str)] = &[
     ("qty", "Qty"), ("type", "Type"), ("expiry", "Expiry"), ("price", "Price"), ("iv", "IV"),
     ("removeLeg", "Remove this leg"), ("resizeHint", "Drag to resize the chain and the strategy"), ("fewer", "One fewer"), ("more", "One more"),
     ("strikeHint", "Strike: the strikes the chain shows"), ("expiryHint", "Expiry of this leg"),
-    ("date", "Date"), ("ivChange", "IV Change"), ("atExpiry", "At Expiry"), ("onDate", "On Date"),
+    ("date", "Date"), ("ivChange", "IV Change"),
     ("noChain", "No free source has futures options chains: add legs and they're priced from the volatility you set (Black-76)."),
 ];
 /// The ones that are the shared words (words.rs): this table's key, then theirs.

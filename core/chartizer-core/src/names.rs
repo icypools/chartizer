@@ -15,8 +15,7 @@ fn cache() -> &'static Mutex<HashMap<String, (String, Option<String>)>> {
 
 /// The clock in New York (futures month codes are read against the current year).
 pub fn now() -> Now {
-    let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0);
-    Now::new(t, chrono_tz::America::New_York)
+    Now::new(crate::unix_now(), chrono_tz::America::New_York)
 }
 
 /// Remembers the name (and exchange) a quote or search hit gave for a symbol.

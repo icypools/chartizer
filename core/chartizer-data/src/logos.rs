@@ -16,7 +16,6 @@ use std::sync::Mutex;
 pub const RECHECK: f64 = 7.0 * 86_400.0;
 /// After a failed check, the next one is a day later.
 const RETRY: f64 = 86_400.0;
-const UA: &str = "Mozilla/5.0 (Macintosh) Chartizer";
 
 static CHECKED: Mutex<Option<HashSet<String>>> = Mutex::new(None);
 
@@ -119,7 +118,7 @@ pub fn fetch(key: &str, urls: &[String], start: usize, check: bool, now: f64) ->
     }
     for (i, u) in urls.iter().enumerate().skip(start) {
         let since = http_date(meta.checked);
-        let mut headers = vec![("User-Agent", UA)];
+        let mut headers = vec![("User-Agent", net::UA)];
         // Asked only of the source the cached image came from (an older cache doesn't know it: its first one).
         let same_source = meta.url.as_deref().map(|m| m == u).unwrap_or(i == 0);
         if check && same_source && meta.checked > 0.0 {

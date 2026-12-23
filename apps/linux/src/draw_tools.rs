@@ -180,7 +180,7 @@ pub fn build(state: &Shared, ui: &Rc<Ui>) -> Tools {
     }
     bar.append(&magnet);
     // Lock chart in place: no moving, zooming or drawing by hand until unlocked (the core refuses the gestures).
-    let lock = gtk::ToggleButton::builder().icon_name("changes-allow-symbolic").tooltip_text(crate::w("lockChart")).css_classes(["flat"]).build();
+    let lock = gtk::ToggleButton::builder().icon_name("changes-allow-symbolic").css_classes(["flat"]).build();
     {
         let (state, syncing, refresh) = (state.clone(), syncing.clone(), lock_refresh.clone());
         lock.connect_toggled(move |b| {
@@ -228,14 +228,14 @@ pub fn build(state: &Shared, ui: &Rc<Ui>) -> Tools {
             let locked = ds["locked"].as_bool().unwrap_or(false);
             lock.set_active(locked);
             lock.set_icon_name(if locked { "changes-prevent-symbolic" } else { "changes-allow-symbolic" });
-            lock.set_tooltip_text(Some(if locked { crate::w("unlockChartHelp") } else { crate::w("lockChart") }));
+            lock.set_tooltip_text(ds["lockTip"].as_str());
             if let Some(a) = win.lookup_action("draw-tool").and_downcast::<gtk::gio::SimpleAction>() {
                 a.set_state(&ds["tool"].as_str().unwrap_or("").to_variant());
             }
             let sel = ds["selected"].is_string();
             color.set_visible(sel);
             delete.set_visible(sel);
-            clear.set_sensitive(ds["count"] != 0);
+            clear.set_sensitive(ds["canClear"] == true);
             if let Some(c) = ds["color"].as_str().and_then(|c| gdk::RGBA::parse(&c[..7.min(c.len())]).ok()) {
                 color.set_rgba(&c);
             }

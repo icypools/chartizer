@@ -47,12 +47,8 @@ impl Desk {
         if self.syncing.get() {
             return;
         }
-        let typing = matches!(op, "min" | "max" | "choice");
-        let mut req = json!({"fn": "screenerDo", "desk": self.id, "op": op, "have": self.last.borrow()["tableKey"]});
-        if !typing {
-            req["prefs"] = json!(crate::prefs::text());
-            req["lists"] = self.state.borrow().lists.watchlists.iter().map(|w| json!({"id": w.id, "name": w.name, "symbols": w.symbols})).collect();
-        }
+        let mut req = json!({"fn": "screenerDo", "desk": self.id, "op": op, "have": self.last.borrow()["tableKey"],
+            "prefs": crate::prefs::text(), "lists": self.state.borrow().lists.to_json()});
         if let (Some(r), Some(a)) = (req.as_object_mut(), args.as_object()) {
             r.extend(a.clone());
         }
@@ -62,7 +58,7 @@ impl Desk {
             crate::lists::edit(&self.state, &self.ui, r["listEdit"].clone());
         }
         self.syncing.set(true);
-        self.show(&r, typing);
+        self.show(&r);
         self.syncing.set(false);
         if r["load"] == true {
             let d = self.clone();
@@ -72,17 +68,19 @@ impl Desk {
                 d.act("", json!({}));
             });
         }
+        let d = self.clone();
+        crate::lists::ask_step(&self.ui, &r, move |op, args| d.act(op, args));
     }
 
     /// Each part is drawn again only when it changed; never the form for a bound or a choice being set in it.
-    fn show(self: &Rc<Self>, r: &Value, typing: bool) {
+    fn show(self: &Rc<Self>, r: &Value) {
         let old = self.last.replace(r.clone());
         self.title.set_title(text(r, "title"));
         self.title.set_subtitle(text(r, "badge"));
         if old["sections"] != r["sections"] {
             fill_side(self, r);
         }
-        if !typing && old["editor"] != r["editor"] {
+        if r["typing"] != true && old["editor"] != r["editor"] {
             fill_form(self, &r["editor"]);
         }
         for (name, on) in [("save", "canSave"), ("revert", "canRevert")] {
@@ -167,53 +165,21 @@ pub fn open_on(state: &Shared, ui: &Rc<Ui>, screen: Option<String>) {
         a.connect_activate(move |_, _| f(&d));
         actions.add_action(&a);
     };
-    fn save_as(d: &Rc<Desk>) {
-        let initial = text(&d.last.borrow(), "copyName").to_string();
-        let d2 = d.clone();
-        crate::lists::ask_name(&d.ui, w("saveTitle"), &initial, move |name| d2.act("saveAs", json!({"name": name})));
-    }
-    add("save", |d| {
-        let saved = d.last.borrow()["saved"] == true;
-        if saved { d.act("save", json!({})) } else { save_as(d) }
-    });
-    add("save-as", save_as);
+    // The core asks for a name or a yes first, or says why a built-in screen isn't renamed or deleted.
+    add("save", |d| d.act("menu", json!({"item": "save"})));
+    add("save-as", |d| d.act("menu", json!({"item": "saveAs"})));
     add("revert", |d| d.act("revert", json!({})));
-    // The core says why a built-in screen isn't renamed or deleted.
-    fn rename(d: &Rc<Desk>) {
-        let (saved, name) = (d.last.borrow()["saved"] == true, text(&d.last.borrow(), "name").to_string());
-        if !saved {
-            return d.act("rename", json!({}));
-        }
-        let d2 = d.clone();
-        crate::lists::ask_name(&d.ui, w("renameTitle"), &name, move |name| d2.act("rename", json!({"name": name})));
-    }
-    add("rename", rename);
-    fn delete(d: &Rc<Desk>) {
-        let (saved, title) = (d.last.borrow()["saved"] == true, d.last.borrow()["deleteTitle"].clone());
-        if !saved {
-            return d.act("delete", json!({}));
-        }
-        let d2 = d.clone();
-        crate::lists::ask_confirm(&d.ui, &json!({"title": title, "button": w("deleteButton")}), move || d2.act("delete", json!({})));
-    }
-    add("delete", delete);
-    add("reset", |d| {
-        let d2 = d.clone();
-        crate::lists::ask_confirm(&d.ui, &json!({"title": w("resetTitle"), "message": w("resetBody"), "button": w("resetButton")}), move || d2.act("reset", json!({})));
-    });
-    // A screen's own menu ("<action>|<id>"): it is picked first.
+    add("rename", |d| d.act("menu", json!({"item": "rename"})));
+    add("delete", |d| d.act("menu", json!({"item": "delete"})));
+    add("reset", |d| d.act("menu", json!({"item": "reset"})));
+    // A screen's own menu ("<action>|<id>").
     {
         let a = gio::SimpleAction::new("screen", Some(glib::VariantTy::STRING));
         let d = desk.clone();
         a.connect_activate(move |_, v| {
             let t = v.and_then(|v| v.get::<String>()).unwrap_or_default();
-            let Some((act, id)) = t.split_once('|') else { return };
-            d.act("pick", json!({"id": id, "run": act == "run"}));
-            match act {
-                "duplicate" => save_as(&d),
-                "rename" => rename(&d),
-                "delete" => delete(&d),
-                _ => {}
+            if let Some((item, id)) = t.split_once('|') {
+                d.act("menu", json!({"item": item, "id": id}));
             }
         });
         actions.add_action(&a);

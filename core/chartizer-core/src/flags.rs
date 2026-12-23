@@ -52,12 +52,7 @@ pub fn flags(prefs: &Map<String, Value>) -> Map<String, Value> {
         .map(|(k, c)| {
             // A flag set on a commodity's other name (USOIL) is the contract's (CL1!), as its row shows.
             let s = crate::symbols::contract_symbol(k);
-            let s = match s.as_str() {
-                "GOLD" if old => "GC1!".to_string(),
-                "CORN" if old => "ZC1!".to_string(),
-                _ => s,
-            };
-            (s, c.clone())
+            (if old { crate::watchlist::from_version_1(s) } else { s }, c.clone())
         })
         .collect()
 }

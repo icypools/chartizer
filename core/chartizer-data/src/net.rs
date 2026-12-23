@@ -205,7 +205,7 @@ fn dir_override() -> &'static Mutex<Option<PathBuf>> {
     C.get_or_init(|| Mutex::new(None))
 }
 
-/// Where the feeds keep their cache files (the crypto market lists too). Empty: keep the default.
+/// Where the feeds keep their cache files. Empty: keep the default.
 pub fn set_cache_dir(dir: &str) {
     if dir.is_empty() {
         return;
@@ -213,7 +213,6 @@ pub fn set_cache_dir(dir: &str) {
     if let Ok(mut c) = dir_override().lock() {
         *c = Some(PathBuf::from(dir));
     }
-    crate::crypto::set_cache_dir(dir);
 }
 
 /// The cache folder: the one the shell set, else the user's cache folder's "chartizer".
@@ -228,9 +227,10 @@ pub fn cache_dir() -> Option<PathBuf> {
     Some(base.join("chartizer"))
 }
 
-pub fn now() -> f64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0)
-}
+pub use chartizer_core::unix_now as now;
+
+/// What most free sources are told the app is.
+pub const UA: &str = "Mozilla/5.0 (Macintosh) Chartizer";
 
 /// Seconds since 1970 of a "yyyy-MM-dd" day's midnight in New York (DateFormatter with that format and zone).
 pub fn ny_day(s: &str) -> Option<f64> {
@@ -245,79 +245,7 @@ pub fn ny_day(s: &str) -> Option<f64> {
     chrono_tz::America::New_York.from_local_datetime(&local).earliest().map(|t| t.timestamp() as f64)
 }
 
-/// Swift's `Double(String)`: a decimal, a hexadecimal float ("0x1p3") or an "inf" / "infinity" / "nan" spelling,
-/// with an optional sign and nothing around it.
-pub fn swift_double(s: &str) -> Option<f64> {
-    if s.is_empty() || s.starts_with(|c: char| c.is_whitespace()) || s.ends_with(|c: char| c.is_whitespace()) {
-        return None;
-    }
-    let (neg, rest) = match s.as_bytes()[0] {
-        b'-' => (true, &s[1..]),
-        b'+' => (false, &s[1..]),
-        _ => (false, s),
-    };
-    if rest.len() > 2 && (rest.starts_with("0x") || rest.starts_with("0X")) {
-        let v = hex_float(&rest[2..])?;
-        return Some(if neg { -v } else { v });
-    }
-    if rest.starts_with(['+', '-']) {
-        return None;
-    }
-    s.parse::<f64>().ok()
-}
-
-/// The digits of a hexadecimal float after "0x": hex digits, an optional point and more, an optional "p" exponent.
-fn hex_float(s: &str) -> Option<f64> {
-    let (mant, exp) = match s.find(['p', 'P']) {
-        Some(i) => (&s[..i], s[i + 1..].parse::<i32>().ok()?),
-        None => (s, 0),
-    };
-    let (int, frac) = mant.split_once('.').unwrap_or((mant, ""));
-    if int.is_empty() && frac.is_empty() {
-        return None;
-    }
-    let mut m: u64 = 0;
-    let mut e = exp;
-    let mut sticky = false;
-    let mut digits = 0;
-    for (i, c) in int.chars().chain(frac.chars()).enumerate() {
-        let d = c.to_digit(16)? as u64;
-        let in_frac = i >= int.len();
-        if m == 0 && d == 0 {
-            if in_frac {
-                e -= 4;
-            }
-            continue;
-        }
-        if digits < 15 {
-            m = m * 16 + d;
-            digits += 1;
-            if in_frac {
-                e -= 4;
-            }
-        } else {
-            sticky |= d != 0;
-            if !in_frac {
-                e += 4;
-            }
-        }
-    }
-    if sticky {
-        m = m << 1 | 1;
-        e -= 1;
-    }
-    Some(m as f64 * 2f64.powi(e))
-}
-
-/// Swift's `num(_:)` on what JSONSerialization read: a number (a boolean bridges as 1 or 0) or a string Double reads.
-pub fn swift_num(v: &Value) -> Option<f64> {
-    match v {
-        Value::Number(n) => n.as_f64(),
-        Value::Bool(b) => Some(if *b { 1.0 } else { 0.0 }),
-        Value::String(s) => swift_double(s),
-        _ => None,
-    }
-}
+pub use chartizer_core::financials::{num as swift_num, swift_double};
 
 /// Swift's `as? Bool` on a JSONSerialization value: booleans, and the numbers 0 and 1.
 pub fn swift_bool(v: &Value) -> Option<bool> {

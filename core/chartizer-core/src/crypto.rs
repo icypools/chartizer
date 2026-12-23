@@ -4,7 +4,7 @@
 //! carry a ".P" suffix (HYPERLIQUID:HYPEUSD.P, OKX:BTCUSDT.P), Hyperliquid's first. The lists come from the exchanges' public APIs (chartizer-data); this is the
 //! routing and search over them, with no network.
 
-use crate::symbols;
+use crate::symbols::{self, USD_LIKE};
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
 
@@ -73,16 +73,9 @@ impl Pair {
     }
 }
 
-const USD_LIKE: [&str; 3] = ["USD", "USDT", "USDC"];
-
-fn dedup(v: Vec<String>) -> Vec<String> {
-    let mut out: Vec<String> = vec![];
-    for s in v {
-        if !out.contains(&s) {
-            out.push(s);
-        }
-    }
-    out
+/// A quote currency, then the dollar and its stablecoins.
+fn with_usd(quote: &str) -> Vec<String> {
+    std::iter::once(quote).chain(USD_LIKE.into_iter().filter(|q| *q != quote)).map(String::from).collect()
 }
 
 /// What each venue lists: venue → "BASE/QUOTE" (or "BASE/QUOTE.P" for a perpetual) → the venue's REST id.
@@ -122,7 +115,7 @@ impl Directory {
                 None => vec![Venue::Hyperliquid, Venue::Okx],
             };
             for v in venues {
-                for q in dedup(vec![quote.clone(), "USD".into(), "USDT".into(), "USDC".into()]) {
+                for q in with_usd(&quote) {
                     if let Some(p) = self.market(v, &base, &q, true) {
                         return Some(p);
                     }
@@ -135,7 +128,7 @@ impl Directory {
             let q = if usd_like { "USD".to_string() } else { quote };
             return Some(Pair { venue: Venue::Coinbase, rest: format!("{base}-{q}"), base, quote: q, perp: false });
         }
-        let quotes = || if usd_like { dedup(vec![quote.clone(), "USD".into(), "USDT".into(), "USDC".into()]) } else { vec![quote.clone()] };
+        let quotes = || if usd_like { with_usd(&quote) } else { vec![quote.clone()] };
         if let Some(v) = Venue::from_code(&exch) {
             for q in quotes() {
                 if let Some(p) = self.market(v, &base, &q, false) {

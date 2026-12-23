@@ -330,11 +330,11 @@ struct ToolRail: View {
             }
             .buttonStyle(.borderless)
             .foregroundStyle(store.locked ? Color.accentColor : .primary)
-            .help(store.locked ? W("unlockChartHelp") : W("lockChart"))
+            .help(drawn.text("lockTip"))
             SelectedDrawingButtons(state: drawn, size: CGSize(width: 28, height: 28)).buttonStyle(.borderless)
             Button { store.edit(["cmd": "clearDrawings"]) } label: { Image(systemName: "trash").frame(width: 28, height: 28) }
                 .buttonStyle(.borderless).help(W("removeDrawings"))
-                .disabled(drawn["count"] as? Int == 0)
+                .disabled(drawn["canClear"] as? Bool != true)
         }
         .padding(.vertical, 10).padding(.horizontal, 4)
         .glassCapsule()

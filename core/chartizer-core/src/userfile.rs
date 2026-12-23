@@ -391,7 +391,7 @@ pub fn aside_path(path: &Path, stamp: &str) -> PathBuf {
 /// The local date and time now (the system's zone; UTC when it can't be told).
 fn local_now() -> chrono::NaiveDateTime {
     use chrono::TimeZone;
-    let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+    let secs = crate::unix_now() as i64;
     let now = chrono::DateTime::from_timestamp(secs, 0).unwrap_or_default();
     match iana_time_zone::get_timezone().ok().and_then(|z| z.parse::<chrono_tz::Tz>().ok()) {
         Some(tz) => tz.from_utc_datetime(&now.naive_utc()).naive_local(),

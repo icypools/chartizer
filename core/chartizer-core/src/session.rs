@@ -298,7 +298,7 @@ impl Session {
     pub fn own_second_zone(&self) -> Option<chrono_tz::Tz> {
         static MINE: std::sync::OnceLock<chrono_tz::Tz> = std::sync::OnceLock::new();
         let mine = *MINE.get_or_init(crate::timezones::local_zone);
-        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0);
+        let now = crate::unix_now();
         crate::timezones::second_zone(self.chart.tz, mine, self.prefs.show_local_time, self.interval.is_intraday(), now)
     }
 
@@ -1004,8 +1004,10 @@ impl Session {
                     "pending": self.chart.pending.len(),
                     "magnet": self.chart.magnet,
                     "locked": self.locked,
+                    "lockTip": crate::words::w(if self.locked { "unlockChart" } else { "lockChart" }),
+                    "hint": self.chart.active_tool.map(|t| t.tap_hint()),
                     "selected": self.chart.selected,
-                    "count": self.chart.drawings.len(),
+                    "canClear": !self.chart.drawings.is_empty(),
                     "color": self.chart.selected.as_ref().and_then(|s| self.chart.drawings.iter().find(|d| &d.id == s)).map(|d| d.color.clone()),
                 })
             }
@@ -1229,8 +1231,7 @@ impl Session {
             // "x", "base", "top", "height"} → {"left"}.
             "legendInset" => {
                 let n = |v: &Value| v.as_f64().unwrap_or(0.0);
-                let t = &v["tools"];
-                let tools = t.is_object().then(|| crate::chart::Rect { x: n(&t["x"]), y: n(&t["y"]), w: n(&t["w"]), h: n(&t["h"]) });
+                let tools = crate::chart::Rect::from_json(&v["tools"]);
                 json!({"left": crate::legend::inset(tools, n(&v["x"]), n(&v["base"]), n(&v["top"]), n(&v["height"]))})
             }
             // Hides or shows something on the chart: {key, hidden} ("ma:<id>" is one average; no "hidden": the other
@@ -1354,8 +1355,7 @@ impl Session {
             "runMenu" => self.run_menu(id, v["key"].as_str().unwrap_or("")),
             "layers" => {
                 use crate::layers as lay;
-                let studies: Vec<lay::LayerStudy> = self.studies.iter().map(|r| (r.id.as_str(), r.study.kind)).collect();
-                let present = lay::present(&studies, !self.averages.is_empty(), self.volume, &self.compare_symbols);
+                let (studies, present) = (self.layer_studies(), self.layers_present());
                 let order = lay::resolve(&self.prefs.layers, &present, &studies);
                 let items: Vec<Value> = order
                     .iter()
@@ -1375,13 +1375,11 @@ impl Session {
             }
             "moveLayer" => {
                 use crate::layers as lay;
-                let studies: Vec<(String, StudyKind)> = self.studies.iter().map(|r| (r.id.clone(), r.study.kind)).collect();
-                let studies: Vec<lay::LayerStudy> = studies.iter().map(|(i, k)| (i.as_str(), *k)).collect();
-                let present = lay::present(&studies, !self.averages.is_empty(), self.volume, &self.compare_symbols);
+                let present = self.layers_present();
                 let next = if v["reset"] == true {
                     Some(vec![])
                 } else {
-                    lay::moved(&self.prefs.layers, v["key"].as_str().unwrap_or(""), v["move"].as_str().unwrap_or(""), &present, &studies).map(|o| lay::stored(o, &present))
+                    lay::moved(&self.prefs.layers, v["key"].as_str().unwrap_or(""), v["move"].as_str().unwrap_or(""), &present, &self.layer_studies()).map(|o| lay::stored(o, &present))
                 };
                 let ok = next.is_some();
                 if let Some(o) = next {
@@ -1508,7 +1506,7 @@ impl Session {
         if l["volume"].is_boolean() {
             settings["volume"] = l["volume"].clone();
         }
-        let list = |k: &str| -> Vec<String> { l[k].as_array().into_iter().flatten().filter_map(|x| x.as_str().map(String::from)).collect() };
+        let list = |k: &str| -> Vec<String> { crate::texts(&l[k]) };
         if l["hidden"].is_array() {
             self.prefs.hidden = list("hidden");
         }
@@ -1740,7 +1738,7 @@ impl Session {
             self.chart.unit = crate::symbols::price_unit(&self.symbol, n, known.as_deref());
             self.chart.symbol = self.symbol.clone();
         }
-        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(f64::MAX);
+        let now = crate::unix_now();
         // Each event's position rides through index_events in its estimate's place (index_events doesn't read it).
         let tagged: Vec<crate::events::ChartEvent> =
             self.events.iter().enumerate().map(|(i, e)| crate::events::ChartEvent { estimate: Some(i as f64), ..e.clone() }).collect();
@@ -1938,9 +1936,16 @@ impl Session {
 
     /// The price chart's visual order, back to front (prefs "chart.layers" over the shipped order; crate::layers).
     pub fn resolved_layers(&self) -> Vec<String> {
-        use crate::layers as lay;
-        let studies: Vec<lay::LayerStudy> = self.studies.iter().map(|r| (r.id.as_str(), r.study.kind)).collect();
-        lay::resolve(&self.prefs.layers, &lay::present(&studies, !self.averages.is_empty(), self.volume, &self.compare_symbols), &studies)
+        crate::layers::resolve(&self.prefs.layers, &self.layers_present(), &self.layer_studies())
+    }
+
+    pub fn layer_studies(&self) -> Vec<crate::layers::LayerStudy<'_>> {
+        self.studies.iter().map(|r| (r.id.as_str(), r.study.kind)).collect()
+    }
+
+    /// What is on the price chart to put in order.
+    pub fn layers_present(&self) -> Vec<String> {
+        crate::layers::present(&self.layer_studies(), !self.averages.is_empty(), self.volume, &self.compare_symbols)
     }
 
     /// The volume profile studies as the chart draws them (fixed profiles built here, visible ones at render).
@@ -2068,38 +2073,6 @@ impl Session {
         })
     }
 
-    /// Each volume profile study's profiles: visible range (the bars in view) or one per fixed period, with POC, value
-    /// area and rows.
-    pub fn volume_profile_json(&self, id: Option<&str>) -> Value {
-        let plot = self.chart.plot_rect(self.size.0, self.size.1);
-        let frame = self.chart.frame(plot);
-        let layers = self.profile_layers();
-        let recs: Vec<&StudyRecord> = self
-            .studies
-            .iter()
-            .filter(|r| matches!(r.study.kind, StudyKind::VpFixed | StudyKind::VpVisible) && !self.prefs.is_hidden(&format!("st:{}", r.id)))
-            .collect();
-        let prof = |p: &crate::volume_profile::Profile| {
-            json!({"start": p.start, "end": p.end, "poc": p.poc_price(), "vah": p.vah(), "val": p.val(), "high": p.high(), "low": p.lo, "volume": p.total(),
-                   "rows": p.rows.iter().enumerate().map(|(k, r)| json!({"from": p.price(k as f64), "to": p.price(k as f64 + 1.0), "up": r.up, "down": r.down})).collect::<Vec<_>>()})
-        };
-        let out: Vec<Value> = recs
-            .iter()
-            .zip(layers.iter())
-            .filter(|(r, _)| id.map_or(true, |i| r.id == i))
-            .map(|(r, l)| {
-                let profiles: Vec<Value> = if l.visible {
-                    frame.as_ref().and_then(|f| self.chart.visible_profile(l, f)).map(|p| vec![prof(&p)]).unwrap_or_default()
-                } else {
-                    l.fixed.iter().map(prof).collect()
-                };
-                json!({"id": r.id, "kind": r.study.kind.name(), "period": if l.visible { Value::Null } else { json!(r.profile_period(self.interval).name()) },
-                       "rows": l.rows, "valueArea": l.value_area, "fineBars": self.profile_source(r).filter(|iv| self.fine_bars.contains_key(iv)).map(|iv| iv.name()),
-                       "profiles": profiles})
-            })
-            .collect();
-        json!(out)
-    }
 
     /// The scale switches (ScaleControls: % log invert ETH auto), and whether ETH applies to this symbol.
     /// The switches by their `setScale` keys, and `chips`: the row every app shows them in, in order ({key, label,

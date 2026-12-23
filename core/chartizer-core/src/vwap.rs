@@ -99,24 +99,6 @@ pub fn compute(bars: &[Bar], anchor: Anchor, utc: bool, visible_start: usize) ->
     }
 }
 
-/// Swift's `String(format: "%g", x)` for the values band multipliers take.
-pub fn fmt_g(x: f64) -> String {
-    if x == 0.0 {
-        return "0".into();
-    }
-    let exp = x.abs().log10().floor() as i32;
-    if !(-5..6).contains(&exp) {
-        let s = format!("{:.5e}", x);
-        let (m, e) = s.split_once('e').unwrap();
-        let m = m.trim_end_matches('0').trim_end_matches('.');
-        let e: i32 = e.parse().unwrap();
-        return format!("{m}e{}{:02}", if e < 0 { '-' } else { '+' }, e.abs());
-    }
-    let decimals = (5 - exp).max(0) as usize;
-    let s = format!("{:.*}", decimals, x);
-    if s.contains('.') { s.trim_end_matches('0').trim_end_matches('.').to_string() } else { s }
-}
-
 /// Lines (VWAP, then +1σ / −1σ, +2σ / −2σ, +3σ / −3σ for the bands shown) and the band fill.
 pub fn output(r: (Vec<f64>, Vec<f64>), s: &Study) -> StudyOutput {
     let o = s.vwap_options();
@@ -140,7 +122,7 @@ pub fn output(r: (Vec<f64>, Vec<f64>), s: &Study) -> StudyOutput {
         let m = s.p(k);
         let up = vw.iter().zip(&sd).map(|(a, b)| a + m * b).collect();
         let dn = vw.iter().zip(&sd).map(|(a, b)| a - m * b).collect();
-        let lbl = fmt_g(m);
+        let lbl = crate::format::printf_g(m, 6);
         let band = |name: String, values| StudyLine {
             name,
             values,

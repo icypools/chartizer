@@ -70,11 +70,7 @@ fn is_home(v: &str) -> bool {
 
 /// Stablecoins quoted as USD.
 fn usd_folded(c: Option<&str>) -> &str {
-    match c {
-        Some("USDT") | Some("USDC") => "USD",
-        Some(c) => c,
-        None => "USD",
-    }
+    crate::symbols::as_usd(c.unwrap_or("USD"))
 }
 
 impl Instrument {
@@ -301,7 +297,10 @@ pub fn swift_description(x: f64) -> String {
 pub trait SymbolTranslator {
     fn provider(&self) -> &'static str;
     fn symbol(&self, i: &Instrument, now: Now) -> Option<String>;
-    fn instrument(&self, s: &str, now: Now) -> Option<Instrument>;
+    /// What a symbol of the source's stands for (Yahoo's are never read back).
+    fn instrument(&self, _s: &str, _now: Now) -> Option<Instrument> {
+        None
+    }
     /// True when the source identifies this instrument by an id only its own lookup API gives (IBKR conids).
     fn needs_lookup(&self, _i: &Instrument) -> bool {
         false
@@ -336,71 +335,6 @@ impl SymbolTranslator for YahooTranslator {
             AssetClass::Option => occ_symbol(i, false),
             _ => Some(symbols::yahoo(&i.symbol(), now)),
         }
-    }
-    fn instrument(&self, s0: &str, now: Now) -> Option<Instrument> {
-        let s = s0.to_uppercase();
-        if s.ends_with("=X") {
-            return Instrument::parse(&drop_last(&s, 2), now);
-        }
-        if s.ends_with("=F") {
-            return Instrument::parse(&(drop_last(&s, 2) + "1!"), now);
-        }
-        if let Some(o) = occ_parse(&s) {
-            return Some(o);
-        }
-        if let Some(dot) = s.rfind('.') {
-            let (base, sfx) = (&s[..dot], &s[dot + 1..]);
-            if let Some(f) = parse_futures(base, now) {
-                if ["CBT", "CME", "NYM", "CMX", "NYB", "MGE"].contains(&sfx) {
-                    return Some(f);
-                }
-            }
-            let venue = match sfx {
-                "TO" => Some("TSX"),
-                "L" => Some("LSE"),
-                "HK" => Some("HKEX"),
-                "SS" => Some("SSE"),
-                "SZ" => Some("SZSE"),
-                "KS" => Some("KRX"),
-                "T" => Some("TSE"),
-                "PA" => Some("EURONEXT"),
-                "MI" => Some("MIL"),
-                "DE" => Some("XETR"),
-                _ => None,
-            };
-            if let Some(v) = venue {
-                let root = match v {
-                    "HKEX" => base.trim_start_matches('0').to_string(),
-                    "TSX" => base.replace('-', "."),
-                    _ => base.to_string(),
-                };
-                return Some(Instrument::new(AssetClass::Equity, root).at(Some(v)));
-            }
-        }
-        let reverse = match s.as_str() {
-            "^GSPC" => Some("SPX"),
-            "^NDX" => Some("NDX"),
-            "^DJI" => Some("DJI"),
-            "^VIX" => Some("VIX"),
-            "^RUT" => Some("RUT"),
-            "^IXIC" => Some("IXIC"),
-            "DX-Y.NYB" => Some("DXY"),
-            _ => None,
-        };
-        if let Some(r) = reverse {
-            return Some(Instrument::new(AssetClass::Index, r));
-        }
-        if s.starts_with('^') {
-            return Some(Instrument::new(AssetClass::Index, drop_first(&s, 1)));
-        }
-        if s.contains('-') {
-            if let Some(c) = Instrument::parse(&s, now) {
-                if c.asset_class == AssetClass::Crypto {
-                    return Some(c);
-                }
-            }
-        }
-        Some(Instrument::new(AssetClass::Equity, s.replace('-', ".")))
     }
 }
 

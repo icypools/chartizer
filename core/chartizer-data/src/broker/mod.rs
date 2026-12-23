@@ -1145,7 +1145,7 @@ pub const OFF_KEY: &str = "data.sources.off";
 /// Reads the order and on / off from prefs.json in `dir`.
 pub fn load_order(dir: &Path) {
     let v: Value = std::fs::read_to_string(dir.join("prefs.json")).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
-    let ids: Vec<String> = v[ORDER_KEY].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
+    let ids: Vec<String> = chartizer_core::texts(&v[ORDER_KEY]);
     let off: HashSet<BrokerId> = v[OFF_KEY].as_array().map(|a| a.iter().filter_map(|x| x.as_str().and_then(BrokerId::from_id)).collect()).unwrap_or_default();
     set_order(normalize_order(&ids), off);
 }
@@ -1191,11 +1191,6 @@ pub fn active(cap: Capability) -> Vec<(BrokerId, Ctx)> {
             .collect()
     });
     picks.into_iter().map(|(b, c)| (b, ctx_for(b, c, now))).collect()
-}
-
-/// True when some broker could serve `cap` (no network).
-pub fn any_active(cap: Capability) -> bool {
-    !active(cap).is_empty()
 }
 
 fn record(symbol: &str, cap: Capability, source: &str) {
@@ -1473,7 +1468,7 @@ pub fn route_search(q: &str) -> Vec<SearchHit> {
         note_saves(b, &ctx);
         if let Ok(hits) = r {
             if !hits.is_empty() {
-                return hits.into_iter().map(|h| SearchHit { symbol: chart_symbol(&h.symbol, b, now), ..h }).collect();
+                return hits.into_iter().map(|h| SearchHit { symbol: chart_symbol(&h.symbol, b, now), kind: chartizer_core::search::kind_name(&h.kind), ..h }).collect();
             }
         }
     }

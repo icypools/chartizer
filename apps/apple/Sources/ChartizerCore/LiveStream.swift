@@ -51,7 +51,7 @@ enum LiveStream {
     }
 
     /// Asks for every symbol again now.
-    static func refresh() { queue.async { _ = RustCore.call("liveRefresh", [:]) } }
+    static func refresh() { queue.async { _ = RustCore.call("streamRefresh", [:]) } }
 
     private static func wait() {
         guard let r = RustCore.call("liveWait", ["ms": 60_000]) else { Thread.sleep(forTimeInterval: 1); return }

@@ -144,7 +144,7 @@ fn venues(base: &str, interval: Interval, o: &NetVolumeOptions, bars: Option<Bar
     let dir = crate::crypto::directory();
     let mut report = VenueReport { coin: base.to_string(), ..Default::default() };
     let pairs: Vec<chartizer_core::crypto::Pair> =
-        dir.search(base).into_iter().filter(|p| p.base == base && ["USD", "USDT", "USDC"].contains(&p.quote.as_str()) && (o.perps || !p.perp)).collect();
+        dir.search(base).into_iter().filter(|p| p.base == base && symbols::USD_LIKE.contains(&p.quote.as_str()) && (o.perps || !p.perp)).collect();
     let mut wanted = vec![];
     for p in pairs {
         let name = format!("{}{}", p.venue.title(), if p.perp { " perp" } else { "" });

@@ -165,10 +165,6 @@ fn volume_profiles_draw_and_report() {
     let ops = s.render(1000.0, 700.0);
     assert!(profile_fills(&ops, &up) >= 10, "rows drawn");
     assert!(ops.iter().any(|o| matches!(o, Op::Text { text, .. } if text.starts_with("POC "))));
-    let vp = s.volume_profile_json(Some(&id));
-    let p = &vp[0]["profiles"][0];
-    assert_eq!(p["rows"].as_array().unwrap().len(), 24);
-    assert!(p["val"].as_f64().unwrap() <= p["poc"].as_f64().unwrap() && p["poc"].as_f64().unwrap() <= p["vah"].as_f64().unwrap());
     // Finer bars arrive and are used.
     let fine = demo_bars(4000, 3, req.fine[0]);
     s.set_extras(Extras { symbol: s.symbol.clone(), interval: s.interval, fine: vec![(req.fine[0], fine)], asked: req.fine.clone(), net_volume: vec![] });

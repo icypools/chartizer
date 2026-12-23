@@ -15,20 +15,32 @@ use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 
-static DESKS: Mutex<BTreeMap<String, OptionsDesk>> = Mutex::new(BTreeMap::new());
+/// The desks of one kind of window, by the window's key (made empty when it is new).
+pub(crate) struct Desks<T>(Mutex<BTreeMap<String, T>>);
 
-pub(crate) fn now() -> f64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0)
+impl<T: Default> Desks<T> {
+    pub(crate) const fn new() -> Self {
+        Desks(Mutex::new(BTreeMap::new()))
+    }
+    /// Work on a desk. Never load inside: the windows wait for this lock.
+    pub(crate) fn with<R>(&self, id: &str, f: impl FnOnce(&mut T) -> R) -> R {
+        f(self.0.lock().unwrap_or_else(|e| e.into_inner()).entry(id.to_string()).or_default())
+    }
+    fn clear(&self) {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    }
 }
 
-/// Work on a desk (made empty when it is new). Never load inside: the windows wait for this lock.
+static DESKS: Desks<OptionsDesk> = Desks::new();
+
+pub(crate) use chartizer_core::unix_now as now;
+
 pub(crate) fn with_desk<T>(id: &str, f: impl FnOnce(&mut OptionsDesk) -> T) -> T {
-    let mut desks = DESKS.lock().unwrap_or_else(|e| e.into_inner());
-    f(desks.entry(id.to_string()).or_default())
+    DESKS.with(id, f)
 }
 
 pub(crate) fn clear() {
-    DESKS.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    DESKS.clear();
 }
 
 pub(crate) fn load_chain(sym: &str, expiry: Option<f64>, demo: bool) -> Result<OptionChain, String> {

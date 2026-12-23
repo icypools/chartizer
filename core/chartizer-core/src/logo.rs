@@ -4,6 +4,7 @@
 //! shell draws the kind with its own toolkit; `icon` names the picture ("oil", "grain" …) and `sf` the SF Symbol the
 //! Apple shells use for it.
 
+use crate::exchanges::flag;
 use crate::expr::Expr;
 use crate::futures::{FuturesInfo, Now};
 use crate::symbols::{cap_series, crypto_product, dvol_currency, fred_series, index_family, unsupported, yahoo};
@@ -24,18 +25,6 @@ pub enum LogoKind {
     Pair(Box<LogoKind>, Box<LogoKind>),
 }
 
-fn flag(cc: &str) -> String {
-    cc.to_uppercase().chars().filter_map(|c| char::from_u32(127397 + c as u32)).collect()
-}
-
-const US_INDICES: [&str; 19] =
-    ["SPX", "NDX", "DJI", "RUT", "IXIC", "SPX500", "NAS100", "US30", "ES1!", "NQ1!", "YM1!", "RTY1!", "DXY", "ZT1!", "ZF1!", "ZN1!", "ZB1!", "UB1!", "TNX"];
-/// Country indices by their names here and by Yahoo's own tickers (^N225, ^KS11: typed or found in search).
-const COUNTRY_INDICES: [(&str, &str); 26] = [
-    ("NIKKEI", "JP"), ("NI225", "JP"), ("KOSPI", "KR"), ("DAX", "DE"), ("UKX", "GB"), ("CAC40", "FR"), ("HSI", "HK"), ("SX5E", "EU"), ("STOXX50E", "EU"),
-    ("^N225", "JP"), ("^KS11", "KR"), ("^KS200", "KR"), ("^KQ11", "KR"), ("^GDAXI", "DE"), ("^FTSE", "GB"), ("^FCHI", "FR"), ("^HSI", "HK"),
-    ("^STOXX50E", "EU"), ("^GSPC", "US"), ("^NDX", "US"), ("^DJI", "US"), ("^RUT", "US"), ("^IXIC", "US"), ("^SSEC", "CN"), ("^BSESN", "IN"), ("^NSEI", "IN"),
-];
 const BOND_PREFIX: [&str; 14] = ["US", "DE", "JP", "GB", "IT", "FR", "CN", "ES", "CA", "AU", "KR", "IN", "BR", "CH"];
 
 /// The symbols of a formula in the order they appear (first leg first), each once.
@@ -92,6 +81,43 @@ fn coin(base: &str) -> LogoKind {
     LogoKind::Remote { key: format!("coin-{b}"), urls: vec![format!("https://assets.coincap.io/assets/icons/{b}@2x.png")] }
 }
 
+const VOLATILITY: LogoKind = LogoKind::Symbol("volatility", "waveform.path.ecg", "#7E57C2");
+
+/// A futures root's logo: the country of an index, a rate or a currency, else what the commodity is.
+fn future(root: &str) -> LogoKind {
+    match root {
+        "VX" => VOLATILITY,
+        "BTC" | "ETH" => coin(root),
+        "ES" | "NQ" | "YM" | "RTY" | "EMD" | "ZT" | "Z3N" | "ZF" | "ZN" | "TN" | "ZB" | "UB" | "ZQ" | "SR3" | "SR1" | "GE" | "DX" => LogoKind::Flag(flag("US")),
+        "6E" | "FESX" => LogoKind::Flag(flag("EU")),
+        "6J" | "NKD" | "NIY" => LogoKind::Flag(flag("JP")),
+        "6B" => LogoKind::Flag(flag("GB")),
+        "6A" => LogoKind::Flag(flag("AU")),
+        "6C" => LogoKind::Flag(flag("CA")),
+        "6S" | "FSMI" => LogoKind::Flag(flag("CH")),
+        "6N" => LogoKind::Flag(flag("NZ")),
+        "6M" => LogoKind::Flag(flag("MX")),
+        "6L" => LogoKind::Flag(flag("BR")),
+        "FDAX" | "FGBL" | "FGBM" | "FGBS" | "FGBX" => LogoKind::Flag(flag("DE")),
+        "FOAT" => LogoKind::Flag(flag("FR")),
+        "FBTP" => LogoKind::Flag(flag("IT")),
+        "CL" | "BZ" | "RB" | "HO" => LogoKind::Symbol("oil", "drop.fill", "#3E2723"),
+        "NG" => LogoKind::Symbol("gas", "flame.fill", "#FF6D00"),
+        "GC" => LogoKind::Metal("Au", "#D4AF37"),
+        "SI" => LogoKind::Metal("Ag", "#A8A9AD"),
+        "HG" => LogoKind::Metal("Cu", "#B87333"),
+        "PL" => LogoKind::Metal("Pt", "#8E9AA6"),
+        "PA" => LogoKind::Metal("Pd", "#9FA8B3"),
+        "ZC" | "ZW" | "ZS" | "ZM" | "ZL" | "ZO" | "ZR" | "KE" | "MWE" => LogoKind::Symbol("grain", "leaf.fill", "#7CB342"),
+        "KC" => LogoKind::Symbol("coffee", "cup.and.saucer.fill", "#6D4C41"),
+        "CC" => LogoKind::Symbol("cocoa", "takeoutbag.and.cup.and.straw.fill", "#5D4037"),
+        "SB" => LogoKind::Symbol("sugar", "cube.fill", "#90A4AE"),
+        "CT" => LogoKind::Symbol("cotton", "cloud.fill", "#B0BEC5"),
+        "LE" | "GF" | "HE" => LogoKind::Symbol("livestock", "pawprint.fill", "#8D6E63"),
+        _ => LogoKind::Symbol("commodity", "shippingbox.fill", "#78909C"),
+    }
+}
+
 /// The logo of a ticker, formula or series.
 pub fn kind(raw: &str, now: Now) -> LogoKind {
     let u = raw.trim().to_uppercase();
@@ -105,8 +131,8 @@ pub fn kind(raw: &str, now: Now) -> LogoKind {
     let sym = parts.last().copied().unwrap_or(u.as_str());
 
     // Volatility indices.
-    if ["VIX", "VX1!", "MOVE"].contains(&sym) || dvol_currency(&u).is_some() {
-        return LogoKind::Symbol("volatility", "waveform.path.ecg", "#7E57C2");
+    if dvol_currency(&u).is_some() {
+        return VOLATILITY;
     }
     // Crypto.
     if let Some(c) = cap_series(&u) {
@@ -134,36 +160,24 @@ pub fn kind(raw: &str, now: Now) -> LogoKind {
     if let Some(f) = index_family(&u) {
         return LogoKind::Flag(flag(f.country));
     }
-    if US_INDICES.contains(&sym) {
-        return LogoKind::Flag(flag("US"));
-    }
-    if let Some((_, cc)) = COUNTRY_INDICES.iter().find(|(s, _)| *s == sym) {
-        return LogoKind::Flag(flag(cc));
-    }
     if (exch == "SSE" && sym.starts_with("000")) || (exch == "SZSE" && sym.starts_with("399")) {
         return LogoKind::Flag(flag("CN"));
     }
-    // Commodities (by futures root): any contract of a root (ZC1!, ZC2!, ZCZ6) gets the root's icon.
+    // Futures by root: any contract of it (ZC1!, ZC2!, ZCZ6), micro and mini ones too.
     let y = yahoo(&u, now);
+    if y == "^VIX" || y == "^MOVE" {
+        return VOLATILITY;
+    }
+    if let Some(e) = crate::exchanges::index(&y) {
+        return LogoKind::Flag(flag(e.country));
+    }
     let fut = FuturesInfo::of(&u, now);
     if y.ends_with("=F") || fut.is_some() {
         let root = fut.map(|f| f.root).unwrap_or_else(|| y[..y.len() - 2].to_string());
-        return match root.as_str() {
-            "CL" | "BZ" | "RB" | "HO" => LogoKind::Symbol("oil", "drop.fill", "#3E2723"),
-            "NG" => LogoKind::Symbol("gas", "flame.fill", "#FF6D00"),
-            "GC" | "MGC" => LogoKind::Metal("Au", "#D4AF37"),
-            "SI" | "SIL" => LogoKind::Metal("Ag", "#A8A9AD"),
-            "HG" => LogoKind::Metal("Cu", "#B87333"),
-            "PL" => LogoKind::Metal("Pt", "#8E9AA6"),
-            "PA" => LogoKind::Metal("Pd", "#9FA8B3"),
-            "ZC" | "ZW" | "ZS" | "ZM" | "ZL" | "ZO" | "KE" => LogoKind::Symbol("grain", "leaf.fill", "#7CB342"),
-            "KC" => LogoKind::Symbol("coffee", "cup.and.saucer.fill", "#6D4C41"),
-            "CC" => LogoKind::Symbol("cocoa", "takeoutbag.and.cup.and.straw.fill", "#5D4037"),
-            "SB" => LogoKind::Symbol("sugar", "cube.fill", "#90A4AE"),
-            "CT" => LogoKind::Symbol("cotton", "cloud.fill", "#B0BEC5"),
-            "LE" | "GF" | "HE" => LogoKind::Symbol("livestock", "pawprint.fill", "#8D6E63"),
-            _ => LogoKind::Symbol("commodity", "shippingbox.fill", "#78909C"),
-        };
+        return future(crate::futures::full_size(&root));
+    }
+    if y == "DX-Y.NYB" {
+        return LogoKind::Flag(flag("US"));
     }
     if y.starts_with('^') || unsupported(&u) {
         return first_letter(sym);
@@ -220,13 +234,20 @@ mod tests {
         assert_eq!(k("US10Y"), LogoKind::Flag("🇺🇸".into()));
         assert_eq!(k("DE10Y"), LogoKind::Flag("🇩🇪".into()));
         assert_eq!(k("NAS100"), LogoKind::Flag("🇺🇸".into()));
-        assert_eq!(k("DAX"), LogoKind::Flag("🇩🇪".into()));
+        assert_eq!(k("^GDAXI"), LogoKind::Flag("🇩🇪".into()));
+        // The ticker without its caret is a fund listed in New York.
+        assert!(matches!(k("DAX"), LogoKind::Remote { .. }));
         assert_eq!(k("^N225"), LogoKind::Flag("🇯🇵".into()));
         assert_eq!(k("^KS11"), LogoKind::Flag("🇰🇷".into()));
         assert_eq!(k("^KS200"), LogoKind::Flag("🇰🇷".into()));
         assert_eq!(k("VIX"), LogoKind::Symbol("volatility", "waveform.path.ecg", "#7E57C2"));
         assert_eq!(k("CL1!"), LogoKind::Symbol("oil", "drop.fill", "#3E2723"));
         assert_eq!(k("ZCZ26"), LogoKind::Symbol("grain", "leaf.fill", "#7CB342"));
+        // Every contract of a root, micro or later, has the root's.
+        assert_eq!(k("MES1!"), LogoKind::Flag("🇺🇸".into()));
+        assert_eq!((k("MCL1!"), k("CL3!")), (k("CL1!"), k("CL1!")));
+        assert_eq!(k("6E1!"), LogoKind::Flag("🇪🇺".into()));
+        assert_eq!((k("VX2!"), k("^VIX")), (k("VIX"), k("VIX")));
         assert_eq!(k("GC1!"), LogoKind::Metal("Au", "#D4AF37"));
         assert!(matches!(k("AAPL/MSFT"), LogoKind::Pair(..)));
         assert_eq!(k("AAPL/MSFT").to_json()["b"]["key"], "MSFT");
@@ -244,7 +265,8 @@ mod tests {
                 .then(|| c.iter().map(|x| char::from_u32(*x as u32 - 0x1F1E6 + 'a' as u32).unwrap()).collect())
         }
         let mut symbols: Vec<String> = BOND_PREFIX.iter().map(|p| format!("{p}10Y")).collect();
-        symbols.extend(COUNTRY_INDICES.iter().map(|(s, _)| s.to_string()));
+        symbols.extend(crate::exchanges::INDICES.iter().map(|e| e.suffix.to_string()));
+        symbols.extend(crate::futures::ROOTS.iter().map(|r| format!("{}1!", r.0)));
         symbols.extend(["SPX", "UNRATE", "DE10Y", "JP10Y", "GB10Y", "IT10Y", "FR10Y", "FRED:IRLTLT01EAM156N", "SSE:000001"].map(String::from));
         let mut codes: Vec<String> = symbols
             .iter()
@@ -253,7 +275,8 @@ mod tests {
                 _ => None,
             })
             .collect();
-        codes.extend(crate::search::BY_CODE.iter().chain(crate::search::BY_SUFFIX).filter_map(|p| code(p.1)));
+        codes.extend(crate::search::BY_CODE.iter().filter_map(|p| code(p.1)));
+        codes.extend(crate::exchanges::EXCHANGES.iter().map(|e| e.country.to_lowercase()));
         codes.push("us".into()); // exchange_name's futures and FRED
         codes.sort();
         codes.dedup();

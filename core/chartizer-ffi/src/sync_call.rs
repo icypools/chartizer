@@ -225,7 +225,7 @@ pub fn call(v: &Value) -> Value {
     // The app has read these files (`names`) after a pass or an import changed them: later saves are its own again, and
     // older undo steps keep what came in.
     if f == "syncShown" {
-        let names: Vec<String> = v["names"].as_array().into_iter().flatten().filter_map(|n| n.as_str().map(String::from)).collect();
+        let names: Vec<String> = chartizer_core::texts(&v["names"]);
         crate::control::synced(&userfile::shown(Some(&names)));
         return json!({});
     }
@@ -308,7 +308,7 @@ pub fn call(v: &Value) -> Value {
                 }
                 None => {
                     let rep = sync::sync_folder(&dev, Path::new(folder.as_deref().unwrap_or("")));
-                    st.finish(&rep, sync::now_secs());
+                    st.finish(&rep, chartizer_core::unix_now());
                     let _ = keep(&st).save(&dir);
                     (rep, None)
                 }
@@ -334,7 +334,7 @@ pub fn call(v: &Value) -> Value {
                     rep.error.get_or_insert(e.to_string());
                 }
             }
-            st.finish(&rep, sync::now_secs());
+            st.finish(&rep, chartizer_core::unix_now());
             let _ = keep(&st).save(&dir);
             pass_done();
             status(&dir, &st)

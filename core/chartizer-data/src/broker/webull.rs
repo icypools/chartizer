@@ -52,15 +52,9 @@ pub fn signature(path: &str, query: &[(&str, String)], body: Option<&str>, app_k
     STANDARD.encode(ring::hmac::sign(&key, encode(&s).as_bytes()).as_ref())
 }
 
-/// "2026-12-13T17:00:00Z".
-fn timestamp(t: f64) -> String {
-    use chrono::TimeZone;
-    chrono::Utc.timestamp_opt(t as i64, 0).single().map(|d| d.format("%Y-%m-%dT%H:%M:%SZ").to_string()).unwrap_or_default()
-}
-
 fn request(ctx: &Ctx, method: &'static str, path: &str, query: &[(&str, String)], body: Option<String>) -> Result<Req, BrokerError> {
     let (key, secret) = (ctx.need("appKey")?, ctx.need("appSecret")?);
-    let (nonce, ts) = (super::oauth::new_nonce(), timestamp(ctx.now));
+    let (nonce, ts) = (super::oauth::new_nonce(), chartizer_core::strategies::iso(ctx.now as i64));
     let sig = signature(path, query, body.as_deref(), key, secret, &nonce, &ts, HOST);
     let url = format!("https://{HOST}{path}{}", query_string(query));
     let mut r = Req { method, url, headers: vec![], body }

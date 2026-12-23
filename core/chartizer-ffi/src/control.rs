@@ -505,9 +505,7 @@ fn time_zone_info(s: &Session) -> Value {
     })
 }
 
-fn now() -> f64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0)
-}
+use chartizer_core::unix_now as now;
 
 /// Runs one request (see the module docs). `s`: the live chart, or None for `data` commands run off the UI thread.
 pub fn run(s: Option<&mut Session>, req: &Value) -> Value {
@@ -1294,7 +1292,6 @@ fn averages_answer(s: &Session) -> Value {
     Value::Array(v)
 }
 
-/// A study as the AI control answers it (the Mac's shape, StudyRecord::agent_info).
 /// A built-in indicator's name ("Moving Averages", "Volume").
 fn builtin_name(key: &str) -> &'static str {
     session::BUILTIN_STUDIES.iter().find(|b| b.0 == key).map(|b| b.2).unwrap_or("")
@@ -1367,7 +1364,7 @@ fn data(ctx: &mut Ctx, name: &str, a: &Args) -> R {
                 }
             } else if let Some(r) = routed::routed(ctx) {
                 // The shell's routing (the Mac): its symbols as given, as its quotes answer them.
-                let given: Vec<String> = a.0["symbols"].as_array().into_iter().flatten().filter_map(|s| s.as_str().map(str::to_string)).collect();
+                let given: Vec<String> = chartizer_core::texts(&a.0["symbols"]);
                 for (k, q) in r.quotes(&given) {
                     m.insert(k, quote_answer(&q));
                 }
@@ -1796,10 +1793,9 @@ fn describe(sym: &str) -> Value {
     }
     // What the symbol is, and each source's symbol for it by its rules ("lookup" where the source needs its own id).
     if let Some(i) = chartizer_core::instrument::Instrument::parse(sym, now) {
-        let mut ij = crate::swift_pure::inst_json(&i);
-        if let Some(k) = i.strike {
-            ij["strike"] = json!(k);
-        }
+        let mut ij = json!({"assetClass": i.asset_class.name(), "root": i.root, "venue": i.venue, "currency": i.currency, "continuous": i.continuous,
+            "contractMonth": i.contract_month, "contractYear": i.contract_year, "expiry": i.expiry, "right": i.right.map(|r| r.code()), "strike": i.strike, "perp": i.perp});
+        ij.as_object_mut().map(|m| m.retain(|_, v| !v.is_null()));
         out["instrument"] = ij;
         let ps: Map<String, Value> = chartizer_core::instrument::translators()
             .iter()

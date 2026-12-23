@@ -18,12 +18,14 @@ pub mod cache;
 pub mod cap;
 pub mod cnbc;
 pub mod crypto;
+pub mod day_list;
 pub mod dvol;
 pub mod extras;
 pub mod fred;
 pub mod fresh;
 pub mod hyperliquid;
 pub mod index;
+pub mod listings;
 pub mod logos;
 pub mod net;
 pub mod overnight;
@@ -89,8 +91,7 @@ impl Quote {
 }
 
 pub(crate) fn now() -> Now {
-    let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0);
-    Now::new(t, chrono_tz::America::New_York)
+    chartizer_core::names::now()
 }
 
 /// A GET read as JSON, through `net::send` (the app's URLSession on the Mac and iPhone). A non-200 answer is Yahoo's
@@ -266,7 +267,7 @@ fn note_currency(symbol: &str, meta: &Value) {
 pub fn currency(symbol: &str) -> Option<String> {
     let u = symbol.trim().to_uppercase();
     if let Some(p) = symbols::crypto_product(&u) {
-        return p.split_once('-').map(|(_, q)| if matches!(q, "USDT" | "USDC") { "USD".to_string() } else { q.to_string() });
+        return p.split_once('-').map(|(_, q)| q.to_string());
     }
     chartizer_core::names::currency(&u)
 }
@@ -477,7 +478,6 @@ pub fn quotes(syms: &[String]) -> Vec<(String, Quote)> {
 /// Coinbase Exchange public candles and stats (no account needed).
 pub mod coinbase {
     use super::*;
-    use chrono::{TimeZone, Utc};
 
     const BASE: &str = "https://api.exchange.coinbase.com";
 
@@ -492,10 +492,6 @@ pub mod coinbase {
             }
         }
         unreachable!()
-    }
-
-    fn iso(t: f64) -> String {
-        Utc.timestamp_opt(t as i64, 0).single().map(|d| d.format("%Y-%m-%dT%H:%M:%SZ").to_string()).unwrap_or_default()
     }
 
     /// Granularity in seconds and how many 300-candle pages to load, for a timeframe.
@@ -534,7 +530,7 @@ pub mod coinbase {
         let mut urls = vec![];
         for _ in 0..pages {
             let start = end - (gran * 300) as f64;
-            urls.push(format!("{BASE}/products/{product}/candles?granularity={gran}&start={}&end={}", iso(start), iso(end)));
+            urls.push(format!("{BASE}/products/{product}/candles?granularity={gran}&start={}&end={}", chartizer_core::strategies::iso(start as i64), chartizer_core::strategies::iso(end as i64)));
             end = start;
         }
         // Three pages at a time (Coinbase limits bursts), newest first; history stops at the first page that fails
@@ -585,64 +581,58 @@ pub mod coinbase {
     }
 }
 
-/// Symbol search as on the Mac: built-in instruments and the watchlists' symbols first, a continuous future typed
-/// as root + 1!/2! when Yahoo knows it, then Yahoo's search of every instrument type. `online` false: the instant,
-/// offline part only.
+/// Symbol search, in `search::rank`'s order. At once, from what is on this device: built-in instruments, the watchlists'
+/// symbols, the exchanges' coins and the US listings. `online` adds what FRED (with the person's key), Yahoo and a
+/// connected broker find, all asked at the same time, and a continuous future typed as root + 1!/2! that Yahoo knows.
 pub fn search(q: &str, watchlist: &[String], online: bool) -> Vec<chartizer_core::search::SearchHit> {
-    use chartizer_core::search::{add_hit, exchange_name, is_continuous_future, parse_yahoo_search, search_local, SearchHit};
+    use chartizer_core::search::{add_hit, crypto_hits, exchange_name, is_continuous_future, is_typed, parse_yahoo_search, rank, search_local, SearchHit};
     let raw = q.trim();
     let mut out = search_local(raw, watchlist, now());
-    // Crypto: every exchange that lists the coin (from the cached market lists offline; downloaded when online).
-    let dir = if online { Some(crypto::directory()) } else { crypto::directory_cached() };
-    if let Some(d) = dir.filter(|_| !raw.is_empty()) {
-        for h in chartizer_core::search::crypto_hits(&d.search(raw)) {
-            add_hit(&mut out, h);
-        }
-    }
-    if !online || raw.is_empty() {
-        fred::mark_needs_key(&mut out);
-        chartizer_core::search::rank(&mut out, raw);
+    if raw.is_empty() {
         return out;
     }
-    let uq = raw.to_uppercase();
-    if is_continuous_future(&uq) && !out.iter().any(|h| h.symbol == uq) {
-        if let Ok(r) = chart(&uq, "5d", "1d", false) {
-            let meta = &r["meta"];
-            let name = meta["shortName"].as_str().map(str::to_string).unwrap_or_else(|| format!("{} continuous futures", &uq[..uq.len() - 2]));
-            out.insert(0, SearchHit { symbol: uq.clone(), name, exchange: exchange_name(&uq, meta["exchangeName"].as_str(), None, now()), kind: "futures".into() });
+    let mut add = |hits: Vec<SearchHit>| hits.into_iter().for_each(|h| add_hit(&mut out, h));
+    let coins = |d: &chartizer_core::crypto::Directory| crypto_hits(&d.search(raw));
+    let listed = |l: Option<std::sync::Arc<chartizer_core::listings::Listings>>| l.map(|l| l.find(raw, now())).unwrap_or_default();
+    if online && chartizer_core::expr::Expr::parse(raw).is_none() {
+        let future = || {
+            let u = raw.to_uppercase();
+            let meta = is_continuous_future(&u).then(|| chart(&u, "5d", "1d", false).ok()).flatten()?["meta"].clone();
+            let name = meta["shortName"].as_str().map(str::to_string).unwrap_or_else(|| format!("{} continuous futures", &u[..u.len() - 2]));
+            let exchange = exchange_name(&u, meta["exchangeName"].as_str(), None, now());
+            Some(SearchHit { symbol: u, name, exchange, kind: "futures".into() })
+        };
+        let yahoo = || {
+            let url = format!("https://query2.finance.yahoo.com/v1/finance/search?q={}&quotesCount=20&newsCount=0", encode(&raw.replace('!', "")));
+            get_json(&url).map(|v| parse_yahoo_search(&v, now())).unwrap_or_default()
+        };
+        std::thread::scope(|s| {
+            let (coin, us) = (s.spawn(|| coins(&crypto::directory_soon())), s.spawn(|| listed(listings::LISTINGS.soon())));
+            let (future, fred, yahoo, broker) = (s.spawn(future), s.spawn(|| fred::search(raw)), s.spawn(yahoo), s.spawn(|| broker::route_search(raw)));
+            add(coin.join().unwrap_or_default());
+            add(future.join().unwrap_or_default().into_iter().collect());
+            add(fred.join().unwrap_or_default());
+            let found = yahoo.join().unwrap_or_default();
+            // Yahoo orders by what people look for; the listings then only make sure of the symbol typed.
+            let all = found.is_empty();
+            add(found);
+            add(broker.join().unwrap_or_default());
+            add(us.join().unwrap_or_default().into_iter().filter(|h| all || is_typed(h, raw)).collect());
+        });
+        // Names seen in search show later as the legend's and the watchlist's subtitle.
+        for h in &out {
+            if chartizer_core::names::futures(&h.symbol, now()).is_none() {
+                chartizer_core::names::note(&h.symbol, Some(&h.name), Some(&h.exchange));
+            }
         }
-    }
-    if chartizer_core::expr::Expr::parse(raw).is_some() {
-        fred::mark_needs_key(&mut out);
-        chartizer_core::search::rank(&mut out, raw);
-        return out;
-    }
-    // FRED's own series search, with the person's key (economic data beyond the curated list).
-    for h in fred::search(raw) {
-        add_hit(&mut out, h);
-    }
-    let url = format!("https://query2.finance.yahoo.com/v1/finance/search?q={}&quotesCount=20&newsCount=0", encode(&raw.replace('!', "")));
-    if let Ok(v) = get_json(&url) {
-        for h in parse_yahoo_search(&v, now()) {
-            add_hit(&mut out, h);
-        }
-    }
-    // A connected broker's lookup (Settings > Data sources) adds what Yahoo doesn't list.
-    for h in broker::route_search(raw) {
-        add_hit(&mut out, h);
-    }
-    // Names seen in search show later as the legend's and the watchlist's subtitle.
-    for h in &out {
-        if chartizer_core::names::futures(&h.symbol, now()).is_none() {
-            chartizer_core::names::note(&h.symbol, Some(&h.name), Some(&h.exchange));
-        }
+    } else {
+        add(crypto::directory_cached().map(|d| coins(&d)).unwrap_or_default());
+        add(listed(listings::LISTINGS.cached()));
     }
     fred::mark_needs_key(&mut out);
-    chartizer_core::search::rank(&mut out, raw);
+    rank(&mut out, raw);
     out
 }
-
-
 
 // MARK: Earnings and dividends (DataProvider.events)
 

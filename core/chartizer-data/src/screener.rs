@@ -2,6 +2,7 @@
 //! knows and answers quote rows, 250 a page), a watchlist through Yahoo's quote rows for its symbols; the rest of the
 //! filters are checked here on the rows, and the technical ones on a year of daily bars per candidate.
 
+use chartizer_core::format::thousands;
 use crate::{net, DataError};
 use chartizer_core::screener::{bar_metrics, Row, Screen};
 use chartizer_core::symbols;
@@ -66,7 +67,7 @@ fn list_rows(symbols_in: &[String]) -> Result<Vec<Row>, DataError> {
     let mut pairs: Vec<(String, String)> = vec![];
     for s in symbols_in {
         let s = s.trim();
-        if s.is_empty() || chartizer_core::watchlist::is_header(s) || s.to_uppercase().starts_with("PF") && s.contains(':') || symbols::unsupported(s) {
+        if s.is_empty() || chartizer_core::watchlist::is_header(s) || chartizer_core::portfolio::Portfolio::is_portfolio(s) || symbols::unsupported(s) {
             continue;
         }
         let y = symbols::yahoo(s, t);
@@ -207,18 +208,6 @@ pub fn basket_holdings(id: &str, demo: bool) -> Result<Value, String> {
     Ok(json!({"name": baskets::label(id), "holdings": hs.into_iter().map(|(s, w)| json!({"symbol": s, "weight": w})).collect::<Vec<_>>()}))
 }
 
-fn count(n: usize) -> String {
-    let s = n.to_string();
-    let mut out = String::new();
-    for (i, c) in s.chars().enumerate() {
-        if i > 0 && (s.len() - i) % 3 == 0 {
-            out.push(',');
-        }
-        out.push(c);
-    }
-    out
-}
-
 /// Runs a screen and answers its table (`Screen::table`, plus `matched`: how many passed before the cut to `limit`).
 /// `watchlist`: the symbols of the list a watchlist screen names.
 pub fn run(screen: &Screen, watchlist: Option<&[String]>, limit: usize) -> Result<Value, DataError> {
@@ -241,7 +230,7 @@ pub fn run(screen: &Screen, watchlist: Option<&[String]>, limit: usize) -> Resul
         None => {
             let (rows, total) = market_rows(screen, limit)?;
             if screen.local_checks() && total > rows.len() {
-                notes.push(format!("Checked the first {} of {} that pass Yahoo's own filters ({}); narrow price, volume or market cap to cover them all", count(rows.len()), count(total), if screen.sort.server.is_some() { "in the sort order" } else { "most traded first" }));
+                notes.push(format!("Checked the first {} of {} that pass Yahoo's own filters ({}); narrow price, volume or market cap to cover them all", thousands(&rows.len().to_string()), thousands(&total.to_string()), if screen.sort.server.is_some() { "in the sort order" } else { "most traded first" }));
             } else if !screen.local_checks() {
                 server_total = Some(total);
             }
@@ -252,7 +241,7 @@ pub fn run(screen: &Screen, watchlist: Option<&[String]>, limit: usize) -> Resul
     if screen.needs_bars() {
         if screen.has_bar_filters() {
             if rows.len() > MAX_BARS {
-                notes.push(format!("The technical filters were checked on the first {} of {} candidates; add filters to narrow them", count(MAX_BARS), count(rows.len())));
+                notes.push(format!("The technical filters were checked on the first {} of {} candidates; add filters to narrow them", thousands(&MAX_BARS.to_string()), thousands(&rows.len().to_string())));
                 rows.truncate(MAX_BARS);
             }
             add_bars(screen, &mut rows);
@@ -260,7 +249,7 @@ pub fn run(screen: &Screen, watchlist: Option<&[String]>, limit: usize) -> Resul
             screen.sort_rows(&mut rows);
         } else if screen.from_bars(screen.sort) {
             if rows.len() > MAX_BARS {
-                notes.push(format!("Sorted the first {} of {} matches; add filters to narrow them", count(MAX_BARS), count(rows.len())));
+                notes.push(format!("Sorted the first {} of {} matches; add filters to narrow them", thousands(&MAX_BARS.to_string()), thousands(&rows.len().to_string())));
                 rows.truncate(MAX_BARS);
             }
             add_bars(screen, &mut rows);
@@ -275,7 +264,7 @@ pub fn run(screen: &Screen, watchlist: Option<&[String]>, limit: usize) -> Resul
     }
     let matched = server_total.map_or(rows.len(), |t| t.max(rows.len()));
     if matched > limit && notes.is_empty() {
-        notes.push(format!("{} match; showing the first {}", count(matched), count(limit)));
+        notes.push(format!("{} match; showing the first {}", thousands(&matched.to_string()), thousands(&limit.to_string())));
     }
     rows.truncate(limit);
     let mut t = screen.table(&rows, &notes);

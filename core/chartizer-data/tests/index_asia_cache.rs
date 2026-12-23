@@ -12,7 +12,7 @@ fn cached_lists_get_the_new_perps() {
     d.markets.insert(Venue::Hyperliquid, [("BTC/USD.P".to_string(), "BTC".to_string()), ("XYZ100/USD.P".to_string(), "xyz:XYZ100".to_string())].into());
     let t = chartizer_data::net::now();
     std::fs::write(dir.join("crypto-markets.json"), serde_json::json!({"fetched": t, "markets": d.to_json()}).to_string()).unwrap();
-    chartizer_data::crypto::set_cache_dir(dir.to_str().unwrap());
+    chartizer_data::net::set_cache_dir(dir.to_str().unwrap());
     let got = chartizer_data::crypto::directory_cached().unwrap();
     assert_eq!(got.resolve("HYPERLIQUID:JP225USD.P").map(|p| p.rest), Some("xyz:JP225".to_string()));
     assert_eq!(got.resolve("HYPERLIQUID:KR200USD.P").map(|p| p.rest), Some("xyz:KR200".to_string()));

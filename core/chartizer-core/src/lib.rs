@@ -18,11 +18,13 @@ pub mod futures;
 pub mod indicators;
 pub mod curve_view;
 pub mod events;
+pub mod exchanges;
 pub mod layers;
 pub mod layouts;
 pub mod legend;
 pub mod legend_rows;
 pub mod list_ui;
+pub mod listings;
 pub mod live;
 pub mod date_presets;
 pub mod logo;
@@ -73,3 +75,13 @@ pub mod window;
 pub mod words;
 
 pub use model::{Bar, Interval, Unit};
+
+/// The time now, in Unix seconds.
+pub fn unix_now() -> f64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0)
+}
+
+/// The texts in a JSON list (none when it isn't one).
+pub fn texts(v: &serde_json::Value) -> Vec<String> {
+    v.as_array().into_iter().flatten().filter_map(|x| x.as_str().map(String::from)).collect()
+}

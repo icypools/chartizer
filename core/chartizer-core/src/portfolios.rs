@@ -5,7 +5,6 @@
 //! `.iso8601` dates, upper-case UUID strings): `[{"base","dividends","holdings":[{"currency"?,"id","short","symbol",
 //! "weight"}],"id","name","rebalance","start","startValue"}]`. `to_json` writes it byte for byte as Swift does.
 
-use crate::format::printf_f;
 use crate::portfolio::{self, Holding, Portfolio, PortfolioResult, Rebalance, CURRENCIES, DEFAULT_START_VALUE};
 use crate::watchlist;
 use chrono::{DateTime, NaiveDate, TimeZone, Utc};
@@ -47,9 +46,7 @@ pub fn a_year_before(now: f64) -> f64 {
     back.timestamp() as f64
 }
 
-pub(crate) fn now() -> f64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0)
-}
+pub(crate) use crate::unix_now as now;
 
 /// A watchlist's rows as a portfolio's holdings: each symbol once, equally weighted (percent, two decimals, rounded down). Section
 /// headers, portfolios and repeats are left out.
@@ -193,7 +190,7 @@ impl SavedPortfolio {
             "id": self.id,
             "name": self.name,
             "rebalance": self.rebalance.name(),
-            "start": iso8601(self.start),
+            "start": crate::strategies::iso(self.start.floor() as i64),
             "startValue": self.start_value,
         })
     }
@@ -202,11 +199,6 @@ impl SavedPortfolio {
     pub fn fingerprint(&self) -> String {
         self.to_value().to_string()
     }
-}
-
-/// Swift's `.iso8601` date: whole seconds, UTC ("2024-01-02T14:30:00Z").
-pub fn iso8601(t: f64) -> String {
-    Utc.timestamp_opt(t.floor() as i64, 0).single().map(|d| d.format("%Y-%m-%dT%H:%M:%SZ").to_string()).unwrap_or_default()
 }
 
 /// A date as ISO-8601 (with or without fractional seconds or an offset), "YYYY-MM-DD" (that day's midnight UTC: a
@@ -392,22 +384,7 @@ pub fn follow(old: &PortfoliosFile, new: &PortfoliosFile, layouts: &str) -> Valu
 
 /// "Long 60 % · Short 0 % · Cash 40 %": the editor's line under the holdings.
 pub fn weight_summary(long: f64, short: f64, cash: f64) -> String {
-    format!("Long {} % · Short {} % · Cash {} %", g4(long), g4(short), g4(cash))
-}
-
-/// C `%.4g`.
-pub fn g4(v: f64) -> String {
-    if v == 0.0 || !v.is_finite() {
-        return if v.is_nan() { "nan".into() } else if v.is_finite() { "0".into() } else { format!("{v}") };
-    }
-    let e = format!("{:.3e}", v);
-    let exp: i32 = e.split_once('e').map(|(_, x)| x.parse().unwrap_or(0)).unwrap_or(0);
-    let trim = |s: String| if s.contains('.') { s.trim_end_matches('0').trim_end_matches('.').to_string() } else { s };
-    if !(-4..4).contains(&exp) {
-        let (m, _) = e.split_once('e').unwrap();
-        return format!("{}e{}{:02}", trim(m.to_string()), if exp < 0 { '-' } else { '+' }, exp.abs());
-    }
-    trim(printf_f(v, (3 - exp) as usize, false))
+    format!("Long {} % · Short {} % · Cash {} %", crate::format::printf_g(long, 4), crate::format::printf_g(short, 4), crate::format::printf_g(cash, 4))
 }
 
 /// When a portfolio started and how often it was rebalanced, under its value now.
@@ -488,7 +465,7 @@ pub fn view(
             "note": note,
         }))
     });
-    let mut currencies: Vec<String> = CURRENCIES.iter().map(|c| c.to_string()).collect();
+    let mut currencies: Vec<String> = CURRENCIES.iter().map(|c| c.0.to_string()).collect();
     if !currencies.contains(&base) && !base.is_empty() {
         currencies.push(base.clone());
     }
@@ -502,7 +479,7 @@ pub fn view(
         "geoSymbol": p.geo_symbol(),
         "saved": file.by_id(&p.id).is_some(),
         "start": p.start,
-        "startIso": iso8601(p.start),
+        "startIso": crate::strategies::iso(p.start.floor() as i64),
         "startDay": start_day(p.start, crate::timezones::local_zone()),
         // A portfolio starts today at the latest.
         "lastDay": start_day(crate::names::now().t, crate::timezones::local_zone()),

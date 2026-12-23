@@ -96,8 +96,8 @@ pub fn group(dialog: &adw::PreferencesDialog, state: &Shared, ui: &Rc<Ui>) -> ad
     {
         let (d, state, ui, from) = (dialog.clone(), state.clone(), ui.clone(), from.clone());
         create.connect_clicked(move |_| {
-            let base = fams.get(from.selected() as usize).map(|f| f.0.clone()).unwrap_or_else(|| "paper".into());
-            if let Some(r) = edit(&state, &ui, &d, json!({"fn":"themeCreate","name": w("defaultName"),"from": base})) {
+            let base = fams.get(from.selected() as usize).map(|f| f.0.clone());
+            if let Some(r) = edit(&state, &ui, &d, json!({"fn":"themeCreate","from": base})) {
                 refill_later(&d, &state, &ui, r["theme"]["id"].as_str().map(str::to_string));
             }
         });
@@ -190,13 +190,13 @@ fn ask_delete(dialog: &adw::PreferencesDialog, state: &Shared, ui: &Rc<Ui>, id: 
 fn tile_menu(tile: &gtk::Button, state: &Shared, ui: &Rc<Ui>, f: &Value) {
     let a = gio::SimpleAction::new("run", Some(glib::VariantTy::STRING));
     let text = |k: &str| f[k].as_str().unwrap_or("").to_string();
-    let (state, ui, at, id, name) = (state.clone(), ui.clone(), tile.downgrade(), text("id"), text("name"));
+    let (state, ui, at, id) = (state.clone(), ui.clone(), tile.downgrade(), text("id"));
     a.connect_activate(move |_, v| {
         let act = v.and_then(|v| v.get::<String>()).unwrap_or_default();
         if let Some(p) = at.upgrade().and_then(|b| b.ancestor(gtk::Popover::static_type())).and_downcast::<gtk::Popover>() {
             p.popdown();
         }
-        let (state, ui, id, name) = (state.clone(), ui.clone(), id.clone(), name.clone());
+        let (state, ui, id) = (state.clone(), ui.clone(), id.clone());
         glib::idle_add_local_once(move || {
             let d = prefs::open_dialog(&state, &ui);
             d.set_visible_page_name("appearance");
@@ -208,7 +208,6 @@ fn tile_menu(tile: &gtk::Button, state: &Shared, ui: &Rc<Ui>, f: &Value) {
             match act.as_str() {
                 "edit" => editor(&d, &state, &ui, id),
                 "duplicate" => made(json!({"fn":"themeDuplicate","id": id})),
-                "customize" => made(json!({"fn":"themeCreate","name": w("copyName").replace("{name}", &name),"from": id})),
                 "export" => export_file(&d, &ui, &id),
                 "delete" => {
                     let (d2, state2, ui2) = (d.clone(), state.clone(), ui.clone());
@@ -386,10 +385,7 @@ fn fill_editor(dialog: &adw::PreferencesDialog, state: &Shared, ui: &Rc<Ui>, id:
         });
     }
     top.add(&which);
-    let in_use = {
-        let s = &state.borrow().s;
-        s.prefs.light_theme == t["light"]["id"].as_str().unwrap_or("") && s.prefs.dark_theme == t["dark"]["id"].as_str().unwrap_or("")
-    };
+    let in_use = state.borrow_mut().s.command(&json!({"cmd":"choices"}))["families"].as_array().is_some_and(|a| a.iter().any(|f| f["id"] == *id && f["picked"] == true));
     let use_row = adw::ActionRow::builder().use_markup(false).title(w("use")).subtitle(w(if in_use { "inUseBoth" } else { "useHelp" })).build();
     if !in_use {
         let b = gtk::Button::builder().label(w("useButton")).valign(gtk::Align::Center).build();

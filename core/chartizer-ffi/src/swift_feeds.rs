@@ -13,9 +13,6 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
             chartizer_data::crypto::load_feeds(&v["prefs"].to_string());
             Ok(json!({}))
         }
-        "feedMenu" => Ok(crate::feed_menu(v)),
-        "curveView" => Ok(crate::curve_call(v)),
-        "curveToggle" => Ok(json!({"overlays": chartizer_core::curve_view::toggled(st(&v["overlays"]), st(&v["id"]))})),
         // Runs a source menu's item for a symbol ({prefs: prefs.json's text, symbol, id}): "feed:<market>" (crypto; empty:
         // the default) and "indexFeed:<kind>" → {"prefs": the keys to save}, the charts to load again; "addRow:<symbol>"
         // → {"listEdit"}.

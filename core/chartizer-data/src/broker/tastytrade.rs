@@ -3,7 +3,7 @@
 //! prices from the REST market-data endpoint; chart history from DXLink candles over a websocket.
 //! Untested with a live account: written against tastytrade's API reference and recorded responses (dummy values).
 
-use super::http::{json, Req};
+use super::http::{json, token_get, Req};
 use super::oauth::{encode, form_body, query_string};
 use super::{base_minutes, list, num, pick_expiry, str_of, time_of, BrokerError, Ctx};
 use crate::Quote;
@@ -40,22 +40,9 @@ pub fn access_token(ctx: &Ctx) -> Result<String, BrokerError> {
     Ok(at.to_string())
 }
 
-/// A market request; a refused access token (it lasts 15 minutes) is dropped and the request made once more with a
-/// fresh one, so only a refused refresh token ends the sign-in.
+/// A market request.
 fn get(ctx: &Ctx, path: &str, q: &[(String, String)]) -> Result<Value, BrokerError> {
-    let send = || {
-        let url = format!("{BASE}{path}{}", query_string(q));
-        let r = Req::get(url).header("Authorization", format!("Bearer {}", access_token(ctx)?)).header("Accept", "application/json");
-        json(ctx.http.as_ref(), &r)
-    };
-    let cached = ctx.tokens.get(ACCESS_KEY, ctx.now).is_some();
-    match send() {
-        Err(BrokerError::Auth(_)) if cached => {
-            ctx.tokens.clear_prefix(ACCESS_KEY);
-            send()
-        }
-        r => r,
-    }
+    token_get(ctx, ACCESS_KEY, access_token, &format!("{BASE}{path}{}", query_string(q)))
 }
 
 /// The market-data type of a tastytrade symbol: "/ESZ6" future, OCC option, "BTC/USD" crypto, else equity.
@@ -272,28 +259,9 @@ pub mod dxlink {
     #[cfg(feature = "native-http")]
     use std::io::ErrorKind;
     #[cfg(feature = "native-http")]
-    use std::net::TcpStream;
-    #[cfg(feature = "native-http")]
-    use std::sync::Arc;
-    #[cfg(feature = "native-http")]
     use std::time::{Duration, Instant};
     #[cfg(feature = "native-http")]
-    use tungstenite::{Message, WebSocket};
-
-    #[cfg(feature = "native-http")]
-    fn tls() -> Arc<rustls::ClientConfig> {
-        let mut roots = rustls::RootCertStore::empty();
-        roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-        #[allow(deprecated)] // ring has no post-quantum key exchange; fine for market data and a local gateway.
-        let provider = Arc::new(rustls::crypto::ring::default_provider());
-        Arc::new(
-            rustls::ClientConfig::builder_with_provider(provider)
-                .with_safe_default_protocol_versions()
-                .expect("TLS versions")
-                .with_root_certificates(roots)
-                .with_no_client_auth(),
-        )
-    }
+    use tungstenite::Message;
 
     /// The setup, auth, channel and subscription messages, in order.
     pub fn messages(token: &str, symbol: &str, from: f64) -> Vec<Value> {
@@ -341,16 +309,10 @@ pub mod dxlink {
     #[cfg(feature = "native-http")]
     pub fn fetch(url: &str, token: &str, symbol: &str, from: f64) -> Result<Vec<Bar>, BrokerError> {
         let net = |e: String| BrokerError::Network(e);
-        let rest = url.strip_prefix("wss://").ok_or_else(|| BrokerError::Bad("Unexpected DXLink address".into()))?;
-        let authority = rest.split('/').next().unwrap_or("");
-        let (host, port) = match authority.rsplit_once(':') {
-            Some((h, p)) => (h.to_string(), p.parse::<u16>().unwrap_or(443)),
-            None => (authority.to_string(), 443),
-        };
-        let stream = TcpStream::connect((host.as_str(), port)).map_err(|e| net(e.to_string()))?;
-        stream.set_read_timeout(Some(Duration::from_secs(10))).ok();
-        let (mut ws, _) = tungstenite::client_tls_with_config(url, stream, None, Some(tungstenite::Connector::Rustls(tls())))
-            .map_err(|e| net(format!("DXLink: {e}")))?;
+        if !url.starts_with("wss://") {
+            return Err(BrokerError::Bad("Unexpected DXLink address".into()));
+        }
+        let mut ws = crate::stream::connect(url).map_err(|e| net(format!("DXLink: {e}")))?;
         set_timeout(&ws, Duration::from_millis(1000));
         for m in messages(token, symbol, from) {
             ws.send(Message::text(m.to_string())).map_err(|e| net(e.to_string()))?;
@@ -391,7 +353,7 @@ pub mod dxlink {
     }
 
     #[cfg(feature = "native-http")]
-    fn set_timeout(ws: &WebSocket<tungstenite::stream::MaybeTlsStream<TcpStream>>, d: Duration) {
+    fn set_timeout(ws: &crate::stream::Ws, d: Duration) {
         if let tungstenite::stream::MaybeTlsStream::Rustls(s) = ws.get_ref() {
             s.sock.set_read_timeout(Some(d)).ok();
         }

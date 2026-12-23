@@ -195,8 +195,7 @@ pub const PERP_LINE_EVERY_S: u32 = 30;
 pub fn perp_line(stats: &Value) -> String {
     let fr = stats["funding_rate"].as_f64().unwrap_or(0.0) * 100.0;
     let oi = stats["open_interest_usd"].as_f64().unwrap_or(0.0);
-    let compact = if oi >= 1e9 { format!("{:.2}B", oi / 1e9) } else if oi >= 1e6 { format!("{:.1}M", oi / 1e6) } else { format!("{oi:.0}") };
-    format!("funding {fr:.4}%/{} · OI ${compact}", stats["funding_period"].as_str().unwrap_or(""))
+    format!("funding {fr:.4}%/{} · OI ${}", stats["funding_period"].as_str().unwrap_or(""), chartizer_core::format::compact(oi))
 }
 
 /// The perpetual an index name shows (its perp source picked or automatic), for the funding line.

@@ -221,7 +221,7 @@ fn run(p: &Value, route: Route, tz: chrono_tz::Tz) -> (Loaded, Option<Receiver<L
     let symbol = p["symbol"].as_str().unwrap_or("").to_string();
     let interval = p["interval"].as_str().and_then(Interval::from_name).unwrap_or(Interval::D1);
     let (demo, new) = (p["demo"].as_bool() == Some(true), p["new"] == true);
-    let compares: Vec<String> = p["compares"].as_array().into_iter().flatten().filter_map(|s| s.as_str().map(String::from)).collect();
+    let compares: Vec<String> = chartizer_core::texts(&p["compares"]);
     let get = |s: &str, iv: Interval| shelf::bars(s, iv, route, tz, FRESH);
     let blank = || Loaded::new(&symbol, interval, route.extended);
     let events = (p["events"].as_bool() == Some(true)).then(|| {

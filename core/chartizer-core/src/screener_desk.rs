@@ -188,21 +188,27 @@ impl ScreenerDesk {
     }
 
     /// One step: `op` and what it needs, with what the shell has read again: "prefs" (prefs.json's text) and "lists"
-    /// (the watchlists, `[{"id","name","symbols"}]`). The answer: "prefs" (keys to save), "listEdit" (a watchlist edit
-    /// for the shell to make), "load" (a run to make).
+    /// (watchlists.json's). The answer: "prefs" (keys to save), "listEdit" (a watchlist edit for the shell to make),
+    /// "load" (a run to make), "typing" (the form shows what was set already), and the question a menu's item asks first:
+    /// "ask" {title, name, placeholder, op} (the step to make with the "name" typed) or "confirm" {title, message,
+    /// button, op}.
     ///
     /// Ops: `open` {name?, list?, demo?} (that screen, else the first, run; "list": the phone starts on the list of
     /// screens), `pick` {id, run?}, `list` (back to the list), `new`, `set` {universe|timeframe|sort|desc|name},
     /// `min`|`max` {i, v}, `choice` {i, v, on}, `addFilter` {id}, `removeFilter` {i}, `sortBy` {id} (a column header),
     /// `run`, `revert`, `save` (a new screen under the name typed), `saveAs` {name}, `rename` {name}, `delete`,
-    /// `reset`, `addMatches` {list|null}, `close`.
+    /// `reset`, `menu` {item, id?} (an item of that screen's menu, or of the open one's), `addMatches` {list|null}, `close`.
     pub fn act(&mut self, v: &Value, new_id: fn() -> String) -> Map<String, Value> {
         let mut out = Map::new();
         if let Some(p) = v["prefs"].as_str() {
             self.prefs = p.into();
         }
-        if v["lists"].is_array() {
-            self.lists = crate::watchlist::lists_from(&v["lists"]).into_iter().filter(|w| !w.is_portfolios()).collect();
+        if !v["lists"].is_null() {
+            self.lists = crate::list_ui::lists_of(v).watchlists.into_iter().filter(|w| !w.is_portfolios()).collect();
+        }
+        // What is being set in the form: its fields aren't drawn again for it.
+        if matches!(v["op"].as_str(), Some("min" | "max" | "choice")) || v["name"].is_string() && v["op"] == "set" {
+            out.insert("typing".into(), json!(true));
         }
         let st = |k: &str| v[k].as_str().unwrap_or("");
         let first = |s: &Self| s.saved().iter().chain(&sc::builtin()).next().map(Draft::of);
@@ -262,6 +268,36 @@ impl ScreenerDesk {
                 if self.edit(json!({"op": "reset"}), &mut out) && self.draft.as_ref().is_some_and(|d| !d.builtin && !d.id.is_empty()) {
                     let next = first(self);
                     self.show(next, true);
+                }
+            }
+            // The open screen, or the one whose menu it is: that one is opened first.
+            "menu" => {
+                let item = st("item");
+                if v["id"].is_string() {
+                    out = self.act(&json!({"op": "pick", "id": v["id"], "run": item == "run"}), new_id);
+                }
+                let ask = |op: &str, title: &str, name: &str| json!({"op": op, "title": sc::word(title), "name": name, "placeholder": sc::word("screenName")});
+                let confirm = |op: &str, title: &str, message: &str, button: &str| json!({"op": op, "title": title, "message": message, "button": sc::word(button)});
+                let mine = self.original().is_some();
+                let d = self.draft.clone().unwrap_or_default();
+                match item {
+                    "run" if v["id"].is_string() => {}
+                    "duplicate" | "saveAs" => {
+                        let name = if d.name.trim().is_empty() { d.title().to_string() } else { fill("copyName", d.name.trim(), 0, 0) };
+                        out.insert("ask".into(), ask("saveAs", "saveTitle", &name));
+                    }
+                    "save" if !mine => return self.act(&json!({"op": "menu", "item": "saveAs"}), new_id),
+                    "rename" if mine => {
+                        out.insert("ask".into(), ask("rename", "renameTitle", &d.name));
+                    }
+                    "delete" if mine => {
+                        out.insert("confirm".into(), confirm("delete", &fill("deleteTitle", &d.name, 0, 0), "", "deleteButton"));
+                    }
+                    "reset" => {
+                        out.insert("confirm".into(), confirm("reset", sc::word("resetTitle"), sc::word("resetBody"), "resetButton"));
+                    }
+                    // Nothing to ask, or why it can't be done.
+                    op => return self.act(&json!({"op": op}), new_id),
                 }
             }
             "addMatches" => {
@@ -331,8 +367,7 @@ impl ScreenerDesk {
         }
     }
 
-    /// The window: `{title, name, badge, saved, canSave, canRevert, canDelete, canReset, copyName, deleteTitle,
-    /// sections, editor (null on the list of screens), running, status, problem, note, notes, addTo, canAdd, tableKey,
+    /// The window: `{title, name, badge, saved, canSave, canRevert, canReset, sections, editor (null on the list of screens), running, status, problem, note, notes, addTo, canAdd, tableKey,
     /// table?}`; the table is left out while it is the one `have` names.
     pub fn view(&self, have: Option<&str>) -> Value {
         let saved = self.saved();
@@ -372,8 +407,6 @@ impl ScreenerDesk {
         let mut out = json!({
             "title": d.title(), "name": d.name, "badge": badge, "saved": original.is_some(),
             "canSave": self.draft.is_some() && (original.is_none() || changed), "canRevert": changed, "canReset": !saved.is_empty(),
-            "copyName": if d.name.trim().is_empty() { d.title().to_string() } else { fill("copyName", d.name.trim(), 0, 0) },
-            "deleteTitle": fill("deleteTitle", &d.name, 0, 0),
             "sections": sections, "editor": self.draft.as_ref().map(|d| self.editor(d)),
             "running": self.running, "status": status, "problem": self.error, "note": self.note,
             "notes": table.map(|t| t["notes"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<Vec<_>>().join("  ")).unwrap_or_default(),
@@ -517,6 +550,25 @@ mod tests {
         assert_eq!(d.view(None)["title"], "Top Gainers");
         d.act(&json!({"op": "delete"}), id);
         assert!(!d.view(None)["problem"].as_str().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_menu_asks_about_its_own_screen() {
+        let mut d = desk();
+        let menu = |d: &mut ScreenerDesk, item: &str, of: Value| d.act(&json!({"op": "menu", "item": item, "id": of}), id);
+        // A built-in screen: a copy under a new name; it is neither renamed nor deleted, and says so.
+        let r = menu(&mut d, "duplicate", json!("builtin:losers"));
+        assert_eq!((r["ask"]["op"].as_str(), r["ask"]["name"].as_str(), r.contains_key("load")), (Some("saveAs"), Some("Top Losers Copy"), false));
+        assert_eq!(menu(&mut d, "save", Value::Null)["ask"], r["ask"]);
+        assert!(menu(&mut d, "delete", Value::Null).is_empty() && !d.view(None)["problem"].as_str().unwrap().is_empty());
+        assert_eq!(menu(&mut d, "run", json!("builtin:losers"))["load"], true);
+        // One of one's own.
+        d.act(&json!({"op": "saveAs", "name": "Mine"}), id);
+        assert_eq!(menu(&mut d, "rename", Value::Null)["ask"]["name"], "Mine");
+        assert_eq!(menu(&mut d, "delete", Value::Null)["confirm"]["title"], "Delete “Mine”?");
+        assert!(menu(&mut d, "reset", Value::Null)["confirm"]["message"].as_str().is_some_and(|m| !m.is_empty()));
+        d.act(&json!({"op": "min", "i": 0, "v": "7"}), id);
+        assert!(menu(&mut d, "save", Value::Null).contains_key("prefs"));
     }
 
     #[test]

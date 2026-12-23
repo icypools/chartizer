@@ -441,6 +441,19 @@ fn row_menu(state: &Shared, ui: &Rc<Ui>, index: usize) -> gio::Menu {
     list_menu(ui, "row-pick", &list_ui::menu(&st.lists, &ask)["items"], &about)
 }
 
+/// The question a desk's answer asks before a step ("ask" for a name, "confirm"), then that step (`act`: its op and
+/// arguments).
+pub fn ask_step(ui: &Rc<Ui>, r: &Value, act: impl Fn(&str, Value) + 'static) {
+    let op = |q: &Value| q["op"].as_str().unwrap_or("").to_string();
+    if r["ask"].is_object() {
+        let (q, op) = (&r["ask"], op(&r["ask"]));
+        ask_name(ui, q["title"].as_str().unwrap_or(""), q["name"].as_str().unwrap_or(""), move |n| act(&op, json!({"name": n})));
+    } else if r["confirm"].is_object() {
+        let op = op(&r["confirm"]);
+        ask_confirm(ui, &r["confirm"], move || act(&op, json!({})));
+    }
+}
+
 /// Asks a core menu item's "confirm" question ({title, message, button}); `then` runs on the destructive answer.
 pub fn ask_confirm(ui: &Rc<Ui>, confirm: &Value, then: impl Fn() + 'static) {
     let d = adw::AlertDialog::builder().heading(confirm["title"].as_str().unwrap_or("")).body(confirm["message"].as_str().unwrap_or("")).build();

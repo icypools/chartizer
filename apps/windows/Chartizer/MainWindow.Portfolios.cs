@@ -97,20 +97,16 @@ public sealed partial class MainWindow
         dlg.Resources["ContentDialogMaxHeight"] = 820.0;
 
         // A step (portfolio_desk.rs `act`) and its answer drawn; what it needs from the network follows in the background.
+        FrameworkElement? asking = null;
         void Act(string op, JsonObject? args = null)
         {
             if (syncing) return;
-            var typing = op is "set" or "holding";
             var req = args ?? new JsonObject();
             req["fn"] = "portfolioDo";
             req["desk"] = windowId;
             req["op"] = op;
-            if (!typing)
-            {
-                req["file"] = ReadPortfolios();
-                req["lists"] = JsonNode.Parse(watchlistJson)?["watchlists"]?.DeepClone();
-                if (op != "newFrom") req["list"] = CurrentListId;
-            }
+            req["file"] = ReadPortfolios();
+            req["lists"] = watchlistJson;
             if (Call(req) is not JsonObject r) return;
             if ((string?)r["file"] is string file) SavePortfolios(file);
             if (r["listEdit"] is JsonObject edit) { Edit((JsonObject)edit.DeepClone()); Act(""); return; }
@@ -118,11 +114,12 @@ public sealed partial class MainWindow
             syncing = true;
             Show(r);
             syncing = false;
-            if (On(r, "load")) _ = Run(typing);
+            if (asking != null) AskStep(asking, r, Act);
+            if (On(r, "load")) _ = Run();
         }
-        async Task Run(bool typing)
+        async Task Run()
         {
-            var text = new JsonObject { ["fn"] = "portfolioRun", ["desk"] = windowId, ["typing"] = typing }.ToJsonString();
+            var text = new JsonObject { ["fn"] = "portfolioRun", ["desk"] = windowId }.ToJsonString();
             await Ci.Run(() => Native.Call(text));
             Act("");
         }
@@ -145,7 +142,13 @@ public sealed partial class MainWindow
             if (r["editor"] is JsonNode e) refresh?.Invoke(e);
         }
 
-        void AskDelete(FrameworkElement at) => AskAt(at, Text(last, "deleteTitle") + "\n" + Text(last, "deleteText"), W("delete"), () => Act("delete"));
+        // A menu's item, for the portfolio it is for or the open one; what the core asks first is asked beside `at`.
+        void RunItem(string item, FrameworkElement at, string? id = null)
+        {
+            asking = at;
+            Act("menu", new JsonObject { ["item"] = item, ["id"] = id });
+            asking = null;
+        }
 
         void RenderSide()
         {
@@ -171,12 +174,7 @@ public sealed partial class MainWindow
                 Grid.SetColumn(edit, 2);
                 row.Children.Add(edit);
                 ToolTipService.SetToolTip(row, Text(p, "chartHelp"));
-                MenuOn(row, () => CoreMenu(p["menu"], act =>
-                {
-                    // The question names the portfolio in the form: that one first.
-                    if (act == "delete") { Act("edit", new JsonObject { ["id"] = id }); AskDelete(list); }
-                    else Act(act, new JsonObject { ["id"] = id });
-                }));
+                MenuOn(row, () => CoreMenu(p["menu"], item => RunItem(item, list, id)));
                 list.Items.Add(new ListViewItem { Content = row, Tag = id, HorizontalContentAlignment = HorizontalAlignment.Stretch });
                 if (On(p, "selected")) list.SelectedIndex = list.Items.Count - 1;
             }
@@ -371,7 +369,7 @@ public sealed partial class MainWindow
         newBtn.Click += (_, _) => Act("new");
         dupBtn.Click += (_, _) => Act("duplicate");
         revertBtn.Click += (_, _) => Act("revert");
-        delBtn.Click += (_, _) => AskDelete(delBtn);
+        delBtn.Click += (_, _) => RunItem("delete", delBtn);
         // Both stay open until the core says so: a name that is taken is told in the form.
         dlg.PrimaryButtonClick += (_, a) => { a.Cancel = true; Act("chart"); };
         dlg.SecondaryButtonClick += (_, a) => { a.Cancel = true; Act("save"); };

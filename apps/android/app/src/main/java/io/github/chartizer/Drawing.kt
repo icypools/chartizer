@@ -99,8 +99,7 @@ fun ChartModel.setMagnet(on: Boolean) {
 /** What to tap for the drawing tool picked, while it is. */
 @Composable
 fun ToolHint(model: ChartModel, modifier: Modifier = Modifier) {
-    val tool = model.drawState.takeUnless { it.isNull("tool") }?.optString("tool") ?: return
-    val hint = remember(tool) { model.cmd("tools")?.let { JSONArray(it) }.objects().firstOrNull { it.optString("name") == tool }?.optString("hint") } ?: return
+    val hint = model.drawState.takeUnless { it.isNull("hint") }?.optString("hint") ?: return
     Surface(modifier, shape = MaterialTheme.shapes.large, tonalElevation = 3.dp, shadowElevation = 2.dp) {
         Text(hint, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
     }
@@ -165,7 +164,7 @@ fun DrawingTools(model: ChartModel, modifier: Modifier = Modifier, moreOpen: Boo
             // Lock chart in place: no moving, zooming or drawing by touch until unlocked (the core refuses the gestures).
             val locked = ds.optBoolean("locked")
             IconToggleButton(checked = locked, onCheckedChange = { model.cmd("lock", "on" to it); model.afterSettingsChange() }) {
-                Icon(Icons.Filled.Lock, if (locked) w("unlockChart") else w("lockChart"),
+                Icon(Icons.Filled.Lock, ds.optString("lockTip"),
                     tint = if (locked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f))
             }
             if (!ds.isNull("selected") && ds.has("selected")) {
@@ -174,7 +173,7 @@ fun DrawingTools(model: ChartModel, modifier: Modifier = Modifier, moreOpen: Boo
                 }
                 IconButton(onClick = { model.runMenu("deleteDrawing") }) { Icon(Icons.Filled.Delete, w("deleteDrawing")) }
             }
-            IconButton(onClick = { model.cmd("clearDrawings"); model.afterSettingsChange() }, enabled = ds.optInt("count") > 0) {
+            IconButton(onClick = { model.cmd("clearDrawings"); model.afterSettingsChange() }, enabled = ds.optBoolean("canClear")) {
                 Icon(Icons.Filled.DeleteSweep, w("removeDrawings"))
             }
         }

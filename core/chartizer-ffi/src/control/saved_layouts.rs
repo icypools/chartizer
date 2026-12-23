@@ -66,10 +66,7 @@ fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
                 _ => ctx.s()?.capture_layout("", true),
             };
             if !f.include_symbol && !old.as_ref().is_some_and(|o| o["symbol"].is_string()) {
-                if let Some(o) = l.as_object_mut() {
-                    o.remove("symbol");
-                    o.remove("compares");
-                }
+                chartizer_core::layouts::without_symbols(&mut l);
             }
             match &old {
                 Some(o) => {

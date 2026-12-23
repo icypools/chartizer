@@ -7,7 +7,7 @@
 //! sign-in is Schwab's own refusal of the refresh token, not a clock.
 //! Untested with a live account: written against Schwab's API reference and recorded responses (dummy values).
 
-use super::http::{json, Req, Transport};
+use super::http::{json, token_get, Req, Transport};
 use super::oauth::{basic, encode, form_body, query_param, sorted_query};
 use super::{base_minutes, list, num, pick_expiry, str_of, time_of, BrokerError, Ctx};
 use crate::Quote;
@@ -107,21 +107,9 @@ fn access_token(ctx: &Ctx) -> Result<String, BrokerError> {
     Ok(at.to_string())
 }
 
-/// A market request; a refused access token (it lasts 30 minutes) is dropped and the request made once more with a
-/// fresh one, so only a refused refresh token ends the sign-in.
+/// A market request.
 fn get(ctx: &Ctx, path: &str, q: &[(&str, String)]) -> Result<Value, BrokerError> {
-    let send = || {
-        let r = Req::get(format!("{BASE}{path}{}", sorted_query(q))).header("Authorization", format!("Bearer {}", access_token(ctx)?)).header("Accept", "application/json");
-        json(ctx.http.as_ref(), &r)
-    };
-    let cached = ctx.tokens.get(ACCESS_KEY, ctx.now).is_some();
-    match send() {
-        Err(BrokerError::Auth(_)) if cached => {
-            ctx.tokens.clear_prefix(ACCESS_KEY);
-            send()
-        }
-        r => r,
-    }
+    token_get(ctx, ACCESS_KEY, access_token, &format!("{BASE}{path}{}", sorted_query(q)))
 }
 
 pub fn quotes(ctx: &Ctx, syms: &[String]) -> Result<HashMap<String, Quote>, BrokerError> {

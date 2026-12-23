@@ -47,10 +47,7 @@ private class ScreenerDesk(val model: ChartModel, val scope: CoroutineScope) {
     /** A step (screener_desk.rs `act`) and its answer; a run follows in the background. */
     fun act(op: String, args: JSONObject = JSONObject()) {
         args.put("fn", "screenerDo").put("op", op)
-        if (op != "min" && op != "max") {
-            args.put("prefs", model.prefsText())
-            args.put("lists", runCatching { JSONObject(model.watchlistJson).optJSONArray("watchlists") }.getOrNull())
-        }
+        args.put("prefs", model.prefsText()).put("lists", model.watchlistJson)
         if (table != null) args.put("have", page.optString("tableKey"))
         val r = callJson(args) ?: return
         r.optJSONObject("prefs")?.let { model.writeKeys(it) }
@@ -73,28 +70,24 @@ fun ScreenerSheet(model: ChartModel, demo: Boolean, open: String? = null, onChar
     // A picked screen shows its matches, or its editor.
     var editing by remember { mutableStateOf(false) }
     val p = desk.page
-    // A screen's menu item that asks first (its name, or whether to delete it): picked for it, with the list still showing.
-    var asking by remember { mutableStateOf<String?>(null) }
-    val ed = p.optJSONObject("editor").takeIf { asking == null }
+    // The core's question before a menu's item (a name, or whether to delete), and whether the list of screens asked it:
+    // the list keeps showing.
+    var asking by remember { mutableStateOf<Pair<JSONObject, Boolean>?>(null) }
+    val ed = p.optJSONObject("editor").takeIf { asking?.second != true }
     // Back at the list (a screen deleted, too): the next one picked shows its matches.
     LaunchedEffect(ed == null) { if (ed == null) editing = false }
-    fun runScreen(op: String, id: String) {
-        desk.act("pick", JSONObject().put("id", id).put("run", op == "run"))
-        if (op != "run") asking = op
+    fun runItem(item: String, id: String?) {
+        val list = ed == null
+        desk.act("menu", JSONObject().put("item", item).put("id", id))
+        if (desk.page.asks) asking = desk.page to list
     }
-    fun askDone(op: String, args: JSONObject) {
-        asking = null
-        desk.act(op, args)
-        // Refused (a name that is taken), it stays open and says why.
-        if (desk.page.optString("problem").isEmpty()) desk.act("list")
-    }
-    fun askEnd() { if (asking != null) { asking = null; desk.act("list") } }
-    when (asking) {
-        "duplicate" -> NameDialog(sw("saveTitle"), p.optString("copyName"), sw("screenName"), ::askEnd) { askDone("saveAs", JSONObject().put("name", it)) }
-        "rename" -> NameDialog(sw("renameTitle"), p.optString("name"), sw("screenName"), ::askEnd) { askDone("rename", JSONObject().put("name", it)) }
-        "delete" -> AlertDialog(onDismissRequest = ::askEnd, title = { Text(p.optString("deleteTitle")) },
-            confirmButton = { TextButton(onClick = { askDone("delete", JSONObject().put("list", true)) }) { Text(sw("deleteButton")) } },
-            dismissButton = { TextButton(onClick = ::askEnd) { Text(sw("cancel")) } })
+    asking?.let { (r, list) ->
+        StepQuestion(r, close = { if (asking != null) { asking = null; if (list) desk.act("list") } }) { op, args ->
+            asking = null
+            desk.act(op, args.put("list", true))
+            // Refused (a name that is taken), it stays open and says why.
+            if (list && desk.page.optString("problem").isEmpty()) desk.act("list")
+        }
     }
     val dim = MaterialTheme.colorScheme.onSurfaceVariant
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
@@ -121,8 +114,8 @@ fun ScreenerSheet(model: ChartModel, demo: Boolean, open: String? = null, onChar
             if (error.isNotEmpty()) Text(error, color = moveColor(-1), fontSize = 13.sp)
             else p.optString("note").takeIf { it.isNotEmpty() }?.let { Text(it, color = dim, fontSize = 13.sp) }
             when {
-                ed == null -> Screens(p, desk::act, ::runScreen)
-                editing -> Editor(p, ed, desk::act) { desk.act("run"); if (desk.page.optBoolean("load")) editing = false }
+                ed == null -> Screens(p, ::runItem)
+                editing -> Editor(p, ed, desk::act, ::runItem) { desk.act("run"); if (desk.page.optBoolean("load")) editing = false }
                 else -> Matches(model, p, desk.table, desk::act, onChart, onDismiss)
             }
         }
@@ -131,21 +124,10 @@ fun ScreenerSheet(model: ChartModel, demo: Boolean, open: String? = null, onChar
 
 private typealias ScreenerAct = (op: String, args: JSONObject) -> Unit
 
-/** A button that asks first. */
-@Composable
-private fun Asks(label: String, title: String, body: String?, yes: String, go: () -> Unit) {
-    var confirm by remember { mutableStateOf(false) }
-    OutlinedButton(onClick = { confirm = true }) { Text(label) }
-    if (confirm) AlertDialog(onDismissRequest = { confirm = false },
-        title = { Text(title) }, text = body?.let { { Text(it) } },
-        confirmButton = { TextButton(onClick = { confirm = false; go() }) { Text(yes) } },
-        dismissButton = { TextButton(onClick = { confirm = false }) { Text(sw("cancel")) } })
-}
-
 /** The screens: yours, then the built-in ones; a long press opens one's menu. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ColumnScope.Screens(p: JSONObject, act: ScreenerAct, run: (op: String, id: String) -> Unit) {
+private fun ColumnScope.Screens(p: JSONObject, run: (item: String, id: String?) -> Unit) {
     var menu by remember { mutableStateOf<String?>(null) }
     for (g in p.optJSONArray("sections").objects()) {
         Text(g.optString("title"), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -161,7 +143,7 @@ private fun ColumnScope.Screens(p: JSONObject, act: ScreenerAct, run: (op: Strin
             }
         }
     }
-    if (p.optBoolean("canReset")) Asks(sw("reset"), sw("resetTitle"), sw("resetBody"), sw("resetButton")) { act("reset", JSONObject().put("list", true)) }
+    if (p.optBoolean("canReset")) OutlinedButton(onClick = { run("reset", null) }) { Text(sw("reset")) }
 }
 
 /** One of `[{id, label}]`, as a button with a menu. */
@@ -179,7 +161,7 @@ private fun Pick(title: String, items: List<JSONObject>, now: String, set: (Stri
 /** The screen's name, universe, filters and sort; `run` shows its matches, once the filters read. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-private fun Editor(p: JSONObject, ed: JSONObject, act: ScreenerAct, run: () -> Unit) {
+private fun Editor(p: JSONObject, ed: JSONObject, act: ScreenerAct, item: (String, String?) -> Unit, run: () -> Unit) {
     val dim = MaterialTheme.colorScheme.onSurfaceVariant
     fun set(k: String, v: Any) = act("set", JSONObject().put(k, v))
     OutlinedTextField(p.optString("name"), { set("name", it) }, label = { Text(sw("name")) }, placeholder = { Text(p.optString("title")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -228,15 +210,13 @@ private fun Editor(p: JSONObject, ed: JSONObject, act: ScreenerAct, run: () -> U
         FilterChip(selected = desc, onClick = { set("desc", !desc) }, label = { Text(sw(if (desc) "highest" else "lowest")) })
     }
     val saved = p.optBoolean("saved")
-    var naming by remember { mutableStateOf(false) }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Button(onClick = run) { Text(sw("runShort")) }
         OutlinedButton(onClick = { act("save", JSONObject()) }, enabled = p.optBoolean("canSave")) { Text(sw(if (saved) "save" else "saveNew")) }
         if (p.optBoolean("canRevert")) OutlinedButton(onClick = { act("revert", JSONObject()) }) { Text(sw("revert")) }
-        OutlinedButton(onClick = { naming = true }) { Text(sw("duplicate")) }
-        if (saved) Asks(sw("delete"), p.optString("deleteTitle"), null, sw("deleteButton")) { act("delete", JSONObject().put("list", true)) }
+        OutlinedButton(onClick = { item("duplicate", null) }) { Text(sw("duplicate")) }
+        if (saved) OutlinedButton(onClick = { item("delete", null) }) { Text(sw("delete")) }
     }
-    if (naming) NameDialog(sw("saveTitle"), p.optString("copyName"), sw("screenName"), onDismiss = { naming = false }) { act("saveAs", JSONObject().put("name", it)) }
 }
 
 /** The matches: the symbol and name, then the columns the core gives a phone (a tap on a title sorts by it), the other

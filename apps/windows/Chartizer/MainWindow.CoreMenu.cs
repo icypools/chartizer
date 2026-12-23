@@ -40,6 +40,14 @@ public sealed partial class MainWindow
         fly.ShowAt(at);
     }
 
+    /// <summary>The question a desk's answer asks before a step ("ask" for a name, "confirm"), beside <paramref name="at"/>,
+    /// then that step (<paramref name="act"/>: its op and arguments).</summary>
+    private static void AskStep(FrameworkElement at, JsonNode r, Action<string, JsonObject?> act)
+    {
+        if (r["ask"] is { } q) AskNameAt(at, (string?)q["name"] ?? "", name => act((string)q["op"]!, new JsonObject { ["name"] = name }));
+        else if (r["confirm"] is { } c) AskAt(at, $"{c["title"]}\n{c["message"]}".TrimEnd(), (string?)c["button"] ?? "", () => act((string)c["op"]!, null));
+    }
+
     /// <summary>A row's menu, built when asked for (a right-click, a long press or the menu key).</summary>
     private static void MenuOn(FrameworkElement row, Func<MenuFlyout> menu) => row.ContextRequested += (_, e) =>
     {

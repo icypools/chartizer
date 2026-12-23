@@ -945,7 +945,7 @@ pub fn event_card(spot: &Value, fin: Option<&Financials>, loading: bool) -> Valu
         "dividend" => {
             let mut rows = vec![
                 row("Ex-Dividend Date", day_label(t)),
-                row("Amount per Share", value.map(crate::vwap::fmt_g).unwrap_or_else(|| "n/a".into())),
+                row("Amount per Share", value.map(|v| crate::format::printf_g(v, 6)).unwrap_or_else(|| "n/a".into())),
             ];
             if let Some(f) = fin {
                 if let (Some(ex), Some(pay)) = (f.ex_dividend_date, f.dividend_pay_date) {

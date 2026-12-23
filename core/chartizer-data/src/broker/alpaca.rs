@@ -41,12 +41,6 @@ pub fn parse_snapshots(v: &Value) -> HashMap<String, Quote> {
     out
 }
 
-/// RFC 3339 in UTC, as Alpaca's `start` wants.
-fn rfc3339(t: f64) -> String {
-    use chrono::TimeZone;
-    chrono::Utc.timestamp_opt(t as i64, 0).single().map(|d| d.format("%Y-%m-%dT%H:%M:%SZ").to_string()).unwrap_or_default()
-}
-
 pub fn bars(ctx: &Ctx, sym: &str, interval: Interval) -> Result<Vec<Bar>, BrokerError> {
     let (tf, years) = match interval.minutes() {
         Some(m) if m < 60 => {
@@ -56,7 +50,7 @@ pub fn bars(ctx: &Ctx, sym: &str, interval: Interval) -> Result<Vec<Bar>, Broker
         Some(_) => ("1Hour".to_string(), 2.0),
         None => ("1Day".to_string(), 30.0),
     };
-    let start = rfc3339(ctx.now - years * 365.0 * 86400.0);
+    let start = chartizer_core::strategies::iso((ctx.now - years * 365.0 * 86400.0) as i64);
     let mut q: Vec<(&str, String)> = vec![
         ("timeframe", tf),
         ("start", start),

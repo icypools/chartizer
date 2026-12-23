@@ -100,8 +100,8 @@ fn calendar_vwap_and_profiles_match_swift() {
 
 #[test]
 fn band_labels_like_swift() {
-    use chartizer_core::vwap::fmt_g;
+    use chartizer_core::format::printf_g;
     for (x, s) in [(1.0, "1"), (1.5, "1.5"), (2.25, "2.25"), (0.75, "0.75"), (3.0, "3"), (100.0, "100"), (0.1, "0.1"), (1234567.0, "1.23457e+06")] {
-        assert_eq!(fmt_g(x), s);
+        assert_eq!(printf_g(x, 6), s);
     }
 }

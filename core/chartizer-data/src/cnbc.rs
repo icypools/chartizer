@@ -10,7 +10,6 @@ use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
-const UA: &str = "Mozilla/5.0 (Macintosh) Chartizer";
 
 /// A bars answer's rows (`barData.priceBars`); each candle made to hold its open and close.
 pub fn parse_bars(body: &[u8]) -> Vec<Bar> {
@@ -74,7 +73,7 @@ fn fetch(sym: &str, tf: &str, start: f64) -> Result<Arc<Vec<Bar>>, DataError> {
         net::ny_format(start, f),
         net::ny_format(net::now() + 86_400.0, f)
     );
-    let body = net::get(&url, &[("User-Agent", UA), ("Accept", "application/json")], 15)?;
+    let body = net::get(&url, &[("User-Agent", net::UA), ("Accept", "application/json")], 15)?;
     if !net::json(&body).is_some_and(|v| v.is_object()) {
         return Err(DataError::BadResponse("Unexpected response".into()));
     }
@@ -160,7 +159,7 @@ pub fn quotes(symbols_in: &[String]) -> HashMap<String, Quote> {
         "https://quote.cnbc.com/quote-html-webservice/restQuote/symbolType/symbol?symbols={}&requestMethod=itv&noform=1&partnerId=2&fund=1&exthrs=1&output=json",
         net::query_encode(&list)
     );
-    match net::get(&url, &[("User-Agent", "Mozilla/5.0 (Macintosh) Chartizer")], 15) {
+    match net::get(&url, &[("User-Agent", net::UA)], 15) {
         Ok(body) => parse_quotes(&body, &pairs),
         Err(_) => HashMap::new(),
     }

@@ -11,7 +11,6 @@ use std::sync::Arc;
 #[test]
 fn one_request_for_one_thing() {
     let dir = std::env::temp_dir().join(format!("chartizer-poll-requests-{}", std::process::id()));
-    chartizer_data::crypto::set_cache_dir(dir.to_str().unwrap());
     net::set_cache_dir(dir.to_str().unwrap());
     let (contexts, candles) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
     let (c1, c2) = (contexts.clone(), candles.clone());

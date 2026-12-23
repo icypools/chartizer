@@ -29,7 +29,7 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
         // `prefs`; the core keeps them live (stream.rs) until told otherwise.
         "liveSet" => {
             crate::swift_data::route_setup(v);
-            let list = |k: &str| -> Vec<String> { v[k].as_array().into_iter().flatten().filter_map(|x| x.as_str().map(str::to_string)).collect() };
+            let list = |k: &str| -> Vec<String> { chartizer_core::texts(&v[k]) };
             stream::set_flash_enabled(v["flash"].as_bool().unwrap_or(true));
             stream::set_symbols("", &list("symbols"), &list("charts"), v["active"].as_bool().unwrap_or(true), v["visible"].as_bool().unwrap_or(true), false);
             Ok(json!({}))
@@ -50,11 +50,6 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
             let out = json!({ "quotes": quotes, "traded": traded, "charts": a["charts"], "flash": a["flash"], "style": a["style"], "missing": a["missing"] });
             let r = chartizer_data::router::Route { extended: false, brokers: true };
             Ok(crate::swift_data::route_reply(out, r))
-        }
-        // Everything asked again now (Reload, pull to refresh).
-        "liveRefresh" => {
-            stream::refresh();
-            Ok(json!({}))
         }
         "liveWoke" => {
             stream::woke();
