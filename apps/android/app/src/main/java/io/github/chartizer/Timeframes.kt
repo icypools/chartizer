@@ -33,7 +33,7 @@ import org.json.JSONObject
 /** The picker's groups, stars and current timeframe (Session::command "timeframes"). */
 @Composable
 private fun rememberTimeframes(model: ChartModel): JSONObject =
-    remember(model.view, model.prefs) { model.ask("timeframes") ?: JSONObject() }
+    remember(model.view, model.revision("prefs")) { model.ask("timeframes") ?: JSONObject() }
 
 /** The core's chips (the starred timeframes and the current one), then the button opening the picker. */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)

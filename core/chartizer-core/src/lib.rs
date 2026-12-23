@@ -12,6 +12,7 @@ pub mod expr;
 pub mod feeds;
 pub mod flags;
 pub mod timeframes;
+pub mod fin_desk;
 pub mod fin_view;
 pub mod financials;
 pub mod format;
@@ -80,6 +81,14 @@ pub use model::{Bar, Interval, Unit};
 /// A mutex's content, also after a thread panicked while it had it: what it holds is replaced whole or a cache.
 pub fn lock<T: ?Sized>(m: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// The app a call comes from, "mac", "ios", "linux", "windows" or "android": this build's system unless it names another.
+pub fn platform(v: &serde_json::Value) -> &str {
+    v["platform"].as_str().unwrap_or(match std::env::consts::OS {
+        "macos" => "mac",
+        os => os,
+    })
 }
 
 /// The time now, in Unix seconds.

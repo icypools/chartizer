@@ -40,7 +40,7 @@ fn session_follows_prefs() {
     s.interval = Interval::D1;
     s.set_bars(demo_bars(100, 1, Interval::D1));
     assert_eq!(s.chart.theme.id, "paper");
-    let fams = s.command(&json!({"cmd":"choices"}));
+    let fams = chartizer_core::theme::picker(&s.prefs, false);
     let f = &fams["families"][1];
     s.command(&json!({"cmd":"applyPrefs","prefs":{"appearance":"dark","darkTheme": f["dark"], "chart.timeZone":"Asia/Tokyo","chart.rightMargin":12}}));
     assert_eq!(s.chart.theme.id, f["dark"].as_str().unwrap());
@@ -59,8 +59,10 @@ fn session_follows_prefs() {
     assert_eq!(s.chart.theme.id, "paper");
     assert_eq!(s.chart.tz.name(), "America/New_York");
     assert_eq!(s.chart.right_offset, -6.0);
-    let z = s.command(&json!({"cmd":"choices","query":"kolkata"}));
-    assert_eq!(z["timeZones"][0]["rows"][0]["id"], "Asia/Kolkata");
+    let zones = |s: &mut Session, q: &str| s.command(&json!({"cmd": "timeZones", "query": q}))["sections"].clone();
+    assert_eq!(zones(&mut s, "kolkata")[0]["rows"][0]["id"], "Asia/Kolkata");
+    let z = zones(&mut s, "");
+    assert_eq!((&z[0]["rows"][0]["id"], &z[0]["rows"][0]["on"], &z[0]["rows"][1]["on"]), (&json!("exchange"), &json!(true), &json!(false)));
 }
 
 #[test]

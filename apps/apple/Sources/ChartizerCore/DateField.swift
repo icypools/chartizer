@@ -1,19 +1,21 @@
 import SwiftUI
 
-/// A date you can type ("1/15/2024", "2024-01-15", "Jan 15 2024", "15 Jan 24", in the user's locale or ISO), pick from a
-/// calendar that opens on the field's month, or set from presets (start of the year, 1 / 3 / 5 / 10 years ago).
-/// Return or leaving the field commits; text that isn't a date is shown in red and the date stays as it was.
-/// On iPhone: the system's compact picker plus the presets.
+/// A date you can type (in the region's order or ISO), pick from a calendar that opens on the field's month, or set from
+/// quick dates: the core's row of it and what a change means (date_presets.rs). Return or leaving the field commits; text
+/// that isn't a date is shown in red and the date stays as it was. On iPhone: the system's compact picker with the quick
+/// dates.
 struct DateField: View {
-    @Binding var date: Date
-    var time = false
-    var range: ClosedRange<Date> = Date.distantPast...Date()
-    var presets = true
+    let row: [String: Any]
+    /// The new date, in Unix seconds.
+    let set: (Double) -> Void
 
     @StateVar private var text = ""
     @StateVar private var invalid = false
     @StateVar private var calendar = false
     @FocusState private var focused: Bool
+
+    private var time: Bool { row.on("time") }
+    private var date: Date { Date(timeIntervalSince1970: row.number("value")) }
 
     var body: some View {
         HStack(spacing: 6) {
@@ -29,7 +31,7 @@ struct DateField: View {
                 .onChange(of: text) { _, _ in invalid = false }
                 // ↑ / ↓ step a day (an hour with time) while typing.
                 .onKeyPress(keys: [.upArrow, .downArrow]) { k in
-                    step(k.key == .upArrow ? 1 : -1); return .handled
+                    change(["text": text, "dayFirst": Self.dayFirst(), "step": k.key == .upArrow ? 1 : -1]); return .handled
                 }
                 .help(invalid ? W("notADate") : W("typeDate"))
             Button { calendar.toggle() } label: { Image(systemName: "calendar") }
@@ -37,85 +39,63 @@ struct DateField: View {
                 .help(W("calendar"))
                 .popover(isPresented: $calendar, arrowEdge: .bottom) {
                     VStack(alignment: .leading, spacing: 8) {
-                        DatePicker("", selection: Binding(get: { date }, set: { set($0) }), in: range,
-                                   displayedComponents: time ? [.date, .hourAndMinute] : [.date])
-                            .datePickerStyle(.graphical).labelsHidden()
-                        if presets { presetRow }
+                        picker.datePickerStyle(.graphical)
+                        HStack(spacing: 6) {
+                            quick("short").buttonStyle(.bordered).controlSize(.small)
+                        }
                     }
                     .padding(12)
                 }
             #else
-            DatePicker("", selection: Binding(get: { date }, set: { set($0) }), in: range,
-                       displayedComponents: time ? [.date, .hourAndMinute] : [.date])
-                .labelsHidden()
+            picker
             #endif
-            if presets {
-                Menu {
-                    presetButtons
-                } label: { Image(systemName: "clock.arrow.circlepath") }
+            Menu { quick("title") } label: { Image(systemName: "clock.arrow.circlepath") }
                 .borderlessMenu()
                 #if os(macOS)
                 .fixedSize()
                 #endif
                 .help(W("quickDates"))
-            }
         }
-        .onAppear { text = Self.format(date, time: time) }
-        .onChange(of: date) { _, d in if !focused { text = Self.format(d, time: time) } }
+        .onChange(of: row.number("value"), initial: true) { if !focused { show(date) } }
     }
 
-    private var presetRow: some View {
-        HStack(spacing: 6) {
-            ForEach(Self.presetList(), id: \.0) { p in
-                Button(p.0) { set(p.1) }.buttonStyle(.bordered).controlSize(.small)
-            }
-        }
+    private var picker: some View {
+        let first = (row["min"] as? Double).map(Date.init(timeIntervalSince1970:)) ?? .distantPast
+        return DatePicker("", selection: Binding(get: { date }, set: { change(["to": $0.timeIntervalSince1970]) }),
+                          in: first...Date(timeIntervalSince1970: row.number("max")), displayedComponents: time ? [.date, .hourAndMinute] : [.date])
+            .labelsHidden()
     }
 
-    @ViewBuilder private var presetButtons: some View {
-        ForEach(Self.presetList(), id: \.0) { p in Button(p.2) { set(p.1) } }
+    private func quick(_ label: String) -> some View {
+        ForEach(RustCore.answer("datePresets").list("r"), id: \.title) { p in Button(p.text(label)) { change(["to": p.number("date")]) } }
     }
 
-    private func set(_ d: Date) {
-        let c = min(max(d, range.lowerBound), range.upperBound)
-        date = time ? c : Calendar.current.startOfDay(for: c)
-        text = Self.format(date, time: time)
-        invalid = false
+    private func change(_ what: [String: Any]) {
+        let r = RustCore.answer("dateChange", what.merging(["row": row]) { a, _ in a })
+        guard r["value"] != nil else { return invalid = true }
+        set(r.number("value"))
+        show(Date(timeIntervalSince1970: r.number("value")))
     }
 
     private func commit() {
-        let t = text.trimmingCharacters(in: .whitespaces)
-        guard !t.isEmpty else { text = Self.format(date, time: time); return }
-        if let d = Self.parse(t, time: time) { set(d) } else { invalid = true }
+        if text.isEmpty { show(date) } else if text != format(date) { change(["text": text, "dayFirst": Self.dayFirst()]) }
     }
 
-    private func step(_ n: Int) {
-        let base = Self.parse(text, time: time) ?? date
-        set(Calendar.current.date(byAdding: time ? .hour : .day, value: n, to: base) ?? base)
+    /// As the system writes it.
+    private func show(_ d: Date) {
+        text = format(d)
+        invalid = false
     }
-
-    // MARK: Presets, formatting and parsing
-
-    /// (short label, date, menu title)
-    static func presetList(now: Date = Date()) -> [(String, Date, String)] {
-        RustCore.answer("datePresets", ["zone": TimeZone.current.identifier, "now": now.timeIntervalSince1970]).list("r")
-            .map { ($0.text("short"), Date(timeIntervalSince1970: $0.number("date")), $0.text("title")) }
-    }
-
-    static func format(_ d: Date, time: Bool) -> String {
+    private func format(_ d: Date) -> String {
         let f = DateFormatter()
         f.dateStyle = .medium
         f.timeStyle = time ? .short : .none
         return f.string(from: d)
     }
 
-    /// A typed date in ISO or a common written form (the core's date_presets.rs `parse`); nil when it isn't one.
-    /// `locale` decides whether 3/4 is 3 April or March 4.
-    static func parse(_ raw: String, time: Bool = false, locale: Locale = .current) -> Date? {
-        let order = DateFormatter.dateFormat(fromTemplate: "yMd", options: 0, locale: locale) ?? "M/d/y"
-        let dayFirst = (order.firstIndex(of: "d") ?? order.endIndex) < (order.firstIndex(of: "M") ?? order.endIndex) && order.first != "y"
-        let r = RustCore.answer("dateParse", ["text": raw, "dayFirst": dayFirst])
-        guard let y = r["y"] as? Int, let m = r["m"] as? Int, let d = r["d"] as? Int, let min = r["minutes"] as? Int else { return nil }
-        return Calendar.current.date(from: DateComponents(year: y, month: m, day: d, hour: time ? min / 60 : 0, minute: time ? min % 60 : 0))
+    /// Whether 3/4 is 3 April in the region.
+    static func dayFirst(_ locale: Locale = .current) -> Bool {
+        let order = DateFormatter.dateFormat(fromTemplate: "yMd", options: 0, locale: locale) ?? ""
+        return order.first != "y" && (order.firstIndex(of: "d") ?? order.endIndex) < (order.firstIndex(of: "M") ?? order.endIndex)
     }
 }

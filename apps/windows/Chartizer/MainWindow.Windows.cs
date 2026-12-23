@@ -124,7 +124,7 @@ public sealed partial class MainWindow
     private bool closed;
 
     /// <summary>A new window, or a tab beside this one, with a copy of the active chart.</summary>
-    private void OpenNew(bool tab, string? symbol = null) => Call(new { fn = "windowOpen", from = windowId, tab, symbol, dark = IsDark });
+    private void OpenNew(bool tab, string? symbol = null) => Call(new { fn = "windowOpen", from = windowId, tab, symbol });
 
     /// <summary>The app was started again: the window last in front comes forward (App.xaml.cs).</summary>
     internal static void ComeForward() => UiQueue.TryEnqueue(() => Front?.BringForward());
@@ -182,15 +182,5 @@ public sealed partial class MainWindow
         }
         tabStrip.Visibility = tabs.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
         syncingTabs = false;
-    }
-
-    // MARK: Undo
-
-    /// <summary>Takes back the last change, the person's or an agent's (or does it again), in the window it was made in.</summary>
-    private void Undo(bool redo = false)
-    {
-        var r = Here(new { fn = "undo", redo });
-        if (OpenWindows.FirstOrDefault(w => w.windowId == Text(r, "window")) is { } w && w != this) w.Activate();
-        Notice(Text(r, "text"));
     }
 }

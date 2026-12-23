@@ -7,11 +7,13 @@ struct QuoteText: Equatable {
     /// 1 up, -1 down, 0 flat.
     let dir: Int
     let extLabel: String?, extPrice: String?, extChange: String?, extDir: Int
-    var ext: String? { extLabel.flatMap { l in extPrice.map { "\(l) \($0)" } } }
+    /// Those two as a list's row has them ("post 814.25"), or there why it will never have a price ("FRED key needed").
+    let ext: String?
 
     init?(_ r: [String: Any]) {
         guard let p = r["price"] as? String else { return nil }
         (price, change, move, dir) = (p, r.text("change"), r.text("move"), r["dir"] as? Int ?? 0)
+        ext = r["ext"] as? String
         (extLabel, extPrice, extChange, extDir) = (r["extLabel"] as? String, r["extPrice"] as? String, r["extChange"] as? String, r["extDir"] as? Int ?? 0)
     }
 }
@@ -24,8 +26,6 @@ struct QuoteText: Equatable {
     /// The full name with the exchange, for the tooltip.
     private(set) var tip = ""
     private(set) var delay: FeedDelay?
-    /// Why there will never be a price ("FRED key needed").
-    private(set) var missing: String?
     /// Bumped when the core says a price is to flash.
     private(set) var flash = TickFlash()
 
@@ -35,7 +35,6 @@ struct QuoteText: Equatable {
         if name != row.text("name") { name = row.text("name") }
         if tip != row.text("tip") { tip = row.text("tip") }
         if d != delay { delay = d }
-        if missing != row["missing"] as? String { missing = row["missing"] as? String }
     }
     func show(_ t: QuoteText?) { if t != text { text = t } }
     func tick(up: Bool) { flash = TickFlash(seq: flash.seq &+ 1, up: up) }
@@ -97,7 +96,7 @@ struct RowPrice: View {
         VStack(alignment: .trailing, spacing: gap) {
             let t = cell.text
             Text(t?.price ?? "—").tickFlash(cell.flash)
-            if let under = t == nil ? cell.missing : t?.ext { Text(under).foregroundStyle(.secondary).font(small).fixedSize() }
+            if let under = t?.ext { Text(under).foregroundStyle(.secondary).font(small).fixedSize() }
         }
         .monospacedDigit().lineLimit(1)
     }

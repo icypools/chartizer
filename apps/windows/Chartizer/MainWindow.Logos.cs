@@ -122,19 +122,20 @@ public sealed partial class MainWindow
     /// <summary>Key → its logo decoded once, shared by every row and window that shows it (all on the UI thread).</summary>
     private static readonly Dictionary<string, BitmapImage> logoImages = new();
 
-    /// <summary>An image the core fetched, scaled to fit 36 px and handed back to keep, with its pixels at 24 × 24 for the
-    /// disc behind it; back without them when it doesn't decode (the core tries the next source).</summary>
-    private static async void KeepLogo(string key, string data)
+    /// <summary>An image the core fetched ({"key", "data", "px", "dots"}), scaled to "px" on its long side and handed back to
+    /// keep, with its pixels at "dots" × "dots" for the disc behind it; back without them when it doesn't decode (the core
+    /// tries the next source).</summary>
+    private static async void KeepLogo(JsonNode image)
     {
-        var raw = Convert.FromBase64String(data);
         string? png = null, px = null;
         try
         {
+            var (side, dots) = ((double)image["px"]!, (int)image["dots"]!);
             using var input = new InMemoryRandomAccessStream();
-            await input.WriteAsync(raw.AsBuffer());
+            await input.WriteAsync(Convert.FromBase64String(Text(image, "data")).AsBuffer());
             input.Seek(0);
             var dec = await BitmapDecoder.CreateAsync(input);
-            var scale = Math.Min(1.0, 36.0 / Math.Max(dec.PixelWidth, dec.PixelHeight));
+            var scale = side / Math.Max(dec.PixelWidth, dec.PixelHeight);
             Task<SoftwareBitmap> At(double w, double h) => dec.GetSoftwareBitmapAsync(BitmapPixelFormat.Rgba8, BitmapAlphaMode.Premultiplied,
                 new BitmapTransform { ScaledWidth = (uint)Math.Max(1, Math.Round(w)), ScaledHeight = (uint)Math.Max(1, Math.Round(h)), InterpolationMode = BitmapInterpolationMode.Fant },
                 ExifOrientationMode.IgnoreExifOrientation, ColorManagementMode.DoNotColorManage).AsTask();
@@ -146,13 +147,13 @@ public sealed partial class MainWindow
             var bytes = new byte[output.Size];
             output.Seek(0);
             using (var read = output.AsStreamForRead()) await read.ReadExactlyAsync(bytes);
-            using var small = await At(24, 24);
-            var pixels = new byte[24 * 24 * 4];
+            using var small = await At(dots, dots);
+            var pixels = new byte[dots * dots * 4];
             small.CopyToBuffer(pixels.AsBuffer());
             (png, px) = (Convert.ToBase64String(bytes), Convert.ToBase64String(pixels));
         }
         catch (Exception) { }
-        Call(new { fn = "logoKeep", key, png, px, premultiplied = true });
+        Call(new { fn = "logoKeep", key = Text(image, "key"), png, px, premultiplied = true });
     }
 
     private static async Task<BitmapImage> Bitmap(byte[] png)

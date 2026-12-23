@@ -305,15 +305,17 @@ impl BrokerId {
         }
     }
 
-    /// Settings' texts that name the broker: its switch, help, setup and Disconnect.
+    pub fn reconnect_label(self) -> String {
+        format!("Reconnect {}", self.title())
+    }
+
+    /// Settings' texts that name the broker: its switch, help and setup.
     pub fn texts(self) -> Value {
         let t = self.title();
         json!({
             "use": format!("Use {t}"), "connectFirst": format!("Connect {t} to switch it on"),
             "helpTip": format!("How to get {t} API access"), "helpLabel": format!("{t} setup help"), "helpTitle": format!("Connect {t}"),
             "devPage": format!("Open {t}'s Developer Page"), "setUp": format!("Set up {t}"), "hideSetUp": format!("Hide {t} setup"),
-            "disconnect": format!("Disconnect {t}"), "reconnect": format!("Reconnect {t}"),
-            "prompt": self.sign_in_prompt(), "connected": self.connected_message(),
             "serves": format!("Serves: {}", self.capabilities().iter().map(|c| c.title()).collect::<Vec<_>>().join(", ")),
         })
     }
@@ -1772,6 +1774,23 @@ pub fn sources_json(mobile: bool) -> Value {
     })
 }
 
+/// The buttons of a broker's setup: [{"id": brokerDo's "act","label","look": "main" | "danger" | null}].
+fn buttons(b: BrokerId, st: &Status) -> Value {
+    let it = |id: &str, label: String, look: Option<&str>| json!({"id": id, "label": label, "look": look});
+    let mut out = vec![];
+    // Connected before, the broker ended the sign-in: with the keys already saved, no form to fill.
+    if SignIn::of(st) == SignIn::NeedsReconnect {
+        out.push(it("reconnect", b.reconnect_label(), Some("main")));
+    }
+    out.push(it("connect", b.connect_label().into(), Some("main")));
+    // Keys or a sign-in are saved.
+    if *st != Status::NotSetUp {
+        out.push(it("test", "Test Connection".into(), None));
+        out.push(it("disconnect", format!("Disconnect {}", b.title()), Some("danger")));
+    }
+    json!(out)
+}
+
 /// `enabled`: the switch is on (`is_on`); `switchable`: connected, so the switch can be used (otherwise it is shown off
 /// and can't be changed: the setup's Connect or Sign in is the way to switch it on).
 #[allow(clippy::too_many_arguments)]
@@ -1786,17 +1805,12 @@ fn row(b: BrokerId, st: &Status, now: f64, position: Option<usize>, enabled: boo
         "steps": b.setup_steps().iter().enumerate().map(|(i, s)| format!("{}. {s}", i + 1)).collect::<Vec<_>>(),
         "setupUrl": b.setup_url(),
         "fields": b.fields().iter().map(|f| json!({"key": f.key, "label": f.label, "kind": f.kind, "placeholder": f.placeholder, "required": f.required()})).collect::<Vec<_>>(),
-        "connectLabel": b.connect_label(),
-        "codeLabel": b.code_label(),
-        "signingIn": signing_in,
+        // The label of the field for what the broker's page gives back, while someone is at a sign-in.
+        "code": b.code_label().filter(|_| signing_in),
+        "buttons": buttons(b, st),
         "status": if available { st.to_json(now) } else { json!({"state": "notSetUp", "label": b.desktop_only(), "tone": "plain"}) },
-        // Keys or a sign-in are saved: Test Connection and Disconnect show.
-        "setUp": *st != Status::NotSetUp,
-        // The broker ended the sign-in: Reconnect shows.
-        "reconnect": SignIn::of(st) == SignIn::NeedsReconnect,
         // "connected", "needsReconnect" (connected before, the broker ended the sign-in) or "neverConnected".
         "signIn": SignIn::of(st).id(),
-        "reconnectLabel": format!("Reconnect {}", b.title()),
         "texts": b.texts(),
         "enabled": enabled,
         "switchable": switchable,

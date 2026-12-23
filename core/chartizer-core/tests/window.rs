@@ -113,7 +113,7 @@ fn layouts<C: ChartCell>(first: C) {
     let d = run(&mut w, &mut c, json!({"op": "layoutAction", "id": format!("layout:{id}"), "file": text}));
     assert_eq!((symbols(&c), d.load), (vec!["GLD".to_string(), "SPY".into()], vec![0, 1]));
     // The phones' chart menu: its layout, grid and sync items run here, the rest are the app's.
-    let ids: Vec<Value> = w.phone_menu(&c, &chartizer_core::layouts::LayoutFile::parse(&text), &json!({"platform": "iphone"})).as_array().unwrap().iter().map(|i| i["label"].clone()).collect();
+    let ids: Vec<Value> = w.phone_menu(&c, &chartizer_core::layouts::LayoutFile::parse(&text), &json!({"platform": "ios"})).as_array().unwrap().iter().map(|i| i["label"].clone()).collect();
     assert!(ids.contains(&json!("Charts: 2")) && ids.iter().any(|l| l.as_str().unwrap_or("").starts_with("Layout: ")) && !ids.contains(&json!("Options")));
     run(&mut w, &mut c, json!({"op": "menu", "id": "sync:symbol"}));
     assert_eq!((w.sync.symbol, symbols(&c)), (true, vec!["GLD".to_string(), "GLD".into()]));
@@ -130,11 +130,4 @@ fn sessions() {
     grid(Session::new(false));
     layouts(Session::new(false));
     demo(Session::new(false));
-}
-
-#[test]
-fn saved_setups() {
-    grid(Session::new(false).setup());
-    layouts(Session::new(false).setup());
-    demo(Session::new(false).setup());
 }

@@ -10,8 +10,6 @@ use crate::strategies as sf;
 use crate::words::w;
 use serde_json::{json, Map, Value};
 
-/// How narrow and wide the strategy beside the chain can be dragged.
-pub const STRATEGY_WIDTHS: (f64, f64) = (320.0, 760.0);
 pub const MIN_STRIKES: i64 = 3;
 pub const MAX_STRIKES: i64 = 60;
 /// A chain older than this is asked for again when the window opens.
@@ -609,7 +607,6 @@ impl OptionsDesk {
             },
             "table": key,
             "settings": {
-                "strategyWidthMin": STRATEGY_WIDTHS.0, "strategyWidthMax": STRATEGY_WIDTHS.1,
                 "strikesText": ov::strikes_text(o.strikes), "allStrikes": o.all_strikes, "allStrikesText": w(if l.phone { "options.allStrikesPhone" } else { "options.allStrikes" }), "twoSided": o.two_sided_only, "greeks": self.greeks,
                 "canFewer": !o.all_strikes && o.strikes as i64 > MIN_STRIKES, "canMore": !o.all_strikes && (o.strikes as i64) < MAX_STRIKES,
                 "columns": ov::COLUMNS.iter().map(|(k, t)| {

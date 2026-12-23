@@ -20,6 +20,9 @@ import androidx.compose.material.icons.automirrored.filled.ShowChart
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Work
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -113,6 +116,18 @@ fun CoreMenuConfirmDialog() {
     ConfirmDialog(c, { CoreMenuConfirm.pending = null }, run)
 }
 
+/** What can be done with a panel's open screen or portfolio (menus.rs `open_item`): Save and Revert as buttons, the rest in a menu. */
+@Composable
+fun OpenItemActions(items: JSONArray?, run: (String) -> Unit) {
+    val (buttons, others) = items.objects().partition { it.optString("id") == "save" || it.optString("id") == "revert" }
+    for (b in buttons) androidx.compose.material3.OutlinedButton(onClick = { run(b.optString("id")) }, enabled = b.on("enabled")) { Text(b.optString("label")) }
+    var open by remember { mutableStateOf(false) }
+    Box {
+        androidx.compose.material3.IconButton(onClick = { open = true }) { Icon(Icons.Filled.MoreVert, w("more")) }
+        androidx.compose.material3.DropdownMenu(open, { open = false }) { CoreMenuItems(JSONArray(others), close = { open = false }, run = run) }
+    }
+}
+
 /** The question a desk's answer asks before a step ("ask" for a name, "confirm"), then that step (`act`: its op and arguments). */
 @Composable
 fun StepQuestion(r: JSONObject, close: () -> Unit, act: (String, Array<Pair<String, Any?>>) -> Unit) {
@@ -145,6 +160,8 @@ private fun coreIcon(name: String) = when (name) {
     "flag" -> Icons.Filled.Flag
     "portfolio" -> Icons.Filled.Work
     "trash" -> Icons.Filled.Delete
+    "rename" -> Icons.Filled.Edit
+    "duplicate" -> Icons.Filled.ContentCopy
     "undo" -> Icons.AutoMirrored.Filled.Undo
     "redo" -> Icons.AutoMirrored.Filled.Redo
     "layers" -> Icons.Filled.Layers

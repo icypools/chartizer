@@ -40,15 +40,15 @@ import org.json.JSONObject
 fun CurveSheet(model: ChartModel, onDismiss: () -> Unit) {
     var width by remember { mutableIntStateOf(0) }
     var hoverX by remember { mutableStateOf<Double?>(null) }
-    val v = remember(model.symbol, width, hoverX, model.dark, model.revision("curve"), model.revision("prefs")) {
-        core("curveView", "symbol" to model.symbol, "w" to width, "h" to 260, "dark" to model.dark, "hover" to hoverX).takeIf { width > 0 }
+    val v = remember(model.symbol, width, hoverX, model.revision("curve"), model.revision("prefs"), model.revision("theme")) {
+        core("curveView", "symbol" to model.symbol, "w" to width, "h" to 260, "hover" to hoverX).takeIf { width > 0 }
     }
     val density = LocalDensity.current.density
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp).fillMaxHeight(0.92f)) {
             val m = v
             // The title switches the symbol in place (the chart follows).
-            PanelSymbolSwitcher(model, model.symbol, onPick = model::open) {
+            PanelSymbolSwitcher(model) {
                 Text(m?.optString("title")?.takeIf { it.isNotEmpty() && it != "null" } ?: w("futuresCurve"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
             }
             m?.optString("subtitle")?.takeIf { it.isNotEmpty() && it != "null" }?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -90,10 +90,7 @@ fun CurveSheet(model: ChartModel, onDismiss: () -> Unit) {
                             Row(
                                 Modifier.background(if (on) col.copy(alpha = 0.18f) else MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(50))
                                     .border(1.dp, if (on) col else Color.Transparent, RoundedCornerShape(50))
-                                    .clickable {
-                                        core("curveToggle", "id" to o.getString("id"))
-                                        model.filesChanged(listOf("prefs"))
-                                    }
+                                    .clickable { core("curveToggle", "id" to o.getString("id")) }
                                     .padding(horizontal = 10.dp, vertical = 5.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) { Dot(col); Text(" " + o.getString("title"), fontSize = 13.sp) }

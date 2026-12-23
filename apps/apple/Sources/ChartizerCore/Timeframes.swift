@@ -11,9 +11,7 @@ extension Store {
     func removeTimeframe(_ interval: String) { editTimeframes("removeTimeframe", ["interval": interval]) }
     func toggleTimeframeGroup(_ title: String) { editTimeframes("toggleTimeframeGroup", ["title": title]) }
     @discardableResult fileprivate func editTimeframes(_ cmd: String, _ args: [String: Any]) -> [String: Any] {
-        let r = edit(args.merging(["cmd": cmd]) { a, _ in a })
-        Core.shared.changed(["prefs"])
-        return r
+        edit(args.merging(["cmd": cmd]) { a, _ in a })
     }
 }
 
@@ -56,11 +54,8 @@ struct AddTimeframeRow: View {
     }
 }
 
-extension [String: Any] {
-    fileprivate var suffix: String { text("suffix") }
-    /// More keys ForEach goes by.
-    var name: String { text("name") }
-    var title: String { text("title") }
+private extension [String: Any] {
+    var suffix: String { text("suffix") }
 }
 
 /// Every timeframe by group, to star, fold, add to and remove from (the iPhone's "Edit Timeframes…").

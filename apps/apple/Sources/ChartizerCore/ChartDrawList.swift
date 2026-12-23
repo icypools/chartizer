@@ -13,9 +13,6 @@ extension CoreChart {
         RustCore.text(args).flatMap { t in RustCore.value(t.withCString { cz_chart_command(number, $0) }) }
     }
 
-    /// The crosshair (nil: none).
-    func hover(_ p: CGPoint?) { cz_chart_hover(number, Double(p?.x ?? -1), Double(p?.y ?? -1)) }
-
     /// How much further than `base` something at `top..<top + height` of a chart at `x` starts, to clear the drawing tools
     /// (the core's legend.rs `inset`).
     func legendInset(tools r: CGRect, x: CGFloat, base: CGFloat, top: CGFloat, height: CGFloat) -> CGFloat {
@@ -28,7 +25,6 @@ extension CoreChart {
     func paint(_ ctx: GraphicsContext, _ size: CGSize) {
         DrawListPainter.measuring = ctx
         defer { DrawListPainter.measuring = nil }
-        cz_chart_set_dark(number, ThemeState.shared.systemDark ? 1 : 0)
         guard let d = cz_chart_draw(number, size.width, size.height) else { return }
         DrawListPainter.paint(ctx, d)
     }

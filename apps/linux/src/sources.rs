@@ -50,47 +50,22 @@ pub fn init() {
     });
 }
 
-/// What a step's answer changes on the page or the bar that asked for it.
-#[derive(Clone)]
-struct Steps {
-    /// Anchors the browser's launch.
-    at: gtk::Widget,
-    say: Rc<dyn Fn(&str)>,
-    /// Shows the field for what the broker's page gives back, with its label.
-    paste: Rc<dyn Fn(&str)>,
-    /// Opens Settings → Data Sources.
-    form: Rc<dyn Fn()>,
-}
-
-impl Steps {
-    /// Runs one `brokerDo` step off the UI thread and does what its answer says; `button` is off meanwhile.
-    fn run(&self, act: &str, broker: &str, more: Value, button: &gtk::Button) {
-        let mut req = json!({"fn": "brokerDo", "act": act, "broker": broker});
-        for (k, v) in more.as_object().into_iter().flatten() {
-            req[k] = v.clone();
+/// Runs one `brokerDo` step (off the UI thread) and does what its answer leaves to the app: the broker's page in the
+/// browser, launched from `at`'s window, or the form in Settings. What it says shows with the broker's next answer.
+fn step(at: &impl IsA<gtk::Widget>, broker: &str, act: &str, more: Value, form: Rc<dyn Fn()>) {
+    let mut req = more;
+    (req["fn"], req["act"], req["broker"]) = (json!("brokerDo"), json!(act), json!(broker));
+    let (win, broker) = (at.root().and_downcast::<gtk::Window>(), broker.to_string());
+    run(req, move |v| {
+        if let Some(u) = v["open"].as_str() {
+            gtk::UriLauncher::new(u).launch(win.as_ref(), gio::Cancellable::NONE, move |r| if r.is_err() {
+                run(json!({"fn": "brokerDo", "act": "noPage", "broker": broker}), |_| {});
+            });
         }
-        (self.say)(w(if act == "test" { "data.testing" } else { "data.working" }));
-        button.set_sensitive(false);
-        let (s, button) = (self.clone(), button.clone());
-        run(req, move |v| {
-            button.set_sensitive(true);
-            (s.say)(text(&v, "message"));
-            if let Some(u) = v["open"].as_str() {
-                let say = s.say.clone();
-                gtk::UriLauncher::new(u).launch(s.at.root().and_downcast::<gtk::Window>().as_ref(), gio::Cancellable::NONE, move |r| {
-                    if r.is_err() {
-                        say(w("data.noPage"));
-                    }
-                });
-            }
-            if v["paste"] == true {
-                (s.paste)(text(&v, "codeLabel"));
-            }
-            if v["form"] == true {
-                (s.form)();
-            }
-        });
-    }
+        if v["form"] == true {
+            form();
+        }
+    });
 }
 
 thread_local! {
@@ -106,72 +81,65 @@ pub fn show_brokers(v: &Value) {
     BARS.with_borrow(Clone::clone).iter().for_each(|b| b.1(v));
 }
 
-/// The "Reconnect <broker>" bar for the top of a tab: shown while the core has a prompt (a broker ended a sign-in
-/// and the person hasn't closed it for that end), with Reconnect (the broker's page in the browser, then one paste
-/// field, a wait for the IBKR gateway, or Settings for a new key) and Close. `warning` is the red mark beside the chart's
-/// source label once the bar was closed: "E*TRADE not connected", opening Settings → Data Sources.
+/// The "Reconnect <broker>" bar for the top of a tab, while the core has a prompt: its text, Reconnect or the field for what
+/// the broker's page gives back, and Close. `warning` is the red mark beside the chart's source label once the bar was
+/// closed, opening Settings → Data Sources.
 pub fn reconnect_bar(ui: &Rc<Ui>, warning: &gtk::Button) -> gtk::Revealer {
-    let open_settings: Rc<dyn Fn()> = {
+    let settings: Rc<dyn Fn()> = {
         let ui = Rc::downgrade(ui);
-        Rc::new(move || if let Some(ui) = ui.upgrade() { crate::prefs::open_dialog(&ui).set_visible_page_name("data") })
+        Rc::new(move || if let Some(ui) = ui.upgrade() { crate::prefs::open(&ui).set_visible_page_name("data") })
     };
-    let open = open_settings.clone();
+    let open = settings.clone();
     warning.connect_clicked(move |_| open());
     let rev = gtk::Revealer::builder().transition_type(gtk::RevealerTransitionType::SlideDown).build();
     let bar = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).spacing(10).margin_start(12).margin_end(12).margin_top(6).margin_bottom(6).css_classes(["toolbar"]).build();
-    let icon = gtk::Image::from_icon_name("dialog-warning-symbolic");
     let words = gtk::Label::builder().wrap(true).xalign(0.0).hexpand(true).build();
     let reconnect = gtk::Button::builder().css_classes(["suggested-action"]).valign(gtk::Align::Center).build();
-    let code = gtk::Entry::builder().visible(false).width_chars(24).valign(gtk::Align::Center).build();
-    let finish = gtk::Button::builder().label(w("data.finish")).visible(false).valign(gtk::Align::Center).build();
+    let code = gtk::Entry::builder().width_chars(24).valign(gtk::Align::Center).build();
+    let finish = gtk::Button::builder().label(w("data.finish")).valign(gtk::Align::Center).build();
     let close = gtk::Button::builder().icon_name("window-close-symbolic").css_classes(["flat"]).valign(gtk::Align::Center).tooltip_text(w("closeUntilSignIn")).build();
-    for w in [icon.upcast_ref::<gtk::Widget>(), words.upcast_ref(), code.upcast_ref(), finish.upcast_ref(), reconnect.upcast_ref(), close.upcast_ref()] {
+    bar.append(&gtk::Image::from_icon_name("dialog-warning-symbolic"));
+    for w in [words.upcast_ref::<gtk::Widget>(), code.upcast_ref(), finish.upcast_ref(), reconnect.upcast_ref(), close.upcast_ref()] {
         bar.append(w);
     }
     rev.set_child(Some(&bar));
     let broker: Rc<RefCell<String>> = Rc::default();
     let draw: Rc<dyn Fn(&Value)> = {
-        let (rev, words, reconnect, code, finish, broker, warning) = (rev.downgrade(), words.clone(), reconnect.clone(), code.clone(), finish.clone(), broker.clone(), warning.clone());
+        let (rev, reconnect, code, finish, broker, warning) = (rev.downgrade(), reconnect.clone(), code.clone(), finish.clone(), broker.clone(), warning.clone());
         Rc::new(move |v: &Value| {
             let Some(rev) = rev.upgrade() else { return };
             warning.set_label(text(v, "warning"));
             warning.set_visible(v["warning"].is_string());
             let p = &v["prompt"];
             rev.set_reveal_child(p.is_object());
-            if *broker.borrow() != text(p, "broker") {
-                broker.replace(text(p, "broker").into());
-                words.set_label(text(p, "text"));
-                reconnect.set_label(text(p, "button"));
-                reconnect.set_visible(true);
-                code.set_visible(false);
-                finish.set_visible(false);
+            if !p.is_object() {
+                return;
             }
+            broker.replace(text(p, "broker").into());
+            words.set_label(text(p, "text"));
+            words.set_tooltip_text(p["detail"].as_str());
+            reconnect.set_label(text(p, "button"));
+            reconnect.set_visible(p["button"].is_string());
+            // What was typed for one sign-in isn't for the next.
+            let asked = p["code"].is_string();
+            if asked != finish.is_visible() {
+                code.set_text("");
+            }
+            code.set_placeholder_text(p["code"].as_str());
+            [code.upcast_ref::<gtk::Widget>(), finish.upcast_ref()].iter().for_each(|w| w.set_visible(asked));
+            [reconnect.upcast_ref::<gtk::Widget>(), finish.upcast_ref()].iter().for_each(|w| w.set_sensitive(p["busy"] != true));
         })
     };
     draw(&BROKERS.with_borrow(Clone::clone));
     BARS.with_borrow_mut(|b| b.push((rev.downgrade(), draw)));
     let of = broker.clone();
     close.connect_clicked(move |_| _ = chartizer_ffi::call(&json!({"fn": "brokerDismissPrompt", "broker": *of.borrow()})));
-    let steps = Steps {
-        at: rev.clone().upcast(),
-        say: Rc::new(move |s| words.set_label(s)),
-        paste: {
-            let (reconnect, code, finish) = (reconnect.clone(), code.clone(), finish.clone());
-            Rc::new(move |label| {
-                reconnect.set_visible(false);
-                code.set_placeholder_text(Some(label));
-                code.set_visible(true);
-                finish.set_visible(true);
-                code.grab_focus();
-            })
-        },
-        form: open_settings,
-    };
-    {
-        let (broker, steps) = (broker.clone(), steps.clone());
-        reconnect.connect_clicked(move |b| steps.run("reconnect", &broker.borrow(), Value::Null, b));
-    }
-    finish.connect_clicked(move |b| steps.run("finish", &broker.borrow(), json!({"code": code.text().to_string()}), b));
+    let (of, form) = (broker.clone(), settings.clone());
+    reconnect.connect_clicked(move |b| step(b, &of.borrow(), "reconnect", json!({}), form.clone()));
+    let send = move |at: &gtk::Widget, code: &gtk::Entry| step(at, &broker.borrow(), "finish", json!({"code": code.text().as_str()}), settings.clone());
+    let (c, s) = (code.clone(), send.clone());
+    finish.connect_clicked(move |b| s(b.upcast_ref(), &c));
+    code.connect_activate(move |c| send(c.upcast_ref(), c));
     rev
 }
 
@@ -263,7 +231,7 @@ fn damaged_row() -> adw::ActionRow {
     let weak = row.downgrade();
     remove.connect_clicked(move |b| {
         let weak = weak.clone();
-        crate::lists::ask_confirm(b, &aside["ask"], move || {
+        crate::menus::ask_confirm(Some(b), &aside["ask"], move || {
             let left = ask("userFilesAsideRemove");
             let text = text(&left, "text");
             if let Some(row) = weak.upgrade() {
@@ -293,21 +261,18 @@ fn fred_group(ui: &Rc<Ui>) -> adw::PreferencesGroup {
         }
     };
     show(&st);
-    let save = move |key: String| {
+    let save = move |key: Value| {
         let show = show.clone();
         run(json!({"fn": "fredSetKey", "key": key}), move |st| show(&st));
     };
     {
         let save = save.clone();
         row.connect_apply(move |r| {
-            let k = r.text().to_string();
+            save(json!(r.text().as_str()));
             r.set_text("");
-            if !k.trim().is_empty() {
-                save(k);
-            }
         });
     }
-    remove.connect_clicked(move |_| save(String::new()));
+    remove.connect_clicked(move |_| save(Value::Null));
     let (ui, page_url) = (ui.clone(), text(&st, "keyPage").to_string());
     get.connect_clicked(move |_| open_url(&ui, &page_url));
     group.add(&row);
@@ -326,7 +291,7 @@ fn status_class(tone: &Value) -> &'static str {
 /// One broker: on / off, "2. Schwab", its status, help, order arrows, and (expanded) its setup.
 fn broker_row(r: &Value, l: &Value, ui: &Rc<Ui>, open: &Rc<RefCell<Option<String>>>) -> adw::ExpanderRow {
     let id = text(r, "id").to_string();
-    if r["refused"] == true {
+    if r["opens"] == true {
         *open.borrow_mut() = Some(id.clone());
     }
     let st = &r["status"];
@@ -425,50 +390,53 @@ fn broker_row(r: &Value, l: &Value, ui: &Rc<Ui>, open: &Rc<RefCell<Option<String
         }
     };
 
-    let message = gtk::Label::builder().wrap(true).xalign(0.0).css_classes(["caption"]).margin_start(12).margin_end(12).visible(false).build();
-    let say = {
-        let message = message.clone();
-        move |s: &str| {
-            message.set_label(s);
-            message.set_visible(!s.is_empty());
-        }
-    };
-    say(text(r, "message"));
-    let code = adw::EntryRow::builder().use_markup(false).title(text(r, "codeLabel")).visible(r["signingIn"] == true).build();
+    // Where the sign-in stands: what the broker said last, the field for what its page gives back, the buttons. Drawn again
+    // by itself, so what is typed above stays.
+    let message = gtk::Label::builder().wrap(true).xalign(0.0).css_classes(["caption"]).margin_start(12).margin_end(12).build();
+    let code = adw::EntryRow::builder().use_markup(false).build();
     let finish = gtk::Button::builder().label(w("data.finish")).valign(gtk::Align::Center).css_classes(["suggested-action"]).build();
     code.add_suffix(&finish);
-    let steps = Steps {
-        at: row.clone().upcast(),
-        say: Rc::new(say),
-        paste: {
-            let code = code.clone();
-            Rc::new(move |_| code.set_visible(true))
-        },
-        // In Settings already: the form is above the button.
-        form: Rc::new(|| {}),
-    };
     // Four of them (an ended sign-in) are wider than the dialog: they go on to a second line.
     let buttons = gtk::FlowBox::builder().selection_mode(gtk::SelectionMode::None).max_children_per_line(4).column_spacing(8).row_spacing(8).halign(gtk::Align::Start).margin_start(12).margin_end(12).margin_top(8).margin_bottom(8).build();
-    let button = |label: String, class: &[&str], shows: bool, act: &'static str| {
-        let b = gtk::Button::builder().label(label).css_classes(class.to_vec()).build();
-        let (steps, id, values) = (steps.clone(), id.clone(), values.clone());
-        b.connect_clicked(move |b| steps.run(act, &id, json!({"values": if act == "connect" { values() } else { Value::Null }}), b));
-        // Only the buttons shown take a place, and Tab goes from button to button.
-        buttons.append(&gtk::FlowBoxChild::builder().child(&b).visible(shows).focusable(false).build());
-    };
-    let set_up = r["setUp"] == true;
-    // Connected before, the broker ended the sign-in: Reconnect with the keys already saved (no form to fill).
-    button(text(r, "reconnectLabel").into(), &["suggested-action"], r["reconnect"] == true, "reconnect");
-    button(text(r, "connectLabel").into(), &["suggested-action"], true, "connect");
-    button(w("data.test").into(), &[], set_up, "test");
-    button(words("disconnect"), &["destructive-action"], set_up, "disconnect");
     {
-        let (id, code) = (id.clone(), code.clone());
-        finish.connect_clicked(move |b| steps.run("finish", &id, json!({"code": code.text().to_string()}), b));
+        let (id, code) = (id.clone(), code.downgrade());
+        finish.connect_clicked(move |b| if let Some(c) = code.upgrade() {
+            step(b, &id, "finish", json!({"code": c.text().as_str()}), Rc::new(|| {}));
+        });
     }
     row.add_row(&code);
     row.add_row(&buttons);
     row.add_row(&message);
+    let show = {
+        let (id, message, code, at) = (id.clone(), message.clone(), code.clone(), row.downgrade());
+        move |s: &Value| {
+            message.set_label(text(s, "message"));
+            message.set_visible(s["message"].as_str().is_some_and(|m| !m.is_empty()));
+            code.set_title(text(s, "code"));
+            code.set_visible(s["code"].is_string());
+            finish.set_sensitive(s["busy"] != true);
+            buttons.remove_all();
+            for b in list(s, "buttons") {
+                let class: &[&str] = match b["look"].as_str() {
+                    Some("main") => &["suggested-action"],
+                    Some("danger") => &["destructive-action"],
+                    _ => &[],
+                };
+                let button = gtk::Button::builder().label(text(b, "label")).css_classes(class.to_vec()).sensitive(s["busy"] != true).build();
+                let (id, act, values) = (id.clone(), text(b, "id").to_string(), values.clone());
+                // (In Settings already: the form is above the button.)
+                button.connect_clicked(move |b| step(b, &id, &act, json!({"values": values()}), Rc::new(|| {})));
+                buttons.append(&gtk::FlowBoxChild::builder().child(&button).focusable(false).build());
+            }
+            // Something to read or to fill in: the row unfolds.
+            if let Some(row) = at.upgrade().filter(|_| message.is_visible() || code.is_visible()) {
+                row.set_expanded(true);
+            }
+        }
+    };
+    show(&r["step"]);
+    let name = format!("broker/{id}");
+    app::follow(&message, &name, move || show(&chartizer_ffi::call(&json!({"fn": "brokerStep", "broker": id}))));
     row
 }
 

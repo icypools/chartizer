@@ -53,7 +53,7 @@ pub fn figures(rows: &Value, across: u32, gap: u32) -> gtk::FlowBox {
     for r in rows.as_array().into_iter().flatten() {
         let b = gtk::Box::new(gtk::Orientation::Vertical, 2);
         b.append(&gtk::Label::builder().label(r[0].as_str().unwrap_or("")).wrap(true).xalign(0.0).css_classes(["caption", "dim-label"]).build());
-        let value = gtk::Label::builder().label(r[1].as_str().unwrap_or("—")).xalign(0.0).css_classes(["title-4", "numeric"]).build();
+        let value = gtk::Label::builder().label(r[1].as_str().unwrap_or("")).xalign(0.0).wrap(true).css_classes(["title-4", "numeric"]).build();
         if let Some(c) = r[2].as_str() {
             value.set_markup(&format!("<span foreground='{c}'>{}</span>", glib::markup_escape_text(&value.label())));
         }
@@ -92,4 +92,14 @@ pub fn default_buttons(d: &Value, save: impl Fn() + 'static, reset: impl Fn(&str
         mine.set_visible(true);
     });
     (keep, button)
+}
+
+/// The JSON files a file dialog shows, by what they are.
+pub fn json_files(name: &str) -> gtk::gio::ListStore {
+    let f = gtk::FileFilter::new();
+    f.set_name(Some(name));
+    f.add_suffix("json");
+    let l = gtk::gio::ListStore::new::<gtk::FileFilter>();
+    l.append(&f);
+    l
 }

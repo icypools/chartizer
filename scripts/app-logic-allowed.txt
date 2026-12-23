@@ -6,13 +6,11 @@
 # core knows have no stand-in here: it always sends them, and a timer without an answer waits `pause` (RustCore.swift,
 # main.rs, Native.cs, Native.kt).
 default apple/Sources/Chartizer/App.swift (w.screen?.visibleFrame.height ?? 900
-default apple/Sources/ChartizerCore/DateField.swift options: 0, locale: locale) ?? "M/d/y"
 default apple/Sources/ChartizerCore/Platform.swift let bid: String = bundleID ?? "local.chartizer"
 default apple/Sources/ChartizerCore/Platform.swift let id: String = bundleID ?? "test"
 default apple/Sources/ChartizerCore/Secrets.swift nil) as String? ?? "\(status)"
 default apple/Sources/ChartizerCore/SharedPlace.swift forKeys: [.isDirectoryKey]).isDirectory) ?? true
 default windows/Chartizer/App.xaml.cs e?.ToString() ?? "unknown error"
-default android/app/src/main/java/io/github/chartizer/Settings.kt { it !in range } ?: true
 
 # Debug hooks and demo data for screenshots and tests (docs/dev.md): never run for a person.
 math apple/Sources/ChartizerCore/Hooks.swift p["listFlashes"] =
@@ -22,7 +20,6 @@ default apple/Sources/Chartizer/App.swift field=\(field ?? "none"
 text apple/Sources/ChartizerCore/ChartView.swift w.title = "Settings preview"
 text linux/src/grid.rs let long = "SPY · State Street SPDR S&P 500 ETF Trust · NYSEArca · D O 736.05 H 742.45 L 734.59 C 741.69 +12.23 (+1.68%)"
 list linux/src/main.rs for t in ["8 EMAs & MAs", "P&L on <date>", "a > b"
-list android/app/src/main/java/io/github/chartizer/MainActivity.kt { it in listOf("overview", "estimates", "dividends"
 math android/app/src/main/java/io/github/chartizer/Options.kt " + (0 until groups.length()).sumOf {
 file apple/Sources/Chartizer/App.swift typed.txt
 file apple/Sources/ChartizerCore/Hooks.swift *
@@ -34,22 +31,17 @@ file windows/Chartizer/MainWindow.Sync.cs x2 .result.txt"
 file windows/Chartizer/MainWindow.xaml.cs *
 
 # The time of day in the system's own clock (12 or 24 hours); the words around it are the core's.
-format apple/Sources/Chartizer/App.swift timeIntervalSince1970: at).formatted(
 format apple/Sources/ChartizerCore/Store.swift let hour = DateFormatter
-format apple/Sources/ChartizerCore/SyncSettings.swift timeIntervalSince1970: $0).formatted(
-format linux/src/sync.rs as i64).ok()).and_then(|t| t.format(
-format windows/Chartizer/MainWindow.Sync.cs * 1000)).ToLocalTime().ToString("t
-format android/app/src/main/java/io/github/chartizer/Sync.kt ance(java.text.DateFormat.SHORT).format(
 
 # Which of the app's own views, styles or saved keys one of the core's ids goes to.
 list apple/Sources/ChartizerCore/ChartTypes.swift let inGrid = ["columns", "part", "colors"
-rule apple/Sources/ChartizerCore/ChartView.swift case "volume"
-rule linux/src/financials.rs let now = if id == "earnings"
 list linux/src/feeds.rs let look = ["scale-capsule", "source-label", "caption"
-list linux/src/lists.rs let marks = ["win.row-pick", "win.list-pick", "win.chart-contract"
+list linux/src/lists.rs let Some(id) = ["previousSymbol", "nextSymbol", "flag", "removeRow"
+list linux/src/main.rs for id in of("general").chain(of("panels")).chain(["compare", "indicators", "reload"
+list apple/Sources/Chartizer/App.swift guard let key = ["previousSymbol", "nextSymbol", "flag", "removeRow"
+list apple/Sources/ChartizerCore/Screener.swift ForEach(["delete", "revert", "save"
 list linux/src/lists.rs FLASH_CLASSES: [&str; 4] = ["flash-up-1", "flash-up-2", "flash-down-1"
 list linux/src/options.rs atm { vec!["heading", "numeric", "accent"
-rule linux/src/sync.rs == "12h"
 
 # Places and sizes on the screen, and a list turned into a dictionary.
 default linux/src/main.rs None => (frame[2].as_i64().unwrap_or(1360) as i32, frame[3].as_i64().unwrap_or(860)
@@ -59,6 +51,13 @@ math apple/Sources/ChartizerCore/OptionsView.swift = cols.map { $0.width + 4 }.r
 order windows/Chartizer/MainWindow.Windows.cs in open.Zip(order).OrderBy(x => !On(x.First, "tabShown"))
 order windows/Chartizer/MainWindow.Timeframes.cs chips.AsEnumerable().Reverse().OrderBy(
 math windows/Chartizer/MainWindow.Widgets.cs return f.Length < 2 ? 1 : Math.Max(1, Math.Sqrt(
+
+# Views named after the moving averages they show.
+math apple/Sources/ChartizerCore/IndicatorSettingsViews.swift private func average(
+math linux/src/settings.rs g.add(&average(
+math linux/src/settings.rs fn average(
+math windows/Chartizer/MainWindow.Settings.cs card.Children.Add(Average(
+math windows/Chartizer/MainWindow.Settings.cs private Expander Average(
 
 # Measuring tools and self-tests for developers (docs/dev.md): nothing the app shows.
 format apple/Sources/ChartizerCore/ChartCapture.swift *
@@ -77,9 +76,8 @@ list android/app/src/main/java/io/github/chartizer/Sync.kt val jsonTypes = array
 # The date fields: typed and shown in the system's own order and language, and the calendar control's days. What a date
 # means (presets, limits) is the core's.
 format apple/Sources/ChartizerCore/DateField.swift *
-date apple/Sources/ChartizerCore/DateField.swift *
 format linux/src/dates.rs *
-date windows/Chartizer/MainWindow.DatePresets.cs *
+format windows/Chartizer/MainWindow.DatePresets.cs *
 format android/app/src/main/java/io/github/chartizer/Dates.kt *
 date android/app/src/main/java/io/github/chartizer/Dates.kt *
 
@@ -99,10 +97,6 @@ default apple/Sources/ChartizerCore/ChartTypes.swift [type] ?? "
 
 # A color or a day handed to the core or read back in the form it takes.
 format apple/Sources/ChartizerCore/Platform.swift return String(format:
-date apple/Sources/ChartizerCore/PortfolioView.swift let c = Calendar(
-format apple/Sources/ChartizerCore/PortfolioView.swift return String(format:
-date apple/Sources/ChartizerCore/PortfolioView.swift return Calendar(
-format windows/Chartizer/MainWindow.Portfolios.cs false, d => Set("start", d.ToString("y
 format android/app/src/main/java/io/github/chartizer/Themes.kt return "#%02X%02X%02X".format(
 
 # The app's own name, and an error only AI control sees.
@@ -124,12 +118,21 @@ keep apple/Sources/ChartizerCore/Store.swift var view:
 keep apple/Sources/ChartizerCore/Store.swift var charts:
 keep apple/Sources/ChartizerCore/Notices.swift var files:
 keep apple/Sources/ChartizerCore/Notices.swift var broker:
+keep apple/Sources/ChartizerCore/Desk.swift var page:
+keep apple/Sources/ChartizerCore/Desk.swift var table:
+keep apple/Sources/ChartizerCore/Desk.swift var payoff:
 keep apple/Sources/ChartizerCore/SymbolInfo.swift var view:
 keep linux/src/app.rs static ROWS
 keep linux/src/app.rs static READERS
 keep linux/src/app.rs static TOLD
 keep linux/src/main.rs x2 view: RefCell<Value>
 keep linux/src/main.rs rows: RefCell<Vec<lists::Row>>
+keep linux/src/financials.rs shown: RefCell<Value>
+keep linux/src/financials.rs cards: RefCell<Vec<Rc<Card>>>
+keep linux/src/financials.rs drawn: RefCell<Value>
+keep linux/src/financials.rs names: RefCell<Value>
+keep linux/src/themes.rs id: RefCell<String>
+keep linux/src/themes.rs shown: RefCell<Value>
 keep linux/src/options.rs last: RefCell<Value>
 keep linux/src/portfolios.rs last: RefCell<Value>
 keep linux/src/screener.rs last: RefCell<Value>
@@ -141,16 +144,16 @@ keep windows/Chartizer/MainWindow.Core.cs List<ulong> cells
 keep windows/Chartizer/MainWindow.Core.cs JsonObject> quotes
 keep windows/Chartizer/MainWindow.Core.cs int> told
 keep windows/Chartizer/MainWindow.Grid.cs cellOps
+keep windows/Chartizer/MainWindow.Financials.cs JsonNode? drawn
 keep windows/Chartizer/MainWindow.Grid.cs cellSourceBottom
 keep windows/Chartizer/MainWindow.Grid.cs keptClear
-keep windows/Chartizer/MainWindow.Search.cs JsonNode? Delay
-keep windows/Chartizer/MainWindow.Search.cs List<Hit> Hits
 keep windows/Chartizer/MainWindow.Legend.cs paneLines
 keep windows/Chartizer/MainWindow.Watchlist.cs listView
 keep windows/Chartizer/MainWindow.Watchlist.cs flashStyle
 keep windows/Chartizer/MainWindow.xaml.cs typeIds
 keep android/app/src/main/java/io/github/chartizer/Desk.kt var page
 keep android/app/src/main/java/io/github/chartizer/Desk.kt var table
+keep android/app/src/main/java/io/github/chartizer/Themes.kt var file
 keep android/app/src/main/java/io/github/chartizer/Model.kt var view:
 keep android/app/src/main/java/io/github/chartizer/Model.kt val revisions
 keep android/app/src/main/java/io/github/chartizer/Model.kt var quotes
@@ -166,7 +169,6 @@ keep apple/Sources/ChartizerCore/CoreMenu.swift static let groups
 keep apple/Sources/ChartizerCore/CoreMenu.swift static let keys
 keep apple/Sources/ChartizerCore/DrawingTools.swift static let all
 keep apple/Sources/ChartizerCore/QuoteText.swift static let moves
-keep apple/Sources/ChartizerCore/Theme.swift static let groups
 keep linux/src/main.rs static TABLE
 keep windows/Chartizer/MainWindow.Core.cs JsonNode? Words
 keep windows/Chartizer/MainWindow.Sources.cs JsonNode? Stores
@@ -188,7 +190,6 @@ keep linux/src/lists.rs static FLASH
 keep linux/src/main.rs group: RefCell
 keep linux/src/options.rs centered:
 keep linux/src/search.rs text: RefCell
-keep linux/src/search.rs moved: RefCell
 keep linux/src/settings.rs static OPENED
 keep linux/src/windows.rs static LAST
 keep windows/Chartizer/MainWindow.Settings.cs openAverages
@@ -222,4 +223,5 @@ file apple/Sources/ChartizerCore/SharedPlace.swift *
 file apple/Sources/ChartizerCore/Secrets.swift *
 file apple/Sources/ChartizerCore/Platform.swift *
 file android/app/src/main/java/io/github/chartizer/Sources.kt x2 BROKER_STORE_PREFS
-file linux/src/sync.rs x2 DESKTOP
+file linux/src/app.rs x2 DESKTOP
+rule linux/src/app.rs string("clock-format") == "12h"

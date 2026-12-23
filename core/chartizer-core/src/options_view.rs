@@ -9,6 +9,7 @@ use crate::ta::{max2, min2};
 use crate::option_chain::{self as oc, OptionChain, OptionContract};
 use crate::options::{self, LegKind, OptionLeg, OptionModel, OptionRight, OptionStrategy, PayoffView, StrategyAnalysis};
 use crate::presets::{self, MarketView, Preset};
+use crate::words::w;
 use serde_json::{json, Value};
 
 pub use crate::fin_view::{GREEN, RED};
@@ -288,13 +289,10 @@ pub fn chain(c: &OptionChain, o: &ChainOptions, strategy: Option<&OptionStrategy
 }
 
 
-/// The Add Leg menu's rows, `[id, title, kind, quantity]`. `multiplier`: shares per contract.
+/// The Add Leg menu's items. `multiplier`: shares per contract.
 pub fn add_legs(multiplier: f64) -> Value {
-    let items = ADD_LEGS.iter().map(|(id, title, kind, sign)| match kind {
-        LegKind::Underlying => json!([id, format!("Buy {} Shares", multiplier as i64), kind.code(), multiplier as i64]),
-        _ => json!([id, title, kind.code(), sign]),
-    });
-    items.collect()
+    let label = |title: &str, kind: LegKind| if kind == LegKind::Underlying { format!("Buy {} Shares", multiplier as i64) } else { title.into() };
+    ADD_LEGS.iter().map(|(id, title, kind, _)| json!({"id": id, "label": label(title, *kind)})).collect()
 }
 
 /// The line under the window's title: the price, the volatility at the money, and (not on a phone) the source.
@@ -627,11 +625,11 @@ pub fn edit(s: &mut OptionStrategy, e: &Value, d: &Desk) {
     }
 }
 
-/// What a leg's strike and expiry menus list: the strikes the chain table shows and the leg's own (round ones around
-/// it without a chain), and the chain's expiries. `[value, text]` each, with the current one's index.
-fn leg_menus(l: &OptionLeg, d: &Desk, o: &ChainOptions) -> Value {
+/// What a leg chooses from: [{"op": the desk's,"label","tip","text": as it is now,"items": [[value, label]…],"picked"}], none for
+/// shares. The strikes are those the chain shows (without a chain, round ones around the price), its own among them.
+fn leg_picks(l: &OptionLeg, d: &Desk, o: &ChainOptions) -> Value {
     if l.kind == LegKind::Underlying {
-        return json!({"strikes": [], "expiries": []});
+        return json!([]);
     }
     let mut ks = match d.chain {
         Some(c) => shown_strikes(c, o).0,
@@ -642,42 +640,31 @@ fn leg_menus(l: &OptionLeg, d: &Desk, o: &ChainOptions) -> Value {
         ks.sort_by(f64::total_cmp);
     }
     let es: &[f64] = d.chain.map(|c| c.expiries.as_slice()).unwrap_or_default();
-    json!({
-        "strikes": ks.iter().map(|k| json!([k, fmt(*k)])).collect::<Vec<_>>(), "strikeIndex": ks.iter().position(|k| *k == l.strike),
-        "expiries": es.iter().map(|e| json!([e, format!("{} · {}d", oc::label(*e), oc::dte(*e, d.now))])).collect::<Vec<_>>(),
-        "expiryIndex": es.iter().position(|e| oc::same_day(*e, l.expiry)),
-    })
+    json!([
+        {"op": "strike", "label": w("options.strike"), "tip": w("options.strikeHint"), "text": fmt(l.strike),
+         "items": ks.iter().map(|k| json!([k, fmt(*k)])).collect::<Vec<_>>(), "picked": ks.iter().position(|k| *k == l.strike)},
+        {"op": "expiryOf", "label": w("options.expiry"), "tip": w("options.expiryHint"), "text": oc::label(l.expiry),
+         "items": es.iter().map(|e| json!([e, format!("{} · {}d", oc::label(*e), oc::dte(*e, d.now))])).collect::<Vec<_>>(),
+         "picked": es.iter().position(|e| oc::same_day(*e, l.expiry))},
+    ])
 }
 
-/// `strategy_json` for the window: each leg with its menus ("strikes", "expiries").
+/// The strategy's title and its legs as the builder shows them: "picks" (`leg_picks`) and the "fields" typed in, by the
+/// desk's op.
 pub fn strategy_view(s: &OptionStrategy, d: &Desk, o: &ChainOptions) -> Value {
-    let mut v = strategy_json(s);
-    for (l, leg) in v["legs"].as_array_mut().into_iter().flatten().zip(&s.legs) {
-        if let (Some(m), Value::Object(menus)) = (l.as_object_mut(), leg_menus(leg, d, o)) {
-            m.extend(menus);
+    let leg = |l: &OptionLeg| {
+        let mut fields = vec![json!({"op": "price", "label": w("options.price"), "text": format!("{:.2}", l.price), "unit": ""})];
+        if l.kind != LegKind::Underlying {
+            fields.push(json!({"op": "iv", "label": w("options.iv"), "text": format!("{:.1}", l.iv * 100.0), "unit": "%"}));
         }
-    }
-    v["title"] = json!(if s.legs.is_empty() { "Strategy" } else { s.name.as_str() });
-    v
-}
-
-/// The strategy's name and its legs as the builder shows them.
-fn strategy_json(s: &OptionStrategy) -> Value {
-    json!({
-        "name": s.name,
-        "legs": s.legs.iter().map(|l| {
-            let opt = l.kind != LegKind::Underlying;
-            json!({
-                "option": opt, "kindName": l.kind.name(),
-                "quantityText": format!("{}{}", if l.quantity > 0 { "+" } else { "" }, l.quantity),
-                "quantityColor": if l.quantity > 0 { GREEN } else { RED },
-                "strikeText": if opt { fmt(l.strike) } else { String::new() },
-                "expiryLabel": if opt { oc::label(l.expiry) } else { String::new() },
-                "priceText": format!("{:.2}", l.price),
-                "ivText": if opt { format!("{:.1}", l.iv * 100.0) } else { String::new() },
-            })
-        }).collect::<Vec<_>>(),
-    })
+        json!({
+            "kindName": l.kind.name(),
+            "quantityText": format!("{}{}", if l.quantity > 0 { "+" } else { "" }, l.quantity),
+            "quantityColor": if l.quantity > 0 { GREEN } else { RED },
+            "picks": leg_picks(l, d, o), "fields": fields,
+        })
+    };
+    json!({"name": s.name, "title": if s.legs.is_empty() { "Strategy" } else { s.name.as_str() }, "legs": s.legs.iter().map(leg).collect::<Vec<_>>()})
 }
 
 // MARK: - Payoff
@@ -854,14 +841,16 @@ fn cost_label(cost: f64) -> &'static str {
     if cost >= 0.0 { "Net Debit" } else { "Net Credit" }
 }
 
-/// The builder's figures: `[title, value, color or null]`, breakevens last of the first six.
-pub fn stat_rows(a: &StrategyAnalysis) -> Value {
+/// The builder's figures in groups, `[title, value, color or null]` each: money, the breakevens (a line to themselves), the
+/// greeks.
+pub fn stat_groups(a: &StrategyAnalysis) -> Value {
     let (t, g) = (stat_texts(a), greek_texts(a));
     json!([
-        [t["costLabel"], t["costText"], null], ["Prob. of Profit", t["probProfitText"], null],
-        ["Max Profit", t["maxProfitText"], GREEN], ["Max Loss", t["maxLossText"], RED], ["Breakevens", t["breakevensText"], null],
-        ["Delta", g["delta"], null], ["Gamma", g["gamma"], null],
-        ["Theta / Day", g["theta"], null], ["Vega / Vol Pt", g["vega"], null], ["Rho / Rate Pt", g["rho"], null],
+        [[t["costLabel"], t["costText"], null], ["Prob. of Profit", t["probProfitText"], null],
+         ["Max Profit", t["maxProfitText"], GREEN], ["Max Loss", t["maxLossText"], RED]],
+        [["Breakevens", t["breakevensText"], null]],
+        [["Delta", g["delta"], null], ["Gamma", g["gamma"], null],
+         ["Theta / Day", g["theta"], null], ["Vega / Vol Pt", g["vega"], null], ["Rho / Rate Pt", g["rho"], null]],
     ])
 }
 
@@ -896,7 +885,7 @@ pub fn payoff(s: &OptionStrategy, spot: f64, now: f64, date: f64, iv_shift: f64,
     let max_days = a.expiry.map(|e| oc::dte(e, now)).unwrap_or(0).max(0);
     let days = ((date - now) / 86400.0).round().max(0.0);
     let stats = json!({
-        "rows": stat_rows(&a), "note": stats_note(s),
+        "groups": stat_groups(&a), "note": stats_note(s),
         "dateLabel": if days == 0.0 { "Today".to_string() } else { oc::label(date) }, "days": days, "maxDays": max_days.max(1),
         "ivPercent": (iv_shift * 100.0).round(), "ivRange": crate::options_desk::IV_LIMIT * 100.0, "ivShiftText": iv_shift_text(iv_shift),
     });

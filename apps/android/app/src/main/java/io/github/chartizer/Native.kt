@@ -20,8 +20,6 @@ interface CoreLib : Library {
     fun cz_free(p: Pointer?)
     fun cz_call(json: String): Pointer?
     fun cz_set_text_measure(measure: TextMeasure)
-    fun cz_chart_set_dark(chart: NativeLong, dark: Int)
-    fun cz_chart_hover(chart: NativeLong, x: Double, y: Double)
     fun cz_chart_render(chart: NativeLong, width: Double, height: Double): Pointer?
     fun cz_chart_command(chart: NativeLong, json: String): Pointer?
 }
@@ -77,7 +75,7 @@ fun JSONArray?.pairs(): List<Pair<String, String>> = this?.let { a -> List(a.len
 /** A text, or "" when the core has none (null). */
 fun JSONObject.text(key: String): String = if (isNull(key)) "" else optString(key)
 
-private val words by lazy { core("words", "platform" to "android") }
+private val words by lazy { core("words") }
 
 /** A label, tooltip or prompt from the core's table (words.rs), the same words in every app. */
 fun w(key: String): String = words.optString(key)

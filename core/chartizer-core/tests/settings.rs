@@ -32,7 +32,7 @@ fn study_settings_and_averages_round_trip() {
     assert_eq!(s.averages.len(), 1, "invalid length dropped");
     assert!(!s.averages[0].id.is_empty());
     assert_eq!(s.chart.averages.len(), 1);
-    s.command(&json!({"cmd":"resetAverages"}));
+    s.command(&json!({"cmd":"resetStudy", "id": "ma"}));
     assert_eq!(s.averages.len(), 1);
     // Unknown fields from other platforms survive.
     let mut u = Session::new(false);

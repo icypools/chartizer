@@ -2,7 +2,7 @@
 //! and its charts; what the person does goes to the core (`does`, `cmd`, a call), which saves, loads and notes it, and
 //! `listen` brings everything that reads otherwise from then on, whoever changed it.
 
-use crate::{env, lists, logos, windows, Ui};
+use crate::{control, env, lists, logos, menus, windows, Ui};
 use adw::prelude::*;
 use chartizer_core::session::Session;
 use chartizer_ffi::{charts, windows::command};
@@ -18,7 +18,22 @@ pub fn open() {
     if env("CHARTIZER_SCREENSHOT").is_some() {
         std::env::set_var("CHARTIZER_DEMO_FALLBACK", "1");
     }
-    chartizer_ffi::call(&json!({"fn": "open", "dir": crate::config_dir(), "demo": demo()}));
+    chartizer_ffi::call(&json!({"fn": "open", "dir": crate::config_dir(), "demo": demo(), "clock12": clock12()}));
+}
+
+/// Whether the desktop's clock shows 12 hours.
+fn clock12() -> bool {
+    const DESKTOP: &str = "org.gnome.desktop.interface";
+    let known = gio::SettingsSchemaSource::default().and_then(|s| s.lookup(DESKTOP, true)).is_some_and(|s| s.has_key("clock-format"));
+    known && gio::Settings::new(DESKTOP).string("clock-format") == "12h"
+}
+
+/// Tells the core whether the app is light or dark, now and whenever that changes.
+pub fn tell_dark() {
+    let tell = |s: &adw::StyleManager| _ = chartizer_ffi::call(&json!({"fn": "systemDark", "on": s.is_dark()}));
+    let style = adw::StyleManager::default();
+    tell(&style);
+    style.connect_dark_notify(tell);
 }
 
 /// Debug hook CHARTIZER_DEMO=1: generated bars, no network, no secrets.
@@ -52,6 +67,64 @@ impl Ui {
             self.show(r.clone());
         }
         r
+    }
+
+    /// Runs an item of the window's menus, a button or a shortcut by the core's id (windows/menu.rs `run`) and shows what is
+    /// left to show. `about`: the legend line it is of ("key"), its chart.
+    pub fn run(self: &Rc<Self>, id: &str, about: Value) {
+        let mut v = about.clone();
+        (v["fn"], v["id"]) = (json!("windowRun"), json!(id));
+        let r = self.here(v);
+        self.show_now();
+        if r["ask"].is_object() {
+            let (ui, id) = (self.clone(), id.to_string());
+            menus::ask_name(&self.window, &r["ask"], move |n| {
+                let mut about = about.clone();
+                about["name"] = json!(n);
+                ui.run(&id, about);
+            });
+        }
+        if let Some(page) = r["open"].as_str() {
+            self.open(page, &Value::Null);
+        }
+        // A step undone in another tab: that one comes forward.
+        if let Some(of) = r["window"].as_str().filter(|id| *id != self.id).and_then(windows::find) {
+            windows::select(&of);
+        }
+        if let Some(t) = r["text"].as_str() {
+            self.say(t, 2);
+        }
+    }
+
+    /// Shows a page by the core's name for it. `how`: the "name" of a screen to run or of what to search for, "builder": the
+    /// strategy an agent built.
+    pub fn open(self: &Rc<Self>, page: &str, how: &Value) {
+        let name = how["name"].as_str();
+        match page {
+            "search" => crate::toolbar::search(self, name),
+            "settings" => _ = crate::prefs::open(self),
+            "shortcuts" => crate::shortcuts::window(&self.window).present(),
+            "newWindow" | "newTab" => windows::open(self, page == "newTab", None),
+            "financials" => crate::financials::open(self),
+            "curve" => crate::curve::open(self),
+            "options" => crate::options::open(self, how["builder"] == true),
+            "portfolio" => crate::portfolios::open(self),
+            "screener" => crate::screener::open(self, name),
+            _ if page == "ma" || page.starts_with("st:") => crate::settings::open(self, page),
+            _ => {
+                let menu = self.popups.borrow().get(page).cloned();
+                if let Some(b) = menu {
+                    b.popup();
+                }
+            }
+        }
+    }
+
+    /// A line at the window's bottom for so many seconds (0: until it is closed).
+    pub fn say(&self, text: &str, seconds: u32) {
+        let t = crate::toast(text);
+        t.set_timeout(seconds);
+        self.toast.add_toast(t);
     }
 
     pub fn reads(&self, mut op: Value) -> Value {
@@ -92,12 +165,7 @@ impl Ui {
 
     /// The tab as the core has it now.
     pub fn show(self: &Rc<Self>, v: Value) {
-        let was = self.charts();
         self.view.replace(v);
-        let dark = adw::StyleManager::default().is_dark();
-        for c in self.charts().into_iter().filter(|c| !was.contains(c)) {
-            charts::with(c, |s| s.set_dark(dark));
-        }
         let (title, list, loading) = {
             let v = self.view.borrow();
             (v["title"].as_str().unwrap_or("").to_string(), v["showWatchlist"] == true, v["charts"].as_array().into_iter().flatten().any(|c| c["loading"] == true))
@@ -108,6 +176,7 @@ impl Ui {
         }
         self.show_failed();
         crate::grid::sync_ui(self);
+        crate::events::show(self);
         if !loading {
             crate::hooks::loaded(self);
         }
@@ -145,16 +214,6 @@ impl Ui {
             self.toast.add_toast(t.clone());
             *up = Some(t);
         }
-    }
-
-    /// The charts and the rows light or dark, as the app is now.
-    pub fn set_dark(self: &Rc<Self>) {
-        let dark = adw::StyleManager::default().is_dark();
-        for c in self.charts() {
-            charts::with(c, |s| s.set_dark(dark));
-        }
-        lists::fill_rows(self, None);
-        self.redraw();
     }
 }
 
@@ -228,17 +287,18 @@ pub fn listen() {
 
 fn take(news: &Value) {
     let texts = |k: &str| chartizer_core::texts(&news[k]);
-    let (files, ids) = (texts("files"), texts("windows"));
+    let (files, pages, ids) = (texts("files"), texts("pages"), texts("windows"));
     let charts: Vec<usize> = news["charts"].as_array().into_iter().flatten().filter_map(|c| c.as_u64()).map(|c| c as usize).collect();
     let rows: Vec<String> = news["rows"].as_object().into_iter().flatten().map(|(s, r)| {
         ROWS.with_borrow_mut(|all| all.insert(s.clone(), r.clone()));
         s.clone()
     }).collect();
-    if let Some(open) = news["open"].as_array() {
+    if let Some(open) = news["open"]["windows"].as_array() {
         windows::arrange(open);
     }
     let has = |f: &str| files.iter().any(|x| x == f);
-    if has("prefs") {
+    let looks = pages.iter().any(|p| p == "theme");
+    if looks || has("prefs") {
         crate::prefs::appearance();
     }
     for ui in windows::all() {
@@ -248,12 +308,15 @@ fn take(news: &Value) {
         if has("prefs") {
             crate::draw_tools::show_folded(&ui);
         }
-        if !rows.is_empty() {
-            lists::fill_rows(&ui, Some(&rows));
+        if has("settings") {
+            lists::fit_width(&ui.split, None);
+        }
+        if looks || !rows.is_empty() {
+            lists::fill_rows(&ui, (!looks).then_some(&rows));
         }
         if ids.contains(&ui.id) || has("prefs") {
             ui.show_now();
-        } else if rows.contains(&ui.symbol()) || ui.charts().iter().any(|c| charts.contains(c)) {
+        } else if looks || rows.contains(&ui.symbol()) || ui.charts().iter().any(|c| charts.contains(c)) {
             ui.redraw();
         }
     }
@@ -261,31 +324,24 @@ fn take(news: &Value) {
     if !charts.is_empty() {
         changed("charts");
     }
-    files.iter().chain(&texts("pages")).for_each(|n| changed(n));
+    files.iter().chain(&pages).for_each(|n| changed(n));
     for key in texts("logos") {
         logos::forget(&key);
         changed(&format!("logo/{key}"));
     }
     if let Some(ui) = windows::front() {
-        for n in texts("notices") {
-            let t = crate::toast(&n);
-            t.set_timeout(0);
-            ui.toast.add_toast(t);
-        }
+        texts("notices").iter().for_each(|n| ui.say(n, 0));
         if let Some(n) = news["notice"]["text"].as_str() {
-            let t = crate::toast(n);
-            t.set_timeout(news["notice"]["seconds"].as_u64().unwrap_or(0) as u32);
-            ui.toast.add_toast(t);
+            ui.say(n, news["notice"]["seconds"].as_u64().unwrap_or(0) as u32);
         }
     }
     if news["brokers"].is_object() {
         crate::sources::show_brokers(&news["brokers"]);
     }
     // What only the app can do: decode images, keep secrets.
-    for i in crate::widgets::list(news, "images") {
-        logos::keep(crate::widgets::text(i, "key"), crate::widgets::text(i, "data"));
-    }
+    crate::widgets::list(news, "images").for_each(logos::keep);
     if !demo() {
         crate::sources::keep_secrets(&news["secrets"]);
     }
+    crate::widgets::list(news, "asks").for_each(control::run);
 }

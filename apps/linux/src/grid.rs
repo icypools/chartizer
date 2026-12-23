@@ -2,13 +2,13 @@
 //! header, the watchlist and the drawing tools act on; all of them draw into the one area at their frames.
 
 use crate::widgets::text;
-use crate::{paint, Ui};
+use crate::{menus, paint, Ui};
 use adw::prelude::*;
 use chartizer_core::chart::Rect;
 use chartizer_core::layouts::GridPreset;
 use chartizer_core::session::Session;
 use chartizer_ffi::charts;
-use gtk::{cairo, gio, glib};
+use gtk::{cairo, glib};
 use serde_json::{json, Value};
 use std::rc::Rc;
 
@@ -17,8 +17,6 @@ use std::rc::Rc;
 pub struct Grid {
     pub frames: Vec<(f64, f64, f64, f64)>,
     pub size: (f64, f64),
-    /// Where the pointer is over the area, for the scroll wheel.
-    pub pointer: Option<(f64, f64)>,
     /// The drawing tools' box over the area, and the legend's size: legends start clear of the tools.
     pub tools: Option<Rect>,
     pub legend_h: f64,
@@ -30,29 +28,10 @@ impl Grid {
     pub fn frame(&self, i: usize) -> (f64, f64, f64, f64) {
         self.frames.get(i).copied().unwrap_or((0.0, 0.0, self.size.0, self.size.1))
     }
-
-    /// A point of the area in chart `i`'s own coordinates.
-    pub fn local(&self, i: usize, (x, y): (f64, f64)) -> (f64, f64) {
-        let f = self.frame(i);
-        (x - f.0, y - f.1)
-    }
 }
 
 /// The marks on the charts with a timeframe of their own: the core's, as shown, and a button for each on its chart.
 pub type Pins = std::cell::RefCell<(Value, Vec<(usize, gtk::Button)>)>;
-
-/// "win.shared-timeframe" with a chart's place: back to the timeframe the window's charts share.
-pub fn install_pins(ui: &Rc<Ui>) {
-    let a = gio::SimpleAction::new("shared-timeframe", Some(glib::VariantTy::STRING));
-    let u = ui.clone();
-    a.connect_activate(move |_, v| {
-        let Some(k) = v.and_then(|v| v.get::<String>()).and_then(|k| k.parse::<usize>().ok()) else { return };
-        // After the click: the button goes with it.
-        let u = u.clone();
-        glib::idle_add_local_once(move || _ = u.does(json!({"op": "interval", "cell": k})));
-    });
-    ui.actions.add_action(&a);
-}
 
 /// The marks as the core has them now.
 fn fill_pins(ui: &Rc<Ui>) {
@@ -67,10 +46,15 @@ fn fill_pins(ui: &Rc<Ui>) {
         face.append(&gtk::Image::builder().icon_name("view-pin-symbolic").pixel_size(10).build());
         face.append(&gtk::Label::new(m["label"].as_str()));
         let b = gtk::Button::builder().child(&face).tooltip_text(m["tooltip"].as_str().unwrap_or("")).css_classes(["grid-pin", "accent"]).halign(gtk::Align::Start).valign(gtk::Align::End).build();
-        b.set_action_name(Some("win.shared-timeframe"));
-        b.set_action_target_value(Some(&k.to_string().to_variant()));
-        let menu = crate::lists::core_menu(&json!([{"label": m["item"]}]), &|_| Some(("win.shared-timeframe".into(), k.to_string())));
-        crate::lists::menu_on(&b, move |b, x, y| crate::lists::popup_menu(b, &menu, x, y));
+        // Back to the timeframe the charts share, after the click: the button goes with it.
+        let u = ui.clone();
+        let share = move || {
+            let u = u.clone();
+            glib::idle_add_local_once(move || _ = u.does(json!({"op": "interval", "cell": k})));
+        };
+        let (s, items) = (share.clone(), json!([{"label": m["item"]}]));
+        b.connect_clicked(move |_| s());
+        menus::on(&b, move || items.clone(), move |_| share());
         over.add_overlay(&b);
         pins.1.push((k, b));
     }
@@ -133,7 +117,7 @@ pub fn paint(ui: &Ui, cr: &cairo::Context, w: f64, h: f64) {
             // The other charts' legends (the active one's is the label over the area).
             if i != active {
                 crate::legend::paint_lines(cr, s, f, tools, dark);
-                source_tag(cr, s, f, dark);
+                source_tag(cr, s, f, tools, dark);
             }
         });
         let _ = cr.restore();
@@ -173,17 +157,18 @@ pub fn paint(ui: &Ui, cr: &cairo::Context, w: f64, h: f64) {
     place_pins(ui);
 }
 
-/// A grid's other charts' source labels, where the active one's sits (feeds::chart_source_label): bottom left of the
-/// price chart, above any indicator pane, the time axis and the lowest row of event bubbles, clear of the drawing strip at the area's left edge;
-/// a capsule like the active one's. The text is the core's rule for the chart's own symbol (`source::label_recent`:
+/// A grid's other charts' source labels, where the active one's sits (feeds.rs `place`): bottom left of the price chart,
+/// above any indicator pane, the time axis and the lowest row of event bubbles, clear of the drawing tools; a capsule
+/// like the active one's. The text is the core's rule for the chart's own symbol (`source::label_recent`:
 /// what the core already knows, no request).
-fn source_tag(cr: &cairo::Context, s: &Session, f: (f64, f64, f64, f64), dark: bool) {
+fn source_tag(cr: &cairo::Context, s: &Session, f: (f64, f64, f64, f64), tools: Option<Rect>, dark: bool) {
     let Some(text) = chartizer_data::source::label_recent(&s.symbol) else { return };
     cr.set_font_size(11.0);
     let Ok(ext) = cr.text_extents(&text) else { return };
-    let (h, left) = (20.0, if f.0 < 1.0 { 60.0 } else { 10.0 });
-    let w = (ext.x_advance() + 20.0).min((f.2 - left - 10.0).max(0.0));
+    let h = 20.0;
     let y = f.3 - s.chart.source_label_bottom(f.2, f.3) - h;
+    let left = chartizer_core::legend::inset(tools, f.0, 10.0, f.1 + y, h);
+    let w = (ext.x_advance() + 20.0).min((f.2 - left - 10.0).max(0.0));
     if w < 30.0 || y < 0.0 {
         return;
     }
@@ -393,93 +378,12 @@ fn preset_icon(p: &GridPreset) -> gtk::DrawingArea {
     a
 }
 
-/// The Layouts menu's items other than the layouts: the window's action and the core's item.
-const LAYOUT_ITEMS: [(&str, &str); 5] = [("win.layout-save", "save"), ("win.layout-save-as", "saveAs"), ("win.layout-rename", "rename"), ("win.layout-revert", "revert"), ("win.layout-delete", "delete")];
-
 /// The Layouts menu (the core's, menus.rs `layouts`): switch, save, save as, rename, revert, delete, include the symbol and compares.
 pub fn layout_button(ui: &Rc<Ui>) -> gtk::MenuButton {
-    // One menu, refilled in place when it opens (a new model would replace the popover as it opens).
-    let menu = gio::Menu::new();
-    let b = gtk::MenuButton::builder().child(&ui.bar.labelled(&crate::toolbar::icon("layout"), crate::w("layout"), 2)).always_show_arrow(true).tooltip_text(crate::w("savedLayouts")).menu_model(&menu).build();
-    for (action, id) in LAYOUT_ITEMS {
-        let a = gio::SimpleAction::new(&action[4..], None);
-        let u = ui.clone();
-        a.connect_activate(move |_, _| layout_item(&u, id));
-        ui.actions.add_action(&a);
-    }
-    // Stateful: the menu marks the current layout, and whether the symbol is kept.
-    let select = gio::SimpleAction::new_stateful("layout-select", Some(glib::VariantTy::STRING), &"".to_variant());
-    let symbol = gio::SimpleAction::new_stateful("layout-include-symbol", None, &false.to_variant());
-    let u = ui.clone();
-    select.connect_activate(move |_, v| {
-        if let Some(id) = v.and_then(|v| v.get::<String>()) {
-            layout_item(&u, &format!("layout:{id}"));
-        }
-    });
-    let u = ui.clone();
-    symbol.connect_activate(move |_, _| layout_item(&u, "includeSymbol"));
-    ui.actions.add_action(&select);
-    ui.actions.add_action(&symbol);
-    let rebuild = {
-        let u = ui.clone();
-        move || {
-            let m = ui_layouts(&u);
-            menu.remove_all();
-            select.set_state(&text(&m, "current").to_variant());
-            symbol.set_state(&layout_named(&m, "includeSymbol").is_some_and(|i| i["checked"] == true).to_variant());
-            let built = crate::lists::core_menu(&m["items"], &layout_target);
-            for i in 0..built.n_items() {
-                if let Some(sec) = built.item_link(i, gio::MENU_LINK_SECTION) {
-                    menu.append_section(None, &sec);
-                }
-            }
-        }
-    };
-    rebuild();
-    b.connect_notify_local(Some("active"), move |b, _| {
-        if b.is_active() {
-            rebuild();
-        }
-    });
+    let b = gtk::MenuButton::builder().child(&ui.bar.labelled(&crate::toolbar::icon("layout"), crate::w("layout"), 2)).always_show_arrow(true).tooltip_text(crate::w("savedLayouts")).build();
+    let (u, r) = (ui.clone(), ui.clone());
+    menus::hang(&b, move || u.here(json!({"fn": "windowMenu", "menu": "layouts"}))["items"].take(), move |it| r.run(text(it, "id"), Value::Null));
     b
-}
-
-fn ui_layouts(ui: &Ui) -> Value {
-    ui.reads(json!({"op": "layoutMenu"}))
-}
-
-fn layout_named<'a>(menu: &'a Value, id: &str) -> Option<&'a Value> {
-    crate::widgets::list(menu, "items").find(|i| i["id"] == id)
-}
-
-/// The Layouts menu's items as the window's actions.
-fn layout_target(it: &Value) -> Option<(String, String)> {
-    let id = it["id"].as_str()?;
-    if let Some(l) = id.strip_prefix("layout:") {
-        return Some(("win.layout-select".into(), l.to_string()));
-    }
-    if id == "includeSymbol" {
-        return Some(("win.layout-include-symbol".into(), String::new()));
-    }
-    LAYOUT_ITEMS.iter().find(|(_, i)| *i == id).map(|(a, _)| (a.to_string(), String::new()))
-}
-
-/// One item of the Layouts menu, after the question it comes with.
-fn layout_item(ui: &Rc<Ui>, id: &str) {
-    let confirm = layout_named(&ui_layouts(ui), id).map(|i| i["confirm"].clone()).unwrap_or_default();
-    if !confirm.is_object() {
-        return layout_action(ui, id, None);
-    }
-    let (u, id) = (ui.clone(), id.to_string());
-    crate::lists::ask_confirm(&ui.window, &confirm, move || layout_action(&u, &id, None));
-}
-
-fn layout_action(ui: &Rc<Ui>, id: &str, name: Option<&str>) {
-    let ask = ui.does(json!({"op": "layoutAction", "id": id, "name": name}))["ask"].take();
-    if ask.is_object() {
-        let (u, id) = (ui.clone(), text(&ask, "id").to_string());
-        crate::lists::ask_name(ui, text(&ask, "title"), text(&ask, "name"), move |n| layout_action(&u, &id, Some(&n)));
-    }
 }
 
 #[cfg(test)]

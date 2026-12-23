@@ -3,9 +3,12 @@
 //! menus and pages come with their words (settings_ui.rs, study_ui.rs, …). Labels, menus and headers are in Title Case;
 //! tooltips, prompts and sentences in sentence case.
 //!
-//! `{cmd}` in a text is the platform's command key with its joiner ("⌘", "Ctrl+"), `{shift}` its shift key.
+//! `{cmd}` in a text is the platform's command key with its joiner ("⌘", "Ctrl+"), `{shift}` its shift key, `{key}`
+//! the command key alone.
 
 use serde_json::{json, Map, Value};
+
+const PHONE: bool = cfg!(any(target_os = "ios", target_os = "android"));
 
 const TABLE: &[(&str, &str)] = &[
     // Indicator settings
@@ -64,6 +67,7 @@ const TABLE: &[(&str, &str)] = &[
     ("switchContractHelp", "Switch contract: front month, next month or a dated contract"),
     ("symbolOrFormula", "Symbol or Formula"),
     ("compareWithChart", "Compare with Current Chart"),
+    ("versus", "vs"),
     ("addToTheWatchlist", "Add to the watchlist"),
     ("switchSymbol", "Switch to another symbol"),
     ("inYourWatchlists", "In your watchlists: {name}"),
@@ -138,9 +142,8 @@ const TABLE: &[(&str, &str)] = &[
     ("deleteDrawing", "Delete Drawing"),
     ("deleteDrawingHelp", "Delete drawing (Delete)"),
     ("magnet", "Magnet"),
-    ("magnetHelpMac", "Magnet mode (hold ⌘): points snap to high, low, open or close"),
-    ("magnetOnHelpMac", "Magnet mode is on: points snap to high, low, open or close (hold ⌘ to place freely)"),
-    ("magnetHelp", "Magnet: snap points to the nearest high, low, open or close"),
+    ("magnetHelp", if PHONE { "Magnet: snap points to the nearest high, low, open or close" } else { "Magnet mode (hold {key}): points snap to high, low, open or close" }),
+    ("magnetOnHelp", if PHONE { "Magnet is on: points snap to the nearest high, low, open or close" } else { "Magnet mode is on: points snap to high, low, open or close (hold {key} to place freely)" }),
     ("scaleExtended", "Extended trading hours: pre-market and after-hours on intraday stock charts"),
     ("scaleLog", "Logarithmic price scale"),
     ("scaleInvert", "Invert the chart"),
@@ -206,7 +209,7 @@ const TABLE: &[(&str, &str)] = &[
     ("reinvestHelp", "Paid into cash on the ex-date (shorts owe them)"),
     ("portfolioValue", "Value"),
     ("duplicate", "Duplicate"),
-    ("portfoliosNote", if cfg!(any(target_os = "ios", target_os = "android")) { "Tap a portfolio to chart it; the pencil edits it. New ones can start from a watchlist or a sector basket. Saved portfolios are also in the Portfolios watchlist." } else { "Click a portfolio to chart it; the pencil edits it. New ones can start from a watchlist or a sector basket. Saved portfolios are also in the Portfolios watchlist." }),
+    ("portfoliosNote", if PHONE { "Tap a portfolio to chart it; the pencil edits it. New ones can start from a watchlist or a sector basket. Saved portfolios are also in the Portfolios watchlist." } else { "Click a portfolio to chart it; the pencil edits it. New ones can start from a watchlist or a sector basket. Saved portfolios are also in the Portfolios watchlist." }),
     ("savedPortfolios", "Saved Portfolios"),
     ("holdingsNote", "Weights are percent of the starting value; what's left is cash. A short's proceeds are held as cash. Holdings in other currencies are converted to the base currency at each bar's FX rate; each holding's currency comes from its quotes (change it in its menu)."),
     ("compareGeo", "Compare with Its Geometric-Mean Index"),
@@ -237,7 +240,6 @@ const TABLE: &[(&str, &str)] = &[
     ("newDraft", "New"),
     ("edited", "Edited"),
     ("revert", "Revert"),
-    ("revertChanges", "Revert Changes"),
     ("saveChanges", "Save Changes"),
     ("edit", "Edit"),
     ("newFromWatchlist", "New from Watchlist"),
@@ -409,8 +411,6 @@ const TABLE: &[(&str, &str)] = &[
     ("screener.running", "Running…"),
     ("screener.screening", "Screening…"),
     ("screener.saveAs", "Save As…"),
-    ("screener.saveHelp", "Saves the filters, and the name when you changed it"),
-    ("screener.saveAsHelp", "Saves this as one of your screens under its name"),
     ("screener.duplicate", "Duplicate…"),
     ("screener.renameTitle", "Rename Screen"),
     ("screener.saveTitle", "Save Screen As"),
@@ -431,9 +431,7 @@ const TABLE: &[(&str, &str)] = &[
     ("screener.match", "1 match"),
     ("screener.matches", "{n} matches"),
     ("screener.matchesOf", "{n} of {m} matches"),
-    ("screener.saveNew", "Save as New"),
     ("screener.noFilters", "No filters: every symbol of the universe matches. Add one below."),
-    ("screener.resetHelp", "Forgets your saved screens; the built-in ones stay"),
     ("screener.edit", "Edit Filters"),
     ("screener.universeHelp", "What to screen: US stocks, US ETFs, an index or sector basket, or one of your watchlists"),
     ("screener.minHelp", "Minimum (leave empty for none)"),
@@ -455,8 +453,6 @@ const TABLE: &[(&str, &str)] = &[
     ("themes.defaultName", "My Theme"),
     ("themes.edit", "Edit Theme"),
     ("themes.editItem", "Edit…"),
-    ("themes.use", "Use This Theme"),
-    ("themes.inUse", "In Use"),
     ("themes.customizeCopy", "Customize a Copy…"),
     ("themes.actions", "Theme Actions"),
     ("themes.import", "Import Theme…"),
@@ -471,29 +467,18 @@ const TABLE: &[(&str, &str)] = &[
     ("themes.editing", "Editing"),
     ("themes.light", "Light"),
     ("themes.dark", "Dark"),
-    ("themes.note", "Changes save as you make them. While this theme is in use, the chart shows the variant you're editing."),
+    ("themes.note", "Changes save as you make them, and the chart shows the variant you're editing."),
     ("themes.monospaced", "Monospaced Numbers and Labels"),
     ("themes.deleted", "This theme was deleted."),
     ("themes.customTheme", "Custom Theme"),
     ("themes.importTitle", "Import Theme"),
     ("themes.exportTitle", "Export Theme"),
-    ("themes.useButton", "Use"),
-    ("themes.inUseBoth", "In use, light and dark"),
-    ("themes.useHelp", "As the light and the dark theme"),
     ("themes.resetToTheme", "Reset Colors to Theme"),
     ("themes.resetToThemeHelp", "Candle, moving average and indicator colors you picked go back to the theme's."),
     // The Financials window
     ("fin.refreshing", "Refreshing…"),
-    ("fin.quarterly", "Quarterly"),
-    ("fin.annual", "Annual"),
-    ("fin.eps", "EPS"),
-    ("fin.revenue", "Revenue"),
     ("fin.earlier", "Earlier Periods"),
     ("fin.later", "Later Periods"),
-    ("fin.recent", "Recent Dividends"),
-    ("fin.exDate", "Ex-Date"),
-    ("fin.amount", "Amount"),
-    ("fin.special", "Special"),
     // The moving averages
     ("averages.length", "Length"),
     ("averages.source", "Source"),
@@ -525,18 +510,23 @@ pub fn agent_note(command: &str) -> Value {
     json!({"text": named("changedByAgent", &command.replace('_', " ")), "seconds": 6})
 }
 
-/// Every text with the platform's keys in place, and those of the Data Sources, Sync and AI Control pages, for the apps,
+/// Every text with the platform's keys in place, and those of the Data Sources and Sync pages, for the apps,
 /// which ask once.
 pub fn all(platform: &str) -> Value {
-    let pages = [("data", crate::settings_ui::data_words(platform)), ("sync", crate::settings_ui::sync_words(platform)), ("ai", crate::settings_ui::ai_words(platform))];
+    let pages = [("data", crate::settings_ui::data_words(platform)), ("sync", crate::settings_ui::sync_words(platform))];
     let pages = pages.iter().flat_map(|(p, words)| words.as_object().into_iter().flatten().map(move |(k, t)| (format!("{p}.{k}"), t.clone())));
     Value::Object(TABLE.iter().map(|(k, t)| (k.to_string(), Value::String(keyed(t, platform)))).chain(pages).collect::<Map<_, _>>())
 }
 
-/// `{cmd}` and `{shift}` as `platform` writes them.
+/// A word as this device writes its keys.
+pub fn here(key: &str) -> String {
+    keyed(w(key), crate::platform(&Value::Null))
+}
+
+/// `{cmd}`, `{shift}` and `{key}` as `platform` writes them.
 pub fn keyed(t: &str, platform: &str) -> String {
     let apple = matches!(platform, "mac" | "ios");
-    t.replace("{cmd}", if apple { "⌘" } else { "Ctrl+" }).replace("{shift}", if apple { "⇧" } else { "Shift+" })
+    t.replace("{cmd}", if apple { "⌘" } else { "Ctrl+" }).replace("{shift}", if apple { "⇧" } else { "Shift+" }).replace("{key}", if apple { "⌘" } else { "Ctrl" })
 }
 
 #[cfg(test)]

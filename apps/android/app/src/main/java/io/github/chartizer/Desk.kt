@@ -8,7 +8,7 @@ import org.json.JSONObject
  * does what a step means for the chart, the lists and the files, fetches what it needs and says when to look again.
  * `key`: the answer's key of the big table (`body`), which an answer leaves out while it is the same.
  */
-class Desk(val model: ChartModel, private val fn: String, private val name: String, private val files: List<String>, private val key: String = "", private val body: String = "") {
+class Desk(val model: ChartModel, private val fn: String, private val name: String, private val key: String = "", private val body: String = "") {
     var page by mutableStateOf(JSONObject())
         private set
     var table by mutableStateOf<JSONObject?>(null)
@@ -27,7 +27,7 @@ class Desk(val model: ChartModel, private val fn: String, private val name: Stri
     /** Looks again when the core has news for it, until the sheet closes. */
     @Composable
     fun Follow() {
-        LaunchedEffect(model.page(name), files.map(model::revision)) { act("") }
+        LaunchedEffect(model.page(name)) { act("") }
         DisposableEffect(Unit) { onDispose { act("close") } }
     }
 }

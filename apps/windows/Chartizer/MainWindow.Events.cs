@@ -8,27 +8,44 @@ using Microsoft.UI.Xaml.Media;
 
 namespace Chartizer;
 
-/// <summary>Earnings and dividend markers: the core draws the E / D bubbles (and loads a new symbol's events with its
-/// bars); a click on one opens its card (ChartView eventCard).</summary>
+/// <summary>Earnings and dividend markers: the core draws the E / D bubbles and says which one's card is open (the window's
+/// "card"); this is the card, over its bubble on the active chart.</summary>
 public sealed partial class MainWindow
 {
-    /// <summary>The event's card over its bubble: the core's words and numbers (fin_view.rs event_card), what is known
-    /// at once, then with the company's financials ("event").</summary>
-    private void EventCard(JsonObject spot)
+    private (JsonNode Of, Flyout Fly)? card;
+
+    /// <summary>The card the core has open, or none.</summary>
+    private void ShowCard()
     {
-        var off = cells.Count > 1 && active < frames.Count ? frames[active] : new Windows.Foundation.Rect();
-        double x = (double)spot["x"]! + off.X, y = (double)spot["y"]! + off.Y;
-        var card = new ContentControl();
-        void Fill() => card.Content = EventCardBody(Call(new { fn = "eventDetail", symbol, spot }) as JsonObject ?? new());
-        Fill();
-        Follow(card, "event", Fill);
-        eventFly = new Flyout { Content = card };
-        eventFly.Closed += (_, _) => Here(new { fn = "windowPlace", cardClosed = spot });
-        Here(new { fn = "windowPlace", card = spot });
-        eventFly.ShowAt(Canvas, new FlyoutShowOptions { Position = new Windows.Foundation.Point(x, y - 10), Placement = FlyoutPlacementMode.Top });
+        var of = view["card"];
+        if (JsonNode.DeepEquals(card?.Of, of)) return;
+        var old = card?.Fly;
+        card = null;
+        old?.Hide();
+        if (of == null) return;
+        var body = new ContentControl();
+        var fly = new Flyout { Content = body };
+        card = (of, fly);
+        // Its words and numbers, and where its bubble is (none: it scrolled away).
+        Windows.Foundation.Point? Fill()
+        {
+            var v = Here(new { fn = "eventCard" });
+            if (v?["at"] is not JsonArray at) { fly.Hide(); return null; }
+            body.Content = EventCardBody(v);
+            var f = ActiveFrame();
+            return new Windows.Foundation.Point(f.X + (double)at[0]!, f.Y + (double)at[1]! - 10);
+        }
+        if (Fill() is not { } spot) return;
+        Follow(body, "event", () => Fill());
+        fly.Closed += (_, _) =>
+        {
+            if (card?.Fly == fly) card = null;
+            Here(new { fn = "windowPlace", cardClosed = of });
+        };
+        fly.ShowAt(Canvas, new FlyoutShowOptions { Position = spot, Placement = FlyoutPlacementMode.Top });
     }
 
-    private static StackPanel EventCardBody(JsonObject v)
+    private static StackPanel EventCardBody(JsonNode v)
     {
         var res = Application.Current.Resources;
         var secondary = (Brush)res["TextFillColorSecondaryBrush"];
@@ -62,19 +79,5 @@ public sealed partial class MainWindow
         if ((bool?)v["loading"] == true) panel.Children.Add(new ProgressRing { IsActive = true, Width = 18, Height = 18, HorizontalAlignment = HorizontalAlignment.Left });
         foreach (var n in Arr(v["notes"])) panel.Children.Add(Caption((string?)n));
         return panel;
-    }
-
-    /// <summary>Debug hooks: CHARTIZER_EVENTS=demo generated events; CHARTIZER_EVENTS=card the latest
-    /// earnings card.</summary>
-    private void EventsDebug()
-    {
-        // CHARTIZER_EXT_LINE=1: an after-hours quote on the chart (the extended-hours price line).
-        if (Debug("EXT_LINE") != null) Cmd(new { cmd = "demoExtended" });
-        if (Debug("EVENTS") is not { } hook) return;
-        Native.Render(chart, Canvas.ActualWidth, Canvas.ActualHeight);
-        Cmd(new { cmd = "demoEvents" });
-        Canvas.Invalidate();
-        if (hook != "card") return;
-        if (Cmd(new { cmd = "eventSpots", last = "earnings" }) is JsonObject s) EventCard(s);
     }
 }

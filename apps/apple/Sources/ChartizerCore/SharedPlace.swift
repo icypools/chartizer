@@ -77,7 +77,7 @@ enum SharedPlace {
                 else if exists(u) { remote[n] = ["unread": true] }
             }
             let r = RustCore.answer("syncNow", ["remote": remote, "fileOnly": one])
-            for (n, t) in r["writeRemote"] as? [String: String] ?? [:] { try write(t, to: one ? at : at.appendingPathComponent(n), alone: one) }
+            for w in r.rows("writeRemote") { try write(w.said(1), to: one ? at : at.appendingPathComponent(w.said(0)), alone: one) }
         } catch { failed = error.localizedDescription }
         RustCore.answer("syncCommit", ["error": failed ?? NSNull()])
     }
@@ -104,16 +104,8 @@ enum SharedPlace {
         if let e = err ?? thrown { throw e }
     }
 
-    /// The copy written over is kept as <name>.bak; a picked file is all the app may touch there (`alone`): written in place.
+    /// A picked file is all the app may touch there (`alone`): written in place.
     private static func write(_ text: String, to u: URL, alone: Bool) throws {
-        let d = Data(text.utf8), fm = FileManager.default
-        try coordinated(u, .forReplacing) { at in
-            if alone { return try d.write(to: at) }
-            if fm.fileExists(atPath: at.path) {
-                let bak = at.appendingPathExtension("bak")
-                try? fm.removeItem(at: bak); try? fm.copyItem(at: at, to: bak)
-            }
-            try d.write(to: at, options: .atomic)
-        }
+        try coordinated(u, .forReplacing) { try Data(text.utf8).write(to: $0, options: alone ? [] : .atomic) }
     }
 }

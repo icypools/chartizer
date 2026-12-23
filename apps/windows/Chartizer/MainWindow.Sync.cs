@@ -6,90 +6,60 @@ using Microsoft.UI.Xaml.Controls;
 namespace Chartizer;
 
 /// <summary>The Sync section of Settings: a folder the devices share (a cloud service's or any other), the same files and
-/// format on every platform. The core syncs (sync_call.rs). Debug hooks: CHARTIZER_SYNC_DIR (the folder), CHARTIZER_SYNC=1
-/// (on for this run), CHARTIZER_POPUP=sync (Settings scrolled to Sync).</summary>
+/// format on every platform. The core syncs and says what there is to sync with (sync_call.rs). Debug hooks:
+/// CHARTIZER_SYNC_DIR (the folder), CHARTIZER_SYNC=1 (on for this run), CHARTIZER_POPUP=sync (Settings on it).</summary>
 public sealed partial class MainWindow
 {
-    /// <summary>The core's status line with the time as this device writes it.</summary>
-    private static string DescribeSync(JsonNode? s)
-    {
-        var when = s?["lastSync"] is JsonValue v && v.TryGetValue<double>(out var t) ? DateTimeOffset.FromUnixTimeMilliseconds((long)(t * 1000)).ToLocalTime().ToString("t") : "";
-        return ((string?)s?["text"] ?? "").Replace("{time}", when);
-    }
-
     private void AddSyncSection(StackPanel panel)
     {
-        var s = Call(new { fn = "syncStatus" });
-        var header = new TextBlock { Text = W("sync.title"), Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"], Margin = new Thickness(0, 8, 0, 0) };
+        static JsonNode Status() => Call(new { fn = "syncStatus" })!;
+        var header = Strong(W("sync.title"));
+        header.Margin = new Thickness(0, 8, 0, 0);
         panel.Children.Add(header);
         panel.Children.Add(Caption(W("sync.footer")));
-        var on = new ToggleSwitch { Header = W("sync.on"), IsOn = (bool?)s?["enabled"] == true };
+        var on = new ToggleSwitch { Header = W("sync.on") };
         panel.Children.Add(on);
-        var folder = new TextBlock { TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center, IsTextSelectionEnabled = true };
-        var choose = new DropDownButton { Content = W("sync.choose") };
-        if ((bool?)s?["envFolder"] == true) { choose.IsEnabled = false; ToolTipService.SetToolTip(choose, W("sync.envFolder")); }
-        var folderRow = new Grid { ColumnSpacing = 12 };
-        folderRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        folderRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        Grid.SetColumn(choose, 1);
-        folderRow.Children.Add(folder);
-        folderRow.Children.Add(choose);
-        panel.Children.Add(folderRow);
-        var status = Caption();
-        var now = new Button { Content = W("sync.now") };
-        var statusRow = new Grid { ColumnSpacing = 12 };
-        statusRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        statusRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        Grid.SetColumn(now, 1);
-        statusRow.Children.Add(status);
-        statusRow.Children.Add(now);
-        panel.Children.Add(statusRow);
-
-        var updating = false;
-        void Show(JsonNode? st)
+        // A line's name with what it says under it, and its button.
+        TextBlock Line(string name, Button button)
         {
-            if (st == null) return;
-            folder.Text = W("sync.folder") + ": " + (string?)st["folderText"];
-            status.Text = DescribeSync(st);
-            now.IsEnabled = (bool?)st["canSync"] == true;
-            updating = true;
-            on.IsOn = (bool?)st["enabled"] == true;
-            updating = false;
+            var text = Caption();
+            text.IsTextSelectionEnabled = true;
+            panel.Children.Add(Ends(new StackPanel { Children = { new TextBlock { Text = name }, text } }, button));
+            return text;
         }
-        Show(s);
-        Follow(panel, "sync", () => Show(Call(new { fn = "syncStatus" })));
-
-        async Task Pick()
+        // The cloud services' folders on this computer, then any other.
+        var choose = new Button { Content = W("sync.choose"), Flyout = CoreMenu(Call(new { fn = "syncChoices" })?["items"], id => Took(Call(new { fn = "syncChoose", id }))) };
+        var now = new Button { Content = W("sync.now") };
+        var folder = Line(W("sync.folder"), choose);
+        var status = Line(W("sync.status"), now);
+        if (On(Status(), "envFolder"))
         {
+            choose.IsEnabled = false;
+            ToolTipService.SetToolTip(choose, W("sync.envFolder"));
+        }
+        void Show(JsonNode? s)
+        {
+            folder.Text = Text(s, "folderText");
+            ToolTipService.SetToolTip(folder, (string?)s?["folderTip"]);
+            status.Text = Text(s, "text");
+            now.IsEnabled = On(s, "canSync");
+            on.IsOn = On(s, "enabled");
+        }
+        // What a change answers: the status, and maybe a folder to pick first.
+        async void Took(JsonNode? s)
+        {
+            Show(s);
+            if (s?["ask"] == null) return;
             var p = new Windows.Storage.Pickers.FolderPicker();
             p.FileTypeFilter.Add("*");
             WinRT.Interop.InitializeWithWindow.Initialize(p, WindowHandle);
-            if (await p.PickSingleFolderAsync() is { } f) Use(f.Path);
+            if (await p.PickSingleFolderAsync() is { } f) Took(Call(new { fn = "syncSet", folder = f.Path }));
         }
-        void Use(string folder) => Show(Call(new { fn = "syncSet", folder }));
-        // The cloud services' folders on this computer (the core's cloud_places), then any other.
-        var places = new MenuFlyout();
-        var found = Call(new { fn = "syncPlaces", platform = "windows", home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) });
-        foreach (var pl in found?["places"] as JsonArray ?? new JsonArray())
-        {
-            var (title, path, byHand) = ((string?)pl?["title"] ?? "", (string?)pl?["path"] ?? "", (bool?)pl?["pick"] == true);
-            var item = new MenuFlyoutItem { Text = title };
-            item.Click += async (_, _) => { if (byHand) await Pick(); else Use(path); };
-            places.Items.Add(item);
-        }
-        if (places.Items.Count > 0) places.Items.Add(new MenuFlyoutSeparator());
-        var other = new MenuFlyoutItem { Text = W("sync.otherFolder") };
-        other.Click += async (_, _) => await Pick();
-        places.Items.Add(other);
-        choose.Flyout = places;
-        on.Toggled += async (_, _) =>
-        {
-            if (updating) return;
-            var st = Call(new { fn = "syncSet", enabled = on.IsOn });
-            Show(st);
-            if (on.IsOn && !On(st, "canSync")) await Pick();
-        };
-        now.Click += async (_, _) => Show(await Ci.Run(() => Call(new { fn = "syncNow" })));
+        Show(Status());
+        Follow(panel, "sync", () => Show(Status()));
+        on.Toggled += (_, _) => { if (On(Status(), "enabled") != on.IsOn) Took(Call(new { fn = "syncSet", enabled = on.IsOn })); };
+        // (Off the UI thread: the folder may be on a network drive.)
+        now.Click += (_, _) => _ = Ci.Run(() => Call(new { fn = "syncNow" }));
         AddExportImport(panel);
     }
 

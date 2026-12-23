@@ -1,13 +1,19 @@
 //! What a step on a page does beside its own answer, done here: another symbol or a portfolio on the window's chart, a
 //! list edited, a flag set, a section folded. A call names its window ("window", or a desk named after one); without one
 //! the window in front last is meant. What is left in the answer is the app's: "ask" (a name to ask for first, then the
-//! same `listRun` with "name"), "confirm", "panel", "close", "done", "problem", and "open" (the phones go to the chart).
+//! same `listRun` with "name"), "confirm", "panel", "close", "done", "problem", "row", and "open" (the phones go to the chart).
 
 use crate::charts::with;
 use crate::{docs_call, load, windows};
 use chartizer_core::docs::{self, Doc};
+use chartizer_core::lock;
 use chartizer_core::watchlist::{self, WatchlistFile};
 use serde_json::{json, Value};
+use std::collections::BTreeSet;
+use std::sync::Mutex;
+
+/// The windows whose Portfolios page opens on a new one next: a watchlist menu's "New Portfolio…".
+static NEW: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
 
 fn window(v: &Value) -> Option<String> {
     let named = [&v["window"], &v["desk"]].into_iter().filter_map(Value::as_str).find(|id| windows::number(id) > 0);
@@ -20,9 +26,17 @@ pub(crate) fn fill(name: &str, v: &Value, q: &mut Value) {
     let now = || with(windows::chart_state(&window(v)?)?.0, |s| s.command(&json!({"cmd": "portfolio"}))["now"].take());
     match name {
         "listRun" if v["charted"].is_null() => q["charted"] = now().unwrap_or_default()["symbol"].take(),
+        // (The phones have no menu bar for them.)
+        "listMenu" if v["menu"] == "lists" && matches!(chartizer_core::platform(v), "ios" | "android") => {
+            let undo = windows::undo_now();
+            (q["undo"], q["redo"]) = (json!(undo.0), json!(undo.1));
+        }
         "optionsDo" | "portfolioDo" if v["op"] == "open" && v["symbol"].is_null() => {
             if let (Some(Value::Object(now)), Some(q)) = (now(), q.as_object_mut()) {
                 q.extend(now);
+            }
+            if name == "portfolioDo" {
+                q["new"] = json!(window(v).is_some_and(|w| lock(&NEW).remove(&w)));
             }
         }
         _ => {}
@@ -82,15 +96,19 @@ pub(crate) fn fold(list: &str, section: &str, to: Option<bool>) {
 
 fn list_run(win: Option<&str>, v: &Value, r: &mut Value) -> bool {
     if r["ask"].is_object() {
-        let Some(name) = v["name"].as_str() else {
+        let Some(name) = v["name"].as_str().map(str::trim) else {
             r.as_object_mut().map(|o| o.remove("edit"));
             return false;
         };
+        if name.is_empty() {
+            *r = json!({});
+            return false;
+        }
         r["edit"]["name"] = json!(name);
         r["ask"] = Value::Null;
     }
     let mut take = |k: &str| r.as_object_mut().and_then(|o| o.remove(k)).unwrap_or_default();
-    let (edit, flag, folded, compare, show) = (take("edit"), take("flag"), take("toggle"), take("compare"), take("show"));
+    let (edit, flag, folded, compare, show, new) = (take("edit"), take("flag"), take("toggle"), take("compare"), take("show"), take("new"));
     let mut edited = edit.is_object() && lists(&edit);
     if flag.is_object() {
         edited |= docs_call::change(Doc::Prefs, |t| chartizer_core::flags::edit(t, &flag).ok());
@@ -100,9 +118,15 @@ fn list_run(win: Option<&str>, v: &Value, r: &mut Value) -> bool {
         fold(v["list"].as_str().unwrap_or(&f.current().id), s, None);
     }
     let Some(win) = win else { return edited };
+    if new == true {
+        lock(&NEW).insert(win.into());
+    }
     if compare.is_string() {
         if let Some((c, _)) = windows::chart_state(win) {
-            r["problem"] = windows::command(c, &json!({"cmd": "addCompare", "symbol": compare})).unwrap_or_default()["problem"].take();
+            let problem = windows::command(c, &json!({"cmd": "addCompare", "symbol": compare})).unwrap_or_default()["problem"].take();
+            if problem.is_string() {
+                *r = json!({"problem": problem});
+            }
         }
     }
     chart(win, if show.is_string() { &show } else { &r["open"] });
@@ -120,15 +144,12 @@ pub(crate) fn of(name: &str, v: &Value, r: &mut Value) {
     if name == "listRun" {
         edited |= list_run(win.as_deref(), v, r);
     }
-    if matches!(name, "listStep" | "optionsDo" | "portfolioDo" | "screenerDo" | "feedPick") {
+    if matches!(name, "optionsDo" | "portfolioDo" | "screenerDo" | "feedPick") {
         let mut take = |k: &str| r.as_object_mut().and_then(|o| o.remove(k)).unwrap_or_default();
         let (edit, symbol, shown) = (take("listEdit"), take("chartSymbol"), take("chart"));
         edited |= edit.is_object() && lists(&edit);
         if let Some(win) = &win {
             chart(win, &symbol);
-            if name == "listStep" {
-                chart(win, &r["symbol"]);
-            }
             if shown.is_object() {
                 if let Some((c, _)) = windows::chart_state(win) {
                     portfolio(c, &json!({"chart": shown}));

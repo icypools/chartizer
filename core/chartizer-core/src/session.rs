@@ -165,8 +165,8 @@ pub struct Session {
     pub percent_from_compare: bool,
     /// The chart's lock (no zoom, pan or drawing edits by gesture): the Mac's toggle.
     pub locked: bool,
-    /// The key that turns the magnet the other way is down (⌘ on the Mac).
-    pub magnet_held: bool,
+    /// The key that turns the magnet the other way is down (⌘ or Ctrl).
+    magnet_held: bool,
     /// Earnings and dividends of `events_symbol`, and its next earnings date.
     pub events: Vec<crate::events::ChartEvent>,
     pub events_symbol: String,
@@ -383,15 +383,6 @@ impl Session {
         p["dark"] = json!(self.is_dark());
         p["timeZoneTitle"] = json!(crate::timezones::title(&self.prefs.time_zone, &self.symbol));
         p
-    }
-
-    /// The pickers' choices: theme families, and time zones (Exchange, UTC, Local, recent ones, then all or a search).
-    fn choices(&self, v: &Value) -> Value {
-        let p = &self.prefs;
-        let mut out = theme::picker(&p.light_theme, &p.dark_theme, &self.chart.theme.id, &p.appearance);
-        let zones = crate::timezones::picker(v["query"].as_str().unwrap_or(""), &self.prefs.time_zone_recents, &self.symbol);
-        out["timeZones"] = zones.into();
-        out
     }
 
     pub fn set_type(&mut self, t: ChartType) {
@@ -869,57 +860,26 @@ impl Session {
         (!list.is_empty()).then_some(Value::Array(list))
     }
 
-    /// The moving averages' editor (averages_ui.rs).
-    fn averages_page(&self) -> Value {
+    /// The moving averages' editor (averages_ui.rs), and a change to it ({row: "<average>:<field>", or the average with field
+    /// "shown" or "color", value}).
+    fn averages_page(&mut self, edit: Option<&Value>) -> Value {
+        if let Some(v) = edit {
+            let row = v["row"].as_str().unwrap_or("");
+            let (id, field) = row.split_once(':').unwrap_or((row, v["field"].as_str().unwrap_or("")));
+            if field == "shown" {
+                self.prefs.set_hidden(&format!("ma:{id}"), v["value"] == false);
+            } else {
+                crate::averages_ui::edit(&mut self.averages, id, field, &v["value"]);
+            }
+            self.recompute();
+        }
         crate::averages_ui::page(&self.averages, |id| self.prefs.is_hidden(&format!("ma:{id}")), self.prefs.averages_default.is_some())
     }
 
-    /// The editor's commands: averagesPage, averagesEdit {id, field, value} (field "shown" hides or shows the line),
-    /// averageAdd, averageRemove {id}, saveAveragesDefault, resetAverages {to: mine|shipped}.
-    fn averages_command(&mut self, c: &str, v: &Value) -> Value {
-        let id = v["id"].as_str().unwrap_or_default();
-        match c {
-            "averagesPage" => return self.averages_page(),
-            "averagesEdit" if v["field"] == "shown" => {
-                self.prefs.set_hidden(&format!("ma:{id}"), v["value"] == false);
-                self.recompute();
-            }
-            "averagesEdit" => {
-                if !crate::averages_ui::edit(&mut self.averages, id, v["field"].as_str().unwrap_or(""), &v["value"]) {
-                    return json!({"error": "no such average or value"});
-                }
-                self.recompute();
-            }
-            "averageAdd" => {
-                crate::averages_ui::add(&mut self.averages, new_id());
-                self.recompute();
-            }
-            "averageRemove" => {
-                self.averages.retain(|m| m.id != id);
-                self.prefs.set_hidden(&format!("ma:{id}"), false);
-                self.recompute();
-            }
-            "saveAveragesDefault" => self.prefs.averages_default = Some(crate::averages_ui::saved_text(&self.averages)),
-            "resetAverages" => {
-                if v["to"] == "shipped" {
-                    self.prefs.averages_default = None;
-                }
-                match self.saved_averages() {
-                    Some(a) if v["to"] == "mine" => self.set_averages(&a),
-                    _ => self.reset_averages(),
-                }
-            }
-            _ => {}
-        }
-        json!({})
-    }
-
     /// One command from an app, as JSON `{"cmd": …, …}`; returns the JSON answer (`{"error": …}` when unknown).
-    /// Commands: studies, addStudy {kind, averages?}, removeStudy {id}, studyPage {id},
-    /// studyEdit {id, row, value, field?},
-    /// saveStudyDefault {id}, resetStudy {id, to: mine|shipped},
-    /// builtins, averagesPage, averagesEdit {id, field, value}, averageAdd,
-    /// averageRemove {id}, saveAveragesDefault, resetAverages {to?: mine|shipped}. The built-in indicators go through addStudy (kind "Volume", "Moving Averages" or
+    /// Commands: studies, addStudy {kind, averages?}, removeStudy {id}, builtins, and for an indicator or the moving averages
+    /// (id "ma"): studyPage {id}, studyEdit {id, row, value, field?}, saveStudyDefault {id}, resetStudy {id, to?: mine |
+    /// shipped}; averageAdd puts one more average on the chart (removed as "ma:<id>", menu_run.rs). The built-in indicators go through addStudy (kind "Volume", "Moving Averages" or
     /// their short names; `averages`: the person's saved set for the averages) and removeStudy (id "volume", "ma").
     pub fn command(&mut self, v: &Value) -> Value {
         self.take_prefs();
@@ -930,17 +890,18 @@ impl Session {
     }
 
     fn answer(&mut self, v: &Value) -> Value {
-        let id = v.get("id").and_then(Value::as_str).unwrap_or_default();
+        // (An indicator goes by its legend line's key too.)
+        let id = v["id"].as_str().map_or("", |id| id.trim_start_matches("st:"));
         let c = v.get("cmd").and_then(Value::as_str).unwrap_or_default();
         let at = |k: &str| v[k].as_f64().unwrap_or(-1.0);
         match c {
             "studies" => self.studies_json(),
             "builtins" => self.builtins_json(),
-            // The indicator picker's rows for this chart (menus.rs `indicator_picker`), {query, phone}.
+            // The indicator picker's rows for this chart (menus.rs `indicator_picker`), {query}.
             "indicatorPicker" => {
                 let builtins: Vec<&str> = BUILTIN_STUDIES.iter().map(|b| b.0).filter(|k| self.has_builtin(k)).chain(self.prefs.events.then_some("events")).collect();
                 let args = json!({
-                    "query": v["query"], "phone": v["phone"], "touch": v["touch"], "builtins": builtins, "maCount": self.averages.len(),
+                    "query": v["query"], "platform": crate::platform(v), "builtins": builtins, "maCount": self.averages.len(),
                     "studies": self.studies.iter().map(|s| s.study.kind.name()).collect::<Vec<_>>(),
                     "onChart": self.studies.iter().map(|s| json!({"id": s.id, "title": s.title(), "overlay": s.study.kind.overlay()})).collect::<Vec<_>>(),
                 });
@@ -967,14 +928,16 @@ impl Session {
             }
             // One indicator's settings page (study_ui.rs), and a row's edit on it ({id, row, value, field?}): the
             // edit goes through `update_study`; the answer is the page again.
+            "studyPage" | "studyEdit" if id == "ma" => self.averages_page((c == "studyEdit").then_some(v)),
             "studyPage" | "studyEdit" => {
                 if c == "studyEdit" {
                     let d = self.studies_json().as_array().and_then(|a| a.iter().find(|d| d["id"] == id).cloned()).unwrap_or_default();
                     if let Some(now) = self.studies.iter().find(|s| s.id == id) {
                         let (row, field) = (v["row"].as_str().unwrap_or(""), v["field"].as_str());
                         let value = crate::study_ui::clamped(&crate::study_ui::page(&d, false, self.interval, self.chart.tz, None), row, field, &v["value"]);
-                        let e = crate::study_ui::edit(row, &value, field, now, self.chart.tz);
-                        self.update_study(id, &e);
+                        if let Some(e) = value.map(|x| crate::study_ui::edit(row, &x, field, now, self.chart.tz)) {
+                            self.update_study(id, &e);
+                        }
                     }
                 }
                 let kind = self.studies.iter().find(|s| s.id == id).map(|s| s.study.kind);
@@ -989,6 +952,25 @@ impl Session {
                     None => json!({"error": "no such indicator"}),
                 }
             }
+            "averageAdd" => {
+                crate::averages_ui::add(&mut self.averages, new_id());
+                self.recompute();
+                json!({})
+            }
+            "saveStudyDefault" if id == "ma" => {
+                self.prefs.averages_default = Some(crate::averages_ui::saved_text(&self.averages));
+                json!({})
+            }
+            "resetStudy" if id == "ma" => {
+                if v["to"] == "shipped" {
+                    self.prefs.averages_default = None;
+                }
+                match self.saved_averages() {
+                    Some(a) if v["to"] == "mine" => self.set_averages(&a),
+                    _ => self.reset_averages(),
+                }
+                json!({})
+            }
             "saveStudyDefault" => {
                 self.save_study_default(id);
                 json!({})
@@ -997,7 +979,6 @@ impl Session {
                 self.reset_study(id, v["to"].as_str().unwrap_or("mine"));
                 json!({})
             }
-            "averagesPage" | "averagesEdit" | "averageAdd" | "averageRemove" | "saveAveragesDefault" | "resetAverages" => self.averages_command(c, v),
             // The chart's parts at a size {w, h} (without them: as last drawn), for the views laid over it: the price
             // chart's rectangle, the axes, the zone corner, and where the source label sits (above the panes and the time axis).
             "parts" => {
@@ -1024,6 +1005,7 @@ impl Session {
                     "pending": self.chart.pending.len(),
                     "magnet": self.prefs.magnet,
                     "snaps": self.chart.magnet,
+                    "magnetTip": crate::words::here(if self.prefs.magnet { "magnetOnHelp" } else { "magnetHelp" }),
                     "locked": self.locked,
                     "lockTip": crate::words::w(if self.locked { "unlockChart" } else { "lockChart" }),
                     "hint": self.chart.active_tool.map(|t| t.tap_hint()),
@@ -1068,12 +1050,6 @@ impl Session {
                 }
                 json!({})
             }
-            // The key that turns it the other way while it is down.
-            "magnetHeld" => {
-                self.magnet_held = v["on"] == true;
-                self.chart.magnet = self.prefs.magnet != self.magnet_held;
-                json!({"snaps": self.chart.magnet})
-            }
             // What covers the chart (its legend, the drawing tools), [[x, y, width, height]]: drawing labels keep clear.
             "keepouts" => {
                 let n = |b: &Value, i: usize| b[i].as_f64().unwrap_or(0.0);
@@ -1082,7 +1058,7 @@ impl Session {
             }
             // What the pointer does (pointer.rs), in the chart's coordinates: "pointerDown" {x, y, touch}, "pointerMove"
             // {x, y}, "pointerUp", "pinch" {x, y, magnification}, "pinchEnd", "wheel" {dx, dy, precise}, "click" {x, y,
-            // touch, card, editable}, "doubleClick" {x, y}; all answer `done`'s JSON. "cursorAt" {x, y} →
+            // touch, card}, "doubleClick" {x, y}; all answer `done`'s JSON. "cursorAt" {x, y} →
             // {"cursor": "resize" | "hand" | null}.
             "pointerDown" => self.pointer_down(at("x"), at("y"), v["touch"] == true),
             "pointerMove" => self.pointer_move(at("x"), at("y")),
@@ -1090,7 +1066,7 @@ impl Session {
             "pinch" => self.pinch_to(at("x"), at("y"), v["magnification"].as_f64().unwrap_or(1.0)),
             "pinchEnd" => self.pinch_end(),
             "wheel" => self.wheel(v["dx"].as_f64().unwrap_or(0.0), v["dy"].as_f64().unwrap_or(0.0), v["precise"] == true),
-            "click" => self.click(at("x"), at("y"), v["touch"] == true, &v["card"], v["editable"] != false),
+            "click" => self.click(at("x"), at("y"), v["touch"] == true, &v["card"]),
             "doubleClick" => self.double_click(at("x"), at("y")),
             "cursorAt" => json!({"cursor": self.cursor_at(at("x"), at("y"))}),
             // Delete: the selected line, volume, profile, compare or pane, else the drawing.
@@ -1158,7 +1134,7 @@ impl Session {
                 self.prefs_view()
             }
             // Everything in the Settings window back to the shipped defaults.
-            "choices" => self.choices(v),
+            "timeZones" => crate::timezones::picker(v["query"].as_str().unwrap_or(""), &self.prefs, &self.symbol),
             // Debug hook (CI screenshots, CHARTIZER_EXT_LINE): an after-hours quote on the chart's symbol, 0.6 % over
             // the last close (`pct` to change it), kept over the live quotes.
             "demoExtended" => {
@@ -1235,7 +1211,7 @@ impl Session {
             }
             "layout" => self.capture_layout(v["name"].as_str().unwrap_or(""), v["includeSymbol"].as_bool().unwrap_or(false)),
             // Scale switches and the price axis stretch.
-            "scale" => self.scale_json(v["platform"].as_str().unwrap_or("")),
+            "scale" => self.scale_json(crate::platform(v)),
             "setScale" => {
                 self.set_scale_options(v);
                 json!({})
@@ -1279,7 +1255,7 @@ impl Session {
                 json!({"drawing": self.chart.selected, "series": series, "title": series.map(|k| self.series_title(&k))})
             }
             // The chart's menu (menus::chart) for a right-click at {x, y}, or without them at the crosshair (the
-            // phones' long-press): what's under the point from this session; "editable": false for a preview cell.
+            // phones' long-press): what's under the point from this session.
             "chartMenu" => {
                 let (w, h) = self.size;
                 let pt = match (v["x"].as_f64(), v["y"].as_f64()) {
@@ -1294,7 +1270,7 @@ impl Session {
                 let hit = if v["x"].is_f64() { pt.and_then(|(x, y)| self.chart.series_at(x, y, w, h)).or(pane.clone()) } else { self.chart.selected_series.clone() };
                 let drawing = self.chart.selected.is_some();
                 // A right-click selects the line or pane it is on, as a click would.
-                if v["x"].is_f64() && !drawing && hit.is_some() && v["editable"] != false {
+                if v["x"].is_f64() && !drawing && hit.is_some() {
                     self.chart.selected_series = hit.clone();
                 }
                 let target = if drawing { "drawings".to_string() } else { hit.clone().map(|k| if k.starts_with("ma:") { "ma".into() } else { k }).unwrap_or_else(|| "price".into()) };
@@ -1314,23 +1290,23 @@ impl Session {
                 });
                 let layers = if in_plot || drawing { self.command(&json!({"cmd": "layers"})) } else { Value::Null };
                 json!({"items": crate::menus::chart(&json!({
-                    "editable": v["editable"].as_bool() != Some(false), "drawing": drawing, "target": target, "layers": layers,
+                    "drawing": drawing, "target": target, "layers": layers,
                     "remove": remove, "anchor": anchor, "panes": {"above": above, "below": below}, "compares": !self.compare_symbols.is_empty(),
                     "undo": v["undo"], "redo": v["redo"],
                 }))})
             }
-            // A legend line's menu (menus::legend) for {key} ("ma:<id>" counts as "ma"); "editable": false for a
-            // preview cell.
+            // A legend line's menu (menus::legend) for {key} ("ma:<id>" counts as "ma").
             "legendMenu" => {
                 let key = v["key"].as_str().unwrap_or("");
                 let key = if key.starts_with("ma:") { "ma" } else { key }.to_string();
                 let study = key.strip_prefix("st:").and_then(|id| self.studies.iter().find(|r| r.id == id));
                 let pane = self.pane_moves(&key);
                 json!({"items": crate::menus::legend(&json!({
-                    "key": key, "editable": v["editable"].as_bool() != Some(false), "hidden": self.prefs.is_hidden(&key),
+                    "key": key, "hidden": self.prefs.is_hidden(&key),
                     "short": study.map(|r| r.study.kind.short()), "pane": pane, "layers": self.command(&json!({"cmd": "layers"})),
                 }))})
             }
+            "arrangePage" => crate::menus::arrange_page(&self.command(&json!({"cmd": "layers"}))),
             // Runs an item of the chart's menu, a legend line's ({key}) or the indicator picker by its {id} (menu_run.rs).
             "runMenu" => self.run_menu(id, v["key"].as_str().unwrap_or("")),
             "layers" => {
@@ -1601,6 +1577,14 @@ impl Session {
             self.percent_from_compare = false;
         }
         self.recompute();
+    }
+
+    /// The key that turns the magnet the other way went down or up; whether that changed anything.
+    pub fn hold_magnet(&mut self, on: bool) -> bool {
+        let changed = self.magnet_held != on;
+        self.magnet_held = on;
+        self.chart.magnet = self.prefs.magnet != on;
+        changed
     }
 
     /// Sets the price scale; a choice of the person's own keeps % when the last compare goes.
@@ -2019,7 +2003,7 @@ impl Session {
         let chips = [
             ("percent", "%", "scalePercent", Some(o.percent)),
             ("log", "log", "scaleLog", Some(o.log)),
-            ("inverted", "invert", "scaleInvert", (platform != "iphone").then_some(o.inverted)),
+            ("inverted", "invert", "scaleInvert", (platform != "ios").then_some(o.inverted)),
             ("eth", "ETH", "scaleExtended", eth.then_some(self.prefs.extended_hours)),
             ("autoScale", "auto", "scaleAuto", Some(o.auto_scale)),
         ];

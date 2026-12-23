@@ -1,9 +1,8 @@
 //! The drawing tools: a floating toolbar over the chart's left edge (favorites, more tools, magnet, color and
 //! delete for the selected drawing), as on the Mac. Placing, selecting and dragging go through the core.
 
-use crate::{app, Ui};
+use crate::{app, menus, settings, Ui};
 use adw::prelude::*;
-use gtk::{gdk, glib};
 use serde_json::{json, Value};
 use std::rc::Rc;
 
@@ -123,26 +122,18 @@ pub fn build(ui: &Rc<Ui>) -> Tools {
         bar.append(b);
     }
     // More tools.
-    let more_menu = gtk::gio::Menu::new();
-    for t in tools.iter().filter(|t| t["favorite"].as_bool() != Some(true)) {
-        let name = t["name"].as_str().unwrap_or_default();
-        let item = gtk::gio::MenuItem::new(t["title"].as_str(), None);
-        item.set_action_and_target_value(Some("win.draw-tool"), Some(&name.to_variant()));
-        more_menu.append_item(&item);
-    }
-    let more = gtk::MenuButton::builder().icon_name("view-more-symbolic").tooltip_text(crate::w("moreDrawingTools")).menu_model(&more_menu).css_classes(["flat"]).direction(gtk::ArrowType::Right).build();
+    let more = gtk::MenuButton::builder().icon_name("view-more-symbolic").tooltip_text(crate::w("moreDrawingTools")).css_classes(["flat"]).direction(gtk::ArrowType::Right).build();
+    let (u, others) = (ui.clone(), tools.iter().filter(|t| t["favorite"] != true).cloned().collect::<Vec<_>>());
+    let items = move || {
+        // The one being placed is marked.
+        let tool = u.cmd(json!({"cmd": "drawState"}))["tool"].take();
+        others.iter().map(|t| json!({"id": t["name"], "label": t["title"], "checked": t["name"] == tool, "choice": true})).collect()
+    };
+    menus::hang(&more, items, move |it| set_tool(it["id"].as_str().map(String::from)));
     bar.append(&more);
-    {
-        // Stateful: the menu marks the tool being placed (refresh keeps the state).
-        let a = gtk::gio::SimpleAction::new_stateful("draw-tool", Some(glib::VariantTy::STRING), &"".to_variant());
-        let set_tool = set_tool.clone();
-        a.connect_activate(move |_, v| set_tool(v.and_then(|v| v.get::<String>())));
-        ui.actions.add_action(&a);
-    }
     bar.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
     let magnet = gtk::ToggleButton::builder()
         .child(&glyph(icons["magnet"].as_str().unwrap_or("")))
-        .tooltip_text(crate::w("magnetHelp"))
         .css_classes(["flat"])
         .build();
     {
@@ -168,26 +159,20 @@ pub fn build(ui: &Rc<Ui>) -> Tools {
     }
     bar.append(&lock);
     // The selected drawing: its color, and delete.
-    let color = gtk::ColorDialogButton::builder().dialog(&gtk::ColorDialog::builder().with_alpha(false).build()).tooltip_text(crate::w("drawingColor")).visible(false).build();
-    {
-        let (ui, syncing) = (ui.clone(), syncing.clone());
-        color.connect_rgba_notify(move |b| {
-            if syncing.get() {
-                return;
-            }
-            let c = b.rgba();
-            let hex = format!("#{:02X}{:02X}{:02X}", (c.red() * 255.0).round() as u8, (c.green() * 255.0).round() as u8, (c.blue() * 255.0).round() as u8);
-            ui.cmd(json!({"cmd": "setDrawingColor", "color": hex}));
-            ui.area.queue_draw();
-        });
-    }
+    let (u, own) = (ui.clone(), syncing.clone());
+    let color = settings::color_button("", move |hex| if !own.get() {
+        u.cmd(json!({"cmd": "setDrawingColor", "color": hex}));
+        u.area.queue_draw();
+    });
+    color.set_tooltip_text(Some(crate::w("drawingColor")));
+    color.set_visible(false);
     bar.append(&color);
     let delete = gtk::Button::builder().icon_name("user-trash-symbolic").tooltip_text(crate::w("deleteDrawingHelp")).css_classes(["flat"]).visible(false).build();
     bar.append(&delete);
     let clear = gtk::Button::builder().icon_name("edit-clear-all-symbolic").tooltip_text(crate::w("removeDrawings")).css_classes(["flat"]).build();
     bar.append(&clear);
     let refresh: Rc<dyn Fn()> = {
-        let (ui, buttons, cursor, magnet, lock, color, delete, clear, syncing, win) = (ui.clone(), buttons.clone(), cursor.clone(), magnet.clone(), lock.clone(), color.clone(), delete.clone(), clear.clone(), syncing.clone(), ui.actions.clone());
+        let (ui, buttons, cursor, magnet, lock, color, delete, clear, syncing) = (ui.clone(), buttons.clone(), cursor.clone(), magnet.clone(), lock.clone(), color.clone(), delete.clone(), clear.clone(), syncing.clone());
         Rc::new(move || {
             let ds: Value = ui.cmd(json!({"cmd":"drawState"}));
             syncing.set(true);
@@ -195,27 +180,25 @@ pub fn build(ui: &Rc<Ui>) -> Tools {
                 b.set_active(ds["tool"].as_str() == Some(name.as_str()));
             }
             cursor.set_active(!ds["tool"].is_string());
-            magnet.set_active(ds["magnet"].as_bool().unwrap_or(false));
-            let locked = ds["locked"].as_bool().unwrap_or(false);
+            magnet.set_active(ds["magnet"] == true);
+            magnet.set_tooltip_text(ds["magnetTip"].as_str());
+            let locked = ds["locked"] == true;
             lock.set_active(locked);
             lock.set_icon_name(if locked { "changes-prevent-symbolic" } else { "changes-allow-symbolic" });
             lock.set_tooltip_text(ds["lockTip"].as_str());
-            if let Some(a) = win.lookup_action("draw-tool").and_downcast::<gtk::gio::SimpleAction>() {
-                a.set_state(&ds["tool"].as_str().unwrap_or("").to_variant());
-            }
             let sel = ds["selected"].is_string();
             color.set_visible(sel);
             delete.set_visible(sel);
             clear.set_sensitive(ds["canClear"] == true);
-            if let Some(c) = ds["color"].as_str().and_then(|c| gdk::RGBA::parse(&c[..7.min(c.len())]).ok()) {
-                color.set_rgba(&c);
+            if let Some(c) = ds["color"].as_str() {
+                color.set_rgba(&settings::rgba(c));
             }
             syncing.set(false);
         })
     };
     {
         let ui = ui.clone();
-        delete.connect_clicked(move |_| crate::series::run(&ui, "deleteDrawing", ""));
+        delete.connect_clicked(move |_| ui.run("deleteDrawing", Value::Null));
     }
     {
         let (ui, refresh) = (ui.clone(), refresh.clone());

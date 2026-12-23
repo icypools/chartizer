@@ -1,35 +1,34 @@
-//! The date fields: a date to type, a calendar to pick it from, and the "Quick dates" menu (start of this year, 1, 3, 5
-//! and 10 years ago, from the core in this device's zone).
+//! The date fields, each a row of the core's (date_presets.rs `row`): a date to type, a calendar to pick it from, and the
+//! "Quick dates" menu (start of this year, 1, 3, 5 and 10 years ago).
 
+use crate::widgets::text;
 use adw::prelude::*;
 use gtk::glib;
-use serde_json::json;
+use serde_json::{json, Value};
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 
-/// A button whose menu sets a date field to one of the quick dates (Unix seconds, local midnight).
-fn presets_button(pick: impl Fn(i64) + 'static) -> gtk::MenuButton {
+/// A button whose menu sets a date field to one of the quick dates.
+fn presets_button(pick: impl Fn(Value) + 'static) -> gtk::MenuButton {
     let body = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(2).margin_top(6).margin_bottom(6).margin_start(6).margin_end(6).build();
     let pop = gtk::Popover::builder().child(&body).build();
-    let now = glib::DateTime::now_local().ok();
-    let zone = now.as_ref().map(|d| d.timezone().identifier().to_string()).unwrap_or_default();
-    let offset = now.as_ref().map(|d| d.utc_offset().as_seconds()).unwrap_or(0);
-    let list = chartizer_ffi::call(&json!({"fn": "datePresets", "zone": zone, "offset": offset}));
-    let pick = std::rc::Rc::new(pick);
-    for p in list.as_array().into_iter().flatten() {
-        let b = gtk::Button::builder().label(p["title"].as_str().unwrap_or("")).css_classes(["flat"]).build();
+    let pick = Rc::new(pick);
+    for p in chartizer_ffi::call(&json!({"fn": "datePresets"})).as_array().into_iter().flatten() {
+        let b = gtk::Button::builder().label(text(p, "title")).css_classes(["flat"]).build();
         if let Some(l) = b.child().and_downcast::<gtk::Label>() {
             l.set_xalign(0.0);
         }
-        let (pick, pop, t) = (pick.clone(), pop.clone(), p["date"].as_i64().unwrap_or(0));
+        let (pick, pop, to) = (pick.clone(), pop.clone(), json!({"to": p["date"]}));
         b.connect_clicked(move |_| {
             pop.popdown();
-            pick(t);
+            pick(to.clone());
         });
         body.append(&b);
     }
     let button = gtk::MenuButton::builder().icon_name("document-open-recent-symbolic").tooltip_text(crate::w("quickDates")).popover(&pop).css_classes(["flat"]).valign(gtk::Align::Center).build();
     // Debug hook CHARTIZER_DATE_PRESETS=1: the first such menu opened once it is on screen (CI screenshots).
     thread_local! {
-        static HOOKED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+        static HOOKED: Cell<bool> = const { Cell::new(false) };
     }
     if crate::env("CHARTIZER_DATE_PRESETS").is_some() && !HOOKED.with(|h| h.replace(true)) {
         let b = button.clone();
@@ -38,25 +37,22 @@ fn presets_button(pick: impl Fn(i64) + 'static) -> gtk::MenuButton {
     button
 }
 
-/// A button with a calendar on the field's date (`now`); picking a day keeps the time of day.
-fn calendar_button(now: impl Fn() -> Option<i64> + 'static, pick: impl Fn(i64) + 'static) -> gtk::MenuButton {
+/// A button with a calendar on the field's date (`now`, Unix seconds).
+fn calendar_button(now: impl Fn() -> i64 + 'static, pick: impl Fn(Value) + 'static) -> gtk::MenuButton {
     let cal = gtk::Calendar::new();
     let pop = gtk::Popover::builder().child(&cal).build();
-    let showing = std::rc::Rc::new(std::cell::Cell::new(false));
-    let now = std::rc::Rc::new(now);
-    {
-        let (cal, showing, now) = (cal.clone(), showing.clone(), now.clone());
-        pop.connect_show(move |_| {
-            if let Some(d) = now().and_then(|t| glib::DateTime::from_unix_local(t).ok()) {
-                showing.set(true);
-                cal.select_day(&d);
-                showing.set(false);
-            }
-        });
-    }
+    let showing = Rc::new(Cell::new(false));
+    let (c, s) = (cal.clone(), showing.clone());
+    pop.connect_show(move |_| {
+        if let Ok(d) = glib::DateTime::from_unix_local(now()) {
+            s.set(true);
+            c.select_day(&d);
+            s.set(false);
+        }
+    });
     let p = pop.downgrade();
     // Turning to another month or year selects a day there too: only a click on a day is a pick.
-    let turned = std::rc::Rc::new(std::cell::Cell::new(None::<(i32, i32)>));
+    let turned = Cell::new(None::<(i32, i32)>);
     cal.connect_day_selected(move |c| {
         let d = c.date();
         let month = (d.year(), d.month());
@@ -64,10 +60,8 @@ fn calendar_button(now: impl Fn() -> Option<i64> + 'static, pick: impl Fn(i64) +
         if showing.get() || !same {
             return;
         }
-        let at = now().and_then(|t| glib::DateTime::from_unix_local(t).ok());
-        let (h, m) = at.map_or((0, 0), |a| (a.hour(), a.minute()));
-        if let Ok(t) = glib::DateTime::from_local(d.year(), d.month(), d.day_of_month(), h, m, 0.0) {
-            pick(t.to_unix());
+        if let Ok(day) = d.format("%Y-%m-%d") {
+            pick(json!({"text": day.as_str()}));
         }
         if let Some(p) = p.upgrade() {
             p.popdown();
@@ -76,55 +70,38 @@ fn calendar_button(now: impl Fn() -> Option<i64> + 'static, pick: impl Fn(i64) +
     gtk::MenuButton::builder().icon_name("x-office-calendar-symbolic").tooltip_text(crate::w("pickDate")).popover(&pop).css_classes(["flat"]).valign(gtk::Align::Center).build()
 }
 
-/// A date as the fields show it: YYYY-MM-DD (and HH:MM with `time`), local time.
-pub fn format(t: i64, time: bool) -> String {
-    glib::DateTime::from_unix_local(t).ok().and_then(|d| d.format(if time { "%Y-%m-%d %H:%M" } else { "%Y-%m-%d" }).ok()).map(|s| s.to_string()).unwrap_or_default()
-}
-
-/// A row for a date (and a time with `time`) to type, with a calendar and the quick dates beside it; `changed` gets Unix
-/// seconds, kept within `range`.
-pub fn row(title: &str, t: i64, time: bool, range: std::ops::RangeInclusive<i64>, changed: impl Fn(i64) + 'static) -> adw::EntryRow {
-    let (min, max) = range.into_inner();
-    let row = adw::EntryRow::builder().use_markup(false).title(title).text(format(t, time)).show_apply_button(true).build();
-    let changed = std::rc::Rc::new(changed);
-    {
-        let changed = changed.clone();
-        row.connect_apply(move |r| match parse(&r.text()) {
-            Some(t) => {
-                let t = t.clamp(min, max);
-                r.remove_css_class("error");
-                r.set_tooltip_text(None);
-                r.set_text(&format(t, time));
-                changed(t);
+/// A row for a date (and a time) to type, with a calendar and the quick dates beside it: `of` is the core's; `changed` gets
+/// Unix seconds, within its range.
+pub fn row(of: &Value, changed: impl Fn(&Value) + 'static) -> adw::EntryRow {
+    let row = adw::EntryRow::builder().use_markup(false).title(text(of, "label")).text(text(of, "text")).show_apply_button(true).build();
+    let of = Rc::new(RefCell::new(of.clone()));
+    let set: Rc<dyn Fn(Value)> = {
+        let (r, of) = (row.downgrade(), of.clone());
+        Rc::new(move |mut to: Value| {
+            let Some(r) = r.upgrade() else { return };
+            (to["fn"], to["row"]) = (json!("dateChange"), of.borrow().clone());
+            let now = chartizer_ffi::call(&to);
+            let ok = now.is_object();
+            if ok { r.remove_css_class("error") } else { r.add_css_class("error") }
+            r.set_tooltip_text((!ok).then_some(crate::w("notADate")));
+            if ok {
+                for k in ["value", "text"] {
+                    of.borrow_mut()[k] = now[k].clone();
+                }
+                r.set_text(text(&now, "text"));
+                changed(&now["value"]);
             }
-            None => {
-                r.add_css_class("error");
-                r.set_tooltip_text(Some(crate::w("notADate")));
-            }
-        });
-    }
-    let set = {
-        let r = row.downgrade();
-        std::rc::Rc::new(move |t: i64| {
-            let t = t.clamp(min, max);
-            if let Some(r) = r.upgrade() {
-                r.set_text(&format(t, time));
-            }
-            changed(t);
         })
     };
-    let (r, s) = (row.downgrade(), set.clone());
-    row.add_suffix(&calendar_button(move || r.upgrade().and_then(|r| parse(&r.text())), move |t| s(t)));
-    row.add_suffix(&presets_button(move |t| set(t)));
+    let s = set.clone();
+    row.connect_apply(move |r| s(json!({"text": r.text().as_str(), "dayFirst": day_first()})));
+    let s = set.clone();
+    row.add_suffix(&calendar_button(move || of.borrow()["value"].as_f64().unwrap_or(0.0) as i64, move |to| s(to)));
+    row.add_suffix(&presets_button(move |to| set(to)));
     row
 }
 
-/// A typed date as Unix seconds, local time (the core's date_presets.rs `parse`).
-fn parse(text: &str) -> Option<i64> {
-    // The region's order: how it writes 2 January.
-    let day_first = glib::DateTime::from_local(2001, 1, 2, 0, 0, 0.0).ok().and_then(|d| d.format("%x").ok()).is_some_and(|s| s.trim_start_matches('0').starts_with('2') && !s.starts_with("2001"));
-    let r = chartizer_ffi::call(&json!({"fn": "dateParse", "text": text, "dayFirst": day_first}));
-    let n = |k: &str| r[k].as_i64().map(|x| x as i32);
-    let mins = n("minutes")?;
-    glib::DateTime::from_local(n("y")?, n("m")?, n("d")?, mins / 60, mins % 60, 0.0).ok().map(|x| x.to_unix())
+/// The region's order: how it writes 2 January.
+fn day_first() -> bool {
+    glib::DateTime::from_local(2001, 1, 2, 0, 0, 0.0).ok().and_then(|d| d.format("%x").ok()).is_some_and(|s| s.trim_start_matches('0').starts_with('2') && !s.starts_with("2001"))
 }

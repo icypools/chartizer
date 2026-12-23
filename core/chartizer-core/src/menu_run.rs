@@ -6,16 +6,16 @@ use super::*;
 impl Session {
     /// Runs item `id` ("layer:<move>:<key>", "remove:<key>", "anchorVwap:<time>", "builtin:<key>", "study:<name>"
     /// and "type:<name>" carry their argument); `key`: the legend line it belongs to. The answer: `{"open": "ma" |
-    /// "st:<id>"}` when it is settings to show, else `{}`.
+    /// "st:<id>" | a page's id}` when it is something to show, else `{}`.
     pub fn run_menu(&mut self, id: &str, key: &str) -> Value {
         let (head, arg) = id.split_once(':').unwrap_or((id, ""));
         // One average's line stands for the set.
         let key = if key.starts_with("ma:") { "ma" } else { key };
         match head {
             "settings" => return json!({"open": key}),
-            "editMAs" => return json!({"open": "ma"}),
-            "edit" if arg == "ma" => return json!({"open": "ma"}),
-            "edit" => return json!({"open": format!("st:{arg}")}),
+            // The app's pages, by the names menus.rs `panels` has for them ("sheet").
+            "portfolios" => return json!({"open": "portfolio"}),
+            "indicators" | "style" | "compare" | "screener" | "options" | "curve" | "financials" | "arrange" if arg.is_empty() => return json!({"open": head}),
             "resetView" => _ = self.home(),
             "layer" => {
                 let (mv, k) = arg.split_once(':').unwrap_or((arg, ""));
@@ -179,7 +179,7 @@ mod tests {
 
         assert_eq!(s.run_menu("settings", &macd)["open"], json!(macd));
         assert_eq!(s.run_menu("settings", "ma:x")["open"], "ma");
-        assert_eq!(s.run_menu("editMAs", "")["open"], "ma");
+        assert_eq!(s.run_menu("settings", "ma")["open"], "ma");
         s.run_menu("toggleHidden", &macd);
         assert_eq!(s.prefs.hidden, [macd.clone()]);
         // Removed: its hidden state goes too.

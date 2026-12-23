@@ -19,7 +19,7 @@ fn an_app_asks_and_edits_without_passing_a_file() {
     assert_eq!(changed(), json!([]));
 
     // An edit is saved, told once, and there for the next question.
-    assert_eq!(call(&json!({"fn": "listApply", "op": {"op": "add", "symbol": "ZZZ"}})), json!({}));
+    assert_eq!(call(&json!({"fn": "listRun", "id": "add:", "symbol": "ZZZ"}))["done"], true);
     assert_eq!((changed(), changed()), (json!(["watchlists"]), json!([])));
     assert!(call(&json!({"fn": "listView", "platform": "linux"}))["rows"].as_array().unwrap().iter().any(|r| r["symbol"] == "ZZZ"));
     assert!(file("watchlists.json").to_string().contains("ZZZ"));
@@ -35,8 +35,8 @@ fn an_app_asks_and_edits_without_passing_a_file() {
     // The windows' desks read and save their own.
     let r = call(&json!({"fn": "portfolioDo", "desk": "t", "op": "new", "demo": true}));
     assert!(r["error"].is_null() && r["file"].is_null(), "{r}");
-    call(&json!({"fn": "themeCreate", "name": "Mine", "from": "paper"}));
-    assert_eq!(file("themes.json")[0]["name"], "Mine");
+    call(&json!({"fn": "themeDo", "op": "new"}));
+    assert_eq!(file("themes.json")[0]["name"], "My Theme");
     assert_eq!(changed(), json!(["themes", "prefs"]));
 
     // Every chart has the one set of preferences: a change on one is saved, and the other has it when it is next asked or drawn.

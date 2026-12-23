@@ -43,24 +43,23 @@ private fun ChartModel.toolsJson(): JSONObject? = toolsBox?.let { JSONObject().p
 
 /** Another chart's legend in a grid (the core's legendLines), painted in the chart at `f`: each line cut with an
  * ellipsis at the price axis. */
-fun drawCellLegend(nc: android.graphics.Canvas, model: ChartModel, chart: Long, f: FloatArray, density: Float) {
+fun drawCellLegend(nc: android.graphics.Canvas, model: ChartModel, chart: Long, f: FloatArray, density: Float, text: Color) {
     val v = chartAsk(chart, "legendLines", "x" to f[0].toDouble(), "y" to f[1].toDouble(), "tools" to model.toolsJson()) ?: return
     val paint = android.text.TextPaint().apply { textSize = 11 * density; isAntiAlias = true }
     val boxes = mutableListOf<Rect>()
-    val plain = if (model.dark) android.graphics.Color.LTGRAY else android.graphics.Color.DKGRAY
     for (l in v.optJSONArray("lines").objects()) {
         var x = l.optDouble("x").toFloat() * density
         val end = x + l.optDouble("width").toFloat() * density
         val runs = l.getJSONArray("runs")
         for (i in 0 until runs.length()) {
             val r = runs.getJSONArray(i)
-            val text = r.optString(0)
-            paint.color = if (r.isNull(1)) plain else hexColor(r.optString(1)).toArgb()
+            val run = r.optString(0)
+            paint.color = (if (r.isNull(1)) text else hexColor(r.optString(1))).toArgb()
             if (r.optBoolean(2)) paint.alpha = if (r.isNull(1)) 160 else 90
-            val cut = android.text.TextUtils.ellipsize(text, paint, end - x, android.text.TextUtils.TruncateAt.END).toString()
+            val cut = android.text.TextUtils.ellipsize(run, paint, end - x, android.text.TextUtils.TruncateAt.END).toString()
             nc.drawText(cut, x, (l.optDouble("y").toFloat() + 4) * density, paint)
-            if (cut != text) break
-            x += paint.measureText(text) + 6 * density
+            if (cut != run) break
+            x += paint.measureText(run) + 6 * density
         }
         val (left, y) = f[0] + l.optDouble("x").toFloat() to f[1] + l.optDouble("y").toFloat()
         boxes += Rect(left, y - 8, f[0] + minOf(x, end) / density, y + 8)
@@ -69,9 +68,9 @@ fun drawCellLegend(nc: android.graphics.Canvas, model: ChartModel, chart: Long, 
     keepClear(chart, f, boxes + listOfNotNull(model.toolsBox))
 }
 
-/** The rows over the chart area; `onSettings` opens a row's settings by its key ("st:<id>", "ma"). */
+/** The rows over the chart area. */
 @Composable
-fun LegendRows(model: ChartModel, onSettings: (String) -> Unit) {
+fun LegendRows(model: ChartModel) {
     // Read again once the chart has drawn: the panes' places come with its layout.
     var drawn by remember { mutableIntStateOf(0) }
     LaunchedEffect(model.version) { withFrameNanos { }; withFrameNanos { }; drawn = model.version }
@@ -104,7 +103,7 @@ fun LegendRows(model: ChartModel, onSettings: (String) -> Unit) {
                 withStyle(SpanStyle(color = c)) { append((if (i > 0) "  " else "") + r.optString(0)) }
             }
         }, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = most.padding(horizontal = 4.dp, vertical = 2.dp))
-        if (!folded) for (r in rows) LegendRow(model, r, most, onSettings)
+        if (!folded) for (r in rows) LegendRow(model, r, most)
         if (rows.isNotEmpty()) {
             val tip = fold.optString(if (folded) "show" else "hide")
             Row(Modifier.clickable(onClickLabel = tip) { model.setPref("chart.legendFolded", !folded) }.padding(horizontal = 4.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -112,19 +111,19 @@ fun LegendRows(model: ChartModel, onSettings: (String) -> Unit) {
                 if (folded) Text(fold.optString("count"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        for (r in compares) LegendRow(model, r, most, onSettings)
+        for (r in compares) LegendRow(model, r, most)
         for (i in 0 until events.length()) Text(events.getString(i), style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp))
     }
     for (r in v.optJSONArray("panes").objects()) {
         val at = (y + r.optDouble("y", 0.0).toFloat() + 2f).coerceAtLeast(0f)
         val paneStart = left(at, 1)
-        Box(Modifier.padding(start = (x + paneStart).dp, top = at.dp)) { LegendRow(model, r, width(paneStart), onSettings) }
+        Box(Modifier.padding(start = (x + paneStart).dp, top = at.dp)) { LegendRow(model, r, width(paneStart)) }
     }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun LegendRow(model: ChartModel, r: JSONObject, modifier: Modifier, onSettings: (String) -> Unit) {
+private fun LegendRow(model: ChartModel, r: JSONObject, modifier: Modifier) {
     val key = r.optString("key")
     val hidden = r.optBoolean("hidden")
     var menu by remember(key) { mutableStateOf(false) }
@@ -133,7 +132,7 @@ private fun LegendRow(model: ChartModel, r: JSONObject, modifier: Modifier, onSe
     val shape = RoundedCornerShape(4.dp)
     Box {
         Row(
-            modifier.combinedClickable(onLongClick = { menu = true }) { if (settings) onSettings(key) else menu = true }
+            modifier.combinedClickable(onLongClick = { menu = true }) { if (settings) model.run("settings", "key" to key) else menu = true }
                 .then(if (r.optBoolean("selected")) Modifier.border(1.dp, MaterialTheme.colorScheme.primary, shape) else Modifier)
                 .padding(horizontal = 4.dp, vertical = 3.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -149,11 +148,11 @@ private fun LegendRow(model: ChartModel, r: JSONObject, modifier: Modifier, onSe
             }, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false).alpha(if (hidden) 0.4f else 1f))
             // What is hidden says so, and the eye brings it back.
             if (hidden) Icon(Icons.Filled.VisibilityOff, r.optJSONArray("buttons").objects().firstOrNull()?.optString("tip"),
-                Modifier.padding(start = 6.dp).size(16.dp).clickable { model.runMenu("toggleHidden", key) }, tint = quiet)
+                Modifier.padding(start = 6.dp).size(16.dp).clickable { model.run("toggleHidden", "key" to key) }, tint = quiet)
         }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-            val items = remember(key, model.version, menu) { model.legendMenu(key) }
-            CoreMenuItems(items, close = { menu = false }, run = { id -> model.runMenu(id, key)?.let(onSettings) })
+            val items = remember(key, model.version, menu) { model.menu("legend", "key" to key) }
+            CoreMenuItems(items, close = { menu = false }, run = { id -> model.run(id, "key" to key) })
         }
     }
 }

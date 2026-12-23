@@ -18,8 +18,8 @@ namespace Chartizer;
 /// bar.</summary>
 public sealed partial class MainWindow
 {
-    private bool pendingDataSources;
     private string? openBroker;
+    private ContentDialog? dataSourcesDialog;
 
     private static readonly JsonNode? Stores = Call(new { fn = "brokerStores" });
     private static string VaultResource => (string?)Stores?["service"] ?? "";
@@ -45,21 +45,14 @@ public sealed partial class MainWindow
         }
     }
 
-    /// <summary>Runs one "brokerDo" step off the UI thread and does what its answer says: `say` shows a text, `paste` the
-    /// field for what the broker's page gives back (with its label), `done` takes the changed list. `button` is off
-    /// meanwhile.</summary>
-    private async Task BrokerStep(string act, string broker, JsonObject? values, string? code, Button button, Action<string> say, Action<string> paste, Action<JsonNode?> done)
+    /// <summary>Runs one "brokerDo" step off the UI thread and does what its answer leaves to the app: the broker's page in the
+    /// browser, or the form here. What it says shows with the broker's next answer.</summary>
+    private async void BrokerStep(string act, string broker, JsonObject? values = null, string? code = null)
     {
-        say(W(act == "test" ? "data.testing" : "data.working"));
-        button.IsEnabled = false;
         var v = await Ci.Run(() => Call(new { fn = "brokerDo", act, broker, values, code }));
-        button.IsEnabled = true;
-        say((string?)v?["message"] ?? "");
-        if ((string?)v?["open"] is { } u && !await Windows.System.Launcher.LaunchUriAsync(new Uri(u))) say(W("data.noPage"));
-        if ((bool?)v?["paste"] == true) paste((string?)v?["codeLabel"] ?? "");
-        if ((bool?)v?["done"] == true) done(v?["list"]);
-        // Already open: the form is on it.
-        if ((bool?)v?["form"] == true && dataSourcesDialog == null) await OpenDataSources();
+        if ((string?)v?["open"] is { } page && !await Windows.System.Launcher.LaunchUriAsync(new Uri(page))) _ = Ci.Run(() => Call(new { fn = "brokerDo", act = "noPage", broker }));
+        // (Already open: the form is on it.)
+        if (On(v, "form") && dataSourcesDialog == null) _ = Open("data");
     }
 
     /// <summary>FRED: the API key (masked, never shown again once saved), Remove, and FRED's page for a free key.</summary>
@@ -67,25 +60,25 @@ public sealed partial class MainWindow
     {
         var st = Call(new { fn = "fredStatus" });
         var p = new StackPanel { Spacing = 6, Margin = new Thickness(0, 16, 0, 0) };
-        p.Children.Add(new TextBlock { Text = W("data.fred"), Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"] });
+        p.Children.Add(Strong(W("data.fred")));
         p.Children.Add(Caption((string?)st?["blurb"]));
         var box = new PasswordBox { Header = (string?)st?["title"] ?? "" };
-        var note = new TextBlock { Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"] };
+        var note = Caption();
         var save = new Button { Content = W("save") };
         var remove = new Button { Content = W("remove") };
         void Show(JsonNode? s)
         {
             note.Text = (string?)s?["message"] ?? "";
             box.PlaceholderText = (string?)s?["placeholder"] ?? "";
-            remove.Visibility = (bool?)s?["hasKey"] == true ? Visibility.Visible : Visibility.Collapsed;
+            remove.Visibility = Shown(On(s, "hasKey"));
         }
-        void Set(string key)
+        void Set(string? key)
         {
             box.Password = "";
             Show(Call(new { fn = "fredSetKey", key }));
         }
-        save.Click += (_, _) => { var k = box.Password.Trim(); if (k.Length > 0) Set(k); };
-        remove.Click += (_, _) => Set("");
+        save.Click += (_, _) => Set(box.Password);
+        remove.Click += (_, _) => Set(null);
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         buttons.Children.Add(save);
         buttons.Children.Add(remove);
@@ -118,66 +111,50 @@ public sealed partial class MainWindow
     /// <summary>Shows what the core says of the brokers: the bar's "prompt", and the "warning" beside the source.</summary>
     private Action<JsonNode> ShowBrokers = _ => { };
 
-    /// <summary>The "Reconnect &lt;broker&gt;" bar: shown while the core has a prompt (a broker ended a sign-in and
-    /// the person hasn't closed it for that end). Reconnect opens the broker's page in the browser, then one paste field,
-    /// a wait for the IBKR gateway, or Data sources for a new key. Closing it is the core's dismissal.</summary>
+    /// <summary>The "Reconnect &lt;broker&gt;" bar while the core has a prompt: its text, Reconnect or the field for what the
+    /// broker's page gives back. Closing it is the core's dismissal; the warning beside the source stays.</summary>
     private void InitReconnectBar()
     {
-        var code = new TextBox { MinWidth = 220, Visibility = Visibility.Collapsed };
-        var finish = new Button { Content = W("data.finish"), Visibility = Visibility.Collapsed };
+        var code = new TextBox { MinWidth = 220 };
+        var finish = new Button { Content = W("data.finish") };
         var go = new Button { Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
-        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        row.Children.Add(code); row.Children.Add(finish);
         var bar = new InfoBar
         {
-            Severity = InfoBarSeverity.Warning, IsClosable = true, ActionButton = go, Content = row,
+            Severity = InfoBarSeverity.Warning, IsClosable = true, ActionButton = go,
+            Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { code, finish } },
         };
         notices.Children.Add(bar);
+        var asked = false;
         ShowBrokers = r =>
         {
             var warning = Text(r, "warning");
             sourceWarning.Content = "\u26A0 " + warning;
-            sourceWarning.Visibility = warning.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+            sourceWarning.Visibility = Shown(warning.Length > 0);
             ShowSourceBadge();
             var p = r["prompt"];
-            var id = Text(p, "broker");
-            if (id != reconnectBroker && id.Length > 0)
-            {
-                bar.Message = Text(p, "text");
-                go.Content = Text(p, "button");
-                go.Visibility = Visibility.Visible;
-                code.Visibility = finish.Visibility = Visibility.Collapsed;
-            }
-            reconnectBroker = id;
-            bar.IsOpen = id.Length > 0;
+            reconnectBroker = Text(p, "broker");
+            bar.IsOpen = p != null;
+            bar.Message = Text(p, "text");
+            ToolTipService.SetToolTip(bar, (string?)p?["detail"]);
+            go.Content = Text(p, "button");
+            go.Visibility = Shown(p?["button"] != null);
+            // What was typed for one sign-in isn't for the next.
+            if (asked != (asked = p?["code"] != null)) code.Text = "";
+            code.PlaceholderText = Text(p, "code");
+            code.Visibility = finish.Visibility = Shown(asked);
+            go.IsEnabled = finish.IsEnabled = !On(p, "busy");
         };
         bar.CloseButtonClick += (_, _) => Call(new { fn = "brokerDismissPrompt", broker = reconnectBroker });
-        void Step(string act, Button b) => _ = BrokerStep(act, reconnectBroker, null, code.Text, b, s => bar.Message = s, label =>
-        {
-            go.Visibility = Visibility.Collapsed;
-            code.PlaceholderText = label;
-            code.Visibility = finish.Visibility = Visibility.Visible;
-            code.Focus(FocusState.Programmatic);
-        }, _ => code.Text = "");
-        go.Click += (_, _) => Step("reconnect", go);
-        finish.Click += (_, _) => Step("finish", finish);
+        go.Click += (_, _) => BrokerStep("reconnect", reconnectBroker);
+        finish.Click += (_, _) => BrokerStep("finish", reconnectBroker, code: code.Text);
         ShowBrokers(Call(new { fn = "brokerPrompt" })!);
-    }
-
-    /// <summary>The Settings dialog's way in: closes it, then opens Data sources (one dialog at a time).</summary>
-    private void AddDataSourcesEntry(StackPanel panel)
-    {
-        var b = new Button { Content = W("data.title") + "…", Margin = new Thickness(0, 8, 0, 0) };
-        b.Click += (_, _) => { pendingDataSources = true; prefsDialog?.Hide(); };
-        ToolTipService.SetToolTip(b, W("data.entry"));
-        panel.Children.Add(b);
     }
 
     /// <summary>The cache (financials, chart events, SEC filings, market lists): its size and Clear cache. Settings,
     /// layouts and watchlists aren't in it.</summary>
     private static void AddCachePanel(StackPanel panel)
     {
-        var size = new TextBlock { Foreground = Res("TextFillColorSecondaryBrush"), VerticalAlignment = VerticalAlignment.Center };
+        var size = new TextBlock { Foreground = Secondary, VerticalAlignment = VerticalAlignment.Center };
         void Show() => size.Text = Text(Call(new { fn = "cacheStatus" }), "text");
         Show();
         var clear = new Button { Content = W("data.clearCache") };
@@ -185,11 +162,12 @@ public sealed partial class MainWindow
         clear.Click += (_, _) =>
         {
             Call(new { fn = "cacheClear" });
-            logoImages.Clear();
             Show();
         };
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Margin = new Thickness(0, 12, 0, 0) };
-        row.Children.Add(new TextBlock { Text = W("data.cache"), Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"], VerticalAlignment = VerticalAlignment.Center });
+        var title = Strong(W("data.cache"));
+        title.VerticalAlignment = VerticalAlignment.Center;
+        row.Children.Add(title);
         row.Children.Add(size);
         row.Children.Add(clear);
         panel.Children.Add(row);
@@ -202,9 +180,9 @@ public sealed partial class MainWindow
     /// page is already a ContentDialog). "Clear Cache" doesn't touch them; AI control can't remove them.</summary>
     private static void AddDamagedFilesRow(StackPanel panel)
     {
-        var text = new TextBlock { Foreground = Res("TextFillColorSecondaryBrush"), VerticalAlignment = VerticalAlignment.Center };
+        var text = new TextBlock { Foreground = Secondary, VerticalAlignment = VerticalAlignment.Center };
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Margin = new Thickness(0, 8, 0, 0) };
-        void Show(JsonNode? r) => (text.Text, row.Visibility) = (Text(r, "text"), Text(r, "text").Length > 0 ? Visibility.Visible : Visibility.Collapsed);
+        void Show(JsonNode? r) => (text.Text, row.Visibility) = (Text(r, "text"), Shown(Text(r, "text").Length > 0));
         var aside = Call(new { fn = "userFilesAside" });
         Show(aside);
         var remove = new Button { Content = W("data.asideRemove"), Flyout = AskFlyout(aside?["ask"], () => Show(Call(new { fn = "userFilesAsideRemove" }))) };
@@ -214,53 +192,41 @@ public sealed partial class MainWindow
         panel.Children.Add(row);
     }
 
-    private async Task<bool> RunPendingDataSources()
-    {
-        if (!pendingDataSources) return false;
-        pendingDataSources = false;
-        await OpenDataSources();
-        return true;
-    }
-
-    private static Brush Res(string key) => (Brush)Application.Current.Resources[key];
-
-    private ContentDialog? dataSourcesDialog;
-
     private async Task OpenDataSources()
     {
-        var panel = new StackPanel { Spacing = 8, MinWidth = 480 };
+        // The brokers' rows, drawn again when the list changed; the rest stays, with what is typed in it.
+        var brokers = new StackPanel { Spacing = 8 };
+        var panel = new StackPanel { Spacing = 8, MinWidth = 480, Children = { Caption(W("data.footer")), brokers } };
+        var free = Strong(W("data.freeTitle"));
+        free.Margin = new Thickness(0, 16, 0, 0);
+        panel.Children.Add(free);
+        panel.Children.Add(Caption(W("data.free")));
+        panel.Children.Add(FredPanel());
+        AddCachePanel(panel);
+        void Fill()
+        {
+            var list = Call(new { fn = "brokerList" })!;
+            brokers.Children.Clear();
+            foreach (var r in Arr(list["sources"]))
+            {
+                if ((string?)r?["heading"] is { } heading)
+                {
+                    var head = Strong(heading);
+                    head.Margin = new Thickness(0, 8, 0, 0);
+                    brokers.Children.Add(head);
+                }
+                brokers.Children.Add(BrokerRow(r!, list));
+            }
+        }
+        Fill();
+        Follow(brokers, "sources", Fill);
         var dlg = new ContentDialog
         {
-            Title = W("data.title"),
-            Content = new ScrollViewer { Content = panel, MaxHeight = 600, Padding = new Thickness(0, 0, 16, 0) },
-            PrimaryButtonText = W("done"),
-            SecondaryButtonText = W("resetOrder"),
-            DefaultButton = ContentDialogButton.Primary,
-            XamlRoot = Root.XamlRoot,
+            Title = W("data.title"), Content = new ScrollViewer { Content = panel, MaxHeight = 600, Padding = new Thickness(0, 0, 16, 0) },
+            PrimaryButtonText = W("done"), SecondaryButtonText = W("resetOrder"), DefaultButton = ContentDialogButton.Primary, XamlRoot = Root.XamlRoot,
         };
         dlg.Resources["ContentDialogMaxWidth"] = 640.0;
-        void Fill(JsonNode? list)
-        {
-            panel.Children.Clear();
-            if (list == null) return;
-            panel.Children.Add(Caption(W("data.footer")));
-            var rows = list["sources"]?.AsArray() ?? new JsonArray();
-            foreach (var r in rows)
-            {
-                if (r == null) continue;
-                if ((string?)r["heading"] is { } heading)
-                    panel.Children.Add(new TextBlock { Text = heading, Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"], Margin = new Thickness(0, 8, 0, 0) });
-                panel.Children.Add(BrokerRow(r, list, Fill));
-            }
-            panel.Children.Add(new TextBlock { Text = W("data.freeTitle"), Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"], Margin = new Thickness(0, 16, 0, 0) });
-            panel.Children.Add(Caption(W("data.free")));
-            panel.Children.Add(FredPanel());
-            AddCachePanel(panel);
-        }
-        void Ask() => Fill(Call(new { fn = "brokerList" }));
-        Ask();
-        Follow(panel, "sources", Ask);
-        dlg.SecondaryButtonClick += (_, a) => { a.Cancel = true; Fill(Call(new { fn = "brokerResetOrder" })); };
+        dlg.SecondaryButtonClick += (_, a) => { a.Cancel = true; Call(new { fn = "brokerResetOrder" }); };
         dataSourcesDialog = dlg;
         try { await dlg.ShowAsync(); }
         finally { if (dataSourcesDialog == dlg) dataSourcesDialog = null; }
@@ -270,65 +236,72 @@ public sealed partial class MainWindow
     {
         "good" => Of("up"),
         "bad" => Of("down"),
-        _ => Res("TextFillColorSecondaryBrush"),
+        _ => Secondary,
     };
 
     /// <summary>One broker: on / off, "2. Schwab", its status, help, order arrows, and (expanded) its setup.</summary>
-    private FrameworkElement BrokerRow(JsonNode r, JsonNode list, Action<JsonNode?> fill)
+    private Expander BrokerRow(JsonNode r, JsonNode list)
     {
-        var id = (string?)r["id"] ?? "";
-        if ((bool?)r["refused"] == true) openBroker = id;
-        string Text(string k) => (string?)r["texts"]?[k] ?? "";
-        var st = r["status"];
+        var id = Text(r, "id");
+        if (On(r, "opens")) openBroker = id;
+        string Of(string k) => Text(r["texts"], k);
 
         var header = new Grid { ColumnSpacing = 8, HorizontalAlignment = HorizontalAlignment.Stretch };
-        foreach (var w in new[] { GridLength.Auto, new GridLength(1, GridUnitType.Star), GridLength.Auto, GridLength.Auto, GridLength.Auto })
-            header.ColumnDefinitions.Add(new ColumnDefinition { Width = w });
+        void Put(FrameworkElement e, bool wide = false)
+        {
+            header.ColumnDefinitions.Add(new ColumnDefinition { Width = wide ? new GridLength(1, GridUnitType.Star) : GridLength.Auto });
+            Grid.SetColumn(e, header.Children.Count);
+            header.Children.Add(e);
+        }
         // Off and disabled until the broker is connected (Connect / Sign in below switches it on).
-        var switchable = (bool?)r["switchable"] == true;
-        var on = new ToggleSwitch { IsOn = (bool?)r["enabled"] == true, IsEnabled = switchable, OnContent = "", OffContent = "", MinWidth = 0, VerticalAlignment = VerticalAlignment.Center };
-        ToolTipService.SetToolTip(on, Text(switchable ? "use" : "connectFirst"));
-        on.Toggled += (_, _) => fill(Call(new { fn = "brokerSetEnabled", broker = id, enabled = on.IsOn }));
-        var names = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        names.Children.Add(new TextBlock { Text = (string?)r["name"] ?? "", Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"] });
-        var statusText = new TextBlock { Text = (string?)st?["label"] ?? "", Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"], Foreground = StatusBrush((string?)st?["tone"]) };
-        names.Children.Add(statusText);
-        var help = new Button { Content = new FontIcon { Glyph = "", FontSize = 14 }, Flyout = HelpFlyout(r, list) };
-        ToolTipService.SetToolTip(help, Text("helpTip"));
-        AutomationNameOf(help, Text("helpLabel"));
-        var up = new Button { Content = new FontIcon { Glyph = "", FontSize = 12 }, IsEnabled = (bool?)r["canUp"] == true };
-        ToolTipService.SetToolTip(up, W("data.up"));
-        up.Click += (_, _) => fill(Call(new { fn = "brokerMove", broker = id, delta = -1 }));
-        var down = new Button { Content = new FontIcon { Glyph = "", FontSize = 12 }, IsEnabled = (bool?)r["canDown"] == true };
+        var switchable = On(r, "switchable");
+        var on = new ToggleSwitch { IsOn = On(r, "enabled"), IsEnabled = switchable, OnContent = "", OffContent = "", MinWidth = 0, VerticalAlignment = VerticalAlignment.Center };
+        ToolTipService.SetToolTip(on, Of(switchable ? "use" : "connectFirst"));
+        AutomationNameOf(on, Of("use"));
+        on.Toggled += (_, _) => Call(new { fn = "brokerSetEnabled", broker = id, enabled = on.IsOn });
+        Put(on);
+        var status = Caption(Text(r["status"], "label"));
+        status.Foreground = StatusBrush((string?)r["status"]?["tone"]);
+        Put(new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { Strong(Text(r, "name")), status } }, wide: true);
+        var help = IconButton("\uE897", Of("helpTip"));
+        help.Flyout = HelpFlyout(r);
+        AutomationNameOf(help, Of("helpLabel"));
+        Put(help);
         // Only the "Connected" section is ranked: the others have no arrows.
-        if (r["position"] is null) up.Visibility = down.Visibility = Visibility.Collapsed;
-        ToolTipService.SetToolTip(down, W("data.down"));
-        down.Click += (_, _) => fill(Call(new { fn = "brokerMove", broker = id, delta = 1 }));
-        Grid.SetColumn(names, 1); Grid.SetColumn(help, 2); Grid.SetColumn(up, 3); Grid.SetColumn(down, 4);
-        header.Children.Add(on); header.Children.Add(names); header.Children.Add(help); header.Children.Add(up); header.Children.Add(down);
+        void Arrow(string glyph, string tip, int delta, bool can)
+        {
+            var b = IconButton(glyph, tip, size: 12);
+            b.IsEnabled = can;
+            b.Click += (_, _) => Call(new { fn = "brokerMove", broker = id, delta });
+            Put(b);
+        }
+        if (r["position"] != null)
+        {
+            Arrow("\uE70E", W("data.up"), -1, On(r, "canUp"));
+            Arrow("\uE70D", W("data.down"), 1, On(r, "canDown"));
+        }
 
         var body = new StackPanel { Spacing = 8 };
-        body.Children.Add(new TextBlock { Text = (string?)r["blurb"] ?? "", TextWrapping = TextWrapping.Wrap, Foreground = Res("TextFillColorSecondaryBrush") });
-        body.Children.Add(new TextBlock { Text = Text("serves"), Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"] });
-        if ((bool?)r["testedLive"] != true)
+        body.Children.Add(new TextBlock { Text = Text(r, "blurb"), TextWrapping = TextWrapping.Wrap, Foreground = Secondary });
+        body.Children.Add(Caption(Of("serves")));
+        if (!On(r, "testedLive"))
         {
             var warn = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
-            warn.Children.Add(new TextBlock { Text = W("data.untested"), VerticalAlignment = VerticalAlignment.Center, Foreground = Of("warn") });
+            warn.Children.Add(new TextBlock { Text = W("data.untested"), VerticalAlignment = VerticalAlignment.Center, Foreground = MainWindow.Of("warn") });
             warn.Children.Add(new HyperlinkButton { Content = W("data.reportIssues"), NavigateUri = new Uri((string)list["issuesUrl"]!) });
             body.Children.Add(warn);
         }
 
         // Inputs: plain, masked (never filled back in: the core gets only what the Credential Manager returns) or check boxes.
         var inputs = new List<(string key, Control box)>();
-        foreach (var f in r["fields"]?.AsArray() ?? new JsonArray())
+        foreach (var f in Arr(r["fields"]))
         {
-            var key = (string?)f?["key"] ?? "";
-            var label = (string?)f?["label"] ?? "";
-            Control box = (string?)f?["kind"] switch
+            var (key, label) = (Text(f, "key"), Text(f, "label"));
+            Control box = Text(f, "kind") switch
             {
                 "secret" => new PasswordBox { Header = label },
                 "toggle" => new CheckBox { Content = label },
-                _ => new TextBox { Header = label, Text = (string?)f?["placeholder"] ?? "" },
+                _ => new TextBox { Header = label, Text = Text(f, "placeholder") },
             };
             inputs.Add((key, box));
             body.Children.Add(box);
@@ -348,58 +321,56 @@ public sealed partial class MainWindow
             return o;
         }
 
-        var message = new TextBlock { TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed, Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"] };
-        void Say(string s) { message.Text = s; message.Visibility = s.Length > 0 ? Visibility.Visible : Visibility.Collapsed; }
-        Say((string?)r["message"] ?? "");
-        static Visibility Shown(bool on) => on ? Visibility.Visible : Visibility.Collapsed;
+        // Where the sign-in stands: what the broker said last, the field for what its page gives back, the buttons. Drawn again
+        // by itself, so what is typed above stays.
         var accent = (Style)Application.Current.Resources["AccentButtonStyle"];
-        var code = new TextBox { Header = (string?)r["codeLabel"] ?? "", Visibility = Shown((bool?)r["signingIn"] == true) };
-        var finish = new Button { Content = W("data.finish"), Visibility = code.Visibility, Style = accent };
+        var code = new TextBox();
+        var finish = new Button { Content = W("data.finish"), Style = accent };
+        finish.Click += (_, _) => BrokerStep("finish", id, code: code.Text);
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        void Step(string act, Button b) => _ = BrokerStep(act, id, act == "connect" ? Values() : null, code.Text, b, Say,
-            _ => code.Visibility = finish.Visibility = Visibility.Visible, l => { openBroker = id; fill(l); });
-        void Add(string act, string label, bool shows, Style? style)
-        {
-            var b = new Button { Content = label, Visibility = Shown(shows) };
-            if (style != null) b.Style = style;
-            b.Click += (_, _) => Step(act, b);
-            buttons.Children.Add(b);
-        }
-        var setUp = (bool?)r["setUp"] == true;
-        // Connected before, the broker ended the sign-in: Reconnect with the keys already saved (no form to fill).
-        Add("reconnect", (string?)r["reconnectLabel"] ?? "", (bool?)r["reconnect"] == true, accent);
-        Add("connect", (string?)r["connectLabel"] ?? "", true, accent);
-        Add("test", W("data.test"), setUp, null);
-        Add("disconnect", Text("disconnect"), setUp, null);
-        finish.Click += (_, _) => Step("finish", finish);
+        var message = Caption();
         body.Children.Add(code);
         body.Children.Add(finish);
         body.Children.Add(buttons);
         body.Children.Add(message);
-
         var ex = new Expander
         {
             Header = header, Content = body, IsExpanded = openBroker == id,
             HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
         };
+        void ShowStep(JsonNode? s)
+        {
+            message.Text = Text(s, "message");
+            message.Visibility = Shown(message.Text.Length > 0);
+            code.Header = Text(s, "code");
+            code.Visibility = finish.Visibility = Shown(s?["code"] != null);
+            finish.IsEnabled = !On(s, "busy");
+            buttons.Children.Clear();
+            foreach (var step in Arr(s?["buttons"]))
+            {
+                var act = Text(step, "id");
+                var b = new Button { Content = Text(step, "label"), IsEnabled = !On(s, "busy") };
+                if (Text(step, "look") == "main") b.Style = accent;
+                b.Click += (_, _) => BrokerStep(act, id, Values());
+                buttons.Children.Add(b);
+            }
+            // Something to read or to fill in: the row unfolds.
+            if (message.Visibility == Visibility.Visible || code.Visibility == Visibility.Visible) ex.IsExpanded = true;
+        }
+        ShowStep(r["step"]);
+        Follow(message, "broker/" + id, () => ShowStep(Call(new { fn = "brokerStep", broker = id })));
         ex.Expanding += (_, _) => openBroker = id;
         ex.Collapsed += (_, _) => { if (openBroker == id) openBroker = null; };
         return ex;
     }
 
-    private static void AutomationNameOf(UIElement e, string name) => Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(e, name);
-
     /// <summary>The help flyout: how to get API access, step by step.</summary>
-    private static Flyout HelpFlyout(JsonNode r, JsonNode list)
+    private static Flyout HelpFlyout(JsonNode r)
     {
-        var p = new StackPanel { Spacing = 8, MaxWidth = 360 };
-        p.Children.Add(new TextBlock { Text = (string?)r["texts"]?["helpTitle"] ?? "", Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"] });
-        foreach (var s in r["steps"]?.AsArray() ?? new JsonArray())
-            p.Children.Add(new TextBlock { Text = (string?)s ?? "", TextWrapping = TextWrapping.Wrap });
-        var url = (string?)r["setupUrl"] ?? "";
-        var go = new Button { Content = (string?)r["texts"]?["devPage"] ?? "" };
-        go.Click += async (_, _) => await Windows.System.Launcher.LaunchUriAsync(new Uri(url));
-        p.Children.Add(go);
+        var p = new StackPanel { Spacing = 8, MaxWidth = 360, Children = { Strong(Text(r["texts"], "helpTitle")) } };
+        foreach (var s in Arr(r["steps"]))
+            p.Children.Add(new TextBlock { Text = (string?)s, TextWrapping = TextWrapping.Wrap });
+        p.Children.Add(new HyperlinkButton { Content = Text(r["texts"], "devPage"), NavigateUri = new Uri(Text(r, "setupUrl")) });
         p.Children.Add(Caption(W("data.helpFooter")));
         return new Flyout { Content = p };
     }

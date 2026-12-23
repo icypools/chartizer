@@ -10,7 +10,7 @@ struct ScaleControls: View {
     var body: some View {
         GlassGroup(spacing: 6) {
             HStack(spacing: 4) {
-                ForEach(store.chartAnswer(["cmd": "scale", "platform": Platform.isMac ? "mac" : "iphone"]).list("chips"), id: \.key) { chip($0) }
+                ForEach(store.chartAnswer(["cmd": "scale"]).list("chips"), id: \.key) { chip($0) }
             }
         }
     }

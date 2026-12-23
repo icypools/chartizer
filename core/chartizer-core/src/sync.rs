@@ -810,8 +810,9 @@ pub const DEFAULT_ENABLED: bool = false;
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SyncState {
     pub enabled: bool,
-    /// The folder picked (a path; on Android the picked tree's URI).
+    /// The folder picked (a path; what a phone's system gave for it), and its name where only the app can tell it.
     pub folder: Option<String>,
+    pub folder_name: Option<String>,
     /// Seconds since 1970 of the last pass without an error.
     pub last_sync: Option<f64>,
     pub last_changes: Vec<String>,
@@ -828,6 +829,7 @@ impl SyncState {
         SyncState {
             enabled: v["enabled"].as_bool().unwrap_or(DEFAULT_ENABLED),
             folder: v["folder"].as_str().filter(|s| !s.is_empty()).map(String::from),
+            folder_name: v["folderName"].as_str().map(String::from),
             last_sync: v["lastSync"].as_f64(),
             last_changes: crate::texts(&v["lastChanges"]),
             error: v["error"].as_str().map(String::from),
@@ -836,7 +838,7 @@ impl SyncState {
 
     pub fn to_json(&self) -> Value {
         serde_json::json!({
-            "enabled": self.enabled, "folder": self.folder, "lastSync": self.last_sync,
+            "enabled": self.enabled, "folder": self.folder, "folderName": self.folder_name, "lastSync": self.last_sync,
             "lastChanges": self.last_changes, "error": self.error,
         })
     }

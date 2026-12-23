@@ -120,7 +120,8 @@ pub(super) fn ended(b: BrokerId, used: &Creds) {
 
 /// The prompt to show now, if any: the first broker (in the person's order) whose sign-in has ended, that the person
 /// hasn't switched off or dismissed the prompt for, and that this device can use (`mobile`: not IBKR).
-/// `{"broker","title","text","button","finish","codeLabel","waiting"}`.
+/// `{"broker","text","detail","button": label | null,"code": the label of the field for what the broker's page gives back |
+/// null}`: the button, then the field while someone is at the sign-in.
 pub fn reconnect_prompt(mobile: bool) -> Option<Value> {
     let now = now_t();
     with_hub(|h| {
@@ -168,13 +169,10 @@ fn prompt_json(b: BrokerId, waiting: bool) -> Value {
     };
     json!({
         "broker": b.id(),
-        "title": b.title(),
         "text": format!("{}. Yahoo fills in until you reconnect.", capitalized(ended_text(b))),
         "detail": then,
-        "button": format!("Reconnect {}", b.title()),
-        "finish": finish_kind(b),
-        "codeLabel": b.code_label(),
-        "waiting": waiting,
+        "button": (b.code_label().is_none() || !waiting).then(|| b.reconnect_label()),
+        "code": b.code_label().filter(|_| waiting),
     })
 }
 

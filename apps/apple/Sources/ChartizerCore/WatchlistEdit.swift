@@ -1,98 +1,51 @@
 import SwiftUI
 
-/// The shown watchlist as the core gives it (list_ui.rs `view`).
-struct ListPanel {
-    /// A row that shows: a ticker (`title`: its short name; `flag`: its color), or a section's header (`section`, with its `title`).
-    struct Row: Identifiable {
-        let index: Int, symbol: String, section: String?, title: String, collapsed: Bool, flag: String?
-        var id: String { symbol }
-    }
-    let rows: [Row]
-    /// The Portfolios list: its rows don't move.
-    let readOnly: Bool
-    let count: Int
-    private let emptyTitle: String, emptyText: String
-    /// What an empty list shows in its place.
-    @ViewBuilder @MainActor var emptyView: some View {
-        if count == 0 { ContentUnavailableView(emptyTitle, systemImage: "list.bullet", description: Text(emptyText)) }
-    }
-    /// What the list's + does: a list menu's item.
-    let add: (id: String, label: String)
-
-    let id: String, name: String
-    /// Every list, for the tabs.
-    let lists: [[String: Any]]
-
-    fileprivate init(_ v: [String: Any]) {
-        rows = v.list("rows").map {
-            Row(index: $0["index"] as? Int ?? 0, symbol: $0.text("symbol"), section: $0["section"] as? String,
-                title: $0["section"] is String ? $0.text("title") : $0.text("display"), collapsed: $0.on("collapsed"), flag: $0["flag"] as? String)
-        }
-        (id, name, lists) = (v.id, v.text("name"), v.list("lists"))
-        readOnly = v.on("readOnly")
-        count = v["count"] as? Int ?? 0
-        emptyTitle = v.text("emptyTitle"); emptyText = v.text("emptyText")
-        add = (v.object("add").id, v.object("add").text("label"))
-    }
-}
-
 extension Store {
-    /// The shown list; asked again when it or what is folded changes.
-    var listPanel: ListPanel {
+    /// The shown list as the core gives it (list_ui.rs `view`): its "rows" that show (a ticker's, or a section's header with
+    /// "section"), the "lists" for the tabs, what its + does ("add"); asked again when it or what is folded changes.
+    var listPanel: [String: Any] {
         Core.shared.turn("watchlists"); Core.shared.turn("prefs")
-        return ListPanel(RustCore.answer("listView", ["platform": Platform.name]))
+        return RustCore.answer("listView")
     }
 
     /// A watchlist menu's items (list_ui.rs `menu`), the same on every platform.
-    func listMenu(_ menu: String, _ about: [String: Any] = [:]) -> [[String: Any]] { menuAbout(menu, about).list("items") }
-    fileprivate func menuAbout(_ menu: String, _ about: [String: Any]) -> [String: Any] {
+    func listMenu(_ menu: String, _ about: [String: Any] = [:]) -> [[String: Any]] {
         Core.shared.turn("watchlists"); Core.shared.turn("prefs")
-        return here("listMenu", about.merging(["menu": menu]) { a, _ in a })
+        return here("listMenu", about.merging(["menu": menu]) { a, _ in a }).list("items")
     }
 
-    /// Runs a watchlist menu's item for the `about` row ("symbol"), "section" or "list": the core does it (list_ui.rs
-    /// `run`, effects.rs), after the name it asks for. `openChart` goes to the chart (the phone's tab). True: the search it
-    /// came from closes.
-    @discardableResult func runListItem(_ item: String, _ about: [String: Any] = [:], openChart: @escaping () -> Void = {}) -> Bool {
+    /// Does what a watchlist's menu item, key or drag means for the `about` row ("symbol"), "section" or "list" (list_ui.rs
+    /// `run`), after the name it asks for. `openChart`: it leaves the page it came from for the chart. True: done, so the
+    /// search it came from closes.
+    @discardableResult func runList(_ item: String, _ about: [String: Any] = [:], openChart: @escaping () -> Void = {}) -> Bool {
         let r = here("listRun", about.merging(["id": item]) { a, _ in a })
         if let q = r["ask"] as? [String: Any] {
-            listAsk = NameAsk(q) { [weak self] n in self?.runListItem(item, about.merging(["name": n]) { $1 }, openChart: openChart) }
-            return false
+            nameAsk = NameAsk(q) { [weak self] n in self?.runList(item, about.merging(["name": n]) { $1 }, openChart: openChart) }
         }
-        listsChanged()
-        let panel = r["panel"] as? String
-        if let p = r["problem"] as? String {
-            Core.shared.notices.problem = p
-        } else if r.on("close") || panel == "portfolio" { openChart() }
-        switch panel {
-        case "search": searchForCompare = false; searchText = ""; showSearch = true
-        case "portfolio": openPanel("portfolio")
+        // (At once: a dropped row would jump back until the core's news came.)
+        Core.shared.turned("watchlists")
+        if let p = r["problem"] as? String { Core.shared.notices.problem = p } else if r.on("close") { openChart() }
+        switch r["panel"] as? String {
+        case "search": search()
         case "flagColors": flagColorsShown = true
+        case let p?: openPanel(p)
         default: break
         }
         return r.on("done")
     }
 
-    /// One of the list edits in watchlist.rs (`WatchlistFile::apply`).
-    func editList(_ op: String, _ args: [String: Any] = [:]) {
-        RustCore.answer("listApply", ["op": args.merging(["op": op]) { a, _ in a }])
-        listsChanged()
-    }
-    private func listsChanged() {
-        Core.shared.changed(["watchlists", "prefs"])
-        again()
-    }
-    /// Folds a section, or opens it.
-    func toggleSection(_ name: String) { runListItem("toggle", ["section": name]) }
+    /// Rows dragged in the shown list, by their places in it.
+    func moveRows(_ from: IndexSet, to: Int) { runList("moveRows", ["from": Array(from), "to": to]) }
+}
 
-    /// Rows dragged in the shown list, where a folded section's are left out: their places in the whole list.
-    func moveShownRows(_ from: IndexSet, to: Int) {
-        let p = listPanel
-        editList("move", ["from": from.map { p.rows[$0].index }, "to": to < p.rows.count ? p.rows[to].index : p.count])
+extension [String: Any] {
+    /// What an empty watchlist shows in its place.
+    @ViewBuilder @MainActor var emptyList: some View {
+        if int("count") == 0 { ContentUnavailableView(text("emptyTitle"), systemImage: "list.bullet", description: Text(text("emptyText"))) }
     }
 }
 
-/// A name the core asks for before it runs a menu item (window.rs `Done::ask`, list_ui.rs `run`).
+/// A name the core asks for before it runs a menu item (an empty one does nothing).
 struct NameAsk: Identifiable {
     let id = UUID()
     let title: String, name: String, placeholder: String
@@ -100,8 +53,6 @@ struct NameAsk: Identifiable {
     init(_ d: [String: Any], save: @escaping (String) -> Void) {
         title = d.text("title"); name = d.text("name"); placeholder = d.text("placeholder"); self.save = save
     }
-    /// A typed name; nil for an empty one.
-    static func typed(_ s: String) -> String? { let n = s.trimmingCharacters(in: .whitespaces); return n.isEmpty ? nil : n }
 }
 
 extension View {
@@ -137,9 +88,7 @@ private struct NamePrompt: ViewModifier {
             .onChange(of: ask?.id) { if let ask { text = ask.name } }
             .alert(ask?.title ?? "", isPresented: Binding(get: { ask != nil }, set: { if !$0 { ask = nil } }), presenting: ask) { a in
                 TextField(a.placeholder, text: $text)
-                Button(W("save")) {
-                    if let n = NameAsk.typed(text) { a.save(n) }
-                }
+                Button(W("save")) { a.save(text) }
                 Button(W("cancel"), role: .cancel) {}
             }
     }
@@ -161,17 +110,13 @@ private struct NameSheet: View {
                 Spacer()
                 Button(W("cancel")) { dismiss() }.keyboardShortcut(.cancelAction).glassButton()
                 Button(W("save")) { save() }.keyboardShortcut(.defaultAction).glassProminentButton()
-                    .disabled(NameAsk.typed(name) == nil)
             }
         }
         .padding(16)
         .dismissOnOutsideClick()
     }
 
-    private func save() {
-        guard let n = NameAsk.typed(name) else { return }
-        ask.save(n); dismiss()
-    }
+    private func save() { ask.save(name); dismiss() }
 }
 #endif
 
@@ -179,24 +124,23 @@ private struct NameSheet: View {
 /// already in the list) and compare (the toolbar's compare icon).
 struct SearchHitButtons: View {
     @Environment(Store.self) private var store
-    let symbol: String
+    let hit: [String: Any]
     var onDone: () -> Void = {}
-    /// Replaces the default compare (add it and call onDone), e.g. to show the chart afterwards on iPhone.
-    var onCompare: ((String) -> Void)? = nil
+    /// Beside `onDone`, once it is compared: the phone goes to the chart.
+    var openChart: () -> Void = {}
+
+    private func run(_ item: String) { if store.runList(item, ["symbol": hit.symbol], openChart: openChart) { onDone() } }
 
     var body: some View {
         HStack(spacing: 2) {
-            // The core's "add" menu (list_ui.rs `add_menu`): places in the shown list, then the other lists.
-            let m = store.menuAbout("add", ["symbol": symbol])
-            if m.on("inList") {
+            let tip = hit.text("addTip")
+            if hit.on("inList") {
                 Image(systemName: "checkmark.circle.fill").foregroundStyle(.secondary).frame(width: 26, height: 22)
                     .contentShape(Rectangle())
-                    .tip(m.text("tip"))
-                    .accessibilityLabel(m.text("tip"))
+                    .tip(tip).accessibilityLabel(tip)
             } else {
-                Menu {
-                    CoreMenuItems(items: m.list("items")) { if store.runListItem($0, ["symbol": symbol]) { onDone() } }
-                } label: {
+                // Places in the shown list, then the other lists.
+                Menu { CoreMenuItems(items: store.listMenu("add", ["symbol": hit.symbol]), run: run) } label: {
                     Image(systemName: "plus").frame(width: 26, height: 22).contentShape(Rectangle())
                 }
                 .borderlessMenu()
@@ -204,15 +148,13 @@ struct SearchHitButtons: View {
                 #if os(macOS)
                 .fixedSize()
                 #endif
-                .tip(m.text("tip"))
-                .accessibilityLabel(m.text("tip"))
+                .tip(tip).accessibilityLabel(tip)
             }
-            Button { if let onCompare { onCompare(symbol) } else if store.addCompare(symbol) { onDone() } } label: {
+            Button { run("compare") } label: {
                 Image(systemName: "plus.circle").frame(width: 26, height: 22).contentShape(Rectangle())
             }
             .buttonStyle(.borderless)
-            .tip(W("compareWithChart"))
-            .accessibilityLabel(W("compareWithChart"))
+            .tip(W("compareWithChart")).accessibilityLabel(W("compareWithChart"))
         }
     }
 }

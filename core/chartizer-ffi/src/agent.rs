@@ -1,12 +1,11 @@
 //! AI control and undo on the open windows (windows.rs): a command goes to the window and chart it is for, what it
 //! changed is shown, loaded, saved and one step to undo, and only what needs a native window or dialog is left to the app.
 //!
-//! - `{"fn":"control","command","args"}` → {"ok","result" | "error","app"?}: one line of the control socket. `app` is what
-//!   the app does then, before it answers: {"command","args","window"} (open_settings, open_panel, show_event_card with the
-//!   bubble's "spot" or null to close it, screenshot, whose picture replaces "result") or {"panel": "options"}. Blocks.
+//! - `control` {"command","args"} → {"ok","result" | "error","app"?}: a line of the control channel (serve.rs), which has
+//!   the app do what is left to it ("app") before it answers. Blocks.
 //! - `{"fn":"undo","window","redo"?}` → {"window"} to bring to the front, or {"text"}: nothing to undo.
-//! - `{"fn":"reset","window"}`: Settings' Reset to Defaults, once the person said yes (one step to undo). AI control is the
-//!   app's to switch off.
+//! - `{"fn":"reset","window"}`: Settings' Reset to Defaults, once the person said yes (one step to undo). AI control goes
+//!   back to off with it.
 
 use crate::charts::{hold, with};
 use crate::control as c;
@@ -31,7 +30,7 @@ fn tell(name: &str) {
     w::notice(chartizer_core::words::agent_note(name));
 }
 
-fn control(v: &Value) -> Value {
+pub fn control(v: &Value) -> Value {
     let Some(name) = v["command"].as_str() else { return fail(word("badRequest")) };
     let args = if v["args"].is_object() { v["args"].clone() } else { json!({}) };
     if name == "list" {
@@ -86,7 +85,7 @@ fn on_chart(window: &str, name: &str, args: &Value, told: bool) -> Value {
     let Some((chart, mut state)) = w::chart_state(window) else { return fail(word("appNotReady")) };
     for part in chartizer_core::texts(&info["wants"]) {
         let x = match part.as_str() {
-            "shell" => json!({"grid": w::info(window), "event_card": w::card(window), "windows": w::count_open()}),
+            "shell" => json!({"grid": w::info(window), "event_card": w::card_name(window), "windows": w::count_open()}),
             "window" => w::snapshots()[window].clone(),
             _ => w::capture(window),
         };
@@ -138,7 +137,7 @@ fn shell(window: &str, name: &str, args: &Value) -> Value {
         "list_windows" => ok(w::infos()),
         "list_tabs" => ok(w::tabs()),
         "new_window" | "new_tab" => {
-            let v = w::open(&json!({"from": window, "tab": name == "new_tab", "symbol": args["symbol"], "dark": w::dark(window)}));
+            let v = w::open(&json!({"from": window, "tab": name == "new_tab", "symbol": args["symbol"]}));
             ok(json!({"window": v["number"]}))
         }
         "select_tab" => {
@@ -154,12 +153,22 @@ fn shell(window: &str, name: &str, args: &Value) -> Value {
             let r = w::edit(window, &json!({"op": "command", "name": name, "args": args}));
             r["error"].as_str().map(fail).unwrap_or_else(|| ok(r["result"].clone()))
         }
+        "open_settings" => {
+            // (The page it opens on is the one it was last on.)
+            if let Some(section) = args["section"].as_str() {
+                crate::docs_call::set_prefs(&json!({"settings.section": section}));
+            }
+            app(name, args, window, Value::Null)
+        }
         "open_panel" => {
             // The chart shows the symbol first: the panel opens for it.
             if let (Some(s), Some((_, state))) = (args["symbol"].as_str(), w::chart_state(window)) {
                 if state["symbol"] != s {
                     w::edit(window, &json!({"op": "symbol", "cell": state["grid"]["active"], "symbol": s}));
                 }
+            }
+            if let Some(tab) = args["tab"].as_str() {
+                crate::docs_call::set_prefs(&json!({"fin.tab": chartizer_core::fin_desk::tab_id(tab)}));
             }
             app(name, args, window, args["panel"].clone())
         }
@@ -173,7 +182,8 @@ fn shell(window: &str, name: &str, args: &Value) -> Value {
             if let Some(why) = pick["missing"].as_str() {
                 return fail(why);
             }
-            app(name, &json!({"spot": pick["spot"]}), window, pick["shown"].clone())
+            w::card(window, pick["spot"].is_object().then_some(&pick["spot"]));
+            ok(pick["shown"].clone())
         }
         _ => app(name, args, window, Value::Null),
     }
@@ -206,6 +216,7 @@ fn take(window: &str, r: &mut Value) {
     if ch["panel"].is_string() || ch["options"] == true {
         left.insert("panel".into(), json!("options"));
         left.insert("open".into(), json!(ch["panel"] == "options"));
+        left.insert("window".into(), json!(window));
         w::tell(|n| _ = n.pages.insert(format!("options/{window}")));
     }
     r["changes"] = Value::Object(left);
@@ -260,11 +271,11 @@ fn step(window: &str, redo: bool) -> Value {
 }
 
 fn reset(window: &str) -> Value {
-    use chartizer_core::docs::{edit, Doc};
     let _held = hold();
     w::note_all();
     on_chart(window, "reset_settings", &json!({}), false);
-    edit(Doc::Settings, |t| (Some(chartizer_core::sync::overlay(t, &json!({"zoom": {}, "watchlistWidth": null}))), ()));
+    crate::docs_call::change(chartizer_core::docs::Doc::Settings, |t| Some(chartizer_core::sync::overlay(t, &json!({"zoom": {}, "watchlistWidth": null}))));
+    crate::serve::reset();
     let r = w::edit(window, &json!({"op": "defaults"}));
     w::history(window, false);
     chartizer_data::stream::poke();
@@ -274,7 +285,6 @@ fn reset(window: &str) -> Value {
 /// None: not one of these.
 pub(crate) fn call(v: &Value) -> Option<Value> {
     Some(match v["fn"].as_str().unwrap_or("") {
-        "control" => control(v),
         "undo" => step(v["window"].as_str().unwrap_or(""), v["redo"] == true),
         "reset" => reset(v["window"].as_str().unwrap_or("")),
         _ => return None,

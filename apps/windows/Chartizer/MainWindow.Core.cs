@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.UI.Xaml;
@@ -45,7 +46,7 @@ public sealed partial class MainWindow
     /// <summary>A command for the active chart.</summary>
     private JsonNode? Cmd(object o) => CommandOn(chart, o);
 
-    private static readonly JsonNode? Words = Call(new { fn = "words", platform = "windows" });
+    private static readonly JsonNode? Words = Call(new { fn = "words" });
 
     /// <summary>A label, tooltip or prompt from the core's table (words.rs), the same words in every app.</summary>
     internal static string W(string key) => Text(Words, key);
@@ -71,9 +72,21 @@ public sealed partial class MainWindow
     {
         if (Debug("SCREENSHOT") != null) Environment.SetEnvironmentVariable("CHARTIZER_DEMO_FALLBACK", "1");
         Native.SetTextMeasure();
-        Call(new { fn = "open", dir = Folder(Environment.SpecialFolder.ApplicationData), cacheDir = Folder(Environment.SpecialFolder.LocalApplicationData), demo });
+        Call(new
+        {
+            fn = "open", dir = Folder(Environment.SpecialFolder.ApplicationData), cacheDir = Folder(Environment.SpecialFolder.LocalApplicationData), demo,
+            clock12 = CultureInfo.CurrentCulture.DateTimeFormat.ShortTimePattern.Contains('t'),
+        });
+        TellSystemDark();
+        system.ColorValuesChanged += (_, _) => TellSystemDark();
         static string Folder(Environment.SpecialFolder at) => Path.Combine(Environment.GetFolderPath(at), "Chartizer");
     }
+
+    private static readonly Windows.UI.ViewManagement.UISettings system = new();
+
+    /// <summary>Windows' light or dark mode, which the core goes by while Settings says "System". Debug hook: CHARTIZER_DARK=1.</summary>
+    private static void TellSystemDark() =>
+        Call(new { fn = "systemDark", on = Debug("DARK") != null || system.GetColorValue(Windows.UI.ViewManagement.UIColorType.Background).R < 128 });
 
     /// <summary>A debug hook's value (CHARTIZER_…), null when it isn't set.</summary>
     internal static string? Debug(string name) => Environment.GetEnvironmentVariable("CHARTIZER_" + name) is { Length: > 0 } v ? v : null;
@@ -99,13 +112,13 @@ public sealed partial class MainWindow
         chart = cells[active];
         (symbol, interval) = (Text(charts[active], "symbol"), Text(charts[active], "interval"));
         foreach (var h in was.Except(cells)) { cellOps.Remove(h); cellSourceBottom.Remove(h); cellLegends.Remove(h); keptClear.Remove(h); }
-        foreach (var h in cells.Except(was)) Native.cz_chart_set_dark(h, IsDark ? 1 : 0);
         AppWindow.Title = Text(v, "title");
         // Why the active chart's bars didn't come, over the ones it still shows.
         Error.Message = Text(charts[active], "failed");
         Error.IsOpen = Error.Message.Length > 0;
         ShowWatchlistPanel();
         SyncHeader();
+        ShowCard();
         if (charts.All(c => !On(c, "loading"))) Loaded();
     }
 
@@ -124,7 +137,6 @@ public sealed partial class MainWindow
 
     /// <summary>The watchlists' rows by symbol as they read now (pages.rs `rows`).</summary>
     private static readonly Dictionary<string, JsonObject> quotes = new();
-    private static bool canUndo, canRedo;
 
     /// <summary>Who shows a file ("prefs", "themes", …), a page ("financials", "options/&lt;window&gt;") or a logo
     /// ("logo/&lt;key&gt;"), to read it again when it changed.</summary>
@@ -176,35 +188,38 @@ public sealed partial class MainWindow
         var files = Arr(news["files"]).Select(f => (string?)f ?? "").ToList();
         var ids = Arr(news["windows"]).Select(w => (string?)w).ToHashSet();
         var charts = Arr(news["charts"]).Select(c => (ulong)c!).ToHashSet();
+        var pages = Arr(news["pages"]).Select(p => (string)p!).ToList();
+        var looks = pages.Contains("theme");
         var rows = news["rows"] as JsonObject ?? new();
         foreach (var (s, row) in rows) quotes[s] = (JsonObject)row!;
-        if (news["undo"] is { } undo) (canUndo, canRedo) = (On(undo, "can_undo"), On(undo, "can_redo"));
-        if (news["open"] is JsonArray open) Arrange(open);
+        if (news["open"]?["windows"] is JsonArray open) Arrange(open);
         foreach (var w in OpenWindows.ToList())
         {
+            if (looks) w.ApplyAppearance();
             if (files.Contains("prefs")) w.ShowPrefs();
             else if (files.Contains("watchlists")) w.ShowWatchlist();
-            if (rows.Count > 0) w.FillRows(rows.Select(r => r.Key).ToHashSet());
+            if (looks || rows.Count > 0) w.FillRows(looks ? null : rows.Select(r => r.Key).ToHashSet());
             if (ids.Contains(w.windowId)) w.ShowNow();
-            else if (rows.ContainsKey(w.symbol) || w.cells.Any(charts.Contains)) w.Redraw();
+            else if (looks || rows.ContainsKey(w.symbol) || w.cells.Any(charts.Contains)) w.Redraw();
         }
         Flash(news);
         if (charts.Count > 0) Changed("charts");
         foreach (var f in files) Changed(f);
-        foreach (var p in Arr(news["pages"])) Changed((string)p!);
+        foreach (var p in pages) Changed(p);
         foreach (var k in Arr(news["logos"])) { logoImages.Remove((string)k!); Changed("logo/" + (string)k!); }
         if (news["notice"] is { } notice) Front?.ShowAgentNotice(Text(notice, "text"), (double?)notice["seconds"] ?? 0);
         Front?.ShowFileNotices(Arr(news["notices"]).Select(n => (string?)n ?? "").ToList());
         if (news["brokers"] is { } brokers) foreach (var w in OpenWindows) w.ShowBrokers(brokers);
-        // What only the app can do: decode images, keep secrets.
-        foreach (var i in Arr(news["images"])) KeepLogo(Text(i, "key"), Text(i, "data"));
+        // What only the app can do: decode images, keep secrets, serve AI control's pipe and show what a command asks for.
+        foreach (var i in Arr(news["images"])) KeepLogo(i!);
         if (!demo) StoreSecrets(news["secrets"]);
+        if (news["control"] is { } control) ServeControl(On(control, "on"), Text(control, "pipe"));
+        foreach (var ask in Arr(news["asks"])) DoAsked(ask!);
     }
 
     /// <summary>The window as the preferences have it now.</summary>
     private void ShowPrefs()
     {
-        ApplyAppearance();
         ShowWatchlist();
         ShowToolRail();
         SyncHeader();

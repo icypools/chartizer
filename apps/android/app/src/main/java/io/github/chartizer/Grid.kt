@@ -1,6 +1,5 @@
 package io.github.chartizer
 
-import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PushPin
@@ -11,49 +10,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.nativeCanvas
-import androidx.compose.ui.input.pointer.AwaitPointerEventScope
-import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.sun.jna.NativeLong
 import org.json.JSONArray
-import org.json.JSONObject
 
-// The charts of the window (the core's windows.rs) on the chart tab: where each one is, a finger on the lines between them,
-// their drawing, and the pins of the ones with a timeframe of their own.
+// The charts of the window (the core's windows.rs) on the chart tab: where each one is, their drawing, and the pins of the
+// ones with a timeframe of their own.
 
 /** The charts' area (dp), as the core's calls about it take it. */
-private fun area(size: IntSize, density: Float) = arrayOf<Pair<String, Any?>>("w" to size.width / density.toDouble(), "h" to size.height / density.toDouble(), "gap" to 4, "touch" to true)
-
-private fun ChartModel.finger(phase: String, x: Float, y: Float, size: IntSize, density: Float): JSONObject =
-    here("windowPointer", "phase" to phase, "x" to (x / density).toDouble(), "y" to (y / density).toDouble(), *area(size, density))
-
-/** A double tap on a line between charts evens them out (true: there is one). */
-fun ChartModel.dividerEven(x: Float, y: Float, size: IntSize, density: Float): Boolean =
-    (!finger("double", x, y, size, density).isNull("divider")).also { if (it) redraw() }
-
-/** A drag that starts on a line between charts moves it (true: the gesture was the line's). */
-suspend fun AwaitPointerEventScope.dividerDrag(model: ChartModel, down: PointerInputChange): Boolean {
-    if (model.finger("down", down.position.x, down.position.y, size, density).isNull("divider")) return false
-    down.consume()
-    var at = down.position
-    drag(down.id) { c -> at = c.position; model.finger("move", at.x, at.y, size, density); model.redraw(); c.consume() }
-    model.finger("up", at.x, at.y, size, density)
-    return true
-}
-
-/** The chart at a point (dp) of the area, and the point in its own coordinates. */
-fun ChartModel.cellAt(x: Float, y: Float): Triple<Int, Double, Double> {
-    val i = frames.indexOfFirst { f -> x >= f[0] && x < f[0] + f[2] && y >= f[1] && y < f[1] + f[3] }.let { if (it < 0) active else it }
-    val f = frames.getOrNull(i) ?: return Triple(active, x.toDouble(), y.toDouble())
-    return Triple(i, (x - f[0]).toDouble(), (y - f[1]).toDouble())
-}
-
-fun ChartModel.activate(i: Int) {
-    if (i == active) return
-    hover(chart, -1.0, -1.0)
-    does("activate", "cell" to i)
-}
+fun area(size: IntSize, density: Float) = arrayOf<Pair<String, Any?>>("w" to size.width / density.toDouble(), "h" to size.height / density.toDouble(), "gap" to 4)
 
 /** Tells a chart at `f` what covers it (`boxes`, dp in the charts' area), so its drawings' labels stay clear. */
 fun keepClear(chart: Long, f: FloatArray, boxes: List<Rect>) {
@@ -67,11 +33,10 @@ fun DrawScope.drawCharts(model: ChartModel, accent: androidx.compose.ui.graphics
     // Only a change: what sits over the active chart is laid out again then.
     if (frames.size != model.frames.size || frames.indices.any { !frames[it].contentEquals(model.frames[it]) }) model.frames = frames
     val nc = drawContext.canvas.nativeCanvas
-    model.here("windowSync")
+    val text = hexColor(model.theme.text("text"))
     model.charts.forEachIndexed { i, c ->
         val f = frames.getOrNull(i) ?: return@forEachIndexed
         val chart = c.optLong("chart")
-        Core.lib.cz_chart_set_dark(NativeLong(chart), if (model.dark) 1 else 0)
         if (i == model.active) keepClear(chart, f, listOfNotNull(model.legendBox, model.toolsBox))
         val ops = Core.take(Core.lib.cz_chart_render(NativeLong(chart), f[2].toDouble(), f[3].toDouble())) ?: return@forEachIndexed
         nc.save()
@@ -80,9 +45,9 @@ fun DrawScope.drawCharts(model: ChartModel, accent: androidx.compose.ui.graphics
         ChartPainter.paint(nc, ops, density)
         // The active chart has its legend and source label as views (LegendRows, SourceLabel).
         if (i != model.active) {
-            drawCellLegend(nc, model, chart, f, density)
+            drawCellLegend(nc, model, chart, f, density, text)
             val bottom = chartAsk(chart, "parts")?.optDouble("sourceLabelBottom")?.toFloat() ?: 0f
-            model.sources.getOrNull(i)?.text("label")?.ifEmpty { null }?.let { drawCellSource(nc, it, f[2], f[3], bottom, density, model.dark) }
+            model.sources.getOrNull(i)?.text("label")?.ifEmpty { null }?.let { drawCellSource(nc, it, f[2], f[3], bottom, density, text, hexColor(model.theme.text("background"))) }
         }
         nc.restore()
     }
@@ -123,12 +88,3 @@ fun OwnTimeframes(model: ChartModel) {
     }
 }
 
-/** The name a layout is saved as or renamed to: the menu's item again, with it. */
-@Composable
-fun LayoutNameDialog(model: ChartModel, ask: JSONObject?, onDone: () -> Unit) {
-    if (ask == null) return
-    NameDialog(ask.optString("title"), ask.optString("name"), ask.optString("placeholder"), onDismiss = onDone) { name ->
-        onDone()
-        model.does("menu", "id" to ask.optString("id"), "name" to name)
-    }
-}

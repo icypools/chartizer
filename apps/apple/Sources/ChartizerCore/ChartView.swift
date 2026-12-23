@@ -15,24 +15,20 @@ private var paper: Color { T.bg }
 
 /// What a chart keeps between redraws beside its view state; it outlives any single view value.
 private final class ChartRef {
-    /// A context menu is open: the chart keeps what it showed when it opened, so the menu isn't rebuilt under the
-    /// pointer (live ticks and pointer moves used to change its items and close the submenu).
-    var menuOpen = false
-    var menuObservers: [NSObjectProtocol] = []
-    /// Where the pointer (or a finger held still) is on the chart.
-    var hover: CGPoint?
+    /// Where the pointer is on the chart.
+    var pointer: CGPoint?
     /// What the core was last told that covers the chart.
     var keepouts: [CGRect] = []
     /// The pointer's cursor over the chart ("resize", "hand"), as the core names it.
     var cursor: String?
-    /// A touch on the chart: held still it shows the crosshair (`hold` waits for that), which then follows the finger
-    /// (`crossing`). `crossed`: this touch showed it, so its end is no tap.
-    var touching = false, crossing = false, crossed = false
+    /// A finger resting on the chart, until it counts as holding it.
     var hold: Task<Void, Never>?
     /// The chart's words for a screen reader, due to be read again.
     var speaking: Task<Void, Never>?
     /// Where the legend's rows are (window coordinates): a long press there opens the row's menu.
     var legendRows: [String: CGRect] = [:]
+    /// The legend line the open menu is of ("": the chart).
+    var menuOf = ""
 }
 
 #if os(macOS)
@@ -40,38 +36,26 @@ private final class ChartRef {
 #endif
 
 /// A chart of the core's: its draw list in one Canvas, the legend, the event card and the menus over it as views, and
-/// the pointer, touch and keys handed on to it (pointer.rs).
+/// the mouse, touch and keys handed on to it (windows/pointer.rs).
 struct ChartView: View {
     let chart: CoreChart
     /// Its place in the window.
     let index: Int
     /// It is its window's active chart: the drawing tools, the keys and what an agent asks for are about it.
     let editable: Bool
-    @StateVar private var studySettings: String?
     /// The chart in words (session.rs `spoken`).
     @StateVar private var spoken = ""
     @Environment(Store.self) private var store
 
     /// A pointer is over the chart (the Mac, an iPad's trackpad).
     @StateVar private var pointerIn = false
-    @GestureState private var touching = false
+    /// A press on the chart, from its first moment to its end or the system's taking it away.
+    @GestureState private var pressing = false
     @StateVar private var pressed = false
     @StateVar private var scrollMonitor: Any?
     @FocusState private var chartFocused: Bool
     @StateVar private var ref = ChartRef()
     @StateVar private var legendHover: String?
-    @StateVar private var showMASettings = false
-    @StateVar private var eventPopover: EventPop?
-
-    /// An E / D bubble on screen, as the core placed it (events.rs Spot::to_json).
-    struct EventPop: Equatable {
-        let spot: [String: Any]
-        var kind: String { spot["kind"] as? String ?? "" }
-        var date: Date { Date(timeIntervalSince1970: (spot["time"] as? NSNumber)?.doubleValue ?? 0) }
-        var anchor: CGPoint { CGPoint(x: (spot["x"] as? NSNumber)?.doubleValue ?? 0, y: (spot["y"] as? NSNumber)?.doubleValue ?? 0) }
-        var color: Color { Color(hex: spot["color"] as? String ?? "#787B86") }
-        static func == (a: EventPop, b: EventPop) -> Bool { a.kind == b.kind && a.date == b.date && a.anchor == b.anchor }
-    }
     @StateVar private var cardSize = CGSize(width: 294, height: 160)
 
     /// Floating tools over the chart's left edge end at this window x (Mac): legends start past them.
@@ -92,8 +76,7 @@ struct ChartView: View {
     // The body is split in pieces so older compilers (Xcode 26) type-check it in time.
     private var chartContent: some View {
         GeometryReader { geo in
-            // (The theme's colors too: the core tells no redraw for the system's own light and dark.)
-            let _ = (chart.drawn, ThemeState.shared.revision)
+            let _ = chart.drawn
             let parts = parts(geo.size)
             let plot = parts.plot
             let _ = registerCapture(geo.size)
@@ -103,10 +86,9 @@ struct ChartView: View {
                     .contentShape(Rectangle())
                     // Here, not on the whole stack: a button inside a double-click area waits out a possible second
                     // click (0.35 s), which the legend's arrow did.
-                    // While a drawing tool is picked, two quick taps are two points, not "reset view".
-                    .gesture(SpatialTapGesture(count: 2).onEnded { v in
-                        gesture(["cmd": "doubleClick", "x": Double(v.location.x), "y": Double(v.location.y)])
-                    }, including: tool == nil ? .all : .subviews)
+                    // With a drawing tool in hand two quick clicks are two of its points: neither waits for the other.
+                    .gesture(SpatialTapGesture(count: 2).onEnded { pointer("double", $0.location) },
+                             including: editable && store.chartAnswer(["cmd": "drawState"])["tool"] is String ? .subviews : .all)
                 let inset = legendInset(top: plot.minY + 8, height: mainLegendHeight)
                 legend(shown)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { mainLegendHeight = $0 }
@@ -115,13 +97,13 @@ struct ChartView: View {
                     .frame(maxWidth: max(plot.maxX - inset - 12, 0), alignment: .leading)
                     .padding(8).padding(.leading, inset).offset(y: plot.minY)
                 paneLegends(shown)
-                if let p = eventPopover { eventCard(p, plot: plot) }
+                if editable, store.view["card"] is [String: Any] { eventCard(plot: plot) }
                 #if os(iOS)
                 // The phone has no Delete key: the selected line gets a Remove button.
                 if editable, case let sel = chart.command(["cmd": "selection"]), let k = sel["series"] as? String {
                     HStack(spacing: 10) {
                         Text(sel["title"] as? String ?? "").font(.callout.weight(.medium)).lineLimit(1)
-                        Button(role: .destructive) { runMenu("remove:\(k)") } label: {
+                        Button(role: .destructive) { run("remove:\(k)") } label: {
                             Label(W("remove"), systemImage: "trash")
                         }
                         Button { select(nil) } label: { Image(systemName: "xmark") }.accessibilityLabel(W("deselect"))
@@ -146,60 +128,36 @@ struct ChartView: View {
             .environment(\.colorScheme, T.dark ? .dark : .light)
             .contentShape(Rectangle())
             .onContinuousHover { phase in
-                guard !ref.menuOpen else { return }
-                if case .active(let p) = phase { pointerIn = true; setHover(p) } else { pointerIn = false; setHover(nil) }
-                showCursor(ref.hover.flatMap { chart.command(["cmd": "cursorAt", "x": Double($0.x), "y": Double($0.y)])["cursor"] as? String })
-            }
-            .gesture(DragGesture(minimumDistance: 3)
-                .onChanged { g in
-                    guard !ref.crossing else { return }
-                    if !pressed {
-                        pressed = true
-                        eventPopover = nil
-                        gesture(["cmd": "pointerDown", "x": Double(g.startLocation.x), "y": Double(g.startLocation.y), "touch": !Platform.isMac])
-                    }
-                    gesture(["cmd": "pointerMove", "x": Double(g.location.x), "y": Double(g.location.y)])
+                if case .active(let p) = phase {
+                    (pointerIn, ref.pointer) = (true, p)
+                    showCursor(pointer("move", p)["cursor"] as? String)
+                } else {
+                    (pointerIn, ref.pointer) = (false, nil)
+                    pointer("leave", .zero)
+                    showCursor(nil)
                 }
-                .onEnded { _ in
-                    guard pressed else { return }
-                    pressed = false
-                    gesture(["cmd": "pointerUp"])
-                    store.touch()
-                })
+            }
             .simultaneousGesture(MagnifyGesture()
-                .onChanged { g in
-                    ref.hold?.cancel()
-                    gesture(["cmd": "pinch", "x": Double(g.startLocation.x), "y": Double(g.startLocation.y), "magnification": Double(g.magnification)])
-                }
-                .onEnded { _ in gesture(["cmd": "pinchEnd"]) })
-            .onTapGesture { p in
-                guard !ref.crossed else { return }
-                gesture(["cmd": "click", "x": Double(p.x), "y": Double(p.y), "touch": !Platform.isMac, "editable": editable,
-                         "card": eventPopover?.spot as Any? ?? NSNull()])
-                // On a touch screen the crosshair stays until a tap.
-                if !pointerIn, ref.hover != nil { setHover(nil) }
-                store.touch()
-            }
-            #if os(iOS)
+                .onChanged { pointer("pinch", $0.startLocation, ["magnification": Double($0.magnification)]) }
+                .onEnded { pointer("pinchEnd", $0.startLocation) })
+            .onTapGesture { pointer("tap", $0) }
             // Outside the tap: a drag that starts at once would keep the tap from ever ending.
             .simultaneousGesture(DragGesture(minimumDistance: 0)
-                .updating($touching) { _, on, _ in on = true }
-                .onChanged { touch($0) })
-            .onChange(of: touching) { _, on in if !on { touchEnded() } }
-            #endif
+                .updating($pressing) { _, on, _ in on = true }
+                .onChanged(press))
+            .onChange(of: pressing) { _, on in if !on { released() } }
             .focusable()
             .focused($chartFocused)
             .focusEffectDisabled()
             #if os(macOS)
-            .onDeleteCommand { if editable { runMenu("deleteDrawing") } }
+            .onDeleteCommand { if editable { run("deleteDrawing") } }
             #endif
             .onKeyPress(phases: .down) { k in
                 guard Shortcut.pressed("stopDrawing", k) else { return .ignored }
-                eventPopover = nil
                 store.edit(["cmd": "escape"])
                 return .handled
             }
-            .stableContextMenu { chartMenu() }
+            .stableContextMenu(chartMenu) { run($0, ref.menuOf) }
             .accessibilityElement(children: .contain)
             .accessibilityLabel(spoken)
             .accessibilityIdentifier("chart")
@@ -209,81 +167,48 @@ struct ChartView: View {
 
     private func observers<V: View>(_ v: V) -> some View {
         v
-        .onChange(of: store.chartMenuRequest) { _, r in if editable, let r { runMenu(r.item) } }
-        // Another chart is the active one now.
-        .onChange(of: editable) { _, on in if !on { eventPopover = nil; select(nil) } }
-        // What was open is of what it showed.
-        .onChange(of: chart.symbol) { _, _ in eventPopover = nil; studySettings = nil; showMASettings = false }
-        // An agent opened or closed an event's card (show_event_card; the core picked the bubble).
-        .onChange(of: store.cardRequest) { _, r in if editable, let r { eventPopover = r.spot.map(EventPop.init) } }
-        // The card open now (get_state's event_card).
-        .onChange(of: eventPopover) { old, now in
-            if let old { store.place(["cardClosed": old.spot]) }
-            if let now { store.place(["card": now.spot]) }
-        }
         .onChange(of: chart.drawn) { _, _ in speak() }
         .onDisappear { tearDown() }
     }
 
     // MARK: Interaction
 
-    /// The drawing tool in hand.
-    private var tool: String? { editable ? store.chartAnswer(["cmd": "drawState"])["tool"] as? String : nil }
-
-    /// Puts the crosshair at `p` (nil: takes it away), and on the charts that follow this one.
-    private func setHover(_ p: CGPoint?) {
-        ref.hover = p
-        chart.hover(p)
-        store.redraw(moved: chart)
+    /// What the mouse or a finger did at `p`.
+    @discardableResult private func pointer(_ phase: String, _ p: CGPoint, _ more: [String: Any] = [:]) -> [String: Any] {
+        store.pointer(phase, more.merging(["cell": index, "x": Double(p.x), "y": Double(p.y), "touch": !Platform.isMac && !pointerIn]) { a, _ in a })
     }
 
-    #if os(iOS)
-    /// A finger held still shows the crosshair, and moves it from then on; one that moves first pans.
-    private func touch(_ g: DragGesture.Value) {
-        if ref.crossing { return setHover(g.location) }
-        if ref.touching {
-            if hypot(g.translation.width, g.translation.height) > 3 { ref.hold?.cancel() }
-            return
-        }
-        ref.touching = true; ref.crossed = false
-        let p = g.startLocation, inWindow = CGPoint(x: p.x + globalOrigin.x, y: p.y + globalOrigin.y)
-        // With a drawing tool in hand touches place its points; a pointer has its crosshair already.
-        guard tool == nil, !pointerIn, !ref.legendRows.values.contains(where: { $0.contains(inWindow) }) else { return }
+    private func press(_ g: DragGesture.Value) {
+        if pressed { return _ = pointer("move", g.location) }
+        pressed = true
+        let p = g.startLocation, hold = pointer("down", p)["hold"] as? Int
+        // (A legend line's own long press is its menu.)
+        let inWindow = CGPoint(x: p.x + globalOrigin.x, y: p.y + globalOrigin.y)
+        guard let hold, !ref.legendRows.values.contains(where: { $0.contains(inWindow) }) else { return }
         ref.hold = Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(400))
-            guard !Task.isCancelled else { return }
-            ref.crossing = true; ref.crossed = true
-            setHover(p)
+            try? await Task.sleep(for: .milliseconds(hold))
+            guard !Task.isCancelled, pointer("hold", p).on("held") else { return }
+            #if os(iOS)
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            #endif
         }
     }
-
-    private func touchEnded() {
+    /// (A click is the tap gesture's to tell.)
+    private func released() {
         ref.hold?.cancel()
-        ref.touching = false
-        if ref.crossing { ref.crossing = false; store.touch() }
-    }
-    #endif
-
-    /// A gesture's command (pointer.rs) and what it opens or closes here.
-    private func gesture(_ command: [String: Any]) {
-        let r = chart.command(command)
-        if r.on("closeCard") { eventPopover = nil }
-        if let spot = r["event"] as? [String: Any] { eventPopover = EventPop(spot: spot) }
-        store.redraw(moved: chart)
+        pressed = false
+        pointer("cancel", .zero)
     }
 
     private func installScrollMonitor() {
         #if os(macOS)
         if scrollMonitor != nil { return }
         scrollMonitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { e in
-            // Only scrolls aimed at a chart window: the hover point can be stale while another window (Settings, a
+            // Only scrolls aimed at a chart window: the pointer's place can be stale while another window (Settings, a
             // sheet) lies over the chart, and the wheel over that window must scroll that window.
-            guard ref.hover != nil, WindowTracker.id(of: e.window) != nil,
-                  chart.command(["cmd": "wheel", "dx": Double(e.scrollingDeltaX), "dy": Double(e.scrollingDeltaY), "precise": e.hasPreciseScrollingDeltas]).on("moved")
-            else { return e }
-            store.redraw(moved: chart)
-            return nil
+            guard let p = ref.pointer, WindowTracker.id(of: e.window) != nil else { return e }
+            let how: [String: Any] = ["dx": Double(e.scrollingDeltaX), "dy": Double(e.scrollingDeltaY), "precise": e.hasPreciseScrollingDeltas]
+            return pointer("wheel", p, how).on("moved") ? nil : e
         }
         #endif
     }
@@ -336,12 +261,12 @@ struct ChartView: View {
         chart.paint(ctx, size)
     }
 
-    /// An indicator's legend row (inside the main legend, or at the top of its pane), with its settings popover.
-    private func studyLegendRow(_ row: [String: Any]) -> some View {
-        let id = String((row["key"] as? String ?? "").dropFirst(3))
+    /// The row of the averages or an indicator (inside the main legend, or at the top of its pane), with its settings.
+    private func settingsRow(_ row: [String: Any]) -> some View {
+        let close = { store.lineSettings = nil }
         return legendRow(row)
-            .popover(isPresented: Binding(get: { studySettings == id }, set: { if !$0 { studySettings = nil } }), arrowEdge: .bottom) {
-                StudySettings(id: id).environment(store).titledSheet(row.text("title")) { studySettings = nil }
+            .popover(isPresented: Binding(get: { editable && store.lineSettings == row.key }, set: { if !$0 { close() } }), arrowEdge: .bottom) {
+                StudySettings(key: row.key).environment(store).titledSheet(row.text("title"), done: close)
             }
     }
 
@@ -349,20 +274,30 @@ struct ChartView: View {
     private func paneLegends(_ v: [String: Any]) -> some View {
         ForEach(Array(v.list("panes").enumerated()), id: \.offset) { _, r in
             let top = CGFloat((r["y"] as? NSNumber)?.doubleValue ?? 0)
-            studyLegendRow(r)
+            settingsRow(r)
                 .font(.system(size: 11).monospacedDigit())
                 .padding(.leading, 8 + legendInset(top: top + 3, height: 18))
                 .offset(y: top + 3)
         }
     }
 
-    private static let markerR: CGFloat = 8
-
     private func appeared() {
-        // Debug hook for window captures: CHARTIZER_POPOVER=ma opens the moving-average settings, or an indicator's
-        // short name (RSI, MACD…) opens its settings, a few seconds after launch.
-        if let p = ProcessInfo.processInfo.environment["CHARTIZER_POPOVER"] {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 6) {
+        debugHooks()
+        speak(); installScrollMonitor()
+    }
+
+    /// Debug hooks for captures without clicks (docs/dev.md), once the chart has its data: CHARTIZER_POPOVER=ma opens the
+    /// averages' settings, or an indicator's short name (RSI, MACD…) its own; CHARTIZER_HOVER=x,y puts the pointer there;
+    /// CHARTIZER_SELECT=line|volume selects the front-most line, or the volume bars; CHARTIZER_CARD=earnings|dividend|upcoming
+    /// opens the card of the latest bubble of that kind in view.
+    private func debugHooks() {
+        guard editable else { return }
+        if let p = Platform.debug("HOVER")?.split(separator: ",").compactMap({ Double($0) }), p.count == 2 { pointer("move", CGPoint(x: p[0], y: p[1])) }
+        guard ["POPOVER", "SELECT", "CARD"].contains(where: { Platform.debug($0) != nil }) else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
+            if let p = Platform.debug("POPOVER") {
+                let study = (chart.command(any: ["cmd": "studies"]) as? [[String: Any]])?.first { $0.text("short").lowercased() == p.lowercased() }
+                let key = study.map { "st:" + $0.id } ?? p
                 #if os(macOS)
                 // In a window of its own, which window captures can find (a popover of a hidden copy isn't drawn).
                 let content: AnyView
@@ -370,48 +305,22 @@ struct ChartView: View {
                 case "style": content = AnyView(ChartStyleSettings())
                 case "timezone": content = AnyView(TimeZonePicker().frame(width: 340, height: 440))
                 case "grid": content = AnyView(GridPanel())
-                case "ma": content = AnyView(ScrollView { MovingAverageEditor() }.frame(height: 620))
-                default:
-                    if let id = studyNamed(p) {
-                        content = AnyView(StudySettings(id: id))
-                    } else {
-                        content = AnyView(Text(p))
-                    }
+                default: content = AnyView(ScrollView { StudySettings(key: key) }.frame(height: 620))
                 }
                 let w = NSWindow(contentViewController: NSHostingController(rootView: content.environment(store)))
                 w.title = "Settings preview"; w.isReleasedWhenClosed = false; w.orderFront(nil)
                 debugPreviewWindows.append(w)
                 #else
-                if p == "ma" { showMASettings = true } else { studySettings = studyNamed(p) }
+                store.lineSettings = key
                 #endif
             }
-        }
-        // Debug hook for chart captures: CHARTIZER_HOVER=x,y puts the crosshair at that point of the chart.
-        if let p = ProcessInfo.processInfo.environment["CHARTIZER_HOVER"]?.split(separator: ",").compactMap({ Double($0) }), p.count == 2 {
-            setHover(CGPoint(x: p[0], y: p[1]))
-        }
-        debugSelectHooks()
-        speak(); installScrollMonitor(); watchMenus()
-    }
-
-    /// The chart's first indicator with this short name (RSI, MACD…).
-    private func studyNamed(_ short: String) -> String? {
-        (chart.command(any: ["cmd": "studies"]) as? [[String: Any]])?.first { $0.text("short").lowercased() == short.lowercased() }?.text("id")
-    }
-
-    /// Debug hooks for captures without clicks, 5 s after the chart appears (it has its data then):
-    /// CHARTIZER_SELECT=line|volume selects the front-most line, or the volume bars, as Linux's CHARTIZER_CHART_MENU=line and Android's select_series do;
-    /// CHARTIZER_CARD=earnings|dividend|upcoming opens the card of the latest bubble of that kind in view.
-    private func debugSelectHooks() {
-        let env = ProcessInfo.processInfo.environment
-        guard editable, env["CHARTIZER_SELECT"] != nil || env["CHARTIZER_CARD"] != nil else { return }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
-            if let what = env["CHARTIZER_SELECT"] {
+            if let what = Platform.debug("SELECT") {
                 let keys = chart.command(["cmd": "layers"]).list("items").map(\.key)
                 if let k = keys.first(where: { ($0 == "volume") == (what == "volume") }) { select(k); chartFocused = true }
             }
-            if let kind = env["CHARTIZER_CARD"] {
-                eventPopover = markerSpots().filter { $0.kind == kind }.max { $0.date < $1.date }
+            if let kind = Platform.debug("CARD") {
+                let spot = chart.command(["cmd": "eventSpots", "last": kind])
+                if !spot.isEmpty { pointer("tap", CGPoint(x: spot.number("x"), y: spot.number("y"))) }
             }
         }
     }
@@ -442,50 +351,40 @@ struct ChartView: View {
     private func tearDown() {
         ref.speaking?.cancel()
         ChartCaptures.shared.remove(ref)
-        ref.menuObservers.forEach { NotificationCenter.default.removeObserver($0) }; ref.menuObservers = []
         #if os(macOS)
         if let m = scrollMonitor { NSEvent.removeMonitor(m); scrollMonitor = nil }
         showCursor(nil)
         #endif
     }
 
-    /// Every E / D bubble on screen, as the core draws them.
-    private func markerSpots() -> [EventPop] {
-        (chart.command(any: ["cmd": "eventSpots"]) as? [[String: Any]] ?? []).map(EventPop.init(spot:))
-    }
-
-    /// The event's card: above its bubble, outlined in the bubble's color, with a tail pointing at it. It stays
-    /// inside the price plot; near an edge the card shifts and the tail stays on the bubble.
-    @ViewBuilder private func eventCard(_ open: EventPop, plot: CGRect) -> some View {
-        // Where the bubble is now: the card follows it as the chart pans or zooms, and hides while it is out of view.
-        if let p = markerSpots().first(where: { $0.kind == open.kind && $0.date == open.date }) {
-            eventCardBody(p, plot: plot)
+    /// The card of the event bubble that is open: above the bubble, outlined in its color, with a tail pointing at it. It
+    /// stays inside the price plot; near an edge the card shifts and the tail stays on the bubble. It follows the bubble as
+    /// the chart moves and hides while that is out of view.
+    @ViewBuilder private func eventCard(plot: CGRect) -> some View {
+        let _ = Core.shared.turn("event")
+        let card = store.here("eventCard"), at = card.numbers("at")
+        if at.count == 2 {
+            let w = cardSize.width, h = cardSize.height, tail: CGFloat = 7
+            let x = min(max(at[0] - w / 2, plot.minX + 4), max(plot.maxX - w - 4, plot.minX + 4))
+            let y = max(at[1] - 12 - tail - h, plot.minY + 4)
+            let shape = EventCardShape(tailX: min(max(at[0] - x, 14), w - 14), tail: tail)
+            EventCard(card: card)
+                .fixedSize()
+                .background(shape.fill(paper).shadow(color: .black.opacity(0.18), radius: 6, y: 2))
+                .overlay(shape.stroke(Color(hex: card.text("color")), lineWidth: 1.5))
+                .onGeometryChange(for: CGSize.self) { $0.size } action: { cardSize = $0 }
+                .contentShape(Rectangle())
+                .onTapGesture {}                    // clicks inside the card don't reach the chart
+                .offset(x: x, y: y)
+                .transition(.opacity)
         }
-    }
-
-    @ViewBuilder private func eventCardBody(_ p: EventPop, plot: CGRect) -> some View {
-        let w = cardSize.width, h = cardSize.height, tail: CGFloat = 7
-        let x = min(max(p.anchor.x - w / 2, plot.minX + 4), max(plot.maxX - w - 4, plot.minX + 4))
-        let y = max(p.anchor.y - Self.markerR - 4 - tail - h, plot.minY + 4)
-        let tailX = min(max(p.anchor.x - x, 14), w - 14)
-        EventDetailView(spot: p.spot, symbol: chart.symbol)
-            .fixedSize()
-            .background(EventCardShape(tailX: tailX, tail: tail).fill(paper).shadow(color: .black.opacity(0.18), radius: 6, y: 2))
-            .overlay(EventCardShape(tailX: tailX, tail: tail).stroke(p.color, lineWidth: 1.5))
-            .onGeometryChange(for: CGSize.self) { $0.size } action: { cardSize = $0 }
-            .contentShape(Rectangle())
-            .onTapGesture {}                    // clicks inside the card don't reach the chart
-            .offset(x: x, y: y)
-            .transition(.opacity)
     }
 
     // MARK: Legend
 
     /// The legend as the core words it (legend_rows.rs): the first line, the rows with their values and buttons, the
     /// panes', the compared symbols and the events of the bar under the pointer.
-    private func legendData(_ size: CGSize) -> [String: Any] {
-        chart.command(["cmd": "legendRows", "size": [size.width, size.height], "editable": editable])
-    }
+    private func legendData(_ size: CGSize) -> [String: Any] { chart.command(["cmd": "legendRows", "size": [size.width, size.height]]) }
 
     /// Texts beside each other: [text, color or null, dimmed].
     private func runs(_ v: Any?) -> some View {
@@ -506,11 +405,7 @@ struct ChartView: View {
                 HStack(spacing: 6) { runs(head["runs"]) }.lineLimit(1).truncationMode(.middle).minimumScaleFactor(0.8).allowsHitTesting(false)
                 if !folded {
                     ForEach(Array(rows.enumerated()), id: \.offset) { _, r in
-                        switch r["key"] as? String ?? "" {
-                        case "ma": averagesLegendRow(r)
-                        case "volume": legendRow(r)
-                        default: studyLegendRow(r)
-                        }
+                        settingsRow(r)
                     }
                 }
                 if !rows.isEmpty {
@@ -537,18 +432,6 @@ struct ChartView: View {
         }
     }
 
-    private func averagesLegendRow(_ r: [String: Any]) -> some View {
-        legendRow(r)
-            .popover(isPresented: $showMASettings, arrowEdge: .bottom) {
-                let editor = MovingAverageEditor().environment(store)
-                #if os(iOS)
-                editor.titledSheet(W("movingAverages")) { showMASettings = false }
-                #else
-                ScrollView { editor }.frame(maxHeight: 620)
-                #endif
-            }
-    }
-
     /// A legend line: its title and values, and its buttons (hide, move, settings, remove) on hover. Hidden items stay,
     /// greyed out.
     private func legendRow(_ r: [String: Any]) -> some View {
@@ -573,7 +456,7 @@ struct ChartView: View {
                 HStack(spacing: 4) {
                     ForEach(Array(buttons.enumerated()), id: \.offset) { _, b in
                         let tip = b["tip"] as? String ?? ""
-                        Button { runMenu(b["id"] as? String ?? "", key) } label: { Image(systemName: Self.legendIcon(b["icon"] as? String)) }
+                        Button { run(b.id, key) } label: { Image(systemName: Self.legendIcon(b["icon"] as? String)) }
                             .help(tip).accessibilityLabel(tip)
                     }
                 }
@@ -587,7 +470,7 @@ struct ChartView: View {
         .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Color.accentColor.opacity(r["selected"] as? Bool == true ? 0.8 : 0), lineWidth: 1.5))
         .contentShape(Rectangle())
         .onHover { legendHover = $0 ? key : (legendHover == key ? nil : legendHover) }
-        .stableContextMenu { legendMenu(key) }
+        .stableContextMenu({ legendMenu(key) }) { run($0, key) }
         #if os(iOS)
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { ref.legendRows[key] = $0 }
         .onDisappear { ref.legendRows[key] = nil }
@@ -595,13 +478,12 @@ struct ChartView: View {
         #if os(macOS)
         // A click selects the line (Delete removes it); the buttons on the row still work.
         .simultaneousGesture(TapGesture().onEnded {
-            guard editable, !key.isEmpty else { return }
             select(key); chartFocused = true
         })
         #endif
         #if os(iOS)
         // No hover on the phone: a tap on a legend line opens its settings.
-        .highPriorityGesture(TapGesture().onEnded { runMenu("settings", key) },
+        .highPriorityGesture(TapGesture().onEnded { run("settings", key) },
                              including: buttons.contains { $0["id"] as? String == "settings" } ? .all : .subviews)
         #endif
     }
@@ -618,61 +500,23 @@ struct ChartView: View {
         }
     }
 
-    private func menuItems(_ request: [String: Any]) -> [[String: Any]] { chart.command(request).list("items") }
-
-    /// Makes it the window's active chart: a menu is about the chart it opened on.
-    private func activate() { if !editable { store.does("activate", ["cell": index]) } }
-
-    /// A legend line's right-click (long-press) menu (menus.rs `legend`).
-    private func legendMenu(_ key: String) -> [MenuEntry] {
+    /// The chart's right-click menu for what's under the pointer; over a legend line that line's (the chart's menu catcher
+    /// sits above the legend on the Mac). None for a finger: its long press is the crosshair, and these items are in the
+    /// chart menu above the chart.
+    private func chartMenu() -> [[String: Any]] {
+        ref.menuOf = legendHover ?? ""
+        if let k = legendHover { return legendMenu(k) }
         #if os(macOS)
-        activate()
-        #endif
-        return CoreMenuItems.entries(menuItems(["cmd": "legendMenu", "key": key])) { runMenu($0, key) }
-    }
-
-    /// The chart's right-click menu (menus.rs `chart`, from the session: what's under the pointer), built when it
-    /// opens. Over a legend line, that line's menu (the chart's menu catcher sits above the legend on the Mac). None
-    /// for a finger: its long press is the crosshair, and these items are in the chart menu above the chart.
-    private func chartMenu() -> [MenuEntry] {
-        #if os(macOS)
-        activate()
+        let p = ref.pointer ?? .zero
+        return store.menu("chart", ["cell": index, "x": Double(p.x), "y": Double(p.y)])
         #else
-        guard pointerIn else { return [] }
-        #endif
-        if let k = legendHover { let lm = legendMenu(k); if !lm.isEmpty { return lm } }
-        var req: [String: Any] = ["cmd": "chartMenu"]
-        if let h = ref.hover { req["x"] = Double(h.x); req["y"] = Double(h.y) }
-        return CoreMenuItems.entries(menuItems(req)) { runMenu($0) }
-    }
-
-    /// Runs an item of the chart's menu, a legend line's (`key`, its buttons too) or Delete by its id, on this chart's
-    /// core chart. What it removes may have a field being edited, or its settings open: those end first.
-    private func runMenu(_ id: String, _ key: String = "") {
-        activate()
-        let removes = id.hasPrefix("remove:") || id == "deleteDrawing"
-        let run = {
-            let r = withAnimation(id.hasPrefix("pane") || id.hasPrefix("price") ? .easeInOut(duration: 0.2) : nil) { store.runMenu(id, key, on: chart) }
-            if let page = r["open"] as? String { if page == "ma" { showMASettings = true } else { studySettings = String(page.dropFirst(3)) } }
-        }
-        guard removes else { return run() }
-        if id == "remove:ma" { showMASettings = false }
-        if id == "remove:st:\(studySettings ?? "")" { studySettings = nil }
-        removeAfterEditing(run)
-    }
-
-    /// Mac: notes when a menu opens and closes (see ChartRef.menuOpen).
-    private func watchMenus() {
-        #if os(macOS)
-        guard ref.menuObservers.isEmpty else { return }
-        let r = ref
-        ref.menuObservers = [
-            NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: .main) { _ in r.menuOpen = true },
-            NotificationCenter.default.addObserver(forName: NSMenu.didEndTrackingNotification, object: nil, queue: .main) { _ in r.menuOpen = false },
-        ]
+        return pointerIn ? store.menu("chart", ["chart": chart.number]) : []
         #endif
     }
+    private func legendMenu(_ key: String) -> [[String: Any]] { store.menu("legend", ["chart": chart.number, "key": key]) }
 
+    /// Runs an item of the chart's menu, or of a legend line's (`key`), or a button of that line.
+    private func run(_ id: String, _ key: String = "") { store.run(id, ["chart": chart.number, "key": key]) }
 }
 
 /// The Command Line Tools toolchain on this Mac lacks the SwiftUI @State macro plugin; this alias avoids it.

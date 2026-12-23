@@ -10,8 +10,6 @@ internal static partial class Native
 
     [LibraryImport(Lib)] private static partial void cz_free(IntPtr p);
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] private static partial IntPtr cz_call(string json);
-    [LibraryImport(Lib)] internal static partial void cz_chart_set_dark(ulong chart, int dark);
-    [LibraryImport(Lib)] internal static partial void cz_chart_hover(ulong chart, double x, double y);
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] private static partial IntPtr cz_chart_command(ulong chart, string json);
     [LibraryImport(Lib)] private static partial IntPtr cz_chart_render(ulong chart, double width, double height);
 

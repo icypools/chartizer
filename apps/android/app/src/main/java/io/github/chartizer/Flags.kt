@@ -18,11 +18,8 @@ import org.json.JSONObject
 // menu (the core's flags.rs).
 
 /** One edit (flags.rs `edit`); the core's message when it is refused. */
-private fun ChartModel.flagEdit(op: String, color: String? = null): String? {
-    val r = core("flagEdit", "op" to JSONObject().put("op", op).put("color", color))
-    filesChanged(listOf("prefs"))
-    return r.text("error").ifEmpty { null }
-}
+private fun flagEdit(op: String, color: String? = null): String? =
+    core("flagEdit", "op" to JSONObject().put("op", op).put("color", color)).text("error").ifEmpty { null }
 
 /** The marker a flagged row starts with. */
 @Composable
@@ -46,7 +43,7 @@ fun FlagColorsDialog(model: ChartModel, onDismiss: () -> Unit) {
                         Box(Modifier.size(16.dp).background(hexColor(c.optString("hex")), CircleShape))
                         Text(c.optString("name"), Modifier.weight(1f))
                         if (c.optBoolean("custom")) {
-                            IconButton(onClick = { error = model.flagEdit("removeColor", c.optString("id")) }) {
+                            IconButton(onClick = { error = flagEdit("removeColor", c.optString("id")) }) {
                                 Icon(Icons.Filled.Delete, contentDescription = w("removeFlagNamed", c.optString("name")))
                             }
                         }
@@ -55,7 +52,7 @@ fun FlagColorsDialog(model: ChartModel, onDismiss: () -> Unit) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Box(Modifier.size(16.dp).background(runCatching { hexColor(hex) }.getOrDefault(Color.Gray), CircleShape))
                     OutlinedTextField(hex, { hex = it }, label = { Text(w("newColorHex")) }, singleLine = true, modifier = Modifier.weight(1f))
-                    TextButton(onClick = { error = model.flagEdit("addColor", hex) }) { Text(w("add")) }
+                    TextButton(onClick = { error = flagEdit("addColor", hex) }) { Text(w("add")) }
                 }
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             }
@@ -64,7 +61,7 @@ fun FlagColorsDialog(model: ChartModel, onDismiss: () -> Unit) {
         dismissButton = {
             TextButton(
                 enabled = model.flagView.optBoolean("canReset"),
-                onClick = { error = model.flagEdit("resetColors") },
+                onClick = { error = flagEdit("resetColors") },
             ) { Text(w("resetToDefaults")) }
         },
     )

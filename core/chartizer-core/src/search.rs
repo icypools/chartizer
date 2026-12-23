@@ -337,8 +337,8 @@ pub fn starts(key: &str) -> Option<String> {
 /// Which result row Return opens after the list changes (the online answers coming in after the instant ones): the top
 /// one, unless the person moved the pick with the arrow keys for this query, then the row with the symbol they moved
 /// to (the top one when it is gone). A match the instant list had first must not keep the pick when better ones come.
-pub fn pick_after_update(moved_to: Option<&str>, symbols: &[&str]) -> usize {
-    moved_to.and_then(|m| symbols.iter().position(|s| *s == m)).unwrap_or(0)
+pub fn pick_after_update(moved_to: Option<&str>, symbols: &[impl AsRef<str>]) -> usize {
+    moved_to.and_then(|m| symbols.iter().position(|s| s.as_ref() == m)).unwrap_or(0)
 }
 
 #[cfg(test)]

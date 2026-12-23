@@ -2,7 +2,7 @@
 //! rows in order with labels, values, ranges and hints, the default buttons and the footer. The shells draw the rows
 //! with their own controls and send a row's edit back as `studyEdit` (records.rs `update` applies the rules: the
 //! first line's color is the indicator's, a value back at its default is dropped, percentages stay within 1–100).
-//! Row kinds: number, percent, stepper, choice {options}, toggle {value, detail?}, toggles {items: [{id, title, long,
+//! Row kinds: number and percent ("text": for a field to type it in; the edit's value may be what was typed), stepper, choice {options}, toggle {value, detail?}, toggles {items: [{id, title, long,
 //! value}]} (small boxes on one line, or one switch row each, labelled `long`), line, levels, date {value, min, max: seconds,
 //! on the device's clock what the chart's shows; time: ask for the time too}, note (a line in place of rows), heading and caption (small text). Two marks on a row:
 //! "redraw": other rows come or go with its value, so an app that keeps its controls draws the page again; "loads":
@@ -11,8 +11,8 @@
 use crate::{crypto::Venue, records::StudyRecord, volume_profile, Interval};
 use serde_json::{json, Value};
 
-/// "14", "2.5": a number as the hints and level lists show it.
-fn num(v: f64) -> String {
+/// "14", "2.5": a number as the fields, hints and level lists show it.
+pub(crate) fn num(v: f64) -> String {
     if v == v.round() && v.abs() < 1e15 {
         format!("{}", v as i64)
     } else {
@@ -47,7 +47,7 @@ pub fn page(d: &Value, saved: bool, at: Interval, tz: chrono_tz::Tz, venues: Opt
         let integer = p["integer"] == true;
         let percent = name.ends_with('%');
         inputs.push(json!({
-            "kind": if percent { "percent" } else { "number" }, "id": format!("param:{i}"), "label": name, "value": value,
+            "kind": if percent { "percent" } else { "number" }, "id": format!("param:{i}"), "label": name, "value": value, "text": num(value),
             "min": if percent { 1.0 } else if integer { 1.0 } else { 0.0001 }, "max": if percent { 100.0 } else { 5000.0 },
             "step": if integer || percent { 1.0 } else { 0.1 }, "digits": if integer || percent { 0 } else { 2 },
             "hint": if !percent && value != def { Value::String(format!("Default {}", num(def))) } else { Value::Null },
@@ -82,7 +82,7 @@ pub fn page(d: &Value, saved: bool, at: Interval, tz: chrono_tz::Tz, venues: Opt
             let name = l["name"].as_str().unwrap_or("");
             style.push(json!({
                 "kind": "line", "id": format!("line:{name}"), "label": name, "shown": l["hidden"] != true, "color": l["color"],
-                "width": l["width"], "widthText": format!("Width {}", num(l["width"].as_f64().unwrap_or(1.0))),
+                "width": l["width"], "widthText": format!("Width {}", num(l["width"].as_f64().unwrap_or(1.0))), "text": num(l["width"].as_f64().unwrap_or(1.0)),
                 "minWidth": 0.5, "maxWidth": 6.0, "widthStep": 0.5,
                 "sized": l["sized"] != false, "dashed": l["dashed"] == true, "dashable": l["dashable"] == true,
             }));
@@ -107,7 +107,7 @@ pub fn page(d: &Value, saved: bool, at: Interval, tz: chrono_tz::Tz, venues: Opt
         "title": kind,
         "sections": sections,
         "defaults": default_buttons(saved),
-        "remove": "Remove Indicator",
+        "remove": {"id": format!("remove:st:{}", d["id"].as_str().unwrap_or("")), "label": "Remove Indicator"},
         "footer": "Your default is used each time you add this indicator.",
     })
 }
@@ -173,7 +173,7 @@ fn vwap_rows(v: &Value, at: Interval, tz: chrono_tz::Tz) -> Vec<Value> {
     let mut rows = vec![marked(choice("vwap:anchor", "Anchor", if date.is_some() { "date" } else { raw }, &anchors), &["redraw"])];
     if let Some(t) = date {
         let shown = |t: f64| crate::timezones::same_clock(t, tz, crate::timezones::local_zone());
-        rows.push(json!({"kind": "date", "id": "vwap:date", "label": "From", "value": shown(t), "time": intraday, "min": FIRST_DATE, "max": shown(crate::names::now().t)}));
+        rows.push(crate::date_presets::row("vwap:date", "From", shown(t), intraday, Some(FIRST_DATE as f64), shown(crate::names::now().t)));
     }
     let bands: Vec<Value> = (0..3)
         .map(|k| {
@@ -210,16 +210,16 @@ fn net_volume_rows(v: &Value, venues: Option<&str>) -> Vec<Value> {
     rows
 }
 
-/// A number typed or stepped for `row` of the page, within the row's range (whole where the row shows whole numbers).
-pub fn clamped(page: &Value, row: &str, field: Option<&str>, value: &Value) -> Value {
+/// What a row's control sent, as the edit takes it: a number typed or stepped within the row's range (whole where the row
+/// shows whole numbers). None: it is no number.
+pub fn clamped(page: &Value, row: &str, field: Option<&str>, value: &Value) -> Option<Value> {
     let rows = page["sections"].as_array().into_iter().flatten().flat_map(|s| s["rows"].as_array().into_iter().flatten());
-    let (Some(r), Some(v)) = (rows.into_iter().find(|r| r["id"] == row), value.as_f64()) else { return value.clone() };
+    let Some(r) = rows.into_iter().find(|r| r["id"] == row) else { return Some(value.clone()) };
     let (lo, hi) = if field == Some("width") { ("minWidth", "maxWidth") } else { ("min", "max") };
-    let v = if field.is_none() && r["digits"] == 0 { v.round() } else { v };
-    match (r[lo].as_f64(), r[hi].as_f64()) {
-        (Some(lo), Some(hi)) => json!(v.clamp(lo, hi)),
-        _ => value.clone(),
-    }
+    let ranged = field == Some("width") || field.is_none() && matches!(r["kind"].as_str(), Some("number" | "percent" | "stepper" | "date"));
+    let (true, Some(lo), Some(hi)) = (ranged, r[lo].as_f64(), r[hi].as_f64()) else { return Some(value.clone()) };
+    let v = value.as_f64().or_else(|| crate::format::typed_number(value.as_str()?))?;
+    Some(json!(if field.is_none() && r["digits"] == 0 { v.round() } else { v }.clamp(lo, hi)))
 }
 
 /// A row's edit as `Session::update_study` takes it: `id` the row's id, `value` what the control holds (a number,
@@ -347,7 +347,8 @@ mod tests {
         st = go(&st, "vwap:anchor", json!("date"));
         st = go(&st, "vwap:band:2", json!(true));
         let p = pg(&st, Interval::H1);
-        assert_eq!(find(&p, "vwap:date"), json!({"kind": "date", "id": "vwap:date", "label": "From", "value": 432_000.0, "time": true, "min": FIRST_DATE, "max": find(&p, "vwap:date")["max"]}));
+        let from = find(&p, "vwap:date");
+        assert_eq!((from["value"].clone(), from["time"].clone(), from["min"].as_f64()), (json!(432_000.0), json!(true), Some(FIRST_DATE as f64)));
         // On the device's clock what the chart's shows, and back.
         let (utc, day) = (chrono_tz::UTC, 1_767_571_200);
         let d = page(&StudyRecord::from_json(&edit_saved(&st, "vwap:anchor", &json!("date"), None, day).unwrap()).unwrap().describe(&[], true), false, Interval::H1, utc, None);

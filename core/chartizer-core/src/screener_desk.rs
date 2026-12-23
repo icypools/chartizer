@@ -368,7 +368,7 @@ impl ScreenerDesk {
         }
     }
 
-    /// The window: `{title, name, badge, saved, canSave, canRevert, canReset, sections, editor (null on the list of screens), running, status, problem, note, notes, addTo, canAdd, tableKey,
+    /// The window: `{title, name, badge, saved, actions (menu items for the open screen: menus.rs `open_item`), sections, editor (null on the list of screens), running, status, problem, note, notes, addTo, canAdd, tableKey,
     /// table?}`; the table is left out while it is the one `have` names.
     pub fn view(&self, have: Option<&str>) -> Value {
         let saved = self.saved();
@@ -407,7 +407,7 @@ impl ScreenerDesk {
             .collect();
         let mut out = json!({
             "title": d.title(), "name": d.name, "badge": badge, "saved": original.is_some(),
-            "canSave": self.draft.is_some() && (original.is_none() || changed), "canRevert": changed, "canReset": !saved.is_empty(),
+            "actions": crate::menus::open_item((if original.is_some() { "save" } else { "screener.saveAs" }, self.draft.is_some() && (original.is_none() || changed)), changed, original.is_some(), true, !saved.is_empty()),
             "sections": sections, "editor": self.draft.as_ref().map(|d| self.editor(d)),
             "running": self.running, "status": status, "problem": self.error, "note": self.note,
             "notes": table.map(|t| t["notes"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<Vec<_>>().join("  ")).unwrap_or_default(),
@@ -536,7 +536,7 @@ mod tests {
         assert_eq!(out["prefs"][sc::KEY].as_array().map(Vec::len), Some(1));
         assert!(d.prefs.contains("theme"));
         let v = d.view(None);
-        assert_eq!((v["name"].as_str(), v["saved"].as_bool(), v["canSave"].as_bool()), (Some("Top Gainers Copy"), Some(true), Some(false)));
+        assert_eq!((v["name"].as_str(), v["saved"].as_bool(), v["actions"][0]["enabled"].as_bool()), (Some("Top Gainers Copy"), Some(true), Some(false)));
         assert_eq!(v["sections"][0]["screens"][0]["selected"], true);
         d.act(&json!({"op": "min", "i": 0, "v": "7"}), id);
         assert_eq!(d.view(None)["badge"], "Edited");

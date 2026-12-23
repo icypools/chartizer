@@ -144,8 +144,9 @@ impl PortfolioDesk {
     /// `Session::chart_portfolio`), "listEdit" (a watchlist edit to make), "confirm" {title, message, button, op} (the
     /// question before that step).
     ///
-    /// Ops: `open` {symbol?, compares?, netVolume?, demo?} (the chart's portfolio, else the first, else a new one),
-    /// `edit` {id}, `new`, `newFrom` {list}, `newBasket` {id}, `duplicate` {id?}, `delete` {id?}, `save`, `revert`, `set`
+    /// Ops: `open` {symbol?, compares?, netVolume?, demo?, new?} (`new`: a new one, "editing" in the answer: a phone shows
+    /// the editor; else the chart's portfolio, else the first, else a new one),
+    /// `edit` {id}, `new`, `newFrom` {id: a watchlist's}, `newBasket` {id}, `duplicate` {id?}, `delete` {id?}, `save`, `revert`, `set`
     /// {name|start|startValue|base|rebalance|dividends|geo|netVolume}, `addHolding`, `holding` {i, symbol|weight|short|
     /// currency (null: automatic)}, `removeHolding` {i}, `addToList`, `chart` {id?} (a saved one as it is; without an id
     /// the one being edited, saved first), `menu` {item, id?} (an item of a portfolio's menu, or Delete of the open one), `close`.
@@ -168,6 +169,10 @@ impl PortfolioDesk {
                 self.demo = v["demo"] == true;
                 self.asked.clear();
                 match self.file.find(st("symbol")).filter(|_| Portfolio::is_portfolio(st("symbol"))).cloned() {
+                    _ if v["new"] == true => {
+                        self.show_new(w("portfolio"), None);
+                        out.insert("editing".into(), json!(true));
+                    }
                     Some(p) => {
                         let (geo, on) = (p.geo_symbol(), p.symbol() == st("symbol").to_uppercase());
                         self.show(p);
@@ -180,7 +185,7 @@ impl PortfolioDesk {
             "edit" => self.show_id(&id),
             "new" => self.show_new(w("portfolio"), None),
             "newFrom" => {
-                if let Some((name, symbols)) = self.lists.iter().find(|l| l.id == st("list")).map(|l| (l.name.clone(), pfs::equal_holdings(&l.symbols))) {
+                if let Some((name, symbols)) = self.lists.iter().find(|l| l.id == id).map(|l| (l.name.clone(), pfs::equal_holdings(&l.symbols))) {
                     self.show_new(&name, Some(symbols));
                 }
             }
@@ -227,7 +232,10 @@ impl PortfolioDesk {
                 let name = self.saved().map_or("", |p| &p.name);
                 out.insert("confirm".into(), json!({"op": "delete", "title": named("deleteNamed", name), "message": w("deletePortfolioNote"), "button": w("delete")}));
             }
-            "menu" => return self.act(&json!({"op": st("item"), "id": v["id"]})),
+            "menu" => {
+                let (op, of) = st("item").split_once(':').map_or((st("item"), v["id"].clone()), |(op, id)| (op, json!(id)));
+                return self.act(&json!({"op": op, "id": of}));
+            }
             "close" => {
                 *self = PortfolioDesk { form: self.form, turn: self.turn + 1, ..Default::default() };
                 return out;
@@ -248,8 +256,8 @@ impl PortfolioDesk {
                 if let Some(s) = v["name"].as_str() {
                     d.name = s.into();
                 }
-                if let Some(t) = v.get("start").and_then(pfs::parse_date) {
-                    d.start = t.min(crate::names::now().t);
+                if let Some(t) = v.get("start").and_then(pfs::typed_start) {
+                    d.start = t;
                 }
                 if let Some(s) = typed(&v["startValue"]) {
                     d.start_value = number(&s);
@@ -340,9 +348,8 @@ impl PortfolioDesk {
         }
     }
 
-    /// The window: `{"title","badge","saved","dirty","canSave","canRevert","saveLabel","canChart","problem","running",
-    /// "note","draftName"(a new one, not in the list yet)|null,"from":{"lists":[{"id","label"}],"baskets":
-    /// [{"id","label"}]},"portfolios":[{"id","name","symbol","summary","gainText"|null,"up","selected","chartHelp",
+    /// The window: `{"title","badge","saved","dirty","actions" (menu items for the open one: menus.rs `open_item`),
+    /// "canChart","problem","running","note","draftName"(a new one, not in the list yet)|null,"from": menu items,"portfolios":[{"id","name","symbol","summary","gainText"|null,"up","selected","chartHelp",
     /// "editHelp"}],"form","editor":{…}}`; the editor is `portfolios::view`'s holdings, "now", problems and rules with
     /// the texts as typed.
     pub fn view(&self, known: &dyn Known) -> Value {
@@ -368,6 +375,10 @@ impl PortfolioDesk {
             let detected = h["detected"].as_str().map(String::from);
             h["weightText"] = json!(self.weights[i]);
             h["automatic"] = json!(detected.as_ref().map(|c| format!("{} ({c})", w("automatic"))).unwrap_or(w("automatic").into()));
+            // (Not known yet: its quote is on the way.)
+            if h["shown"].is_null() {
+                h["shown"] = json!("…");
+            }
             h["currencyHelp"] = json!(if h["pinned"] == true { w("currencySet").to_string() } else { named("currencyFrom", detected.as_deref().unwrap_or("…")) });
         }
         let codes: Vec<Value> = e["currencies"].as_array().into_iter().flatten().filter_map(Value::as_str).map(|c| json!({"id": c, "label": currency_label(c)})).collect();
@@ -379,6 +390,11 @@ impl PortfolioDesk {
         let list_name = self.lists.iter().find(|l| l.id.eq_ignore_ascii_case(&self.list) && saved && !dirty && !l.is_portfolios() && !l.symbols.contains(&d.symbol())).map(|l| &l.name);
         e["addToList"] = json!(list_name.map(|n| w("addSymbolTo").replace("{symbol}", &d.symbol()).replace("{name}", n)));
         let chartable = e["chartable"] == true;
+        // New from a watchlist (its symbols, equally weighted) or a sector basket (weighted by market cap).
+        let lists = self.lists.iter().filter(|l| !l.is_portfolios() && !pfs::equal_holdings(&l.symbols).is_empty());
+        let mut from: Vec<Value> = lists.map(|l| json!({"id": format!("newFrom:{}", l.id), "label": l.name})).collect();
+        let baskets: Vec<Value> = crate::baskets::BASKETS.iter().filter(|b| b.2).map(|b| json!({"id": format!("newBasket:{}", b.0), "label": b.1})).collect();
+        from.push(json!({"section": w("sectorBaskets"), "items": baskets}));
         // What a step was refused for, above what is wrong with the numbers.
         if let Some(l) = e["problems"].as_array_mut().filter(|l| !self.error.is_empty() && !l.iter().any(|p| *p == json!(self.error))) {
             l.insert(0, json!(self.error));
@@ -388,19 +404,14 @@ impl PortfolioDesk {
             "badge": if !dirty { "" } else if saved { w("edited") } else { w("newDraft") },
             "saved": saved,
             "dirty": dirty,
-            "canSave": dirty && chartable,
-            "canRevert": saved && dirty,
-            "saveLabel": if saved { w("saveChanges") } else { w("save") },
+            "actions": crate::menus::open_item((if saved { "saveChanges" } else { "save" }, dirty && chartable), saved && dirty, saved, false, false),
             "canChart": chartable,
             // Why the last step did nothing (a basket that has no symbols, a name that is taken).
             "problem": self.error,
             "running": self.running,
             "note": w("portfoliosNote"),
             "draftName": (!saved).then(|| named("newNamed", &d.name)),
-            "from": {
-                "lists": self.lists.iter().filter(|l| !l.is_portfolios() && !pfs::equal_holdings(&l.symbols).is_empty()).map(|l| json!({"id": l.id, "label": l.name})).collect::<Vec<_>>(),
-                "baskets": crate::baskets::BASKETS.iter().filter(|b| b.2).map(|b| json!({"id": b.0, "label": b.1})).collect::<Vec<_>>(),
-            },
+            "from": from,
             "portfolios": list,
             "form": self.form,
             "editor": e,
@@ -435,14 +446,14 @@ mod tests {
     fn a_new_one_is_edited_saved_and_charted() {
         let mut d = open();
         let v = d.view(&Nothing);
-        assert_eq!((&v["badge"], &v["saved"], &v["canSave"], &v["draftName"]), (&json!("New"), &json!(false), &json!(true), &json!("New: Portfolio")));
-        assert_eq!(v["from"]["lists"], json!([{"id": LIST, "label": "Tech"}]));
+        assert_eq!((&v["badge"], &v["saved"], &v["actions"][0]["enabled"], &v["draftName"]), (&json!("New"), &json!(false), &json!(true), &json!("New: Portfolio")));
+        assert_eq!((&v["from"][0], &v["from"][1]["section"]), (&json!({"id": format!("newFrom:{LIST}"), "label": "Tech"}), &json!("Sector Baskets")));
         assert_eq!((&v["editor"]["startText"], &v["editor"]["holdings"][0]["weightText"]), (&json!("10000"), &json!("60")));
         // Typing keeps the text and doesn't draw the form again; a bad number says so and can't be saved.
         let form = v["form"].clone();
         assert!(d.act(&json!({"op": "holding", "i": 1, "weight": "x"})).is_empty());
         let v = d.view(&Nothing);
-        assert_eq!((&v["form"], &v["canSave"], &v["editor"]["holdings"][1]["weightText"]), (&form, &json!(false), &json!("x")));
+        assert_eq!((&v["form"], &v["actions"][0]["enabled"], &v["editor"]["holdings"][1]["weightText"]), (&form, &json!(false), &json!("x")));
         assert_eq!(v["editor"]["problems"], json!(["Every weight must be above 0 %."]));
         assert!(!d.act(&json!({"op": "chart"})).contains_key("chart"));
         d.act(&json!({"op": "holding", "i": 1, "weight": "39,5"}));
@@ -464,7 +475,7 @@ mod tests {
         assert_eq!(d.view(&Nothing)["badge"], "Edited");
         d.act(&json!({"op": "revert"}));
         assert_eq!(d.view(&Nothing)["dirty"], false);
-        assert_eq!(d.view(&Nothing)["canRevert"], false);
+        assert!(!d.view(&Nothing)["actions"].to_string().contains("revert"));
         assert_eq!(d.act(&json!({"op": "delete"}))["file"].as_str().map(|t| PortfoliosFile::parse(t).portfolios.len()), Some(0));
         assert_eq!(d.view(&Nothing)["saved"], false);
     }
@@ -472,7 +483,7 @@ mod tests {
     #[test]
     fn new_from_a_list_or_a_basket() {
         let mut d = open();
-        d.act(&json!({"op": "newFrom", "list": LIST}));
+        d.act(&json!({"op": "menu", "item": format!("newFrom:{LIST}")}));
         let v = d.view(&Nothing);
         assert_eq!((&v["title"], &v["editor"]["holdings"][1]["symbol"], &v["editor"]["holdings"][1]["weightText"]), (&json!("Tech"), &json!("AMD"), &json!("50")));
         d.act(&json!({"op": "newBasket", "id": "xlk"}));

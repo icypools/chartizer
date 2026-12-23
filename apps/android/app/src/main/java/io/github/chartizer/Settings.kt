@@ -4,11 +4,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
@@ -22,7 +22,6 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import org.json.JSONArray
 import org.json.JSONObject
 
 /** A color's dot: opens the picker (Themes.kt `ColorSheet`). */
@@ -51,133 +50,106 @@ fun DraftField(label: String, value: String, modifier: Modifier = Modifier, keyb
         keyboardOptions = KeyboardOptions(keyboardType = keyboard, imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }))
 }
 
-/** A number field that reports the values the core's `range` allows as they're typed; what is typed stays as it is until
- *  you leave the field. */
-@Composable
-private fun NumberField(label: String, value: Double, integer: Boolean, range: ClosedFloatingPointRange<Double>, modifier: Modifier = Modifier, onValue: (Double) -> Unit) {
-    var draft by remember { mutableStateOf<String?>(null) }
-    val text = draft ?: if (integer || value % 1.0 == 0.0) value.toLong().toString() else value.toString()
-    OutlinedTextField(
-        value = text, singleLine = true, label = { Text(label) }, modifier = modifier.onFocusChanged { if (!it.isFocused) draft = null },
-        keyboardOptions = KeyboardOptions(keyboardType = if (integer) KeyboardType.Number else KeyboardType.Decimal),
-        isError = text.toDoubleOrNull()?.let { it !in range } ?: true,
-        onValueChange = { t -> draft = t; t.toDoubleOrNull()?.takeIf { it in range }?.let(onValue) },
-    )
-}
-
-/** Indicator settings and the moving-average editor; edits are core commands, saved to chart.json. */
+/** The settings of a legend line (`only`: "ma" or "st:<id>"), or of everything on the chart one after the other. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ChartSettingsSheet(model: ChartModel, initialPage: Int, only: String? = null, onDismiss: () -> Unit) {
-    var page by remember { mutableIntStateOf(initialPage) }
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        // One legend row's settings alone ("st:<id>", "ma"), as the Mac's popover.
-        if (only == null) PrimaryTabRow(selectedTabIndex = page) {
-            Tab(selected = page == 0, onClick = { page = 0 }, text = { Text(w("indicators")) })
-            Tab(selected = page == 1, onClick = { page = 1 }, text = { Text(w("movingAverages")) })
-        }
-        Box(Modifier.fillMaxWidth().heightIn(min = 420.dp)) {
-            if (page == 0) StudiesPage(model, only?.removePrefix("st:"), onDismiss) else AveragesPage(model)
-        }
+fun ChartSettingsSheet(model: ChartModel, only: String?, onDismiss: () -> Unit) {
+    val pages = remember(only, model.version) {
+        (only?.let(::listOf) ?: (listOf("ma") + model.studies.map { it.text("id") })).mapNotNull { id -> model.ask("studyPage", "id" to id)?.takeIf { !it.has("error") }?.let { id to it } }
     }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun StudiesPage(model: ChartModel, only: String? = null, onDismiss: () -> Unit = {}) {
-    val list = model.studies.filter { only == null || it.optString("id") == only }
     // Its indicator removed, the sheet has nothing left to show.
-    if (only != null && list.isEmpty()) { LaunchedEffect(Unit) { onDismiss() }; return }
-    // The moving averages and the volume, while on the chart: shown or hidden, and removed, like any indicator.
-    val builtins = model.builtins.filter { only == null && it.optBoolean("on") }
-    if (list.isEmpty() && builtins.isEmpty()) {
-        Text(w("noIndicators"),
-            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(24.dp))
-        return
-    }
-    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        items(builtins, key = { "builtin:" + it.getString("key") }) { b ->
-            val key = b.getString("key")
-            ElevatedCard {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(b.optString("title"), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                        IconButton(onClick = { model.runMenu("remove:$key") }) { Icon(Icons.Filled.Delete, w("removeIndicator")) }
-                    }
-                    Text(b.optString("detail"),
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(w("shown"), modifier = Modifier.weight(1f))
-                        Switch(checked = !b.optBoolean("hidden"), onCheckedChange = { model.runMenu("toggleHidden", key) })
-                    }
-                }
-            }
-        }
-        items(list, key = { it.getString("id") }) { st ->
-            val id = st.getString("id")
-            // The core's page (study_ui.rs): sections and rows in the Mac's order and words.
-            val pg = remember(st.toString(), model.version) { model.ask("studyPage", "id" to id) ?: JSONObject() }
-            ElevatedCard {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(pg.optString("title"), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                        IconButton(onClick = { model.runMenu("remove:st:$id") }) { Icon(Icons.Filled.Delete, pg.optString("remove")) }
-                    }
-                    val d = pg.optJSONObject("defaults") ?: JSONObject()
-                    DefaultButtons(id, d,
-                        save = { model.edit("saveStudyDefault", "id" to id) },
-                        reset = { to -> model.edit("resetStudy", "id" to id, "to" to to) })
-                    val sections = pg.optJSONArray("sections") ?: JSONArray()
-                    for (k in 0 until sections.length()) {
-                        val sec = sections.getJSONObject(k)
-                        Text(sec.optString("title"), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                        val rows = sec.optJSONArray("rows") ?: JSONArray()
-                        for (i in 0 until rows.length()) PageRow(model, id, rows.getJSONObject(i))
-                    }
-                    Text(pg.optString("footer"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
+    if (pages.isEmpty()) { LaunchedEffect(Unit) { onDismiss() }; return }
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(Modifier.fillMaxWidth().heightIn(min = 420.dp).verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            for ((id, page) in pages) key(id) { StudyPage(model, id, page) }
         }
     }
 }
 
-/** One row of the core's page with Material controls; an edit goes back as the core's studyEdit. */
+/** The core's page of an indicator (study_ui.rs: sections of rows) or of the moving averages (averages_ui.rs: the rows of
+ *  each); an edit goes back as `studyEdit`, and the page is read again. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun PageRow(model: ChartModel, id: String, r: JSONObject) {
-    fun send(value: Any?, field: String? = null, row: String = r.optString("id")) {
-        model.edit("studyEdit", "id" to id, "row" to row, "value" to value, "field" to field)
-    }
-    val label = r.optString("label")
-    when (r.optString("kind")) {
-        "number", "percent", "stepper" -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            val integer = r.optInt("digits") == 0
-            NumberField(label, r.optDouble("value"), integer, r.optDouble("min")..r.optDouble("max"), Modifier.width(150.dp)) { send(it) }
-            if (!r.isNull("hint")) Text(r.optString("hint"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+private fun StudyPage(model: ChartModel, id: String, page: JSONObject) {
+    fun send(row: String, value: Any?, field: String? = null) { model.edit("studyEdit", "id" to id, "row" to row, "value" to value, "field" to field) }
+    @Composable
+    fun Small(text: String) = Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    @Composable
+    fun Remove(it: JSONObject) = IconButton(onClick = { model.run(it.text("id")) }) { Icon(Icons.Filled.Delete, it.text("label")) }
+    ElevatedCard {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(page.text("title"), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                page.optJSONObject("remove")?.let { Remove(it) }
+            }
+            for (line in listOf("help", "empty")) page.text(line).ifEmpty { null }?.let { Small(it) }
+            DefaultButtons(id, page.optJSONObject("defaults") ?: JSONObject(),
+                save = { model.edit("saveStudyDefault", "id" to id) },
+                reset = { to -> model.edit("resetStudy", "id" to id, "to" to to) })
+            for (m in page.optJSONArray("items").objects()) key(m.text("id")) {
+                OutlinedCard(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Switch(checked = m.optBoolean("shown"), onCheckedChange = { send(m.text("id"), it, "shown") })
+                            ColorChoice(m.text("color"), m.text("title")) { send(m.text("id"), it, "color") }
+                            Text(m.text("title"), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                            m.optJSONObject("remove")?.let { Remove(it) }
+                        }
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            for (r in m.optJSONArray("rows").objects()) PageRow(r, narrow = true, send = ::send)
+                        }
+                    }
+                }
+            }
+            page.text("add").ifEmpty { null }?.let { add ->
+                FilledTonalButton(onClick = { model.edit("averageAdd") }) { Icon(Icons.Filled.Add, null); Spacer(Modifier.width(4.dp)); Text(add) }
+            }
+            for (section in page.optJSONArray("sections").objects()) {
+                Text(section.text("title"), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                for (r in section.optJSONArray("rows").objects()) key(r.text("id")) { PageRow(r, send = ::send) }
+            }
+            Small(page.text("footer"))
         }
-        "choice" -> OptionChoice(label, r.optJSONArray("options"), r.opt("value"), Modifier.width(220.dp)) { send(it) }
-        "line" -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Switch(checked = r.optBoolean("shown"), onCheckedChange = { send(it, "shown") })
-            ColorChoice(r.optString("color"), label) { send(it, "color") }
-            Text(label, modifier = Modifier.weight(1f))
-            if (r.optBoolean("sized")) NumberField(w("width"), r.optDouble("width"), false, r.optDouble("minWidth")..r.optDouble("maxWidth"), Modifier.width(88.dp)) { send(it, "width") }
-            if (r.optBoolean("dashable")) FilterChip(selected = r.optBoolean("dashed"), onClick = { send(!r.optBoolean("dashed"), "dashed") }, label = { Text(w("dashed")) })
+    }
+}
+
+/** One row of the core's page with Material controls. `narrow`: beside others on a line. */
+@Composable
+private fun PageRow(r: JSONObject, narrow: Boolean = false, send: (row: String, value: Any?, field: String?) -> Unit) {
+    val id = r.text("id")
+    val label = r.text("label")
+    fun set(value: Any?, field: String? = null) = send(id, value, field)
+    val quiet = MaterialTheme.colorScheme.onSurfaceVariant
+    when (r.text("kind")) {
+        "number", "percent" -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            DraftField(label, r.text("text"), Modifier.width(if (narrow) 104.dp else 150.dp), if (r.optInt("digits") == 0) KeyboardType.Number else KeyboardType.Decimal) { set(it) }
+            r.text("hint").ifEmpty { null }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = quiet) }
+        }
+        "stepper" -> Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+            Steps(r.text("text"), r.optDouble("value"), r.optDouble("min")..r.optDouble("max"), r.optDouble("step", 1.0)) { set(it) }
+        }
+        "choice" -> OptionChoice(label, r.optJSONArray("options").objects(), r.text("value"), Modifier.width(if (narrow) 180.dp else 220.dp)) { set(it) }
+        "line" -> Column {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Switch(checked = r.optBoolean("shown"), onCheckedChange = { set(it, "shown") })
+                ColorChoice(r.text("color"), label) { set(it, "color") }
+                Text(label, modifier = Modifier.weight(1f))
+                if (r.optBoolean("dashable")) FilterChip(selected = r.optBoolean("dashed"), onClick = { set(!r.optBoolean("dashed"), "dashed") }, label = { Text(w("dashed")) })
+            }
+            if (r.on("sized")) Steps(r.text("widthText"), r.optDouble("width"), r.optDouble("minWidth")..r.optDouble("maxWidth"), r.optDouble("widthStep")) { set(it, "width") }
         }
         "levels" -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Switch(checked = r.optBoolean("shown"), onCheckedChange = { send(it) })
-            DraftField(label, r.optString("text"), Modifier.weight(1f), help = r.optString("help")) { send(it) }
+            Switch(checked = r.optBoolean("shown"), onCheckedChange = { set(it) })
+            DraftField(label, r.text("text"), Modifier.weight(1f), help = r.text("help")) { set(it) }
         }
-        "toggle" -> OptionSwitch(label, r.optBoolean("value"), r.optString("detail")) { send(it) }
-        "toggles" -> r.optJSONArray("items")?.let { items ->
-            for (k in 0 until items.length()) items.getJSONObject(k).let { it2 -> OptionSwitch(it2.optString("long"), it2.optBoolean("value")) { send(it, row = it2.optString("id")) } }
-        }
-        "date" -> DateField(label, localDateOf(r.optDouble("value")), Modifier.fillMaxWidth(),
-            min = localDateOf(r.optDouble("min")), max = localDateOf(r.optDouble("max")), at = if (r.optBoolean("time")) minutesOf(r.optDouble("value")) else null) { d, minutes ->
-            send(d.startSeconds() + minutes * 60L)
-        }
-        "heading" -> Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        "caption" -> if (!r.optBoolean("pointer")) Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        "note" -> Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        "toggle" -> if (narrow) FilterChip(selected = r.optBoolean("value"), onClick = { set(!r.optBoolean("value")) }, label = { Text(label) })
+            else OptionSwitch(label, r.optBoolean("value"), r.text("detail")) { set(it) }
+        "toggles" -> Column { for (it in r.optJSONArray("items").objects()) OptionSwitch(it.text("long"), it.optBoolean("value")) { on -> send(it.text("id"), on, null) } }
+        "date" -> DateField(r, Modifier.fillMaxWidth()) { set(it) }
+        "heading" -> Text(label, style = MaterialTheme.typography.labelLarge, color = quiet)
+        "caption" -> if (!r.optBoolean("pointer")) Text(label, style = MaterialTheme.typography.bodySmall, color = quiet)
+        "note" -> Text(label, style = MaterialTheme.typography.bodyMedium, color = quiet)
     }
 }
 
@@ -214,74 +186,17 @@ private fun OptionSwitch(title: String, on: Boolean, detail: String = "", onChan
     }
 }
 
-/** A labelled dropdown over the core's [{value, title}] options, showing the titles; `onPick` gets the chosen value. */
-@Composable
-private fun OptionChoice(label: String, options: JSONArray?, current: Any?, modifier: Modifier = Modifier.width(150.dp), onPick: (Any) -> Unit) {
-    val opts = options ?: JSONArray()
-    val titles = opts.objects().map { it.optString("title") }
-    val values = opts.objects().map { it.get("value") }
-    val cur = values.indexOfFirst { it.toString() == current?.toString() }.coerceAtLeast(0)
-    Choice(label, titles.getOrElse(cur) { "" }, titles, modifier) { t -> onPick(values[titles.indexOf(t)]) }
-}
-
-/** A labelled dropdown of `options`. */
+/** A labelled dropdown over the core's [{value, title}]; `pick` gets the chosen value. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun Choice(label: String, value: String, options: List<String>, modifier: Modifier = Modifier.width(150.dp), onPick: (String) -> Unit) {
+private fun OptionChoice(label: String, options: List<JSONObject>, value: String, modifier: Modifier, pick: (Any) -> Unit) {
     var open by remember { mutableStateOf(false) }
+    val now = options.firstOrNull { it.text("value") == value }
     ExposedDropdownMenuBox(expanded = open, onExpandedChange = { open = it }, modifier = modifier) {
-        OutlinedTextField(value = value, onValueChange = {}, readOnly = true, singleLine = true, label = { Text(label) },
+        OutlinedTextField(value = now?.text("title") ?: "", onValueChange = {}, readOnly = true, singleLine = true, label = { Text(label) },
             modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable))
         ExposedDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            options.forEach { o -> DropdownMenuItem(text = { Text(o) }, leadingIcon = { CheckMark(o == value) }, onClick = { open = false; onPick(o) }) }
-        }
-    }
-}
-
-/** The moving averages' editor from the core (averages_ui.rs): the Mac's rows, words and rules; each change goes back
- *  as a command and the page is read again. */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
-@Composable
-private fun AveragesPage(model: ChartModel) {
-    val pg = remember(model.version) { model.ask("averagesPage") ?: JSONObject() }
-    val ranges = pg.optJSONObject("ranges") ?: JSONObject()
-    fun range(k: String) = (ranges.optJSONArray(k) ?: JSONArray()).let { it.optDouble(0)..it.optDouble(1) }
-    val d = pg.optJSONObject("defaults") ?: JSONObject()
-    Column {
-        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(pg.optString(if (pg.isNull("empty")) "help" else "empty"), style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-            FilledTonalButton(onClick = { model.edit("averageAdd") }) {
-                Icon(Icons.Filled.Add, null); Spacer(Modifier.width(4.dp)); Text(pg.optString("add"))
-            }
-        }
-        Row(Modifier.padding(start = 16.dp, top = 4.dp)) {
-            DefaultButtons("averages", d, save = { model.edit("saveAveragesDefault") }, reset = { to -> model.edit("resetAverages", "to" to to) })
-        }
-        val rows = pg.optJSONArray("rows") ?: JSONArray()
-        LazyColumn(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            items(rows.objects(), key = { it.optString("id") }) { ma ->
-                val id = ma.optString("id")
-                fun set(field: String, v: Any) { model.edit("averagesEdit", "id" to id, "field" to field, "value" to v) }
-                OutlinedCard(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Switch(checked = ma.optBoolean("shown"), onCheckedChange = { set("shown", it) })
-                            ColorChoice(ma.optString("color"), ma.optString("title")) { set("color", it) }
-                            Text(ma.optString("title"), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                            IconButton(onClick = { model.edit("averageRemove", "id" to id) }) { Icon(Icons.Filled.Delete, w("remove")) }
-                        }
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OptionChoice(w("type"), pg.optJSONArray("kinds"), ma.opt("kind"), Modifier.width(200.dp)) { set("kind", it) }
-                            NumberField(w("averages.length"), ma.optDouble("length"), true, range("length"), Modifier.width(96.dp)) { set("length", it) }
-                            OptionChoice(w("averages.source"), pg.optJSONArray("sources"), ma.opt("source"), Modifier.width(160.dp)) { set("source", it) }
-                            NumberField(w("averages.offset"), ma.optDouble("offset"), true, range("offset"), Modifier.width(96.dp)) { set("offset", it) }
-                            NumberField(w("width"), ma.optDouble("width"), false, range("width"), Modifier.width(88.dp)) { set("width", it) }
-                            FilterChip(selected = ma.optBoolean("dashed"), onClick = { set("dashed", !ma.optBoolean("dashed")) }, label = { Text(w("dashed")) })
-                        }
-                    }
-                }
-            }
+            for (o in options) DropdownMenuItem(text = { Text(o.text("title")) }, leadingIcon = { CheckMark(o === now) }, onClick = { open = false; pick(o.get("value")) })
         }
     }
 }

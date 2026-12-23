@@ -14,7 +14,7 @@ public sealed partial class MainWindow
     /// core's chips, each named by its setScale key.</summary>
     private void SyncScaleButtons()
     {
-        var chips = Cmd(new { cmd = "scale", platform = "windows" })?["chips"]?.AsArray().OfType<JsonObject>().ToList() ?? new();
+        var chips = Cmd(new { cmd = "scale" })?["chips"]?.AsArray().OfType<JsonObject>().ToList() ?? new();
         if (!ScaleChips.Children.OfType<ToggleButton>().Select(b => (string)b.Tag).SequenceEqual(chips.Select(c => (string?)c["key"] ?? "")))
         {
             ScaleChips.Children.Clear();
@@ -49,27 +49,23 @@ public sealed partial class MainWindow
                 case "log": Cmd(new { cmd = "setScale", log = true }); break;
                 case "percent": Cmd(new { cmd = "setScale", percent = true }); break;
                 case "noauto": Cmd(new { cmd = "setScale", autoScale = false }); break;
-                case "stretch":
-                    double w = Canvas.ActualWidth, h = Canvas.ActualHeight;
-                    Drag(w, h, h / 2, 120);
-                    break;
-                case "pane":
-                    // The first indicator pane's axis dragged 120 px up (stretched).
-                    double pw = Canvas.ActualWidth, ph = Canvas.ActualHeight;
-                    Drag(pw, ph, ph - 40, -120);
-                    break;
+                // The axis dragged down from its middle.
+                case "stretch": Drag(Canvas.ActualHeight / 2, 120); break;
+                // The bottom indicator pane's axis dragged up.
+                case "pane": Drag(Canvas.ActualHeight - 40, -120); break;
             }
         }
         SyncScaleButtons();
         Canvas.Invalidate();
 
-        void Drag(double w, double h, double y, double dy)
+        void Drag(double y, double dy)
         {
-            // The core takes the axis's place from the size it last drew at.
-            Native.Render(chart, w, h);
-            Cmd(new { cmd = "pointerDown", x = w - 20, y });
-            Cmd(new { cmd = "pointerMove", x = w - 20, y = y + dy });
-            Cmd(new { cmd = "pointerUp" });
+            // (The core takes the axis' place from the size it last drew at.)
+            Native.Render(chart, Canvas.ActualWidth, Canvas.ActualHeight);
+            var x = Canvas.ActualWidth - 20;
+            Pointer("down", new(x, y));
+            Pointer("move", new(x, y + dy));
+            Pointer("up", new(x, y + dy));
         }
     }
 }

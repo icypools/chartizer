@@ -12,8 +12,6 @@ final class PlatformPathsTests: XCTestCase {
         XCTAssertFalse(Platform.isTestCopy(env: env))
         XCTAssertEqual(Platform.supportDir(env: env, bundleID: "local.chartizer").path, home + "/Library/Application Support/Chartizer")
         XCTAssertEqual(Platform.cacheDir(env: env, bundleID: "local.chartizer").path, home + "/Library/Caches/Chartizer")
-        XCTAssertEqual(Platform.socketPath(env: env, bundleID: "local.chartizer"),
-                       home + "/Library/Application Support/Chartizer/control.sock")
         // Another bundle id without env vars: its own support folder, as before.
         XCTAssertEqual(Platform.supportDir(env: env, bundleID: "local.chartizer.x").path, home + "/Library/Application Support/local.chartizer.x")
     }
@@ -23,11 +21,8 @@ final class PlatformPathsTests: XCTestCase {
         XCTAssertTrue(Platform.isTestCopy(env: env))
         XCTAssertEqual(Platform.supportDir(env: env, bundleID: "local.chartizer.tc-a").path, "/tmp/tc/data")
         XCTAssertEqual(Platform.cacheDir(env: env, bundleID: "local.chartizer.tc-a").path, "/tmp/tc/data/Caches")
-        XCTAssertEqual(Platform.socketPath(env: env, bundleID: "local.chartizer.tc-a"), "/tmp/tc/data/control.sock")
         var withCache = env; withCache["CHARTIZER_CACHE_DIR"] = "/tmp/tc/cache"
         XCTAssertEqual(Platform.cacheDir(env: withCache, bundleID: "local.chartizer.tc-a").path, "/tmp/tc/cache")
-        var withSocket = env; withSocket["CHARTIZER_SOCKET"] = "/tmp/tc.sock"
-        XCTAssertEqual(Platform.socketPath(env: withSocket, bundleID: "local.chartizer.tc-a"), "/tmp/tc.sock")
     }
 
     /// The test process itself runs without the env vars: the live values are the installed app's rules.

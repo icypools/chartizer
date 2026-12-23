@@ -3,7 +3,8 @@ import SwiftUI
 // Chart themes: one palette for everything drawn in a chart (background, axes, candles, volume, moving averages,
 // every indicator's lines and fills, compare lines, drawings, volume profiles).
 //
-// The palettes, what a theme does to a color and the previews are the core's (theme.rs, theme_preview.rs).
+// The palettes, what a theme does to a color, the previews and what is picked, edited and saved are the core's (theme.rs,
+// look.rs).
 
 /// The theme showing: what the app's own views take from it. The chart draws with the core's.
 struct ChartTheme: Equatable {
@@ -15,57 +16,29 @@ struct ChartTheme: Equatable {
     var textColor: Color { Color(hex: text) }
 }
 
-/// The chart theme showing now, shared by every chart: the core's pick (prefs.rs `theme`) of the person's appearance and
-/// light and dark theme, for the system's own mode.
+/// The chart theme showing now and whether the app shows dark, as the core has them (look.rs `themeNow`), and what it is
+/// told: the system's own mode.
 @Observable final class ThemeState: @unchecked Sendable {
     static let shared = ThemeState()
     private(set) var current: ChartTheme
     /// "system", "light" or "dark".
     private(set) var appearance: String
-    /// Light or dark now: the system's under Match system.
-    private(set) var showsDark: Bool
-    /// Moves when a theme's colors may read otherwise although its id stays the same.
-    private(set) var revision = 0
     /// The system is in dark mode (read by SystemAppearance).
-    var systemDark: Bool { didSet { refresh() } }
+    var systemDark: Bool { didSet { if systemDark != oldValue { tell() } } }
 
     private init() {
-        systemDark = SystemAppearance.isDark
-        let r = RustCore.answer("themeNow", ["systemDark": SystemAppearance.isDark])
-        (current, appearance, showsDark) = (ChartTheme(r), r.text("appearance"), r.on("showsDark"))
+        (current, appearance, systemDark) = (ChartTheme([:]), "", SystemAppearance.isDark)
+        tell()
+    }
+    private func tell() {
+        RustCore.answer("systemDark", ["on": systemDark])
+        refresh()
     }
 
     func refresh() {
-        let r = RustCore.answer("themeNow", ["systemDark": systemDark]), t = ChartTheme(r)
+        let r = RustCore.answer("themeNow"), t = ChartTheme(r)
         if t != current { current = t }
         if appearance != r.text("appearance") { appearance = r.text("appearance") }
-        if showsDark != r.on("showsDark") { showsDark = r.on("showsDark") }
-        revision += 1
-    }
-}
-
-/// The person's own themes, each a light and a dark variant (theme.rs `CustomThemes`).
-@MainActor enum Themes {
-    /// The colors a theme has, in groups, for the editor.
-    static let groups = RustCore.answer("themesList").list("colorKeys")
-
-    /// "name", "light" and "dark" (each "id", "monospaced", "colors"), "ask"; nil when it is gone.
-    static func view(_ id: String) -> [String: Any]? {
-        Core.shared.turn("themes")
-        return RustCore.answer("themesList").list("themes").first { $0.id == id }
-    }
-    /// One of the core's edits: the "theme" it made or changed, or the "error" that says why not.
-    @discardableResult static func edit(_ fn: String, _ args: [String: Any] = [:]) -> [String: Any] {
-        let r = RustCore.answer(fn, args)
-        Core.shared.changed(["themes", "prefs"])
-        return r
-    }
-    static func export(_ id: String) -> SettingsDocument { SettingsDocument(RustCore.answer("themeExport", ["id": id]).text("text")) }
-    /// How the last export went (nil: none yet).
-    @ViewBuilder static func note(_ exported: Bool?) -> some View {
-        if let ok = exported {
-            Text(W(ok ? "themes.exported" : "themes.saveFailed")).font(.caption).foregroundStyle(ok ? AnyShapeStyle(.secondary) : AnyShapeStyle(.red))
-        }
     }
 }
 
@@ -118,138 +91,124 @@ struct SystemAppearanceReader: ViewModifier {
 /// A theme's small sample chart, the core's drawing (theme_preview.rs).
 struct ThemePreview: View {
     let id: String
+    /// Outlined: this variant is picked, or being edited.
+    let on: Bool
     var body: some View {
-        let _ = ThemeState.shared.revision
+        let _ = Core.shared.turn("themes")
         Canvas { ctx, size in
             DrawListPainter.paint(ctx, ops: RustCore.answer("themePreview", ["id": id, "w": size.width, "h": size.height]).text("ops"))
         }
+        .overlay(Rectangle().strokeBorder(on ? Color.accentColor : .clear, lineWidth: 2))
     }
 }
 
-/// Grid of themes with previews; the chosen one is outlined.
+/// The themes with previews, the chosen one outlined; in their place the editor of one's own.
 struct ThemePicker: View {
     @Environment(Store.self) private var store
-    @StateVar private var editing: String? = Platform.debug("THEME_EDIT")
+    @StateVar private var editing: String?
     @StateVar private var importing = false
-    @StateVar private var failed: String?
     @StateVar private var question: Question?
     @StateVar private var exporting: (name: String, file: SettingsDocument)?
-    /// Whether the last export was saved.
-    @StateVar private var exported: Bool?
+    /// How the last step went.
+    @StateVar private var said: (text: String, bad: Bool)?
 
     var body: some View {
-        if let e = editing {
-            ThemeEditor(id: e) { editing = $0 } done: { editing = nil }.id(e)
-        } else {
-            grid
+        VStack(alignment: .leading, spacing: 8) {
+            if let id = editing { ThemeEditor(id: id, act: act) { editing = nil }.id(id) } else { grid }
+            if let said { Text(said.text).font(.caption).foregroundStyle(said.bad ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary)) }
         }
-    }
-
-    /// An edit whose theme is opened in the editor; what went wrong is said under the tiles.
-    private func open(_ fn: String, _ args: [String: Any]) {
-        let r = Themes.edit(fn, args)
-        failed = r["error"] as? String
-        if failed == nil { editing = r.object("theme").id }
-    }
-
-    private var grid: some View {
-        // The families, which one is in use, and the line under the appearance: the core's.
-        let picker = store.chartAnswer(["cmd": "choices"])
-        let families = picker.list("families")
-        return VStack(alignment: .leading, spacing: 8) {
-            Picker(W("appearance"), selection: Binding(get: { ThemeState.shared.appearance }, set: { Core.shared.setPrefs(["appearance": $0]) })) {
-                ForEach(picker["appearances"] as? [[String]] ?? [], id: \.first) { Text($0[1]).tag($0[0]) }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .fixedSize(horizontal: false, vertical: true)
-            Text(picker.text("note"))
-                .font(.caption).foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
-                ForEach(families, id: \.id) { f in
-                    // Picked: both variants are this family's (light and dark from different families: each half).
-                    let lightPicked = f.on("lightPicked"), darkPicked = f.on("darkPicked"), picked = f.on("picked")
-                    let id = f.id, name = f.text("name")
-                    let pick = { Core.shared.setPrefs(["lightTheme": f.text("light"), "darkTheme": f.text("dark")]) }
-                    Button(action: pick) {
-                        VStack(alignment: .leading, spacing: 3) {
-                            // Split tile: the light variant on the left, the dark one on the right.
-                            HStack(spacing: 0) {
-                                ThemePreview(id: f.text("light"))
-                                    .overlay(RoundedRectangle(cornerRadius: 0).strokeBorder(lightPicked && !picked ? Color.accentColor : .clear, lineWidth: 2))
-                                ThemePreview(id: f.text("dark"))
-                                    .overlay(RoundedRectangle(cornerRadius: 0).strokeBorder(darkPicked && !picked ? Color.accentColor : .clear, lineWidth: 2))
-                            }
-                            .frame(height: 56)
-                            .clipShape(RoundedRectangle(cornerRadius: 6))
-                            .overlay(RoundedRectangle(cornerRadius: 6)
-                                .strokeBorder(picked ? Color.accentColor : Color.secondary.opacity(0.25), lineWidth: picked ? 2 : 1))
-                            Text(name).font(.caption).lineLimit(2, reservesSpace: false).multilineTextAlignment(.leading)
-                                .minimumScaleFactor(0.85).fixedSize(horizontal: false, vertical: true)
-                                .foregroundStyle(picked ? Color.accentColor : Color.primary)
-                        }
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .overlay(alignment: .topTrailing) {
-                        // Custom themes: a pencil opens the editor.
-                        if f.on("custom") {
-                            Button { pick(); editing = id } label: {
-                                Image(systemName: "pencil.circle.fill").font(.system(size: 16)).symbolRenderingMode(.palette)
-                                    .foregroundStyle(.white, Color.accentColor)
-                            }
-                            .buttonStyle(.plain).padding(3).help(W("editNamed", name))
-                        }
-                    }
-                    .contextMenu {
-                        CoreMenuItems(items: f.list("menu")) { item in
-                            switch item {
-                            case "edit": pick(); editing = id
-                            case "duplicate": open("themeDuplicate", ["id": id])
-                            case "export": exporting = (name, Themes.export(id))
-                            case "delete": question = Question(f.object("ask")["delete"]) { Themes.edit("themeDelete", ["id": id]) }
-                            default: break
-                            }
-                        }
-                    }
-                    .accessibilityLabel(f.text("tile"))
-                    .accessibilityAddTraits(picked ? .isSelected : [])
-                }
-                // New theme: a copy of the current one, opened in the editor.
-                Button { open("themeCreate", ["from": families.first { $0.on("current") }?.id ?? ""]) } label: {
-                    VStack(alignment: .leading, spacing: 3) {
-                        RoundedRectangle(cornerRadius: 6).strokeBorder(Color.secondary.opacity(0.4), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
-                            .frame(height: 56)
-                            .overlay(Image(systemName: "plus").font(.title3).foregroundStyle(.secondary))
-                        Text(W("themes.newTheme")).font(.caption).foregroundStyle(.secondary)
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .help(W("themes.newHelp"))
-            }
-            HStack {
-                Button(W("themes.resetToTheme")) { store.edit(["cmd": "resetColors"]) }
-                    .help(W("themes.resetToThemeHelp"))
-                Spacer()
-                Button(W("themes.import")) { importing = true }
-            }
-            .font(.caption)
-            if let failed { Text(failed).font(.caption).foregroundStyle(.red) }
-            Themes.note(exported)
-        }
+        .onAppear { if let id = Platform.debug("THEME_EDIT") { act("edit", ["id": id]) } }
         // (A view of its own: one takes a file importer or an exporter, not both.)
         .background(Color.clear.fileExporter(isPresented: Binding(get: { exporting != nil }, set: { if !$0 { exporting = nil } }), document: exporting?.file,
                                              contentType: .json, defaultFilename: exporting?.name) { r in
-            exported = (try? r.get()) != nil
+            let ok = (try? r.get()) != nil
+            said = (W(ok ? "themes.exported" : "themes.saveFailed"), !ok)
         })
         .question($question)
         .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { r in
             guard case .success(let u) = r else { return }
             let ok = u.startAccessingSecurityScopedResource(); defer { if ok { u.stopAccessingSecurityScopedResource() } }
-            do { open("themeImport", ["text": String(decoding: try Data(contentsOf: u), as: UTF8.self)]) } catch { failed = error.localizedDescription }
+            do { act("import", ["text": String(decoding: try Data(contentsOf: u), as: UTF8.self)]) } catch { said = (error.localizedDescription, true) }
         }
     }
-}
 
+    /// A step (look.rs `themeDo`), and what it leaves to the view.
+    private func act(_ op: String, _ args: [String: Any] = [:]) {
+        let r = RustCore.answer("themeDo", args.merging(["op": op]) { a, _ in a })
+        if let id = r["edit"] as? String { editing = id }
+        if let q = Question(r["ask"], run: { act(op, args.merging(["sure": true]) { a, _ in a }) }) { question = q }
+        if let f = r["export"] as? [String: Any] { exporting = (f.text("name"), SettingsDocument(f.text("text"))) }
+        said = (r["error"] as? String).map { ($0, true) } ?? (r["said"] as? String).map { ($0, false) }
+    }
+
+    @ViewBuilder private var grid: some View {
+        let _ = (Core.shared.turn("themes"), Core.shared.turn("prefs"), Core.shared.turn("theme"))
+        let picker = RustCore.answer("themes")
+        Picker(W("appearance"), selection: Binding(get: { picker.text("appearance") }, set: { act("appearance", ["value": $0]) })) {
+            ForEach(picker.pairs("appearances"), id: \.0) { Text($0.1).tag($0.0) }
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .fixedSize(horizontal: false, vertical: true)
+        Text(picker.text("note"))
+            .font(.caption).foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
+            ForEach(picker.list("families"), id: \.id, content: tile)
+            // New theme: a copy of the current one, opened in the editor.
+            Button { act("new") } label: {
+                VStack(alignment: .leading, spacing: 3) {
+                    RoundedRectangle(cornerRadius: 6).strokeBorder(Color.secondary.opacity(0.4), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+                        .frame(height: 56)
+                        .overlay(Image(systemName: "plus").font(.title3).foregroundStyle(.secondary))
+                    Text(W("themes.newTheme")).font(.caption).foregroundStyle(.secondary)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(W("themes.newHelp"))
+        }
+        HStack {
+            Button(W("themes.resetToTheme")) { store.edit(["cmd": "resetColors"]) }
+                .help(W("themes.resetToThemeHelp"))
+            Spacer()
+            Button(W("themes.import")) { importing = true }
+        }
+        .font(.caption)
+    }
+
+    private func tile(_ f: [String: Any]) -> some View {
+        let picked = f.on("picked"), about = ["id": f.id]
+        return Button { act("use", about) } label: {
+            VStack(alignment: .leading, spacing: 3) {
+                // Split tile: the light variant on the left, the dark one on the right.
+                HStack(spacing: 0) {
+                    ThemePreview(id: f.text("light"), on: f.on("lightPicked"))
+                    ThemePreview(id: f.text("dark"), on: f.on("darkPicked"))
+                }
+                .frame(height: 56)
+                .clipShape(RoundedRectangle(cornerRadius: 6))
+                .overlay(RoundedRectangle(cornerRadius: 6)
+                    .strokeBorder(picked ? Color.accentColor : Color.secondary.opacity(0.25), lineWidth: picked ? 2 : 1))
+                Text(f.text("name")).font(.caption).lineLimit(2, reservesSpace: false).multilineTextAlignment(.leading)
+                    .minimumScaleFactor(0.85).fixedSize(horizontal: false, vertical: true)
+                    .foregroundStyle(picked ? Color.accentColor : Color.primary)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .overlay(alignment: .topTrailing) {
+            // One's own: a pencil opens the editor.
+            if f.on("custom") {
+                Button { act("edit", about) } label: {
+                    Image(systemName: "pencil.circle.fill").font(.system(size: 16)).symbolRenderingMode(.palette)
+                        .foregroundStyle(.white, Color.accentColor)
+                }
+                .buttonStyle(.plain).padding(3).help(W("editNamed", f.text("name")))
+            }
+        }
+        .contextMenu { CoreMenuItems(items: f.list("menu")) { act($0, about) } }
+        .accessibilityLabel(f.text("tile"))
+        .accessibilityAddTraits(picked ? .isSelected : [])
+    }
+}

@@ -6,11 +6,9 @@ using Microsoft.UI.Xaml.Media;
 namespace Chartizer;
 
 /// <summary>The window around the chart: the watchlist panel, the toolbar's price, and what AI control asks of the app's
-/// own windows and dialogs (`RunAppCommand`).</summary>
+/// own windows and dialogs (`DoAsked`).</summary>
 public sealed partial class MainWindow
 {
-    private Flyout? eventFly;
-
     /// <summary>The watchlist panel shown or not, as the window has it.</summary>
     private void ShowWatchlistPanel()
     {
@@ -31,19 +29,27 @@ public sealed partial class MainWindow
 
     private void WatchlistToggle_Click(object sender, RoutedEventArgs e) => Does(new { op = "watchlist", shown = WatchlistToggle.IsChecked == true });
 
-    /// <summary>The toolbar's reload (Ctrl+R): every chart of the window and the quotes, asked for again now.</summary>
-    private void Reload_Click(object sender, RoutedEventArgs e) => Reload();
+    /// <summary>A button that runs what its Tag names (windows/menu.rs `run`).</summary>
+    private void Run_Click(object sender, RoutedEventArgs e) => Run((string)((FrameworkElement)sender).Tag);
 
-    private void Reload() => Does(new { op = "reload" });
+    /// <summary>The reload button's tooltip says when the quotes last came: read as it opens.</summary>
+    private void InitReloadTip()
+    {
+        static string Now() => Text(Call(new { fn = "reloadTip" }), "text");
+        var tip = new ToolTip { Content = Now() };
+        tip.Opened += (_, _) => tip.Content = Now();
+        ToolTipService.SetToolTip(ReloadButton, tip);
+    }
 
     private bool quoteHasExt;
 
-    /// <summary>The active symbol's last price and its day's change at the toolbar's right (the Mac's TopQuote), with the
-    /// pre / post-market price, from the watchlist's quotes; hidden for a symbol they don't cover.</summary>
+    /// <summary>The active chart's symbol, and at the toolbar's right its last price and its day's change (the Mac's TopQuote)
+    /// with the pre / post-market price, once there is one.</summary>
     private void ShowTopQuote()
     {
-        var q = Call(new { fn = "chartQuote", chart })?["quote"];
-        var shown = q != null;
+        var q = Call(new { fn = "chartQuote", chart });
+        ShowSymbolChip(q);
+        var shown = q?["price"] != null;
         QuotePrice.Text = Text(q, "price");
         QuoteChange.Text = Text(q, Root.ActualWidth < 1300 ? "change" : "move");
         QuoteChange.Foreground = MoveBrush((int?)q?["dir"] ?? 0, IsDark);
@@ -74,60 +80,41 @@ public sealed partial class MainWindow
         }
     }
 
-    /// <summary>What a command leaves to the app (agent.rs), in the window it is for: <paramref name="r"/> is the core's
-    /// answer, with the app's own result where there is one.</summary>
-    private static async Task<JsonNode> RunAppCommand(JsonNode app, JsonObject r)
+    /// <summary>What a command of AI control leaves to the app (serve.rs "asks"), done in the window it is for.</summary>
+    private static async void DoAsked(JsonNode ask)
     {
-        // A window the command made is there once the core's news has been read.
-        var id = Text(app, "window");
-        for (var k = 0; k < 40 && OpenWindows.All(o => o.windowId != id); k++) await Task.Delay(50);
-        if ((OpenWindows.FirstOrDefault(o => o.windowId == id) ?? Front) is not { } w) return ControlError(W("appNotReady"));
-        w.ShowNow();
-        var args = app["args"];
-        // (A dialog stays open: its task ends when the person closes it.)
-        static void Stay(Task open) => open.ContinueWith(t => { _ = t.Exception; }, TaskContinuationOptions.OnlyOnFaulted);
-        JsonNode Answer(JsonNode? result) { r["result"] = result; return r; }
-        switch (Text(app, "command"))
+        var w = OpenWindows.FirstOrDefault(o => o.windowId == Text(ask, "window")) ?? Front;
+        JsonObject done;
+        try { done = w == null ? new() { ["error"] = W("appNotReady") } : await w.ShowAsked(ask); }
+        catch (Exception e) { done = new() { ["error"] = e.Message }; }
+        done["fn"] = "controlDone";
+        done["id"] = ask["id"]!.DeepClone();
+        Call(done);
+    }
+
+    private async Task<JsonObject> ShowAsked(JsonNode ask)
+    {
+        var args = ask["args"];
+        switch (Text(ask, "command"))
         {
-            case "show_event_card":
-                w.eventFly?.Hide();
-                if (args?["spot"] is JsonObject spot) w.EventCard(spot);
-                return r;
-            case "open_settings":
-                if (On(args, "close"))
-                {
-                    w.prefsDialog?.Hide();
-                    w.dataSourcesDialog?.Hide();
-                    return r;
-                }
-                await w.CloseDialogs();
-                // Data sources have their own dialog here; the other sections are in the Settings dialog.
-                var section = (string?)args?["section"];
-                Stay(section == "data" ? w.OpenDataSources() : w.OpenPrefs(section));
-                return r;
             case "screenshot":
+                // The dialog open over the window (a panel, Settings) isn't in the window's own tree.
                 await Task.Delay(100);
-                return await w.WindowPng() is { } png ? Answer(new JsonObject { ["image_png_base64"] = Convert.ToBase64String(png) }) : ControlError(W("noWindowToCapture"));
-            case "open_panel" when Text(args, "panel") == "search":
-                await w.CloseDialogs();
-                w.SearchFor((string?)args!["query"] ?? w.SymbolBox.Text);
-                return r;
-            case "open_panel":
-                await w.CloseDialogs();
-                w.eventFly?.Hide();
-                switch (Text(args, "panel"))
-                {
-                    case "financials": Stay(w.OpenFinancials((string?)args!["tab"])); break;
-                    case "curve": Stay(w.OpenCurve()); break;
-                    case "options": Stay(w.OpenOptions()); break;
-                    case "portfolio": Stay(w.OpenPortfolios()); break;
-                    case "screener": Stay(w.OpenScreener((string?)args!["query"])); break;
-                    case "settings": Stay(w.OpenPrefs()); break;
-                }
-                return r;
+                try { return new() { ["result"] = new JsonObject { ["image_png_base64"] = Convert.ToBase64String(await Png(OpenDialogs().LastOrDefault() as UIElement ?? Root)) } }; }
+                catch (Exception) { return new() { ["error"] = W("noWindowToCapture") }; }
+            case "open_settings" when On(args, "close"):
+                prefsDialog?.Hide();
+                dataSourcesDialog?.Hide();
+                break;
+            // (Data sources have a dialog of their own here.)
+            case "open_settings": _ = Open(Text(args, "section") == "data" ? "data" : "settings"); break;
+            case "open_panel" when Text(args, "panel") == "none": await CloseDialogs(); break;
+            case "open_panel": _ = Open(Text(args, "panel"), (string?)args?["query"]); break;
+            // (An open one follows what the command changed.)
+            default:
+                if (On(ask, "open") && OpenDialogs().Count == 0) _ = Open(Text(ask, "panel"), builder: true);
+                break;
         }
-        // The options builder's commands show the Options dialog, as on the Mac; an open one shows what they changed.
-        if (On(app, "open") && w.OpenDialogs().Count == 0) Stay(w.OpenOptions(builder: true));
-        return r;
+        return new();
     }
 }

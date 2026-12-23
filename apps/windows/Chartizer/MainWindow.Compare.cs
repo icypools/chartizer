@@ -19,48 +19,39 @@ public sealed partial class MainWindow
         var box = new AutoSuggestBox { PlaceholderText = W("comparePrompt"), QueryIcon = new SymbolIcon(Symbol.Add) };
         var hint = Caption(W("compareAbout"));
         hint.MaxWidth = 360;
+        string? Add(string s) => (string?)Here(new { fn = "listRun", id = "compare", symbol = s })?["problem"];
         Suggest(box, SymbolRow, 380, s =>
         {
-            var why = AddCompare(s);
+            var why = Add(s);
             if (why == null) box.Text = "";
             hint.Text = why ?? W("compareAbout");
         });
         box.TextChanged += (_, e) => { if (e.Reason == AutoSuggestionBoxTextChangeReason.UserInput) hint.Text = W("compareAbout"); };
-        compareClear.Click += (_, _) => RunMenu("clearCompares");
+        compareClear.Click += (_, _) => Run("clearCompares");
         CompareButton.Flyout = new Flyout
         {
             Placement = FlyoutPlacementMode.Bottom,
             Content = new StackPanel { Spacing = 8, Width = 380, Children = { box, hint, compareList, compareClear } },
         };
         // Debug hook: CHARTIZER_COMPARE=QQQ,AAPL/MSFT adds compares (CI screenshots).
-        if (this == first) foreach (var s in Debug("COMPARE")?.Split(',') ?? []) Cmd(new { cmd = "addCompare", symbol = s });
+        if (this == first) foreach (var s in Debug("COMPARE")?.Split(',') ?? []) Add(s);
     }
 
-    /// <summary>Adds a compare; the reason when the core refuses it.</summary>
-    private string? AddCompare(string symbol) => (string?)Cmd(new { cmd = "addCompare", symbol })?["problem"];
-
-    /// <summary>Rebuilds the flyout's list from the core, with the legend's compare lines, and syncs the scale switches (a compare turns % on).</summary>
+    /// <summary>Rebuilds the flyout's list from the core, and syncs the scale switches (a compare turns % on).</summary>
     private void RefreshCompares()
     {
         var v = Cmd(new { cmd = "compares" });
         if (v == null) return;
         SyncScaleButtons();
-        ShowLegend();
         compareList.Children.Clear();
-        foreach (var c in v["compares"]?.AsArray() ?? new JsonArray())
+        foreach (var c in Arr(v["compares"]))
         {
-            var sym = (string?)c!["symbol"] ?? "";
-            var name = (string?)c["display"] ?? sym;
+            var (sym, name) = (Text(c, "symbol"), Text(c, "display"));
             // The core's text: the change over the bars in view (the axis tag's number), "loading…" or "unavailable".
-            var change = (string?)c["changeText"] ?? "";
-            var brush = HexBrush((string?)c["color"] ?? "#888888");
-            var remove = new Button
-            {
-                Content = new FontIcon { Glyph = "\uE711", FontSize = 10 }, Padding = new Thickness(4), MinWidth = 0, MinHeight = 0,
-                Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent), BorderThickness = new Thickness(0),
-            };
-            ToolTipService.SetToolTip(remove, W("removeNamed", name));
-            remove.Click += (_, _) => RunMenu("remove:cmp:" + sym);
+            var change = Text(c, "changeText");
+            var brush = HexBrush((string?)c!["color"]);
+            var remove = IconButton("\uE711", W("removeNamed", name), flat: true, size: 10);
+            remove.Click += (_, _) => Run("remove:cmp:" + sym);
             var panel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
             if ((string?)c["error"] is { Length: > 0 } why) ToolTipService.SetToolTip(panel, why);
             panel.Children.Add(new Microsoft.UI.Xaml.Shapes.Ellipse { Width = 9, Height = 9, Fill = brush, VerticalAlignment = VerticalAlignment.Center });

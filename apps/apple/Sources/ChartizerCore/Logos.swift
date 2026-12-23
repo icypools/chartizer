@@ -89,22 +89,22 @@ enum Logo {
         return i
     }
 
-    /// An image the core fetched ("key", "data"), given back at 36 px with its pixels at 24 × 24 for the disc; without a
-    /// picture when it doesn't decode (the core tries the next source).
+    /// An image the core fetched ("key", "data"), given back scaled down to "px" with its pixels at "dots" × "dots" for the
+    /// disc; without a picture when it doesn't decode (the core tries the next source).
     static func keep(_ v: [String: Any]) {
         var r: [String: Any] = ["key": v.key, "premultiplied": true]
-        if let cg = Data(base64Encoded: v.text("data")).flatMap(scaled), let png = png(cg) {
+        if let cg = Data(base64Encoded: v.text("data")).flatMap({ scaled($0, v.int("px")) }), let png = png(cg) {
             r["png"] = png.base64EncodedString()
-            r["px"] = Data(pixels(cg)).base64EncodedString()
+            r["px"] = Data(pixels(cg, v.int("dots"))).base64EncodedString()
         }
         // (An image that changed at its source has the same file.)
         if let path = RustCore.answer("logoKeep", r)["png"] as? String { decoded.removeObject(forKey: path as NSString) }
     }
 
-    private static func scaled(_ data: Data) -> CGImage? {
+    private static func scaled(_ data: Data, _ px: Int) -> CGImage? {
         guard let src = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
         let opts: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true,
-                                     kCGImageSourceThumbnailMaxPixelSize: 36,
+                                     kCGImageSourceThumbnailMaxPixelSize: px,
                                      kCGImageSourceCreateThumbnailWithTransform: true]
         return CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary)
     }
@@ -117,8 +117,7 @@ enum Logo {
     }
 
     /// Premultiplied RGBA.
-    private static func pixels(_ cg: CGImage) -> [UInt8] {
-        let n = 24
+    private static func pixels(_ cg: CGImage, _ n: Int) -> [UInt8] {
         var px = [UInt8](repeating: 0, count: n * n * 4)
         guard let ctx = CGContext(data: &px, width: n, height: n, bitsPerComponent: 8, bytesPerRow: n * 4,
                                   space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return [] }

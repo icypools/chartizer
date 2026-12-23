@@ -1,42 +1,29 @@
 import SwiftUI
-import Darwin
 
-// AI control: the core's command layer (agent.rs `control`: the tools, their checks, what they do and the steps to undo),
-// served to the `chartizer-mcp` bridge (MCP over stdio) through a Unix socket that only this user can open, and only while
-// Settings > "Allow AI Control (MCP)" is on (off by default). What needs a native window or panel is done here.
-
+/// AI control is the core's (serve.rs, agent.rs): the server, the tools, what they do and the steps to undo. What needs a
+/// native window or panel comes with its news and is done here.
 @MainActor enum AppCommands {
-    /// What the core leaves to the app after a command, and the answer with it.
-    static func run(_ app: [String: Any], _ r: [String: Any]) async -> [String: Any] {
-        // A window the command made is there once the core's news has been read.
-        let id = app.text("window")
-        for _ in 0..<40 where !id.isEmpty && Core.shared.known(id) == nil { try? await Task.sleep(for: .milliseconds(50)) }
-        let s = Core.shared.known(id) ?? Core.shared.front, args = app.object("args")
-        switch app.text("command") {
+    static func run(_ ask: [String: Any]) {
+        let s = Core.shared.known(ask.text("window")) ?? Core.shared.front, args = ask.object("args")
+        var done: [String: Any] = ["id": ask["id"] ?? NSNull()]
+        switch ask.text("command") {
         case "screenshot":
-            guard let png = windowPNG() else { return ["ok": false, "error": W("noWindowToCapture")] }
-            return r.merging(["result": ["image_png_base64": png.base64EncodedString()]]) { $1 }
-        case "show_event_card":
-            s.cardRequest = CardRequest(spot: args["spot"] as? [String: Any])
+            if let png = windowPNG() { done["result"] = ["image_png_base64": png.base64EncodedString()] } else { done["error"] = W("noWindowToCapture") }
         case "open_settings":
             let win = NSApp.windows.first { $0.identifier?.rawValue == "chartizer.settings" }
-            if args.on("close") { win?.performClose(nil); return r }
-            if let to = args["section"] as? String { Core.shared.setPrefs(["settings.section": to]) }
-            if let win, win.isVisible { win.makeKeyAndOrderFront(nil) } else { Core.shared.openSettings() }
+            if args.on("close") { win?.performClose(nil) }
+            else if let win, win.isVisible { win.makeKeyAndOrderFront(nil) }
+            else { Core.shared.openSettings() }
         case "open_panel":
             switch args.text("panel") {
-            case "search":
-                if let q = args["query"] as? String { s.searchText = q }
-                s.showSearch = true
+            case "search": s.search(args.text("query"))
             case "settings": Core.shared.openSettings()
-            case let p:
-                if let t = args["tab"] as? String { Core.shared.setPrefs(["fin.tab": t]) }
-                s.openPanel(p, ["name": args.text("query")])
+            case let p: s.openPanel(p, ["name": args.text("query")])
             }
         default:
-            if app.on("open") { s.openPanel(app.text("panel"), ["builder": true]) }
+            if ask.on("open") { s.openPanel(ask.text("panel"), ["builder": true]) }
         }
-        return r
+        RustCore.answer("controlDone", done)
     }
 }
 
@@ -70,97 +57,4 @@ import Darwin
         }
     }
     return rep.representation(using: .png, properties: [:])
-}
-
-// MARK: - Local socket server
-
-/// Newline-delimited JSON over a Unix socket in the app's settings folder (owner-only permissions):
-/// {"command": "list"} -> {"ok": true, "result": [tools]}, {"command": "<name>", "args": {...}} -> {"ok": …, "result"|"error"}.
-final class ControlServer: @unchecked Sendable {
-    static let shared = ControlServer()
-    static let socketPath: String = Platform.socketPath(env: ProcessInfo.processInfo.environment, bundleID: Bundle.main.bundleIdentifier)
-    private var listenFD: Int32 = -1
-    private let lock = NSLock()
-
-    var isRunning: Bool { lock.lock(); defer { lock.unlock() }; return listenFD >= 0 }
-
-    func setEnabled(_ on: Bool) {
-        on ? start() : stop()
-        if !on { RustCore.answer("controlStopped") }
-    }
-
-    func start() {
-        lock.lock(); defer { lock.unlock() }
-        guard listenFD < 0 else { return }
-        let path = Self.socketPath
-        try? FileManager.default.createDirectory(atPath: (path as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
-        unlink(path)
-        let fd = socket(AF_UNIX, SOCK_STREAM, 0)
-        guard fd >= 0 else { return }
-        var addr = sockaddr_un(); addr.sun_family = sa_family_t(AF_UNIX)
-        let bytes = Array(path.utf8)
-        guard bytes.count < MemoryLayout.size(ofValue: addr.sun_path) else { close(fd); return }
-        withUnsafeMutableBytes(of: &addr.sun_path) { p in for (i, b) in bytes.enumerated() { p[i] = b }; p[bytes.count] = 0 }
-        let ok = withUnsafePointer(to: &addr) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) } }
-        guard ok == 0 else { close(fd); return }
-        chmod(path, 0o600)
-        guard listen(fd, 4) == 0 else { close(fd); unlink(path); return }
-        listenFD = fd
-        Thread.detachNewThread { [weak self] in self?.acceptLoop(fd) }
-    }
-
-    func stop() {
-        lock.lock(); defer { lock.unlock() }
-        guard listenFD >= 0 else { return }
-        close(listenFD); listenFD = -1
-        unlink(Self.socketPath)
-    }
-
-    private func acceptLoop(_ fd: Int32) {
-        while true {
-            let c = accept(fd, nil, nil)
-            if c < 0 { if isRunning { continue } else { return } }
-            Thread.detachNewThread { [weak self] in self?.serve(c) }
-        }
-    }
-
-    private func serve(_ c: Int32) {
-        defer { close(c) }
-        var buf = Data()
-        var chunk = [UInt8](repeating: 0, count: 65536)
-        while isRunning {
-            let n = read(c, &chunk, chunk.count)
-            if n <= 0 { return }
-            buf.append(contentsOf: chunk[0..<n])
-            while let nl = buf.firstIndex(of: 10) {
-                let line = buf[buf.startIndex..<nl]
-                buf.removeSubrange(buf.startIndex...nl)
-                var out = respond(Data(line))
-                out.append(10)
-                out.withUnsafeBytes { p in
-                    var off = 0
-                    while off < out.count { let w = write(c, p.baseAddress! + off, out.count - off); if w <= 0 { return }; off += w }
-                }
-            }
-        }
-    }
-
-    private func respond(_ line: Data) -> Data {
-        func encode(_ o: [String: Any]) -> Data { (try? JSONSerialization.data(withJSONObject: o)) ?? Data("{\"ok\":false}".utf8) }
-        guard let req = try? JSONSerialization.jsonObject(with: line) as? [String: Any], let cmd = req["command"] as? String else {
-            return encode(["ok": false, "error": W("badRequest")])
-        }
-        let done = DispatchSemaphore(value: 0), ask = RustCore.Carried(["command": cmd, "args": req.object("args")]), answer = RustCore.Carried([:])
-        Task {
-            var r = await RustCore.later("control", ask.value)
-            if let app = r.removeValue(forKey: "app") as? [String: Any] {
-                let (a, b) = (RustCore.Carried(app), RustCore.Carried(r))
-                r = await Task { @MainActor in RustCore.Carried(await AppCommands.run(a.value, b.value)) }.value.value
-            }
-            answer.value = r
-            done.signal()
-        }
-        if done.wait(timeout: .now() + 60) == .timedOut { return encode(["ok": false, "error": W("timedOut")]) }
-        return encode(answer.value)
-    }
 }

@@ -4,9 +4,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.calculateCentroid
-import androidx.compose.foundation.gestures.calculatePan
-import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
@@ -19,13 +17,14 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.input.pointer.PointerInputScope
-import androidx.compose.ui.input.pointer.positionChanged
+import androidx.compose.ui.input.pointer.positionChangedIgnoreConsumed
 import androidx.compose.ui.layout.boundsInParent
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
@@ -38,40 +37,45 @@ fun glyph(path: String): ImageVector =
         .addPath(PathParser().parsePathString(path).toNodes(), fill = SolidColor(Color.Black))
         .build()
 
-/** One gesture on the chart: what the fingers do is the core's (pointer.rs); this passes their points on. */
+/** Fingers on the charts: what they do is the core's (windows/pointer.rs); this passes their points on. A tap, two of
+ *  them and a hold are told apart by `chartTaps`. */
 suspend fun PointerInputScope.chartGestures(model: ChartModel) {
+    fun at(p: Offset) = JSONArray(listOf((p.x / density).toDouble(), (p.y / density).toDouble()))
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false)
-        // A drag from a line between charts resizes them (Grid.kt).
-        if (dividerDrag(model, down)) return@awaitEachGesture
-        // A touch on another chart makes it active; points are then in its own coordinates.
-        val (cell, x, y) = model.cellAt(down.position.x / density, down.position.y / density)
-        model.activate(cell)
-        model.ask("pointerDown", "x" to x, "y" to y, "touch" to true)
-        var (dx, dy) = 0.0 to 0.0
-        var magnification = 1.0
-        var pinch: Pair<Double, Double>? = null
+        var last = down.position
+        var pinched = false
+        model.pointer("down", last, size, density)
         do {
             val event = awaitPointerEvent()
-            // (Not the moves the crosshair's long press took.)
-            if (event.changes.any { it.positionChanged() }) {
-                val pan = event.calculatePan()
-                dx += pan.x / density
-                dy += pan.y / density
-                if (event.changes.count { it.pressed && it.previousPressed } > 1) {
-                    val at = pinch ?: event.calculateCentroid(useCurrent = false).let { c -> model.cellAt(c.x / density, c.y / density).let { it.second to it.third } }
-                    pinch = at
-                    magnification *= event.calculateZoom()
-                    model.ask("pinch", "x" to at.first, "y" to at.second, "magnification" to magnification)
-                }
-                val moved = model.ask("pointerMove", "x" to x + dx, "y" to y + dy)?.optBoolean("moved") == true
-                model.redraw()
-                if (moved || pinch != null) event.changes.forEach { if (it.positionChanged()) it.consume() }
+            // (Also the moves the hold took: the crosshair follows them.)
+            val moved = event.changes.any { it.positionChangedIgnoreConsumed() }
+            val on = event.changes.filter { it.pressed }
+            on.firstOrNull()?.let { last = it.position }
+            val takes = if (on.size > 1) {
+                pinched = true
+                moved && model.pointer("pinch", last, size, density, "fingers" to JSONArray(listOf(at(on[0].position), at(on[1].position)))).optBoolean("moved")
+            } else {
+                // The finger that stays goes on by itself.
+                if (pinched) model.pointer("pinchEnd", last, size, density)
+                pinched = false
+                moved && on.isNotEmpty() && model.pointer("move", last, size, density).optBoolean("moved")
             }
-        } while (event.changes.any { it.pressed })
-        if (pinch != null) model.ask("pinchEnd")
-        model.edit("pointerUp")
+            if (takes) event.changes.forEach { it.consume() }
+        } while (on.isNotEmpty())
+        model.pointer("cancel", last, size, density)
     }
+}
+
+/** The taps and holds on the charts. `placing`: a drawing tool is picked, and every tap is a point of it: none waits to
+ *  see if a second follows. `held`: the finger shows the crosshair. */
+suspend fun PointerInputScope.chartTaps(model: ChartModel, placing: Boolean, held: () -> Unit) {
+    val double: (Offset) -> Unit = { model.pointer("double", it, size, density) }
+    detectTapGestures(
+        onDoubleTap = double.takeUnless { placing },
+        onTap = { model.pointer("tap", it, size, density) },
+        onLongPress = { if (model.pointer("hold", it, size, density).optBoolean("held")) held() },
+    )
 }
 
 /** What to tap for the drawing tool picked, while it is. */
@@ -89,7 +93,6 @@ fun ToolHint(model: ChartModel, modifier: Modifier = Modifier) {
 fun DrawingTools(model: ChartModel, modifier: Modifier = Modifier, moreOpen: Boolean = false) {
     val tools = remember { model.cmd("tools")?.let { JSONArray(it) } ?: JSONArray() }
     val icons = remember { model.ask("icons") }
-    val magnetIcon = icons?.optString("magnet") ?: ""
     val ds = model.drawState
     var more by remember { mutableStateOf(moreOpen) }
     // Picked again, a tool is put down (the core's rule).
@@ -137,7 +140,7 @@ fun DrawingTools(model: ChartModel, modifier: Modifier = Modifier, moreOpen: Boo
             }
             HorizontalDivider(Modifier.width(40.dp).padding(vertical = 2.dp))
             IconToggleButton(checked = ds.optBoolean("magnet"), onCheckedChange = { model.edit("magnet", "on" to it) }) {
-                Icon(glyph(magnetIcon), w("magnet"))
+                Icon(glyph(icons?.optString("magnet") ?: ""), ds.optString("magnetTip"))
             }
             // Lock chart in place: no moving, zooming or drawing by touch until unlocked (the core refuses the gestures).
             val locked = ds.optBoolean("locked")
@@ -149,7 +152,7 @@ fun DrawingTools(model: ChartModel, modifier: Modifier = Modifier, moreOpen: Boo
                 Box(Modifier.size(48.dp), contentAlignment = androidx.compose.ui.Alignment.Center) {
                     ColorChoice(ds.optString("color"), w("color")) { model.edit("setDrawingColor", "color" to it) }
                 }
-                IconButton(onClick = { model.runMenu("deleteDrawing") }) { Icon(Icons.Filled.Delete, w("deleteDrawing")) }
+                IconButton(onClick = { model.run("deleteDrawing") }) { Icon(Icons.Filled.Delete, w("deleteDrawing")) }
             }
             IconButton(onClick = { model.edit("clearDrawings") }, enabled = ds.optBoolean("canClear")) {
                 Icon(Icons.Filled.DeleteSweep, w("removeDrawings"))

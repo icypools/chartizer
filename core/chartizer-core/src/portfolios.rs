@@ -199,6 +199,18 @@ impl SavedPortfolio {
     }
 }
 
+/// Midnight on this device of the calendar day a start is.
+fn local_day(t: f64) -> f64 {
+    let tz = crate::timezones::local_zone();
+    start_day(t, tz).parse().map_or(t, |d| crate::model::day_start(d, &tz) as f64)
+}
+
+/// A start as an editor or AI control gives it, kept as midnight UTC of its day.
+pub fn typed_start(v: &Value) -> Option<f64> {
+    let t = parse_date(v)?.min(crate::names::now().t);
+    Some(start_day(t, crate::timezones::local_zone()).parse().map_or(t, utc_day_start))
+}
+
 /// A date as ISO-8601 (with or without fractional seconds or an offset), "YYYY-MM-DD" (that day's midnight UTC: a
 /// start is a calendar day, `start_day`) or unix seconds.
 pub fn parse_date(v: &Value) -> Option<f64> {
@@ -478,9 +490,8 @@ pub fn view(
         "saved": file.by_id(&p.id).is_some(),
         "start": p.start,
         "startIso": crate::strategies::iso(p.start.floor() as i64),
-        "startDay": start_day(p.start, crate::timezones::local_zone()),
-        // A portfolio starts today at the latest.
-        "lastDay": start_day(crate::names::now().t, crate::timezones::local_zone()),
+        // A calendar day, at this device's midnight; today at the latest.
+        "startDate": crate::date_presets::row("start", crate::words::w("startDate"), local_day(p.start), false, None, local_day(crate::names::now().t)),
         "startValue": p.start_value,
         "rebalance": p.rebalance.name(),
         "rebalanceOptions": Rebalance::ALL.iter().map(|r| {

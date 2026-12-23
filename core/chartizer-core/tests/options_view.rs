@@ -160,14 +160,14 @@ fn payoff_stats_and_draw_list() {
     let c = ov::demo("SPY", None, NOW);
     let s = ov::build_preset(presets::named("Long Straddle").unwrap(), &c, None, 1, NOW);
     let (v, ops) = ov::payoff(&s, c.underlying, NOW, NOW, 0.0, 420.0, 250.0, false, Some(200.0));
-    let row = |v: &serde_json::Value, t: &str| v["rows"].as_array().unwrap().iter().find(|r| r[0] == t).map(|r| r[1].as_str().unwrap().to_string());
+    let row = |v: &serde_json::Value, t: &str| v["groups"].as_array().unwrap().iter().flat_map(|g| g.as_array().unwrap()).find(|r| r[0] == t).map(|r| r[1].as_str().unwrap().to_string());
     assert!(row(&v, "Net Debit").unwrap().starts_with('$'), "{v}");
     assert_eq!(row(&v, "Max Profit").unwrap(), "Unlimited");
     assert!(row(&v, "Max Loss").unwrap().starts_with("−$"));
     assert_eq!(v["dateLabel"], "Today");
     assert!(v["maxDays"].as_i64().unwrap() > 20);
     assert!(v["note"].as_str().unwrap().contains("Black-Scholes at 4.00%"));
-    assert_eq!(v["rows"].as_array().unwrap().len(), 10);
+    assert_eq!(v["groups"].as_array().unwrap().iter().map(|g| g.as_array().unwrap().len()).collect::<Vec<_>>(), [4, 1, 5]);
     let t = texts(&ops);
     assert!(t.iter().any(|x| x == "At Expiry") && t.iter().any(|x| x == "On Date"));
     assert!(t.iter().any(|x| x.starts_with("Price $") && x.contains(" · At Expiry ") && x.contains(" · On Date ")), "hover readout");
@@ -415,8 +415,10 @@ fn edits_from_the_window() {
     // The leg's menus point at its strike and expiry.
     let v = ov::strategy_view(&s, &d, &ov::ChainOptions::default());
     let l = &v["legs"][0];
-    assert_eq!(l["strikes"][l["strikeIndex"].as_u64().unwrap() as usize][0], atm + 5.0);
-    assert_eq!(l["expiryIndex"], c.expiries.len() - 1);
+    let (strike, expiry) = (&l["picks"][0], &l["picks"][1]);
+    assert_eq!(strike["items"][strike["picked"].as_u64().unwrap() as usize][0], atm + 5.0);
+    assert_eq!((strike["op"].as_str(), &expiry["picked"]), (Some("strike"), &json!(c.expiries.len() - 1)));
+    assert_eq!((&l["fields"][0]["text"], &l["fields"][1]["text"]), (&json!("2.50"), &json!("40.0")));
     // A leg that isn't there and an unknown edit change nothing.
     go(&mut s, json!({"op": "remove", "i": 9}));
     go(&mut s, json!({"op": "nonsense", "i": 0}));
@@ -437,8 +439,9 @@ fn a_future_is_priced_without_a_chain() {
     ov::edit(&mut s, &json!({"op": "add", "id": "buyCall"}), &d);
     assert!(s.legs[0].price > 0.0 && s.legs[0].iv == 0.35);
     let v = ov::strategy_view(&s, &d, &ov::ChainOptions::default());
-    assert!(v["legs"][0]["strikes"].as_array().unwrap().len() > 20 && v["legs"][0]["expiries"].as_array().unwrap().is_empty());
-    assert_eq!(ov::add_legs(1000.0)[4][1], "Buy 1000 Shares");
+    let items = |k: usize| v["legs"][0]["picks"][k]["items"].as_array().unwrap().len();
+    assert!(items(0) > 20 && items(1) == 0);
+    assert_eq!(ov::add_legs(1000.0)[4]["label"], "Buy 1000 Shares");
 }
 
 /// A phone's short column set fills an open foldable; the others keep their natural width there.

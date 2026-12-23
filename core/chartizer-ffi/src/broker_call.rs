@@ -10,74 +10,120 @@
 //! - `brokerLoad` {"stored": {account: secret}, "fakeEnded"?} → list. `fakeEnded` (a debug hook): a broker id, with
 //!   ":dismissed" for the closed prompt, that gets a dummy sign-in the broker ended (never saved).
 //! - `brokerList` → `{"sources": [row…],"issuesUrl"}` (broker/mod.rs `sources_json`): a row has its `name`, `status`
-//!   {"label","tone" ("good" | "bad" | "plain")}, its form's `fields`, and what shows: `switchable`, `setUp`,
-//!   `reconnect`, `signingIn` (the code field), `canUp`, `canDown`, `available`.
-//! - `brokerDo` {"broker","act","values"?,"code"?}, off the UI thread (it may wait for the network): "connect" (a key or
-//!   gateway broker, or the first half of a browser sign-in: the core knows which), "reconnect" (with the keys already
-//!   saved), "finish" (what the broker's page gave back), "test", "disconnect". The answer says what to do next:
-//!   `message` to show, `failed`, `open` (a page for the system browser), `paste` with `codeLabel` (show the code field),
-//!   `form` (open Settings → Data Sources), `done` (the list changed: `list` has it, the broker's row with the `message`).
+//!   {"label","tone" ("good" | "bad" | "plain")}, its form's `fields`, what shows (`switchable`, `canUp`, `canDown`,
+//!   `available`), and `step`, where connecting it stands; `opens`: with something to say, it unfolds.
+//! - `brokerStep` {"broker"} → a row's step: {"message","busy" (its buttons wait),"code": the label of the field for what
+//!   the broker's page gives back | null,"buttons": [{"id","label","look": "main" | "danger" | null}]}. The page
+//!   "broker/<id>" reads otherwise when it moved on, "sources" when the list did (what was typed in a form is used then).
+//! - `brokerDo` {"broker","act": a button's id, or "finish" with what the page gave back,"values"?: the form as it was filled
+//!   in (a field left alone may be missing),"code"?}, off the UI thread (it may wait for the network). The answer is what
+//!   only the app can do: `open` a page in the system browser ("noPage" when it couldn't), or the `form` in Settings →
+//!   Data Sources; `failed` and the `message` are in the step too.
 //! - `brokerSetEnabled` {"broker","enabled"}, `brokerMove` {"broker","delta"}, `brokerResetOrder` → list. Switching on a
 //!   broker that isn't connected is refused (`problem`); Reset: the shipped order, every broker off.
-//! - `brokerPrompt` → `{"prompt": null | {"broker","text","button"},"warning": string | null}`: the one "Reconnect
-//!   <broker>" bar to show now; `warning` ("E*TRADE not connected") once it was closed, for the
-//!   chart's source label. `brokerDismissPrompt` {"broker"}: closed until the broker ends a later sign-in.
-//! - `sourceLabel` {"symbol","recent"?} → `{"label"}`: the chart's source label (chartizer_data::source), or null;
-//!   `recent`: at most a second old (for a label painted with the charts).
+//! - `brokerPrompt` → `{"prompt": null | {"broker","text","busy","button" | null,"code" | null},"warning": string | null}`:
+//!   the one "Reconnect <broker>" bar to show now (its button is "reconnect"; the code field takes its place);
+//!   `warning` ("E*TRADE not connected") once it was closed, for the chart's source label. `brokerDismissPrompt`
+//!   {"broker"}: closed until the broker ends a later sign-in.
 
 use chartizer_core::lock;
 use chartizer_data::broker::{self, reconnect, BrokerId, Creds};
-use serde_json::{json, Map, Value};
+use serde_json::{json, Value};
+use std::collections::BTreeMap;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 pub const STORE_SERVICE: &str = "Chartizer";
 /// Where Chartizer kept the Tradier token before brokers had an item each.
 const OLD_TRADIER: &str = "tradier";
 
-fn store_account(b: BrokerId) -> String {
-    format!("broker.{}", b.id())
-}
+const ACCOUNT: &str = "broker.";
 
-pub(crate) fn platform(v: &Value) -> &str {
-    v["platform"].as_str().unwrap_or(match std::env::consts::OS {
-        "macos" => "mac",
-        os => os,
-    })
+fn store_account(b: BrokerId) -> String {
+    format!("{ACCOUNT}{}", b.id())
 }
 
 fn mobile(v: &Value) -> bool {
-    matches!(platform(v), "ios" | "android")
+    matches!(chartizer_core::platform(v), "ios" | "android")
+}
+
+/// What the last step of connecting a broker said, and whether one is under way.
+struct Step {
+    text: String,
+    busy: bool,
+    at: Instant,
+}
+static STEPS: Mutex<BTreeMap<&'static str, Step>> = Mutex::new(BTreeMap::new());
+/// How long it is shown (as long as a sign-in is waited for).
+const SHOWN: Duration = Duration::from_secs(15 * 60);
+
+fn say(b: BrokerId, text: &str, busy: bool) {
+    lock(&STEPS).insert(b.id(), Step { text: text.into(), busy, at: Instant::now() });
+    crate::windows::tell(|n| {
+        n.pages.insert(format!("broker/{}", b.id()));
+        n.brokers = true;
+    });
+}
+
+/// (text, busy) of a broker's step.
+fn said(id: &str) -> (String, bool) {
+    if let Some(why) = refused(&format!("{ACCOUNT}{id}")) {
+        return (why, false);
+    }
+    lock(&STEPS).get(id).filter(|s| s.busy || s.at.elapsed() < SHOWN).map(|s| (s.text.clone(), s.busy)).unwrap_or_default()
 }
 
 fn list(v: &Value) -> Value {
     let mut l = broker::sources_json(mobile(v));
     for r in l["sources"].as_array_mut().into_iter().flatten() {
-        if let Some(why) = r["id"].as_str().and_then(BrokerId::from_id).and_then(|b| refused(&store_account(b))) {
-            r["message"] = json!(why);
-        }
+        let (text, busy) = said(r["id"].as_str().unwrap_or(""));
+        let step = json!({"message": text, "busy": busy, "code": r["code"].take(), "buttons": r["buttons"].take()});
+        r["opens"] = json!(!text.is_empty() || !step["code"].is_null());
+        r["step"] = step;
     }
     l
 }
 
+fn step(v: &Value) -> Value {
+    list(v)["sources"].as_array_mut().into_iter().flatten().find(|r| r["id"] == v["broker"]).map(|r| r["step"].take()).unwrap_or_default()
+}
+
+/// The Data Sources page reads otherwise.
+pub(crate) fn tell_page() {
+    crate::windows::tell(|n| _ = n.pages.insert("sources".into()));
+}
+
 /// The order and switches among the preferences.
-pub(crate) fn save() {
+fn save() {
     crate::docs_call::set_prefs(&Value::Object(broker::order_prefs()));
 }
 
-/// The list after a change to it. Refused: why, in `problem` and in the row of the broker it was about, which
-/// opens to show it (`refused`).
-fn saved_list(v: &Value, problem: Option<String>) -> Value {
-    save();
-    let Some(e) = problem else { return list(v) };
-    let mut out = list(v);
-    for r in out["sources"].as_array_mut().into_iter().flatten().filter(|r| r["id"] == v["broker"]) {
-        (r["message"], r["refused"]) = (json!(e), json!(true));
+/// Brokers a sign-in elsewhere brought back (IBKR's gateway): switched on with them.
+pub(crate) fn back_on(l: &[BrokerId]) {
+    if !l.is_empty() {
+        l.iter().for_each(|b| say(*b, "", false));
+        save();
+        tell_page();
     }
-    out["problem"] = json!(e);
-    out
+}
+
+/// The list after a change to it.
+fn saved_list(v: &Value) -> Value {
+    save();
+    tell_page();
+    list(v)
 }
 
 pub(crate) fn prompt(v: &Value) -> Value {
-    json!({"prompt": broker::reconnect_prompt(mobile(v)), "warning": broker::disconnected_warning(mobile(v))})
+    let mut p = broker::reconnect_prompt(mobile(v)).unwrap_or_default();
+    if p.is_object() {
+        let (text, busy) = said(p["broker"].as_str().unwrap_or(""));
+        p["busy"] = json!(busy);
+        if !text.is_empty() {
+            p["text"] = json!(text);
+        }
+    }
+    json!({"prompt": p, "warning": broker::disconnected_warning(mobile(v))})
 }
 
 /// The credentials the core changed.
@@ -86,7 +132,7 @@ pub(crate) fn secrets() -> Vec<Value> {
 }
 
 /// What the app's secure store refused, by account: said in the row it is about until its next step.
-static REFUSED: std::sync::Mutex<std::collections::BTreeMap<String, String>> = std::sync::Mutex::new(std::collections::BTreeMap::new());
+static REFUSED: Mutex<BTreeMap<String, String>> = Mutex::new(BTreeMap::new());
 
 pub(crate) fn refused(account: &str) -> Option<String> {
     lock(&REFUSED).get(account).cloned()
@@ -95,24 +141,30 @@ pub(crate) fn refused(account: &str) -> Option<String> {
 pub(crate) fn refuse(account: &str, reason: Option<&str>) {
     let mut r = lock(&REFUSED);
     match reason {
-        Some(why) => _ = r.insert(account.into(), format!("{}: {why}", chartizer_core::settings_ui::data_words(platform(&Value::Null))["saveFailed"].as_str().unwrap_or(""))),
+        Some(why) => _ = r.insert(account.into(), format!("{}: {why}", word("saveFailed"))),
         None => _ = r.remove(account),
     }
+    crate::windows::tell(|n| _ = n.pages.insert(account.strip_prefix(ACCOUNT).map_or("sources".into(), |b| format!("broker/{b}"))));
 }
 
-/// The list with `message` in the broker's row.
-fn list_saying(v: &Value, b: BrokerId, message: &Value) -> Value {
-    let mut l = list(v);
-    for r in l["sources"].as_array_mut().into_iter().flatten().filter(|r| r["id"] == b.id()) {
-        r["message"] = message.clone();
-    }
-    l
+fn word(key: &str) -> String {
+    chartizer_core::settings_ui::data_words(chartizer_core::platform(&Value::Null))[key].as_str().unwrap_or("").into()
 }
 
 /// One step of connecting, reconnecting, testing or disconnecting.
 fn act(v: &Value, b: BrokerId) -> Value {
-    let empty = Map::new();
-    let values = v["values"].as_object().unwrap_or(&empty);
+    if v["act"] == "noPage" {
+        say(b, &word("noPage"), false);
+        return json!({});
+    }
+    let mut values = v["values"].as_object().cloned().unwrap_or_default();
+    // A field left alone holds what it shows.
+    for f in b.fields().iter().filter(|f| !f.placeholder.is_empty()) {
+        values.entry(f.key).or_insert_with(|| json!(f.placeholder));
+    }
+    let values = &values;
+    refuse(&store_account(b), None);
+    say(b, &word(if v["act"] == "test" { "testing" } else { "working" }), true);
     let mut secret = None;
     let connected = |c: broker::Connected, secret: &mut Option<Value>| {
         *secret = Some(json!(c.creds.to_json_string()));
@@ -121,7 +173,7 @@ fn act(v: &Value, b: BrokerId) -> Value {
     // A page to open, then a code to paste, a wait for the gateway, or Settings' form.
     let page = |r: Value| {
         let finish = r["finish"].as_str().unwrap_or("paste");
-        json!({"message": r["prompt"], "open": r["authorizeUrl"], "paste": finish == "paste", "codeLabel": r["codeLabel"], "form": finish == "form"})
+        json!({"message": r["prompt"], "open": r["authorizeUrl"], "form": finish == "form"})
     };
     let r = match v["act"].as_str().unwrap_or("") {
         "connect" if b.flow().in_browser() => broker::begin_oauth(b, values).map(page),
@@ -139,14 +191,14 @@ fn act(v: &Value, b: BrokerId) -> Value {
     // A failed test changes the status it shows; any other failure leaves the form as it was typed.
     let testing = v["act"] == "test";
     let mut out = r.unwrap_or_else(|e| json!({"message": e.to_string(), "failed": true, "done": testing}));
+    say(b, out["message"].as_str().unwrap_or(""), false);
     // A connection switched the broker on: saved with the order.
     broker::take_switched_on();
-    refuse(&store_account(b), None);
     if secret.is_some() {
         save();
     }
-    if out["done"] == true {
-        out["list"] = list_saying(v, b, &out["message"]);
+    if out.as_object_mut().and_then(|o| o.remove("done")) == Some(json!(true)) {
+        tell_page();
     }
     if let Some(s) = secret {
         out["saves"] = json!([{"account": store_account(b), "secret": s}]);
@@ -201,10 +253,15 @@ pub fn call(v: &Value) -> Value {
             r
         }
         "brokerList" => list(v),
+        "brokerStep" => step(v),
         "brokerDo" => need(&|b| act(v, b)),
         "brokerSetEnabled" => need(&|b| {
             let e = broker::set_enabled(b, v["enabled"].as_bool().unwrap_or(true)).err();
-            saved_list(v, e)
+            // Refused: why, in its row, which opens to show it.
+            say(b, e.as_deref().unwrap_or(""), false);
+            let mut out = saved_list(v);
+            out["problem"] = json!(e);
+            out
         }),
         "brokerMove" => need(&|b| {
             let mut o = broker::order();
@@ -216,15 +273,11 @@ pub fn call(v: &Value) -> Value {
                 o.swap(a, c);
             }
             broker::set_order(o, broker::disabled());
-            saved_list(v, None)
+            saved_list(v)
         }),
         "brokerResetOrder" => {
             broker::reset_order();
-            saved_list(v, None)
-        }
-        "sourceLabel" => {
-            let read = if v["recent"] == true { chartizer_data::source::label_recent } else { chartizer_data::source::label };
-            json!({"label": read(v["symbol"].as_str().unwrap_or("").trim())})
+            saved_list(v)
         }
         "brokerPrompt" => prompt(v),
         "brokerDismissPrompt" => need(&|b| {

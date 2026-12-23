@@ -19,10 +19,8 @@ void cz_free(char *p);
 /* A symbol's short name. */
 char *cz_symbol_name(const char *raw);
 
-/* A chart: a command (JSON), the pointer, light or dark, its draw list as JSON. */
+/* A chart: a command (JSON), its draw list as JSON. */
 char *cz_chart_command(size_t h, const char *json);
-void cz_chart_hover(size_t h, double x, double y);
-void cz_chart_set_dark(size_t h, int32_t dark);
 char *cz_chart_render(size_t h, double width, double height);
 
 /* A draw list as numbers and text in memory (draw_list.rs has the layout): a chart's (NULL: it is gone), or a window's

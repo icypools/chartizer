@@ -15,8 +15,6 @@ public sealed partial class OpsChart : Grid
     private CanvasImageSource? source;
     private string ops = "[]";
 
-    /// <summary>After each paint.</summary>
-
     public OpsChart(double height)
     {
         Height = height;

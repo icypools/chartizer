@@ -189,26 +189,28 @@ fn ported_commands() {
     edit(&mut s, &state, "edit_base");
     // An applied layout is a step also when it makes another chart the active one: undo and redo hand back the window.
     let chart = |sym: &str| json!({"symbol": sym, "interval": "1 day", "studies": []});
-    let (mut win, mut cells) = (chartizer_core::window::Window::default(), vec![chart("AAPL")]);
+    let (mut win, mut cells) = (chartizer_core::window::Window::default(), vec![Session::new(false)]);
     win.run(&mut cells, &json!({"op": "preset", "preset": {"groups": [2]}})).unwrap();
     win.run(&mut cells, &json!({"op": "activate", "cell": 1})).unwrap();
     let before = win.snapshot(&cells);
     win.run(&mut cells, &json!({"op": "layout", "layout": chart("NVDA")})).unwrap();
     let after = win.snapshot(&cells);
     assert_eq!((cells.len(), before["cells"].as_array().unwrap().len()), (1, 2));
+    // (A chart's setup gets an id of its own each time it is read.)
+    let shown = |w: &Value| json!([w["active"], w["preset"], w["cells"].as_array().unwrap().iter().map(|c| c["symbol"].clone()).collect::<Vec<_>>()]);
     edit(&mut s, &other, "edit_changed");
     let mut now = state.clone();
     now["window"] = after.clone();
     let r = go(&mut s, &now, "undo_edit", json!({}));
-    assert_eq!(r["changes"]["window"], before, "{r}");
+    assert_eq!(shown(&r["changes"]["window"]), shown(&before), "{r}");
     now["window"] = before;
-    assert_eq!(go(&mut s, &now, "redo_edit", json!({}))["changes"]["window"], after);
+    assert_eq!(shown(&go(&mut s, &now, "redo_edit", json!({}))["changes"]["window"]), shown(&after));
     // An agent's, applied by the app after the command made its step.
     s.prefs.right_margin = 20;
     edit(&mut s, &state, "edit_changed");
     win.run(&mut cells, &json!({"op": "layout", "layout": chart("AMD")})).unwrap();
     edit(&mut s, &state, "edit_base");
-    assert_eq!(go(&mut s, &now, "undo_edit", json!({}))["changes"]["window"], after);
+    assert_eq!(shown(&go(&mut s, &now, "undo_edit", json!({}))["changes"]["window"]), shown(&after));
     edit(&mut s, &state, "edit_base");
     // Undoing a visual-order change puts the live chart's order back too (it lives in prefs.json).
     let v = go(&mut s, &state, "set_visual_order", json!({"item": "volume", "move": "front"}));
@@ -356,7 +358,7 @@ fn date_presets_call() {
     assert_eq!(a[0]["title"], "Start of this year");
     // 2026-01-01 00:00 in New York.
     assert_eq!(a[0]["date"], 1_767_243_600);
-    let f = chartizer_ffi::call(&serde_json::json!({"fn": "datePresets", "offset": 0, "now": 1_781_524_800}));
+    let f = chartizer_ffi::call(&serde_json::json!({"fn": "datePresets", "zone": "UTC", "now": 1_781_524_800}));
     assert_eq!(f[1]["short"], "1Y");
 }
 

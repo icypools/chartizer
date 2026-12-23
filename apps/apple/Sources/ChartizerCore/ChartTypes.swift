@@ -23,7 +23,7 @@ struct ChartTypeMenu: View {
         HStack(spacing: 2) {
             Menu {
                 CoreMenuItems(items: b.list("items")) { id in
-                    if id == "style" { showStyle = true } else { store.runMenu(id) }
+                    if id == "style" { showStyle = true } else { store.run(id) }
                 }
             } label: {
                 Image(systemName: chartTypeIcon(b.text("type")))
@@ -61,34 +61,34 @@ struct ChartStyleSettings: View {
 
     private var content: some View {
         let p = store.chartAnswer(["cmd": "stylePage"])
-        let rows = p["rows"] as? [[String: Any]] ?? []
+        let rows = p.list("rows")
         // The candle parts, bars and line share one grid (their colors line up); the rest are rows of their own.
         let inGrid = ["columns", "part", "colors", "toggle", "line"]
         return VStack(alignment: .leading, spacing: 10) {
             Text(W("theme")).font(.headline)
             ThemePicker()
             Divider()
-            ForEach(Array(rows.prefix { !inGrid.contains($0["kind"] as? String ?? "") }.enumerated()), id: \.offset) { _, r in plainRow(r) }
+            ForEach(Array(rows.prefix { !inGrid.contains($0.text("kind")) }.enumerated()), id: \.offset) { _, r in plainRow(r) }
             Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 8) {
-                ForEach(Array(rows.filter { inGrid.contains($0["kind"] as? String ?? "") }.enumerated()), id: \.offset) { _, r in gridRow(r) }
+                ForEach(Array(rows.filter { inGrid.contains($0.text("kind")) }.enumerated()), id: \.offset) { _, r in gridRow(r) }
             }
-            ForEach(Array(rows.drop { !inGrid.contains($0["kind"] as? String ?? "") }.filter { !inGrid.contains($0["kind"] as? String ?? "") }.enumerated()), id: \.offset) { _, r in plainRow(r) }
+            ForEach(Array(rows.drop { !inGrid.contains($0.text("kind")) }.filter { !inGrid.contains($0.text("kind")) }.enumerated()), id: \.offset) { _, r in plainRow(r) }
             HStack {
                 Spacer()
-                Button(p["reset"] as? String ?? "") { edit("reset", true) }
+                Button(p.text("reset")) { edit("reset", true) }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     @ViewBuilder private func gridRow(_ r: [String: Any]) -> some View {
-        let id = r["id"] as? String ?? "", label = r["label"] as? String ?? ""
-        switch r["kind"] as? String {
+        let id = r.id, label = r.label
+        switch r.text("kind") {
         case "columns":
             GridRow {
                 Text("").gridColumnAlignment(.leading)
-                Text(r["up"] as? String ?? "").font(.caption).foregroundStyle(.secondary)
-                Text(r["down"] as? String ?? "").font(.caption).foregroundStyle(.secondary)
+                Text(r.text("up")).font(.caption).foregroundStyle(.secondary)
+                Text(r.text("down")).font(.caption).foregroundStyle(.secondary)
             }
         case "part":
             GridRow { partToggle(label, Binding(get: { r["shown"] as? Bool != false }, set: { edit(id, $0) })); swatch(r["up"]); swatch(r["down"]) }
@@ -99,7 +99,7 @@ struct ChartStyleSettings: View {
                 swatch(r["down"]).disabled(r["enabled"] as? Bool == false)
             }
         case "toggle":
-            let on = Binding(get: { r["value"] as? Bool == true }, set: { edit(id, $0) })
+            let on = Binding(get: { r.on("value") }, set: { edit(id, $0) })
             #if os(macOS)
             GridRow { Text(""); Toggle(label, isOn: on).gridCellColumns(2) }
             #else
@@ -107,24 +107,24 @@ struct ChartStyleSettings: View {
             GridRow { Text(label); Toggle(label, isOn: on).labelsHidden().gridCellColumns(2) }
             #endif
         case "line":
-            let w = r["width"] as? [String: Any] ?? [:]
+            let w = r.object("width")
             GridRow {
                 Text(label)
                 swatch(["id": id, "color": r["color"] ?? ""])
-                Stepper(w["text"] as? String ?? "", value: Binding(get: { w["value"] as? Double ?? 1 }, set: { edit(w["id"] as? String ?? "", $0) }),
+                Stepper(w.text("text"), value: Binding(get: { w.number("value") }, set: { edit(w.id, $0) }),
                         in: w.span("min", "max"), step: w.number("step"))
-                    .fixedSize().help(r["help"] as? String ?? "")
+                    .fixedSize().help(r.text("help"))
             }
         default: EmptyView()
         }
     }
 
     @ViewBuilder private func plainRow(_ r: [String: Any]) -> some View {
-        let id = r["id"] as? String ?? "", label = r["label"] as? String ?? ""
-        switch r["kind"] as? String {
+        let id = r.id, label = r.label
+        switch r.text("kind") {
         case "choice":
-            let picker = Picker(label, selection: Binding(get: { r["value"] as? String ?? "" }, set: { edit(id, $0) })) {
-                ForEach(Array((r["options"] as? [[String: String]] ?? []).enumerated()), id: \.offset) { _, o in Text(o["title"] ?? "").tag(o["value"] ?? "") }
+            let picker = Picker(label, selection: Binding(get: { r.value }, set: { edit(id, $0) })) {
+                ForEach(r.list("options"), id: \.value) { Text($0.title).tag($0.value) }
             }
             #if os(macOS)
             picker.frame(width: 260)
@@ -135,17 +135,17 @@ struct ChartStyleSettings: View {
             HStack {
                 // One line always: "Bar Thickness" wrapped in the phone's 100 pt column.
                 Text(label).lineLimit(1).fixedSize().frame(minWidth: 100, alignment: .leading)
-                Slider(value: Binding(get: { r["value"] as? Double ?? 0 }, set: { edit(id, $0) }), in: r.span("min", "max"))
-                Text(r["text"] as? String ?? "").monospacedDigit().frame(width: 40, alignment: .trailing)
+                Slider(value: Binding(get: { r.number("value") }, set: { edit(id, $0) }), in: r.span("min", "max"))
+                Text(r.text("text")).monospacedDigit().frame(width: 40, alignment: .trailing)
             }
         case "tint":
             HStack {
                 Text(label)
                 Spacer()
-                ColorPicker("", selection: Binding(get: { Color(hex: r["color"] as? String ?? "") }, set: { edit(id, $0.hexString) }), supportsOpacity: false)
-                    .labelsHidden().help(r["help"] as? String ?? "")
-                if r["custom"] as? Bool == true {
-                    Button(r["reset"] as? String ?? "") { edit(id, "") }.buttonStyle(.borderless).font(.caption)
+                ColorPicker("", selection: Binding(get: { Color(hex: r.text("color")) }, set: { edit(id, $0.hexString) }), supportsOpacity: false)
+                    .labelsHidden().help(r.text("help"))
+                if r.on("custom") {
+                    Button(r.text("reset")) { edit(id, "") }.buttonStyle(.borderless).font(.caption)
                 }
             }
         case "divider": Divider()
@@ -155,7 +155,7 @@ struct ChartStyleSettings: View {
 
     private func swatch(_ v: Any?) -> some View {
         let s = v as? [String: Any] ?? [:]
-        return ColorPicker("", selection: Binding(get: { Color(hex: s["color"] as? String ?? "") }, set: { edit(s["id"] as? String ?? "", $0.hexString) })).labelsHidden()
+        return ColorPicker("", selection: Binding(get: { Color(hex: s.text("color")) }, set: { edit(s.id, $0.hexString) })).labelsHidden()
     }
 }
 

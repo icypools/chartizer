@@ -1,6 +1,6 @@
-//! The Financials window, for every app: its tabs and words (`words`) and each tab's content (`page`): the overview's
-//! stats, metric cards (EPS, revenue, dividends) with their chart's draw list, table rows and tooltips, the estimates
-//! fan, and the income statement. The apps only lay it out.
+//! The Financials window's content, for every app: the stats, the cards (EPS, revenue, dividends, the estimates fan, the
+//! income statement) with their chart's draw list, table rows and tooltips. What the window has on which tab, and what
+//! the person picked on it: fin_desk.rs. The apps only lay it out.
 
 use crate::chart::{Anchor, Face, Weight, Op, Rect, Rgba, Seg};
 use crate::events::ChartEvent;
@@ -18,39 +18,34 @@ const REPORTED: &str = "Reported";
 const ESTIMATE: &str = "Estimate";
 const SURPRISE: &str = "Surprise";
 
-/// The tabs in order: id, name, a phone's short name (all five fit its width).
-const TABS: [(&str, &str, &str); 5] = [
-    ("overview", "Overview", "Overview"),
-    ("earnings", "Earnings", "EPS"),
-    ("estimates", "Estimates", "Estimates"),
-    ("dividends", "Dividends", "Dividends"),
-    ("statements", "Statements", "Income"),
-];
-
-/// A tab by its id or name in any case (an agent's `tab`, the saved "fin.tab"); the shipped one otherwise.
-pub fn tab_id(s: Option<&str>) -> &'static str {
-    let find = |s: &str| TABS.iter().find(|t| t.0.eq_ignore_ascii_case(s.trim()) || t.1.eq_ignore_ascii_case(s.trim())).map(|t| t.0);
-    s.and_then(find).or_else(|| find(crate::prefs::defaults::FINANCIALS_TAB)).unwrap_or("earnings")
+/// What the window is about: a company's figures, its dividends and its splits.
+#[derive(Clone, Debug, Default)]
+pub struct Company {
+    pub fin: Financials,
+    pub dividends: Vec<ChartEvent>,
+    pub splits: Vec<Split>,
 }
 
-/// The window's tabs ([id, name, "source" when the page's source goes under it: the statement has its own]) and the one
-/// to open on (`tab`: what was asked for or saved).
-pub fn tabs(phone: bool, tab: Option<&str>) -> Value {
-    json!({"tabs": TABS.iter().map(|t| json!([t.0, if phone { t.2 } else { t.1 }, if t.0 == "statements" { "" } else { "source" }])).collect::<Vec<_>>(), "tab": tab_id(tab)})
+/// How a card is drawn: `w` points wide, on dark, with the pointer at `x` in its chart, with a phone's short labels.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Look {
+    pub w: f64,
+    pub dark: bool,
+    pub x: Option<f64>,
+    pub phone: bool,
 }
 
-/// The window's title: the company's name once known, else its symbol.
-pub fn window_title(name: Option<&str>, symbol: &str) -> String {
-    format!("{} · Financials", name.map(String::from).unwrap_or_else(|| crate::symbols::display(symbol)))
-}
-
-/// The heading of the window when a symbol has no financials.
-pub fn none_for(symbol: &str) -> String {
-    format!("No financials available for {}", crate::symbols::display(symbol))
+/// What is picked on a card: years instead of quarters, its other choice (the basis, the estimates' metric), and how many
+/// periods it is scrolled back from the latest.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Pick {
+    pub annual: bool,
+    pub choice: usize,
+    pub back: usize,
 }
 
 /// How many periods a bar chart shows: a phone fits fewer before their labels overlap.
-pub fn window(annual: bool, phone: bool) -> usize {
+fn window(annual: bool, phone: bool) -> usize {
     match (annual, phone) {
         (true, false) => 7,
         (false, false) => 10,
@@ -59,45 +54,60 @@ pub fn window(annual: bool, phone: bool) -> usize {
     }
 }
 
-/// One tab's content, by the window's query `v`: "tab" (a tab's id; the earnings tab's cards are "eps" and "revenue"),
-/// "annual", "basis", "shift", "metric" ("eps" | "revenue", estimates), "w", "dark", "hover", "phone". The company's
-/// name and the sources come with every tab.
-pub fn page(f: &Financials, divs: &[ChartEvent], splits: &[Split], symbol: &str, v: &Value, now: f64) -> Value {
-    let on = |k: &str| v[k].as_bool().unwrap_or(false);
-    let n = |k: &str| v[k].as_u64().unwrap_or(0) as usize;
-    let (annual, dark, phone) = (on("annual"), on("dark"), on("phone"));
-    let w = v["w"].as_f64().unwrap_or(600.0);
-    let hover = v["hover"].as_u64().map(|h| h as usize);
-    let mut r = match v["tab"].as_str().unwrap_or("overview") {
-        t @ ("eps" | "revenue") => metric(f, t, annual, n("basis"), n("shift"), window(annual, phone), w, dark, hover, phone),
-        "estimates" => estimates(f, v["metric"].as_str() == Some("revenue"), annual, w, dark, hover, phone),
-        "dividends" => dividends(f, divs, splits, annual, n("basis"), n("shift"), window(annual, phone), w, dark, hover, now),
-        "statements" => statements(f, annual, phone),
-        _ => overview(f, w, dark, phone, hover.map(|h| (n("chart"), h))),
-    };
-    r["name"] = json!(f.name.clone().unwrap_or_else(|| crate::symbols::display(symbol)));
-    r["windowTitle"] = json!(window_title(f.name.as_deref(), symbol));
-    r["source"] = json!(source_note(f));
-    r
+/// How far the arrows go: half of what is in view.
+pub fn step(annual: bool, phone: bool) -> usize {
+    window(annual, phone) / 2
 }
 
-/// What a bar card shows around its chart: the rows under the bars, the legend, and how far the arrows go.
-fn card_extras(v: &mut Value, visible: &[BarGroup], f: Format, est: bool, surprise: bool, shift: usize, max: usize, window: usize) {
-    let row = |title: &str, cell: &dyn Fn(&BarGroup) -> (Option<String>, &'static str)| {
-        json!({"title": title, "cells": visible.iter().map(|g| { let (t, tone) = cell(g); json!({"text": t, "tone": if t.is_some() { tone } else { "secondary" }}) }).collect::<Vec<_>>()})
-    };
-    let mut rows = vec![row(REPORTED, &|g| (g.reported.map(|x| f.apply(x)), "value"))];
+/// A choice of a card's: its names and the picked one's place.
+fn switch(names: &[&str], picked: usize) -> Value {
+    json!({"names": names, "picked": picked})
+}
+
+fn periods(annual: bool) -> Value {
+    switch(&["Quarterly", "Annual"], annual as usize)
+}
+
+/// A card with a chart in it, `h` points high: `{"title","height","axisWidth","ops","tip","tipX","empty"}`. `tips`: each
+/// column's tooltip, lines of [text, tone] ("title" first); the one under the pointer is "tip", and "tipX" where a
+/// bubble with it goes.
+fn chart(title: &str, h: f64, tips: &[Value], empty: Option<&str>, look: Look, draw: impl Fn(Option<usize>) -> Vec<Op>) -> Value {
+    let plot = (look.w - AXIS_W).max(10.0);
+    let at = look.x.and_then(|x| column_at(x, plot, tips.len()));
+    json!({
+        "title": title, "height": h, "axisWidth": AXIS_W, "empty": empty,
+        "ops": if empty.is_some() { String::new() } else { crate::session::ops_json(&draw(at)) },
+        "tip": at.map(|i| &tips[i]), "tipX": at.map(|i| (plot / tips.len() as f64 * (i as f64 + 0.5) + 8.0).min(plot - 130.0).max(0.0)),
+    })
+}
+
+/// A row under a chart: its title and a cell for each column, {"text","tone"}.
+fn row(title: &str, cells: impl Iterator<Item = (Option<String>, &'static str)>) -> Value {
+    json!({"title": title, "cells": cells.map(|(t, tone)| json!({"text": t.as_deref().unwrap_or("—"), "tone": if t.is_some() { tone } else { "secondary" }})).collect::<Vec<_>>()})
+}
+
+/// A card of bars: the groups in view, the rows under them, the legend and whether the arrows go anywhere. `back` is kept
+/// within the periods there are.
+fn bars(title: &str, all: &[BarGroup], f: Format, pick: &mut Pick, est: bool, surprise: bool, empty: &str, look: Look) -> Value {
+    let n = window(pick.annual, look.phone);
+    let last = all.len().saturating_sub(n);
+    pick.back = pick.back.min(last);
+    let end = all.len() - pick.back;
+    let seen = &all[end.saturating_sub(n)..end];
+    let tips: Vec<Value> = seen.iter().map(|g| g.tip(f)).collect();
+    let mut v = chart(title, 210.0, &tips, seen.is_empty().then_some(empty), look, |at| bar_chart(seen, f, look.w, 210.0, look.dark, at, false));
+    let mut rows = vec![row(REPORTED, seen.iter().map(|g| (g.reported.map(|x| f.apply(x)), "value")))];
     if est {
-        rows.push(row(ESTIMATE, &|g| (g.estimate.map(|x| f.apply(x)), "secondary")));
+        rows.push(row(ESTIMATE, seen.iter().map(|g| (g.estimate.map(|x| f.apply(x)), "secondary"))));
     }
-    if surprise {
-        rows.push(row(SURPRISE, &|g| (g.surprise_text(), if g.surprise().is_some_and(|s| s < 0.0) { "down" } else { "up" })));
+    if est && surprise {
+        rows.push(row(SURPRISE, seen.iter().map(|g| (g.surprise_text(), if g.surprise().is_some_and(|s| s < 0.0) { "down" } else { "up" }))));
     }
     v["rows"] = json!(rows);
-    v["legend"] = if est { json!([[REPORTED, BLUE], [ESTIMATE, GREY]]) } else { json!([]) };
-    let step = (window / 2).max(1);
-    v["earlier"] = json!((shift < max).then(|| (shift + step).min(max)));
-    v["later"] = json!((shift > 0).then(|| shift.saturating_sub(step)));
+    v["legend"] = if est { json!([[REPORTED, BLUE, "square"], [ESTIMATE, GREY, "square"]]) } else { json!([]) };
+    v["periods"] = periods(pick.annual);
+    v["steps"] = json!({"earlier": pick.back < last, "later": pick.back > 0});
+    v
 }
 
 /// "1.23", "12.3".
@@ -146,14 +156,6 @@ impl BarGroup {
             (Some(r), Some(e)) if e != 0.0 => Some((r - e) / e.abs() * 100.0),
             _ => None,
         }
-    }
-
-    fn to_json(&self, f: Format) -> Value {
-        json!({
-            "label": self.label, "reported": self.reported, "estimate": self.estimate, "forecast": self.forecast,
-            "reportedText": self.reported.map(|v| f.apply(v)), "estimateText": self.estimate.map(|v| f.apply(v)),
-            "surprise": self.surprise(), "surpriseText": self.surprise_text(), "tip": self.tip(f),
-        })
     }
 
     fn surprise_text(&self) -> Option<String> {
@@ -205,9 +207,8 @@ pub fn axis_scale(lo: f64, hi: f64, count: usize) -> (f64, f64, Vec<f64>) {
 /// Width kept for the value axis on the right.
 pub const AXIS_W: f64 = 58.0;
 
-/// Which of a chart's `n` columns is at `x`, in a chart `w` wide with its axis on the right (None: beside them).
-pub fn column_at(x: f64, w: f64, axis: f64, n: usize) -> Option<usize> {
-    let plot = (w - axis).max(10.0);
+/// Which of a chart's `n` columns is at `x`, in one with `plot` points for them (None: beside them).
+pub fn column_at(x: f64, plot: f64, n: usize) -> Option<usize> {
     (n > 0 && x >= 0.0 && x < plot).then(|| ((x / plot * n as f64) as usize).min(n - 1))
 }
 
@@ -315,36 +316,10 @@ fn day(t: f64) -> String {
     chrono::Utc.timestamp_opt(t as i64, 0).single().map(|d| d.format("%b %-d, %Y").to_string()).unwrap_or_default()
 }
 
-const OVERVIEW_H: f64 = 170.0;
-
-/// One of the overview's compact charts: the last 8 quarters of a metric.
-pub struct OverviewChart {
-    pub title: &'static str,
-    /// What it says without any data.
-    pub empty: &'static str,
-    pub groups: Vec<BarGroup>,
-    pub format: Format,
-}
-
-impl OverviewChart {
-    pub fn ops(&self, w: f64, dark: bool, hover: Option<usize>) -> Vec<Op> {
-        bar_chart(&self.groups, self.format, w, OVERVIEW_H, dark, hover, true)
-    }
-}
-
-pub fn overview_charts(f: &Financials, phone: bool) -> [OverviewChart; 2] {
-    let last8 = |g: Vec<BarGroup>| g[g.len().saturating_sub(8)..].to_vec();
-    [
-        OverviewChart { title: "Revenue (Quarterly)", empty: "No revenue data", format: Format::Compact, groups: last8(groups(&f.quarterly, false, phone, |p| (p.revenue, p.rev_est.as_ref().and_then(|e| e.avg)))) },
-        OverviewChart { title: "EPS, Adjusted (Quarterly)", empty: "No EPS data", format: Format::Eps, groups: last8(groups(&f.quarterly, false, phone, |p| (p.eps_actual, p.eps_est.as_ref().and_then(|e| e.avg)))) },
-    ]
-}
-
-/// The overview: stats, the next report's consensus, and two compact charts (last 8 quarters of revenue and EPS).
-/// `hover`: the chart and its group under the pointer.
-pub fn overview(f: &Financials, w: f64, dark: bool, phone: bool, hover: Option<(usize, usize)>) -> Value {
+/// The overview's figures: [title, value].
+pub fn overview_stats(f: &Financials) -> Value {
     let p2 = |v: f64| format!("{v:.2}");
-    let stats = [
+    figures(&[
         ("Market Cap", f.market_cap.map(compact)),
         ("P/E (TTM)", f.trailing_pe.map(p2)),
         ("Forward P/E", f.forward_pe.map(p2)),
@@ -352,86 +327,66 @@ pub fn overview(f: &Financials, w: f64, dark: bool, phone: bool, hover: Option<(
         ("Forward EPS (Adj.)", f.forward_eps.map(eps)),
         ("Next Earnings", f.next_earnings.map(|t| day(t) + if f.next_earnings_is_estimate { " (Est.)" } else { "" })),
         ("Dividend Yield", f.dividend_yield.filter(|y| *y > 0.0).map(|y| format!("{:.2}%", y * 100.0))),
-    ];
-    let hover = |i: usize| hover.filter(|(c, _)| *c == i).map(|(_, g)| g);
-    let charts: Vec<Value> = overview_charts(f, phone)
-        .iter()
-        .enumerate()
-        .map(|(i, c)| json!({"title": c.title, "groups": c.groups.iter().map(|x| x.to_json(c.format)).collect::<Vec<_>>(), "height": OVERVIEW_H, "axisWidth": AXIS_W, "empty": c.groups.is_empty().then_some(c.empty),
-            "ops": if c.groups.is_empty() { String::new() } else { crate::session::ops_json(&c.ops(w, dark, hover(i))) }}))
-        .collect();
-    let next = f.upcoming_quarter().map(|up| {
-        let mut lines = vec![];
-        if let Some(e) = up.eps_est.as_ref().and_then(|e| e.avg) {
-            lines.push(format!("EPS consensus {}{}", eps(e), range_text(up.eps_est.as_ref(), Format::Eps)));
-        }
-        if let Some(r) = up.rev_est.as_ref().and_then(|e| e.avg) {
-            lines.push(format!("Revenue consensus {}{}", compact(r), range_text(up.rev_est.as_ref(), Format::Compact)));
-        }
-        json!({"title": format!("Next Report{}", f.next_earnings.map(|t| format!(" · {}", day(t))).unwrap_or_default()), "lines": lines})
-    });
-    json!({
-        "stats": stats.iter().map(|(k, v)| json!([k, v.clone().unwrap_or("—".into())])).collect::<Vec<_>>(),
-        "charts": charts,
-        "next": next,
-        "source": source_note(f),
-    })
+    ])
 }
 
-/// A metric card (MetricCard): "eps" (bases Adjusted / GAAP when adjusted EPS exists) or "revenue", quarterly or annual,
-/// `shift` periods back from the latest, `window` periods wide. "rows": [{title, cells: [{text|null, tone}]}] go under
-/// the bars; a tone is "value", "secondary", "up" or "down". "earlier" and "later": the shift each arrow goes to, or
-/// null at its end. A group's "tip": its tooltip's lines, [text, tone] ("title" first).
-#[allow(clippy::too_many_arguments)]
-pub fn metric(f: &Financials, which: &str, annual: bool, basis: usize, shift: usize, window: usize, w: f64, dark: bool, hover: Option<usize>, phone: bool) -> Value {
-    let (mut v, ops) = metric_parts(f, which, annual, basis, shift, window, w, dark, hover, phone);
-    v["ops"] = json!(crate::session::ops_json(&ops));
-    v
+fn figures(list: &[(&str, Option<String>)]) -> Value {
+    json!(list.iter().map(|(k, v)| json!([k, v.as_deref().unwrap_or("—")])).collect::<Vec<_>>())
 }
 
-/// `metric` without the draw list serialized: the card's JSON and the chart's ops.
-#[allow(clippy::too_many_arguments)]
-pub fn metric_parts(f: &Financials, which: &str, annual: bool, basis: usize, shift: usize, window: usize, w: f64, dark: bool, hover: Option<usize>, phone: bool) -> (Value, Vec<Op>) {
-    let periods = if annual { &f.annual } else { &f.quarterly };
-    let adjusted = has_adjusted(f);
-    let (title, bases, fm): (&str, Vec<&str>, Format) = if which == "revenue" { ("Revenue", vec![], Format::Compact) } else { ("EPS", if adjusted { vec!["Adjusted", "GAAP"] } else { vec!["GAAP"] }, Format::Eps) };
-    let make = |b: usize| {
-        if which == "revenue" {
-            groups(periods, annual, phone, |p| (p.revenue, p.rev_est.as_ref().and_then(|e| e.avg)))
-        } else {
-            let adj = adjusted && b == 0;
-            groups(periods, annual, phone, |p| (if adj { p.eps_actual } else { p.eps_gaap }, p.eps_est.as_ref().and_then(|e| e.avg)))
-        }
-    };
-    // A basis without reported values (annual adjusted EPS isn't in the free data): the first one that has them.
-    let mut basis = basis.min(bases.len().saturating_sub(1));
-    if !make(basis).iter().any(|g| g.reported.is_some()) {
-        if let Some(b) = (0..bases.len()).find(|b| make(*b).iter().any(|g| g.reported.is_some())) {
-            basis = b;
-        }
+/// The next report's consensus: {"title","lines"}, or null.
+pub fn next_report(f: &Financials) -> Value {
+    let Some(up) = f.upcoming_quarter() else { return Value::Null };
+    let mut lines = vec![];
+    if let Some(e) = up.eps_est.as_ref().and_then(|e| e.avg) {
+        lines.push(format!("EPS consensus {}{}", eps(e), range_text(up.eps_est.as_ref(), Format::Eps)));
     }
-    let all = make(basis);
-    let max_shift = all.len().saturating_sub(window);
-    let s = shift.min(max_shift);
-    let end = all.len() - s;
-    let visible: Vec<BarGroup> = all[end.saturating_sub(window)..end].to_vec();
-    let has_est = all.iter().any(|g| g.estimate.is_some());
-    let surprise = which == "revenue" || (adjusted && basis == 0);
-    let note = if which == "revenue" {
-        f.from_sec.then_some("Reported revenue from SEC 10-Q/10-K filings (Q4 = fiscal year minus Q1–Q3). Estimates: Yahoo consensus.")
-    } else if adjusted && basis == 0 {
-        Some("Adjusted (non-GAAP) EPS as reported to analysts; Yahoo's free data has the last 4 quarters. Switch to GAAP for 10 years of filings.")
+    if let Some(r) = up.rev_est.as_ref().and_then(|e| e.avg) {
+        lines.push(format!("Revenue consensus {}{}", compact(r), range_text(up.rev_est.as_ref(), Format::Compact)));
+    }
+    json!({"title": format!("Next Report{}", f.next_earnings.map(|t| format!(" · {}", day(t))).unwrap_or_default()), "lines": lines})
+}
+
+/// One of the overview's compact charts: the last 8 quarters of the revenue or the adjusted EPS.
+pub fn overview_chart(f: &Financials, revenue: bool, look: Look) -> Value {
+    let (title, empty, fm) = if revenue { ("Revenue (Quarterly)", "No revenue data", Format::Compact) } else { ("EPS, Adjusted (Quarterly)", "No EPS data", Format::Eps) };
+    let all = if revenue {
+        groups(&f.quarterly, false, look.phone, |p| (p.revenue, p.rev_est.as_ref().and_then(|e| e.avg)))
     } else {
-        Some("GAAP diluted EPS from SEC filings. Estimates are analysts' adjusted EPS, so surprises vs GAAP aren't shown.")
+        groups(&f.quarterly, false, look.phone, |p| (p.eps_actual, p.eps_est.as_ref().and_then(|e| e.avg)))
     };
-    let mut v = json!({
-        "title": title, "bases": if bases.len() > 1 { bases } else { vec![] }, "basis": basis, "annual": annual, "shift": s, "maxShift": max_shift,
-        "groups": visible.iter().map(|g| g.to_json(fm)).collect::<Vec<_>>(),
-        "height": 210, "axisWidth": AXIS_W,
-        "note": note, "empty": visible.is_empty().then(|| if which == "revenue" { "No revenue data" } else { "No EPS data" }),
+    let seen = &all[all.len().saturating_sub(8)..];
+    let tips: Vec<Value> = seen.iter().map(|g| g.tip(fm)).collect();
+    chart(title, 170.0, &tips, seen.is_empty().then_some(empty), look, |at| bar_chart(seen, fm, look.w, 170.0, look.dark, at, true))
+}
+
+/// A metric's card: the revenue, or the EPS (its choice Adjusted / GAAP when adjusted EPS exists).
+pub fn metric(f: &Financials, revenue: bool, pick: &mut Pick, look: Look) -> Value {
+    let periods = if pick.annual { &f.annual } else { &f.quarterly };
+    if revenue {
+        let all = groups(periods, pick.annual, look.phone, |p| (p.revenue, p.rev_est.as_ref().and_then(|e| e.avg)));
+        let est = all.iter().any(|g| g.estimate.is_some());
+        let mut v = bars("Revenue", &all, Format::Compact, pick, est, true, "No revenue data", look);
+        v["note"] = json!(f.from_sec.then_some("Reported revenue from SEC 10-Q/10-K filings (Q4 = fiscal year minus Q1–Q3). Estimates: Yahoo consensus."));
+        return v;
+    }
+    let adjusted = has_adjusted(f);
+    let make = |adj: bool| groups(periods, pick.annual, look.phone, |p| (if adj { p.eps_actual } else { p.eps_gaap }, p.eps_est.as_ref().and_then(|e| e.avg)));
+    // A basis without reported values (annual adjusted EPS isn't in the free data) gives way to the other one; the pick
+    // stands for when it has them again.
+    let has = |adj: bool| make(adj).iter().any(|g| g.reported.is_some());
+    let wanted = adjusted && pick.choice == 0;
+    let adj = if adjusted && !has(wanted) && has(!wanted) { !wanted } else { wanted };
+    let all = make(adj);
+    let est = all.iter().any(|g| g.estimate.is_some());
+    let mut v = bars("EPS", &all, Format::Eps, pick, est, adj, "No EPS data", look);
+    v["choice"] = if adjusted { switch(&["Adjusted", "GAAP"], !adj as usize) } else { Value::Null };
+    v["note"] = json!(if adj {
+        "Adjusted (non-GAAP) EPS as reported to analysts; Yahoo's free data has the last 4 quarters. Switch to GAAP for 10 years of filings."
+    } else {
+        "GAAP diluted EPS from SEC filings. Estimates are analysts' adjusted EPS, so surprises vs GAAP aren't shown."
     });
-    card_extras(&mut v, &visible, fm, has_est, surprise && has_est, s, max_shift, window);
-    (v, bar_chart(&visible, fm, w, 210.0, dark, hover, false))
+    v
 }
 
 /// Generated financials for offline screenshots: 12 reported quarters (beats and a miss), 2 forecast quarters, and
@@ -498,14 +453,6 @@ pub fn demo(now: f64) -> Financials {
         }
     }
     f
-}
-
-/// Visible slice of `all`: `window` groups ending `shift` before the latest (shift clamped). (visible, shift, max shift)
-fn window_of(all: &[BarGroup], shift: usize, window: usize) -> (Vec<BarGroup>, usize, usize) {
-    let max_shift = all.len().saturating_sub(window);
-    let s = shift.min(max_shift);
-    let end = all.len() - s;
-    (all[end.saturating_sub(window)..end].to_vec(), s, max_shift)
 }
 
 fn secondary(dark: bool) -> Rgba {
@@ -620,16 +567,14 @@ pub fn fan_chart(points: &[FanPoint], f: Format, w: f64, h: f64, dark: bool, hov
     ops
 }
 
-/// The estimates card: `revenue` false for EPS. JSON: {"metric","annual","points":[{label, forecast, actual, avg,
-/// high, low, count, tip}], "rows":[{title, cells:[{text|null, tone}]}] (Actual, Average, High, Low, # Est., one cell per
-/// point), "legend":[[title, color, dashed]], "height", "axisWidth", "footnote", "empty"} and the chart's ops.
-#[allow(clippy::too_many_arguments)]
-pub fn estimates_parts(f: &Financials, revenue: bool, annual: bool, w: f64, dark: bool, hover: Option<usize>, phone: bool) -> (Value, Vec<Op>) {
-    let pts = fan_points(f, revenue, annual, phone);
+/// The estimates card, its choice EPS or revenue: actuals and the consensus fan, with Actual, Average, High, Low and
+/// # Est. under each point.
+pub fn estimates(f: &Financials, pick: Pick, look: Look) -> Value {
+    let (revenue, annual) = (pick.choice == 1, pick.annual);
+    let pts = fan_points(f, revenue, annual, look.phone);
     let fm = if revenue { Format::Compact } else { Format::Eps };
     let empty = pts.iter().all(|p| p.actual.is_none() && p.est.as_ref().and_then(|e| e.avg).is_none());
-    let t = |v: Option<f64>| v.map(|v| fm.apply(v));
-    let points: Vec<Value> = pts
+    let tips: Vec<Value> = pts
         .iter()
         .map(|p| {
             let e = p.est.clone().unwrap_or_default();
@@ -638,28 +583,26 @@ pub fn estimates_parts(f: &Financials, revenue: bool, annual: bool, w: f64, dark
                 tip.extend(v.map(|v| json!([format!("{k}  {}", fm.apply(v)), tone])));
             }
             tip.extend(e.count.map(|c| json!([format!("{c} analysts"), "secondary"])));
-            json!({"label": p.label, "forecast": p.actual.is_none(), "actual": p.actual, "avg": e.avg, "high": e.high, "low": e.low, "count": e.count, "tip": tip})
+            json!(tip)
         })
         .collect();
-    let row = |title: &str, cell: &dyn Fn(&FanPoint) -> Option<String>| json!({"title": title, "cells": pts.iter().map(|p| { let t = cell(p); json!({"text": t, "tone": if t.is_some() { "value" } else { "secondary" }}) }).collect::<Vec<_>>()});
-    let rows = vec![
-        row("Actual", &|p| t(p.actual)),
-        row("Average", &|p| t(p.est.as_ref().and_then(|e| e.avg))),
-        row("High", &|p| t(p.est.as_ref().and_then(|e| e.high))),
-        row("Low", &|p| t(p.est.as_ref().and_then(|e| e.low))),
-        row("# Est.", &|p| p.est.as_ref().and_then(|e| e.count).map(|c| c.to_string())),
-    ];
-    let note = estimates_footnote(f, revenue, annual);
-    let v = json!({
-        "metric": if revenue { "revenue" } else { "eps" }, "annual": annual, "points": points, "rows": rows,
-        "legend": [["Actual", BLUE, false], ["Average Estimate", ORANGE, true], ["High", GREEN, false], ["Low", RED, false]],
-        "height": 260, "axisWidth": AXIS_W, "footnote": note, "empty": empty.then_some("No estimates available"),
-    });
-    (v, if empty { vec![] } else { fan_chart(&pts, fm, w, 260.0, dark, hover) })
+    let mut v = chart("", 260.0, &tips, empty.then_some("No estimates available"), look, |at| fan_chart(&pts, fm, look.w, 260.0, look.dark, at));
+    let line = |title: &str, cell: &dyn Fn(&FanPoint) -> Option<f64>| row(title, pts.iter().map(|p| (cell(p).map(|v| fm.apply(v)), "value")));
+    v["rows"] = json!([
+        line("Actual", &|p| p.actual),
+        line("Average", &|p| p.est.as_ref()?.avg),
+        line("High", &|p| p.est.as_ref()?.high),
+        line("Low", &|p| p.est.as_ref()?.low),
+        row("# Est.", pts.iter().map(|p| (p.est.as_ref().and_then(|e| e.count).map(|c| c.to_string()), "value"))),
+    ]);
+    v["legend"] = json!([["Actual", BLUE, "line"], ["Average Estimate", ORANGE, "dashed"], ["High", GREEN, "line"], ["Low", RED, "line"]]);
+    (v["choice"], v["periods"]) = (switch(&["EPS", "Revenue"], revenue as usize), periods(annual));
+    v["note"] = json!(estimates_footnote(f, revenue, annual));
+    v
 }
 
 /// The estimates card's footnote: the sources and how far their consensus reaches, nothing extrapolated.
-pub fn estimates_footnote(f: &Financials, revenue: bool, annual: bool) -> String {
+fn estimates_footnote(f: &Financials, revenue: bool, annual: bool) -> String {
     // Every period with a published consensus, nothing extrapolated: the sources and the horizon they reach.
     let periods = if annual { &f.annual } else { &f.quarterly };
     let n = periods.iter().filter(|p| p.is_estimate && (if revenue { p.rev_est.as_ref() } else { p.eps_est.as_ref() }).and_then(|e| e.avg).is_some()).count();
@@ -682,13 +625,6 @@ pub fn estimates_footnote(f: &Financials, revenue: bool, annual: bool) -> String
         note += if annual { " Actual annual EPS is GAAP from SEC filings; estimates are adjusted." } else { " Actual quarterly EPS is adjusted (as reported to analysts)." };
     }
     note
-}
-
-/// `estimates_parts` with the draw list serialized as "ops".
-pub fn estimates(f: &Financials, revenue: bool, annual: bool, w: f64, dark: bool, hover: Option<usize>, phone: bool) -> Value {
-    let (mut v, ops) = estimates_parts(f, revenue, annual, w, dark, hover, phone);
-    v["ops"] = json!(crate::session::ops_json(&ops));
-    v
 }
 
 // MARK: Dividends
@@ -766,41 +702,40 @@ fn month_year(t: f64) -> String {
     chrono::Utc.timestamp_opt(t as i64, 0).single().map(|d| d.format("%b %Y").to_string()).unwrap_or_default()
 }
 
-/// The dividends tab. JSON in the metric card's shape ("title" Dividends per share, "bases" Adjusted / As paid when a
-/// split came after a payment, "basis", "annual", "shift", "maxShift", "groups", "height", "axisWidth",
-/// "rows", "legend", "earlier", "later", "note") plus "stats" ([[title, value]]: yield, annual dividend, payout
-/// ratio, ex-dividend and payment dates), "recent" ([{date, amount, special}], newest first, 8) and "empty" (the
-/// "doesn't pay a dividend" line, or null); and the chart's ops.
-#[allow(clippy::too_many_arguments)]
-pub fn dividends_parts(f: &Financials, divs: &[ChartEvent], splits: &[Split], annual: bool, basis: usize, shift: usize, window: usize, w: f64, dark: bool, hover: Option<usize>, now: f64) -> (Value, Vec<Op>) {
-    if divs.is_empty() && f.dividend_rate.is_none() {
-        let v = json!({"empty": format!("{} doesn't pay a dividend.", f.name.clone().unwrap_or_else(|| "This company".into())), "stats": [], "recent": [], "groups": [], "bases": [], "basis": 0, "annual": annual, "shift": 0, "maxShift": 0, "title": "Dividends per Share", "height": 210, "axisWidth": AXIS_W, "rows": [], "legend": [], "earlier": null, "later": null, "note": null});
-        return (v, vec![]);
-    }
+/// Why a company has no dividends to show (None: it has).
+pub fn no_dividends(c: &Company) -> Option<String> {
+    (c.dividends.is_empty() && c.fin.dividend_rate.is_none()).then(|| format!("{} doesn't pay a dividend.", c.fin.name.as_deref().unwrap_or("This company")))
+}
+
+/// The dividends' figures: [title, value].
+pub fn dividend_stats(f: &Financials) -> Value {
     let pct = |v: f64, d: usize| format!("{:.*}%", d, v * 100.0);
-    let stats = [
+    figures(&[
         ("Dividend Yield", f.dividend_yield.map(|y| pct(y, 2))),
         ("Annual Dividend", f.dividend_rate.map(|r| format!("{r:.2}"))),
         ("Payout Ratio", f.payout_ratio.map(|r| pct(r, 0))),
         ("Ex-Dividend Date", f.ex_dividend_date.map(day)),
         ("Payment Date", f.dividend_pay_date.map(day)),
-    ];
+    ])
+}
+
+/// The last 8 payments, newest first: {"title","columns","rows": [[date, amount, "Special" | null]]}.
+pub fn recent_dividends(divs: &[ChartEvent]) -> Value {
+    let special: Vec<f64> = specials(divs).iter().map(|d| d.time).collect();
+    let rows: Vec<Value> = divs.iter().rev().take(8).map(|d| json!([day(d.time), format!("{:.4}", d.value.unwrap_or(0.0)), special.contains(&d.time).then(|| "Special")])).collect();
+    json!({"title": "Recent Dividends", "columns": ["Ex-Date", "Amount"], "rows": rows})
+}
+
+/// The dividends per share, by quarter or year; its choice Adjusted / As Paid when a split came after a payment.
+pub fn dividends(c: &Company, pick: &mut Pick, look: Look, now: f64) -> Value {
+    let (divs, splits) = (&c.dividends, &c.splits);
     let relevant: Vec<&Split> = splits.iter().filter(|s| divs.iter().any(|d| d.time < s.date)).collect();
-    let bases: Vec<&str> = if relevant.is_empty() { vec![] } else { vec!["Adjusted", "As Paid"] };
-    let basis = if bases.is_empty() { 0 } else { basis.min(1) };
-    let paid;
-    let series = if basis == 1 {
-        paid = as_paid(divs, splits);
-        &paid[..]
-    } else {
-        divs
-    };
-    let all = dividend_groups(series, annual, now);
-    let (visible, s, max_shift) = window_of(&all, shift, window);
+    let paid = pick.choice == 1 && !relevant.is_empty();
+    let all = if paid { dividend_groups(&as_paid(divs, splits), pick.annual, now) } else { dividend_groups(divs, pick.annual, now) };
     let mut note = "By ex-dividend date. ".to_string();
     if relevant.is_empty() {
         note += "No splits since the first payment.";
-    } else if basis == 1 {
+    } else if paid {
         note += "As paid: the amount per share at the time, before later splits.";
     } else {
         let older = relevant.len() as i64 - 4;
@@ -825,32 +760,16 @@ pub fn dividends_parts(f: &Financials, divs: &[ChartEvent], splits: &[Split], an
         let list: Vec<String> = sp[sp.len().saturating_sub(3)..].iter().map(|d| format!("{} {:.2}", day(d.time), d.value.unwrap_or(0.0))).collect();
         note += &format!(" Includes special dividends: {}.", list.join(", "));
     }
-    let special_times: Vec<f64> = sp.iter().map(|d| d.time).collect();
-    let recent: Vec<Value> = divs.iter().rev().take(8).map(|d| json!({"date": day(d.time), "amount": format!("{:.4}", d.value.unwrap_or(0.0)), "special": special_times.contains(&d.time)})).collect();
-    let fm = Format::Money;
-    let mut v = json!({
-        "title": "Dividends per Share", "bases": bases, "basis": basis, "annual": annual, "shift": s, "maxShift": max_shift,
-        "groups": visible.iter().map(|g| g.to_json(fm)).collect::<Vec<_>>(),
-        "height": 210, "axisWidth": AXIS_W, "note": note,
-        "stats": stats.iter().map(|(k, v)| json!([k, v.clone().unwrap_or("—".into())])).collect::<Vec<_>>(),
-        "recent": recent, "empty": null,
-    });
-    card_extras(&mut v, &visible, fm, false, false, s, max_shift, window);
-    (v, bar_chart(&visible, fm, w, 210.0, dark, hover, false))
-}
-
-/// `dividends_parts` with the draw list serialized as "ops".
-#[allow(clippy::too_many_arguments)]
-pub fn dividends(f: &Financials, divs: &[ChartEvent], splits: &[Split], annual: bool, basis: usize, shift: usize, window: usize, w: f64, dark: bool, hover: Option<usize>, now: f64) -> Value {
-    let (mut v, ops) = dividends_parts(f, divs, splits, annual, basis, shift, window, w, dark, hover, now);
-    v["ops"] = json!(if ops.is_empty() { String::new() } else { crate::session::ops_json(&ops) });
+    let mut v = bars("Dividends per Share", &all, Format::Money, pick, false, false, "No payments in this period", look);
+    v["choice"] = if relevant.is_empty() { Value::Null } else { switch(&["Adjusted", "As Paid"], paid as usize) };
+    v["note"] = json!(note);
     v
 }
 
 // MARK: Statements (StatementsTab): the income statement from SEC filings
 
-/// The income statement, the last 10 quarters or 8 years. JSON: {"title","annual","columns":[period labels, oldest
-/// first],"rows":[{title, strong (a line item; false for margins), cells:[{text|null, tone}]}],"footnote","empty"}.
+/// The income statement, the last 10 quarters or 8 years: {"title","periods","columns":[period labels, oldest first],
+/// "rows":[{title, strong (a line item; false for margins), cells}],"note","empty"}.
 pub fn statements(f: &Financials, annual: bool, phone: bool) -> Value {
     use crate::financials::key;
     use std::collections::BTreeMap;
@@ -887,17 +806,18 @@ pub fn statements(f: &Financials, annual: bool, phone: bool) -> Value {
         ("EPS Diluted (GAAP)", Box::new(|k| ep.get(k).map(|v| eps(*v))), true),
     ];
     json!({
-        "title": "Income Statement", "annual": annual,
+        "title": "Income Statement", "periods": periods(annual),
         "columns": keys.iter().map(|k| period_label(dates[*k], annual, phone)).collect::<Vec<_>>(),
-        "rows": rows.iter().map(|(t, cell, strong)| json!({"title": t, "strong": strong, "cells": keys.iter().map(|k| {
-            let v = cell(k);
-            json!({"text": v, "tone": match v.as_deref() {
-                Some(s) if s.starts_with('-') => "down",
-                Some(_) if *strong => "value",
-                _ => "secondary",
-            }})
-        }).collect::<Vec<_>>()})).collect::<Vec<_>>(),
-        "footnote": "Source: SEC EDGAR 10-Q / 10-K filings (XBRL). Q4 values are the fiscal year minus Q1–Q3.",
+        "rows": rows.iter().map(|(t, cell, strong)| {
+            let mut r = row(t, keys.iter().map(|k| {
+                let v = cell(k);
+                let tone = if v.as_ref().is_some_and(|s| s.starts_with('-')) { "down" } else if *strong { "value" } else { "secondary" };
+                (v, tone)
+            }));
+            r["strong"] = json!(strong);
+            r
+        }).collect::<Vec<_>>(),
+        "note": "Source: SEC EDGAR 10-Q / 10-K filings (XBRL). Q4 values are the fiscal year minus Q1–Q3.",
         "empty": keys.is_empty().then_some("No statement data (SEC filings are only available for US-listed filers)."),
     })
 }

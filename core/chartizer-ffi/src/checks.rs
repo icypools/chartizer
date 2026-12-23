@@ -73,7 +73,7 @@ fn probe(window: &str) -> Value {
             l.push(json!(s));
         }
     }
-    let layouts = crate::call(&json!({"fn": "windowRead", "window": window, "op": "layoutMenu"}))["result"].take();
+    let layouts = crate::call(&json!({"fn": "windowMenu", "window": window, "menu": "layouts"}));
     let strategy = crate::call(&json!({"fn": "optionsState", "desk": window}))["strategy"].take();
     let mut p = crate::charts::with(chart, |s| {
         let tool = s.command(&json!({"cmd": "drawState"}));

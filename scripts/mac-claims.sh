@@ -49,7 +49,7 @@ scripts/test-copy.sh stop ci-ended
 copy ci-fill
 claims --scenario fill-cache
 scripts/test-copy.sh stop ci-fill
-copy ci-offline CHARTIZER_OFFLINE=1 CHARTIZER_SYMBOL=AAPL CHARTIZER_FIN=AAPL
+copy ci-offline CHARTIZER_OFFLINE=1 CHARTIZER_SYMBOL=AAPL CHARTIZER_DO=run:financials
 sleep 5; scripts/mac-window-shots.sh "$PID" "$OUT/s6-offline-window"
 claims --scenario offline-financials
 scripts/test-copy.sh stop ci-offline

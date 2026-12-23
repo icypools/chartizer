@@ -8,37 +8,36 @@ struct CoreMenuItems: View {
 
     var body: some View {
         ForEach(Array(items.enumerated()), id: \.offset) { _, it in
-            if it["separator"] as? Bool == true {
+            let id = it.id, off = it["enabled"] as? Bool == false
+            if it.on("separator") {
                 Divider()
             } else if let title = it["section"] as? String {
-                Section(title) { CoreMenuItems(items: it["items"] as? [[String: Any]] ?? [], run: run) }
-            } else if let sub = it["items"] as? [[String: Any]] {
-                Menu { CoreMenuItems(items: sub, run: run) } label: { label(it) }
-                    .disabled(it["enabled"] as? Bool == false)
+                Section(title) { CoreMenuItems(items: it.list("items"), run: run) }
+            } else if it["items"] != nil {
+                Menu { CoreMenuItems(items: it.list("items"), run: run) } label: { label(it) }.disabled(off)
             } else if let hex = it["swatch"] as? String {
-                Button { run(it["id"] as? String ?? "") } label: {
-                    Label { Text(it["label"] as? String ?? "") } icon: { FlagSwatch.image(hex, checked: it["checked"] as? Bool == true) }
+                Button { run(id) } label: {
+                    Label { Text(it.text("label")) } icon: { FlagSwatch.image(hex, checked: it.on("checked")) }
                 }
             } else if let on = it["checked"] as? Bool {
-                MenuChoice(it["label"] as? String ?? "", icon: (it["icon"] as? String).flatMap(Self.symbol), selected: on) { run(it["id"] as? String ?? "") }
+                MenuChoice(it.text("label"), icon: Self.symbol(it), selected: on) { run(id) }
             } else {
-                Button(role: it["destructive"] as? Bool == true ? .destructive : nil) {
-                    let id = it["id"] as? String ?? ""
+                Button(role: it.on("destructive") ? .destructive : nil) {
                     if let q = Question(it["confirm"], run: { run(id) }) { CoreMenuConfirm.shared.pending = q } else { run(id) }
                 } label: { label(it) }
-                .disabled(it["enabled"] as? Bool == false)
+                .disabled(off)
             }
         }
     }
 
     @ViewBuilder private func label(_ it: [String: Any]) -> some View {
-        let t = it["label"] as? String ?? ""
-        if let i = (it["icon"] as? String).flatMap(Self.symbol) { Label(t, systemImage: i) } else { Text(t) }
+        if let i = Self.symbol(it) { Label(it.text("label"), systemImage: i) } else { Text(it.text("label")) }
     }
 
-    /// The core's icon names as SF Symbols. The Mac's menus show only the flag and chart type ones (its menus are
-    /// text, as in Finder's); the iPhone's show them all.
-    static func symbol(_ name: String) -> String? {
+    /// An item's icon as SF Symbol. The Mac's menus show only the flag and chart type ones (its menus are text, as in
+    /// Finder's); the iPhone's show them all.
+    static func symbol(_ it: [String: Any]) -> String? {
+        let name = it.text("icon")
         #if os(macOS)
         guard name.hasPrefix("flag") || name.hasPrefix("chartType:") else { return nil }
         #endif
@@ -52,19 +51,26 @@ struct CoreMenuItems: View {
                 "addSection": "rectangle.split.1x2", "removeSection": "rectangle.badge.minus", "rename": "pencil",
                 "expand": "chevron.right", "collapse": "chevron.down", "newList": "plus.rectangle.on.rectangle",
                 "trash": "trash", "reload": "arrow.clockwise", "layers": "square.3.layers.3d", "save": "square.and.arrow.down", "saveAs": "plus.square.on.square",
-                "revert": "arrow.uturn.backward", "indicators": "function", "charts": "square.grid.2x2", "layouts": "rectangle.3.group",
+                "revert": "arrow.uturn.backward", "undo": "arrow.uturn.backward", "redo": "arrow.uturn.forward", "duplicate": "plus.square.on.square",
+                "reset": "arrow.counterclockwise", "indicators": "function", "charts": "square.grid.2x2", "layouts": "rectangle.3.group",
                 "screener": "line.3.horizontal.decrease.circle",
                 "options": "list.bullet.rectangle", "curve": "chart.line.uptrend.xyaxis", "financials": "chart.bar.doc.horizontal"][name]
     }
+}
 
-    /// The same items as the chart's AppKit-backed menu entries (StableMenu.swift), which stay put while the chart redraws.
-    static func entries(_ items: [[String: Any]], run: @escaping (String) -> Void) -> [MenuEntry] {
-        items.map { it in
-            if it["separator"] as? Bool == true { return .divider }
-            let label = it["label"] as? String ?? "", id = it["id"] as? String ?? ""
-            if let sub = it["items"] as? [[String: Any]] { return .submenu(label, entries(sub, run: run)) }
-            return .action(label, icon: (it["icon"] as? String).flatMap(symbol), enabled: it["enabled"] as? Bool != false,
-                           destructive: it["destructive"] as? Bool == true) { run(id) }
+/// One item of a core menu as a button of its own, with its label or an icon; nothing where the menu hasn't got it.
+struct CoreMenuButton: View {
+    let items: [[String: Any]], id: String
+    var icon: String?
+    let run: (String) -> Void
+
+    var body: some View {
+        if let it = items.first(where: { $0.id == id }) {
+            Button(role: it.on("destructive") ? .destructive : nil) { run(id) } label: {
+                if let icon { Image(systemName: icon).frame(width: 22, height: 20) } else { Text(it.text("label")) }
+            }
+            .disabled(it["enabled"] as? Bool == false)
+            .help(icon == nil ? "" : it.text("label")).accessibilityLabel(it.text("label"))
         }
     }
 }

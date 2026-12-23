@@ -5,7 +5,7 @@
 //! settings, remove). A chevron under
 //! the rows folds them to a count ("3 indicators"), one setting for every chart.
 
-use crate::{esc, Ui};
+use crate::{esc, menus, Ui};
 use adw::prelude::*;
 use chartizer_core::chart::Rect;
 use chartizer_core::session::Session;
@@ -118,8 +118,8 @@ fn icon(name: &str) -> &'static str {
 }
 
 /// An empty line: its text, then its buttons, shown under the pointer (and while what it shows is hidden). The line's
-/// widget name is its key; the buttons run the legend menu's items ("win.legend-menu", series.rs).
-fn line(area: &gtk::DrawingArea) -> gtk::Box {
+/// widget name is its key; the buttons run its menu's items.
+fn line(ui: &Rc<Ui>) -> gtk::Box {
     let row = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).spacing(6).halign(gtk::Align::Start).css_classes(["legend-row"]).build();
     let label = gtk::Label::builder().xalign(0.0).use_markup(true).ellipsize(gtk::pango::EllipsizeMode::End).css_classes(["numeric", "caption"]).build();
     let buttons = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).valign(gtk::Align::Center).css_classes(["legend-buttons"]).visible(false).build();
@@ -137,19 +137,30 @@ fn line(area: &gtk::DrawingArea) -> gtk::Box {
     row.add_controller(motion);
     // A click selects what the line shows (drawn stronger), as on the Mac; a right-click opens its menu.
     let click = gtk::GestureClick::builder().button(0).build();
-    let (r, area) = (row.downgrade(), area.downgrade());
+    let (r, u) = (row.downgrade(), Rc::downgrade(ui));
     click.connect_pressed(move |g, _, x, y| {
-        let (Some(row), Some(area), Some(label)) = (r.upgrade(), area.upgrade(), g.widget()) else { return };
+        let (Some(row), Some(ui), Some(label)) = (r.upgrade(), u.upgrade(), g.widget()) else { return };
         g.set_state(gtk::EventSequenceState::Claimed);
-        let at = label.compute_point(&area, &gtk::graphene::Point::new(x as f32, y as f32)).map(|p| (p.x() as f64, p.y() as f64)).unwrap_or((x, y));
-        let _ = row.activate_action("win.legend-pick", Some(&(row.widget_name().to_string(), g.current_button() == 3, at.0, at.1).to_variant()));
+        pick(&ui, &row, (g.current_button() == 3).then_some((&label, x, y)));
     });
     label.add_controller(click);
     row
 }
 
+/// Selects what a line shows; `menu`: and opens its menu, at a point of a widget of it.
+fn pick(ui: &Rc<Ui>, row: &gtk::Box, menu: Option<(&gtk::Widget, f64, f64)>) {
+    let key = row.widget_name().to_string();
+    ui.cmd(json!({"cmd": "selectSeries", "key": key}));
+    ui.redraw();
+    let Some((on, x, y)) = menu else { return };
+    let at = on.compute_point(&ui.area, &gtk::graphene::Point::new(x as f32, y as f32)).map_or((x, y), |p| (p.x() as f64, p.y() as f64));
+    let items = ui.here(json!({"fn": "windowMenu", "menu": "legend", "key": key}))["items"].take();
+    let u = ui.clone();
+    menus::popup(&ui.area, &items, at, move |it| u.run(crate::widgets::text(it, "id"), json!({"key": key})));
+}
+
 /// Puts one of the core's rows on a line, touching only what changed (the crosshair moves them many times a second).
-fn fill(row: &gtk::Box, v: &Value) {
+fn fill(ui: &Rc<Ui>, row: &gtk::Box, v: &Value) {
     let (Some(label), Some(buttons)) = (row.first_child().and_downcast::<gtk::Label>(), row.last_child().and_downcast::<gtk::Box>()) else { return };
     let key = v["key"].as_str().unwrap_or("");
     let text = markup(v);
@@ -173,10 +184,11 @@ fn fill(row: &gtk::Box, v: &Value) {
         crate::widgets::clear(&buttons);
         for b in &list {
             let tip = b["tip"].as_str().unwrap_or("");
-            let button = gtk::Button::builder().css_classes(["flat"]).tooltip_text(tip).focus_on_click(false).action_name("win.legend-menu")
-                .action_target(&format!("{key}|{}", b["id"].as_str().unwrap_or("")).to_variant())
+            let button = gtk::Button::builder().css_classes(["flat"]).tooltip_text(tip).focus_on_click(false)
                 .child(&gtk::Image::builder().icon_name(icon(b["icon"].as_str().unwrap_or(""))).pixel_size(12).build()).build();
             button.update_property(&[gtk::accessible::Property::Label(tip)]);
+            let (u, id, key) = (Rc::downgrade(ui), b["id"].as_str().unwrap_or("").to_string(), key.to_string());
+            button.connect_clicked(move |_| if let Some(ui) = u.upgrade() { ui.run(&id, json!({"key": key})) });
             buttons.append(&button);
         }
     }
@@ -190,15 +202,15 @@ fn fill(row: &gtk::Box, v: &Value) {
 }
 
 /// The rows on the lines of `target`: one each, kept between updates, the extra ones removed.
-fn fill_all(ui: &Ui, target: &gtk::Box, rows: &[Value]) {
+fn fill_all(ui: &Rc<Ui>, target: &gtk::Box, rows: &[Value]) {
     let mut child = target.first_child();
     for v in rows {
         let row = child.clone().and_downcast::<gtk::Box>().unwrap_or_else(|| {
-            let row = line(&ui.area);
+            let row = line(ui);
             target.append(&row);
             row
         });
-        fill(&row, v);
+        fill(ui, &row, v);
         child = row.next_sibling();
     }
     while let Some(extra) = child {
@@ -209,7 +221,7 @@ fn fill_all(ui: &Ui, target: &gtk::Box, rows: &[Value]) {
 
 /// Puts the chart's legend on screen: the first line, the rows (or their count when folded), the bar's events, and
 /// each indicator pane's line.
-pub fn show(ui: &Ui) {
+pub fn show(ui: &Rc<Ui>) {
     let Some(v) = ui.with(|s| s.legend_rows()) else { return };
     let head = runs(&v["head"]["runs"]).into_iter().map(|(t, c, dim)| match c {
         Some(c) => format!("<span foreground='{c}'>{}</span>", esc(&t)),
@@ -235,13 +247,13 @@ pub fn show(ui: &Ui) {
             }
         }
         while shown.len() < panes.len() {
-            let row = line(&ui.area);
+            let row = line(ui);
             row.set_valign(gtk::Align::Start);
             over.add_overlay(&row);
             shown.push(row);
         }
         for (row, v) in shown.iter().zip(&panes) {
-            fill(row, v);
+            fill(ui, row, v);
         }
     }
     ui.legend_fold.set_visible(!rows.is_empty());
@@ -288,20 +300,9 @@ pub fn place_panes(ui: &Ui) {
     }
 }
 
-/// The lines' look and "win.legend-pick" (key, right button, x, y in the chart's area): a click on a line.
+/// The lines' look.
 pub fn install(ui: &Rc<Ui>) {
     crate::widgets::css(CSS);
-    let pick = gtk::gio::SimpleAction::new("legend-pick", Some(gtk::glib::VariantTy::new("(sbdd)").expect("a valid type")));
-    let u = ui.clone();
-    pick.connect_activate(move |_, v| {
-        let Some((key, menu, x, y)) = v.and_then(|v| v.get::<(String, bool, f64, f64)>()) else { return };
-        u.cmd(json!({"cmd": "selectSeries", "key": key}));
-        u.redraw();
-        if menu {
-            crate::series::legend_menu(&u, &key, x, y);
-        }
-    });
-    ui.actions.add_action(&pick);
     // Debug hooks, once the chart shows: CHARTIZER_LEGEND_MENU=<n> opens the n-th line's menu (from 1: the rows,
     // the compares, the panes), CHARTIZER_LEGEND_HOVER=<n> shows it as under the pointer.
     for (var, menu) in [("CHARTIZER_LEGEND_MENU", true), ("CHARTIZER_LEGEND_HOVER", false)] {
@@ -313,8 +314,7 @@ pub fn install(ui: &Rc<Ui>) {
             rows.extend(u.pane_rows.borrow().iter().map(|r| r.clone().upcast()));
             let Some(row) = rows.into_iter().nth(n.saturating_sub(1)) else { return };
             if menu {
-                let at = row.compute_point(&u.area, &gtk::graphene::Point::new(40.0, 8.0)).map(|p| (p.x() as f64, p.y() as f64)).unwrap_or((40.0, 8.0));
-                let _ = row.activate_action("win.legend-pick", Some(&(row.widget_name().to_string(), true, at.0, at.1).to_variant()));
+                pick(&u, row.downcast_ref().expect("a line"), Some((&row, 40.0, 8.0)));
             } else {
                 row.set_state_flags(gtk::StateFlags::PRELIGHT, false);
                 if let Some(b) = row.last_child() {

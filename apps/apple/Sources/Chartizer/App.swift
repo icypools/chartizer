@@ -32,11 +32,11 @@ struct ChartizerApp: App {
             CommandGroup(replacing: .newItem) { NewWindowButton() }
             CommandGroup(replacing: .undoRedo) { UndoRedoCommands() }
             CommandGroup(after: .toolbar) {
-                Button(W("symbolSearchMore")) { search(compare: false) }
+                Button(W("symbolSearchMore")) { Core.shared.front.search() }
                     .keyboardShortcut(Shortcut.key("search"))
-                Button(W("compareSymbolMore")) { search(compare: true) }
+                Button(W("compareSymbolMore")) { Core.shared.front.search(compare: true) }
                     .keyboardShortcut(Shortcut.key("compare"))
-                Button(W("reload")) { Core.shared.front.does("reload") }
+                Button(W("reload")) { Core.shared.front.run("reload") }
                     .keyboardShortcut(Shortcut.key("reload"))
             }
             CommandGroup(replacing: .help) { ShortcutsButton() }
@@ -51,10 +51,6 @@ struct ChartizerApp: App {
         .windowResizability(.contentMinSize)
     }
 
-    private func search(compare: Bool) {
-        Core.shared.front.searchForCompare = compare
-        Core.shared.front.showSearch = true
-    }
 }
 
 /// A window of the core's on the screen.
@@ -68,7 +64,7 @@ private struct ChartWindow: View {
             if let store {
                 ContentView()
                     .environment(store)
-                    .overlay(alignment: .top) { if store.id == Core.shared.frontID { Notices() } }
+                    .overlay(alignment: .top) { if store === Core.shared.front { Notices() } }
             } else {
                 Color.clear
             }
@@ -156,7 +152,7 @@ struct ContentView: View {
         // underneath the glass (backgroundExtensionEffect). Drag the panel's left edge to resize it.
         let showWatchlist = store.showsWatchlist
         GeometryReader { geo in
-            let _ = Core.shared.turn("watchlistWidth")
+            let _ = Core.shared.turn("settings")
             let w = RustCore.answer("watchlistWidth", ["total": geo.size.width]).number("width")
             // The toolbar spans the whole window, the watchlist column included.
             DetailView(barWidth: geo.size.width - (showWatchlist ? Self.panelGap : 0))
@@ -170,9 +166,9 @@ struct ContentView: View {
                             .clipShape(RoundedRectangle(cornerRadius: Self.panelRadius, style: .continuous))
                             .glassPanel(cornerRadius: Self.panelRadius)
                             .overlay(alignment: .leading) {
-                                SplitHandle { dx in
-                                    RustCore.answer("watchlistWidth", ["total": geo.size.width, "to": w - dx])
-                                    Core.shared.turned("watchlistWidth")
+                                SplitHandle(width: w) {
+                                    RustCore.answer("watchlistWidth", ["total": geo.size.width, "to": $0])
+                                    Core.shared.turned("settings")
                                 }
                                     .frame(width: 8).offset(x: -4)
                             }
@@ -219,8 +215,7 @@ struct ContentView: View {
     private static func magnet(_ on: Bool) {
         guard on != held else { return }
         held = on
-        store.chart.command(["cmd": "magnetHeld", "on": on])
-        store.redraw()
+        store.pointer("key", ["snap": on])
     }
 
     /// Type anywhere (outside a text field) to open symbol search with that first character. Also follows ⌘.
@@ -298,9 +293,7 @@ struct ContentView: View {
         let mods = e.modifierFlags.intersection([.command, .control, .option])
         guard mods.isEmpty, let ch = e.charactersIgnoringModifiers,
               let start = RustCore.answer("searchStart", ["key": ch])["query"] as? String else { return e }
-        store.searchText = start
-        store.searchForCompare = false
-        store.showSearch = true
+        store.search(start)
         return nil
     }
 }
@@ -370,7 +363,7 @@ struct ToolRail: View {
                 .selectedHighlight(snaps)
         }
         .buttonStyle(.borderless)
-        .help(W(on ? "magnetOnHelpMac" : "magnetHelpMac"))
+        .help(drawn.text("magnetTip"))
         .accessibilityLabel(W("magnet"))
         .accessibilityAddTraits(snaps ? .isSelected : [])
         .animation(.easeOut(duration: 0.12), value: snaps)
@@ -415,15 +408,15 @@ struct WatchlistView: View {
 
     /// Swap the dragged tab with a neighbour once its centre passes the neighbour's centre.
     private func reorderWhileDragging(_ id: String, proxy: ScrollViewProxy) {
-        let ids = store.listPanel.lists.map(\.id)
+        let ids = store.listPanel.list("lists").map(\.id)
         guard let i = ids.firstIndex(of: id) else { return }
         let centre = dragOrigin + dragX     // where the tab is under the pointer, independent of re-layout timing
         if i + 1 < ids.count, let n = tabFrames[ids[i + 1]], centre > n.midX {
-            withAnimation(.easeInOut(duration: 0.18)) { store.editList("moveList", ["id": id, "by": 1]) }
+            withAnimation(.easeInOut(duration: 0.18)) { _ = store.runList("moveRight", ["list": id]) }
             dragShift += n.width + tabSpacing
             proxy.scrollTo(ids[min(i + 2, ids.count - 1)])
         } else if i > 0, let p = tabFrames[ids[i - 1]], centre < p.midX {
-            withAnimation(.easeInOut(duration: 0.18)) { store.editList("moveList", ["id": id, "by": -1]) }
+            withAnimation(.easeInOut(duration: 0.18)) { _ = store.runList("moveLeft", ["list": id]) }
             dragShift -= p.width + tabSpacing
             proxy.scrollTo(ids[max(i - 2, 0)])
         }
@@ -443,15 +436,15 @@ struct WatchlistView: View {
         VStack(spacing: 0) {
             HStack(spacing: 6) {
                 Menu {
-                    CoreMenuItems(items: store.listMenu("lists", ["choices": true])) { store.runListItem($0) }
+                    CoreMenuItems(items: store.listMenu("lists")) { store.runList($0) }
                 } label: {
                     Image(systemName: "ellipsis.circle")
                 }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help(W("listsAndSections"))
                 Text(panel.name).font(.headline).lineLimit(1).truncationMode(.tail)
                 Spacer(minLength: 4)
-                let add = panel.add
-                Button { store.runListItem(add.id) } label: {
+                let add = panel.object("add")
+                Button { store.runList(add.id) } label: {
                     Image(systemName: "plus")
                 }.buttonStyle(.borderless).help(add.label).accessibilityLabel(add.label)
             }
@@ -460,7 +453,7 @@ struct WatchlistView: View {
             ScrollViewReader { proxy in
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: tabSpacing) {
-                        ForEach(panel.lists, id: \.id) { w in
+                        ForEach(panel.list("lists"), id: \.id) { w in
                             let on = w.id == panel.id
                             let dragging = dragList == w.id
                             Text(w.name).font(.system(size: 12, weight: on ? .semibold : .regular)).lineLimit(1)
@@ -475,13 +468,13 @@ struct WatchlistView: View {
                                 .shadow(color: .black.opacity(dragging ? 0.25 : 0), radius: 4, y: 2)
                                 .offset(x: dragging ? dragX - dragShift : 0)
                                 .zIndex(dragging ? 1 : 0)
-                                .onTapGesture { store.editList("select", ["id": w.id]) }
+                                .onTapGesture { store.runList("list:" + w.id) }
                                 // Drag sideways to reorder, like Safari tabs; a plain click still selects.
                                 .gesture(DragGesture(minimumDistance: 4, coordinateSpace: .named("liststrip"))
                                     .onChanged { v in
                                         if dragList != w.id {
                                             dragList = w.id; dragShift = 0; dragOrigin = tabFrames[w.id]?.midX ?? 0
-                                            store.editList("select", ["id": w.id])
+                                            store.runList("list:" + w.id)
                                         }
                                         dragX = v.translation.width
                                         reorderWhileDragging(w.id, proxy: proxy)
@@ -490,7 +483,7 @@ struct WatchlistView: View {
                                         withAnimation(.spring(duration: 0.25)) { dragList = nil; dragX = 0; dragShift = 0 }
                                     })
                                 .contextMenu {
-                                    CoreMenuItems(items: store.listMenu("tab", ["list": w.id])) { id in withAnimation { _ = store.runListItem(id, ["list": w.id]) } }
+                                    CoreMenuItems(items: store.listMenu("tab", ["list": w.id])) { id in withAnimation { _ = store.runList(id, ["list": w.id]) } }
                                 }
                                 .help(W("rowHelp"))
                                 .id(w.id)
@@ -512,21 +505,21 @@ struct WatchlistView: View {
             ColumnHeader(widths: columns, set: setColumns)
             Divider()
             // Rows that are shown: every section header, and tickers whose section isn't collapsed.
-            let visible = panel.rows
+            let visible = panel.list("rows")
             // No List selection: the table's own selection scrolled rows into view and re-laid out the list when a row
             // was clicked (the jump). A click sets the symbol and the row gets the app's soft highlight; the list
             // scrolls only to bring a symbol picked elsewhere (typed, search, MCP) into view, and only if it's off-screen.
             ScrollViewReader { rows in
             List {
-                ForEach(visible) { row in
+                ForEach(visible, id: \.symbol) { row in
                     let sym = row.symbol
-                    if let name = row.section {
-                        SectionHeader(name: name, title: row.title, collapsed: row.collapsed)
+                    if row["section"] is String {
+                        SectionHeader(name: row.section, title: row.title, collapsed: row.on("collapsed"))
                             .listRowInsets(EdgeInsets(top: 0, leading: watchInset,
                                                       bottom: 0, trailing: watchInset))
                             .selectionDisabled()
                     } else {
-                        WatchRow(symbol: sym, flag: row.flag, cell: Core.shared.cell(sym), widths: columns)
+                        WatchRow(symbol: sym, flag: row["flag"] as? String, cell: Core.shared.cell(sym), widths: columns)
                             .contentShape(Rectangle())
                             .onTapGesture { clickedSymbol = sym; listFocused = true; store.symbol = sym }
                             .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { rowFrames.rows[sym] = $0 }
@@ -537,12 +530,12 @@ struct WatchlistView: View {
                             .listRowBackground(Capsule().fill(sym == store.symbol ? Color.accentColor.opacity(0.22) : .clear)
                                 .padding(.horizontal, 4).padding(.vertical, 1))
                             .contextMenu {
-                                CoreMenuItems(items: store.listMenu("row", ["symbol": sym, "drag": true])) { store.runListItem($0, ["symbol": sym]) }
+                                CoreMenuItems(items: store.listMenu("row", ["symbol": sym])) { store.runList($0, ["symbol": sym]) }
                             }
                     }
                 }
-                // Drag and drop within and between sections; map visible positions back to the full list.
-                .onMove(perform: panel.readOnly ? nil : { store.moveShownRows($0, to: $1) })
+                // Drag and drop within and between sections.
+                .onMove(perform: panel.on("readOnly") ? nil : { store.moveRows($0, to: $1) })
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
@@ -556,27 +549,21 @@ struct WatchlistView: View {
             // The core's keys (shortcuts.rs): to the symbol above or below, flag (the color used last) or unflag, remove.
             // (A plain Delete removed too once: one stray Backspace, say while correcting a ticker, dropped a row.)
             .onKeyPress(phases: [.down, .repeat]) { k in
-                let back = Shortcut.pressed("previousSymbol", k)
-                if back || Shortcut.pressed("nextSymbol", k) {
-                    let to = store.here("listStep", ["symbol": store.symbol, "back": back])
-                    store.again()
-                    return to["symbol"] is String ? .handled : .ignored
-                }
-                guard k.phase == .down, !store.symbol.isEmpty else { return .ignored }
-                if Shortcut.pressed("flag", k) { Flags.edit("toggle", symbol: store.symbol); return .handled }
-                if Shortcut.pressed("removeRow", k) { store.runListItem("remove", ["symbol": store.symbol]); return .handled }
-                return .ignored
+                guard let key = ["previousSymbol", "nextSymbol", "flag", "removeRow"].first(where: { Shortcut.pressed($0, k) }),
+                      k.phase == .down || key.hasSuffix("Symbol") else { return .ignored }
+                store.runList(key, ["symbol": store.symbol])
+                return .handled
             }
             }
-            .overlay { panel.emptyView }
+            .overlay { panel.emptyList }
             .contextMenu {
                 // Right-click on empty space in the list (rows have their own menu).
-                CoreMenuItems(items: store.listMenu("area")) { store.runListItem($0) }
+                CoreMenuItems(items: store.listMenu("area")) { store.runList($0) }
             }
         }
         .sheet(isPresented: Bindable(store).flagColorsShown) { FlagColorsView().environment(store) }
         .coreMenuConfirmations()
-        .namePrompt(Bindable(store).listAsk)
+        .namePrompt(Bindable(store).nameAsk)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0; setColumns() }
     }
 }
@@ -683,7 +670,7 @@ struct SectionHeader: View {
             Image(systemName: collapsed ? "chevron.right" : "chevron.down")
                 .font(.system(size: 9, weight: .bold)).foregroundStyle(.secondary).frame(width: 16, height: 20)
                 .contentShape(Rectangle())
-                .highPriorityGesture(TapGesture().onEnded { store.toggleSection(name) })
+                .highPriorityGesture(TapGesture().onEnded { fold() })
             if renaming {
                 TextField(W("sectionName"), text: $draft).textFieldStyle(.plain).font(.caption.weight(.bold))
                     .focused($focused)
@@ -691,7 +678,7 @@ struct SectionHeader: View {
                     .onExitCommand { renaming = false }
                     .onChange(of: focused) { _, f in if !f { commit() } }
             } else {
-                Text(name).textCase(.uppercase).font(.caption.weight(.bold)).foregroundStyle(.secondary)
+                Text(title).font(.caption.weight(.bold)).foregroundStyle(.secondary)
                     .lineLimit(1).truncationMode(.tail)
             }
             Spacer(minLength: 4)
@@ -707,23 +694,25 @@ struct SectionHeader: View {
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .onTapGesture(count: 2) { rename() }
-        .onTapGesture { store.toggleSection(name) }
+        .onTapGesture { fold() }
         .contextMenu { menuItems }
     }
 
     /// The core's section menu; a rename is typed in the row itself.
     private var menuItems: some View {
         CoreMenuItems(items: store.listMenu("section", ["section": name])) { id in
-            if id == "rename" { rename() } else { store.runListItem(id, ["section": name]) }
+            if id == "rename" { rename() } else { store.runList(id, ["section": name]) }
         }
     }
+
+    private func fold() { withAnimation(.easeInOut(duration: 0.15)) { _ = store.runList("toggle", ["section": name]) } }
 
     private func rename() { draft = title; renaming = true; focused = true }
 
     private func commit() {
         guard renaming else { return }
         renaming = false
-        store.editList("renameSection", ["old": name, "name": draft])
+        store.runList("rename", ["section": name, "name": draft])
     }
 }
 
@@ -765,49 +754,41 @@ struct SearchPanel: View {
                 // ⌘Return compares, ⌥Return adds to the watchlist (at the end), whatever the panel was opened for.
                 .onKeyPress(.return, phases: .down) { k in returned(k.modifiers) ? .handled : .ignored }
                 .onKeyPress(.upArrow) { search.move(-1); return .handled }
-            if let f = search.formula {
-                Text(f.hint)
-                    .font(.caption).foregroundStyle(.secondary)
-            }
             List(Array(search.hits.enumerated()), id: \.element.symbol) { k, h in
                 // Fixed columns so every row's symbol, name, exchange and type start at the same x.
                 HStack(spacing: 8) {
                     TickerLogo(symbol: h.symbol).frame(width: 30, alignment: .leading)
                     HStack(spacing: 2) {
-                        Text(h.display).fontWeight(.semibold).lineLimit(1).truncationMode(.tail)
-                        DelayBadge(h.delay)
-                        if !h.lists.isEmpty {
+                        Text(h.text("display")).fontWeight(.semibold).lineLimit(1).truncationMode(.tail)
+                        DelayBadge(FeedDelay(h["delay"]))
+                        if case let lists = h.text("lists"), !lists.isEmpty {
                             Image(systemName: "list.bullet").font(.system(size: 9)).foregroundStyle(.secondary)
-                                .help(h.lists)
+                                .help(lists)
                         }
                     }.frame(width: 120, alignment: .leading)
                     Text(h.name).lineLimit(1).truncationMode(.tail).frame(maxWidth: .infinity, alignment: .leading)
-                    Text(h.exchange).foregroundStyle(.secondary).font(.caption).lineLimit(1).truncationMode(.tail)
+                    Text(h.text("exchange")).foregroundStyle(.secondary).font(.caption).lineLimit(1).truncationMode(.tail)
                         .frame(width: 130, alignment: .leading)
                     Group {
-                        if !h.kind.isEmpty {
-                            Text(h.kind).font(.system(size: 9, weight: .semibold)).foregroundStyle(.secondary).lineLimit(1)
+                        if case let kind = h.text("kind"), !kind.isEmpty {
+                            Text(kind).font(.system(size: 9, weight: .semibold)).foregroundStyle(.secondary).lineLimit(1)
                                 .padding(.horizontal, 5).padding(.vertical, 1)
                                 .background(Capsule().fill(Color.secondary.opacity(0.15)))
                         }
                     }.frame(width: 64, alignment: .trailing)
-                    SearchHitButtons(symbol: h.symbol, onDone: { store.searchText = ""; dismiss() })
+                    SearchHitButtons(hit: h, onDone: done)
                         .opacity(k == search.pick || hovered == h.symbol ? 1 : 0)
                         .frame(width: 56)
                 }
                 .contentShape(Rectangle())
                 .onHover { hovered = $0 ? h.symbol : (hovered == h.symbol ? nil : hovered) }
                 .listRowBackground(Capsule().fill(k == search.pick ? Color.accentColor.opacity(0.22) : Color.clear).padding(.horizontal, 2))
-                .onTapGesture { take(h.symbol, compare: store.searchForCompare) }
+                .onTapGesture { take(h.symbol) }
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
             .frame(height: 300)
-            HStack {
-                Text(search.status)
-                    .font(.caption).foregroundStyle(.secondary)
-                Spacer()
-            }
+            Text(search.note).font(.caption).foregroundStyle(.secondary)
         }
         .padding(18)
         .frame(width: 700)
@@ -836,28 +817,22 @@ struct SearchPanel: View {
                 }
             }
         }
-        .searches(search, store.searchText)
+        .searches(search, store.searchText, compare: store.searchForCompare)
     }
 
-    /// Opens (or compares) what Return takes for the typed text.
-    private func choose(compare: Bool = false) {
-        if let s = search.choice(store.searchText, store) { take(s, compare: compare || store.searchForCompare) }
+    /// Does what Return takes for the typed text; refused, it stays open.
+    private func choose(_ how: String? = nil) {
+        if let s = search.choice(store.searchText) { take(s, how) }
     }
-
-    private func take(_ s: String, compare: Bool) {
-        if compare { store.addCompare(s) } else { store.symbol = s }
-        store.searchText = ""
-        dismiss()
+    private func take(_ s: String, _ how: String? = nil) {
+        if store.runList(how ?? (store.searchForCompare ? "compare" : "open"), ["symbol": s]) { done() }
     }
+    private func done() { store.searchText = ""; dismiss() }
 
     /// Return with a key held: compares, or adds at the end of the shown list. False: neither.
     private func returned(_ held: EventModifiers) -> Bool {
-        if Shortcut.pressed("searchCompare", .return, held) { choose(compare: true); return true }
-        guard Shortcut.pressed("searchAdd", .return, held) else { return false }
-        if let s = search.choice(store.searchText, store), store.runListItem("add", ["symbol": s]) {
-            store.searchText = ""
-            dismiss()
-        }
+        guard let how = ["searchCompare": "compare", "searchAdd": "add"].first(where: { Shortcut.pressed($0.key, .return, held) }) else { return false }
+        choose(how.value)
         return true
     }
 }
@@ -868,7 +843,6 @@ struct DetailView: View {
     @Environment(Store.self) private var store
     let barWidth: CGFloat
     @StateVar private var showIndicators = false
-    @StateVar private var showMAEditor = false
     /// The panel open over the chart (menus.rs' names: financials, options, curve, portfolio, screener).
     @StateVar private var panel: String?
     private func shows(_ name: String) -> Binding<Bool> { Binding(get: { panel == name }, set: { if !$0, panel == name { panel = nil } }) }
@@ -884,6 +858,8 @@ struct DetailView: View {
 
     /// Where the drawing-tools strip is in the window: legends of charts under it start past it.
     @StateVar private var railFrame: CGRect = .zero
+    /// Where the charts are.
+    @StateVar private var area: CGRect = .zero
 
     private var chart: some View {
         ChartGridView()
@@ -900,6 +876,7 @@ struct DetailView: View {
             }
             // The scale buttons float over the chart's bottom-right corner.
             .overlayPreferenceValue(SourceLabelBottomKey.self, alignment: .bottom) { b in floatingControls(bottom: b) }
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { area = $0 }
             .overlay(alignment: .topLeading) { measuringCopies }
             .onChange(of: barWidth, initial: true) { refit() }
             .onChange(of: levelWidths) { refit() }
@@ -978,12 +955,8 @@ struct DetailView: View {
         .onChange(of: store.panelRequest) { _, r in
             // Panels opened by an AI agent (open_panel) or a menu.
             guard let r else { return }
-            panel = SymbolMap.panels(symbol).contains { $0.text("sheet") == r.name && $0.on("enabled") } ? r.name : nil
+            if r.name == "indicators" { showIndicators = true } else { panel = r.name == "none" ? nil : r.name }
             if r.name == "none" { store.showSearch = false }
-        }
-        .onAppear {
-            // Debug hook (screenshots without clicking): CHARTIZER_FIN=SYMBOL opens its financials.
-            if let s = Platform.debug("FIN") { store.symbol = s; DispatchQueue.main.asyncAfter(deadline: .now() + 1) { panel = "financials" } }
         }
     }
 
@@ -1031,15 +1004,15 @@ struct DetailView: View {
 
     private func panelsGroup(_ level: Int, live: Bool) -> some View {
         HStack(spacing: level >= 1 ? 8 : 11) {
-            ForEach(SymbolMap.panels(store.symbol).filter { $0.on("shown") }, id: \.id) { p in
+            ForEach(store.view.object("panels").list("items").filter { $0.on("shown") }, id: \.id) { p in
                 Button { panel = p.text("sheet") } label: {
-                    if p.text("id") == "options" {
-                        if level >= 2 { OptionsChainIcon() } else { Label { Text(p.text("label")) } icon: { OptionsChainIcon() } }
-                    } else { barLabel(p.text("label"), CoreMenuItems.icon(p.text("sheet")) ?? "", level) }
+                    if p.id == "options" {
+                        if level >= 2 { OptionsChainIcon() } else { Label { Text(p.label) } icon: { OptionsChainIcon() } }
+                    } else { barLabel(p.label, CoreMenuItems.icon(p.text("icon")) ?? "", level) }
                 }
                 .buttonStyle(.borderless).fixedSize()
-                .keyboardShortcut(live ? Shortcut.key(p.text("id")) : nil)
-                .tip(W(p.text("tip")))
+                .keyboardShortcut(live ? Shortcut.key(p.id) : nil)
+                .tip(p.text("tip"))
                 .disabled(!p.on("enabled"))
             }
         }
@@ -1055,7 +1028,7 @@ struct DetailView: View {
                 ForEach(l, id: \.symbol) { c in
                     HStack(spacing: 3) {
                         Text(c.text("display")).font(.caption)
-                        Button { store.runMenu("remove:cmp:\(c.symbol)") } label: { Image(systemName: "xmark.circle.fill") }
+                        Button { store.run("remove:cmp:\(c.symbol)") } label: { Image(systemName: "xmark.circle.fill") }
                             .buttonStyle(.borderless).font(.caption)
                             .tip(W("removeCompare", c.text("display"))).accessibilityLabel(W("removeCompare", c.text("display")))
                     }
@@ -1067,7 +1040,7 @@ struct DetailView: View {
 
     private func symbolGroup(_ level: Int) -> some View {
         HStack(spacing: 6) {
-            Button { store.searchForCompare = false; store.showSearch = true } label: {
+            Button { store.search() } label: {
                 HStack(spacing: 4) {
                     Image(systemName: "magnifyingglass")
                     TickerLogo(symbol: store.symbol)
@@ -1083,7 +1056,7 @@ struct DetailView: View {
             .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
             .padding(.leading, -4)
             .tip(W("switchContractHelp"))
-            Button { store.searchForCompare = true; store.searchText = ""; store.showSearch = true } label: {
+            Button { store.search(compare: true) } label: {
                 Image(systemName: "plus.circle")
             }.buttonStyle(.borderless).tip(W("compareHelp"))
         }
@@ -1129,11 +1102,7 @@ struct DetailView: View {
             .tip(W("indicatorsHelp"))
         if live {
             b.keyboardShortcut(Shortcut.key("indicators"))
-                .popover(isPresented: $showIndicators) {
-                    IndicatorPicker(onEditMAs: { showIndicators = false; DispatchQueue.main.async { showMAEditor = true } })
-                        .environment(store).padding()
-                }
-                .popover(isPresented: $showMAEditor) { MovingAverageEditor().environment(store) }
+                .popover(isPresented: $showIndicators) { IndicatorPicker(close: { showIndicators = false }).environment(store).padding() }
         } else { b }
     }
 
@@ -1163,7 +1132,8 @@ struct DetailView: View {
         }
         // On the price chart: above any indicator pane, the date axis and the lowest row of dividend / earnings
         // bubbles (the core's events.rs LABEL_CLEARANCE), so none is covered (SourceLabelBottomKey).
-        .padding(.leading, 60).padding(.trailing, 10).padding(.bottom, bottom ?? 0)
+        .padding(.leading, 10 + store.chart.legendInset(tools: railFrame, x: area.minX, base: 10, top: area.maxY - (bottom ?? 0) - 22, height: 22))
+        .padding(.trailing, 10).padding(.bottom, bottom ?? 0)
     }
 }
 
@@ -1177,12 +1147,12 @@ struct SettingsView: View {
     @StateVar private var resets = 0
 
     var body: some View {
-        let section = (Core.shared.pref("settings.section") as? String).flatMap(SettingsSection.init) ?? .general
-        TabView(selection: Binding(get: { section }, set: { Core.shared.setPrefs(["settings.section": $0.rawValue]) })) {
-            ForEach(SettingsSection.available) { s in
-                page(s)
-                    .tabItem { Label(s.title, systemImage: s.icon) }
-                    .tag(s)
+        let now = CoreSettings.now, section = now.section
+        TabView(selection: Binding(get: { section }, set: { Core.shared.setPrefs(["settings.section": $0]) })) {
+            ForEach(now.list("sections"), id: \.id) { s in
+                page(s.id, now)
+                    .tabItem { Label(s.title, systemImage: CoreSettings.look(s.id).icon) }
+                    .tag(s.id)
             }
         }
         .id(resets)
@@ -1196,24 +1166,16 @@ struct SettingsView: View {
         .question($question)
     }
 
-    private func reset() {
-        store.reset()
-        // The person's own Reset: AI control goes back to its default too, the switch and the server.
-        Core.shared.setPrefs(["aiControl": NSNull()])
-        ControlServer.shared.setEnabled(Core.shared.pref("aiControl") as? Bool == true)
-        resets += 1
-    }
-
     /// A section's grouped form across the window's full width, over a fixed bottom bar that never covers it.
-    private func page(_ s: SettingsSection) -> some View {
-        Form { SettingsSectionContent(section: s) }
+    private func page(_ id: String, _ now: [String: Any]) -> some View {
+        Form { SettingsSectionContent(id: id) }
             .formStyle(.grouped)
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 VStack(spacing: 0) {
                     Divider()
                     HStack {
                         Spacer()
-                        Button(W("resetToDefaultsMore")) { question = Question(CoreSettings.reset, run: reset) }
+                        Button(W("resetToDefaultsMore")) { question = Question(now["reset"]) { store.reset(); resets += 1 } }
                     }
                     .padding(.horizontal, 20).padding(.vertical, 10)
                 }
@@ -1235,7 +1197,7 @@ private struct SettingsOpener: View {
 
 /// The Settings window's frame: resizable, centered the first time, then where the person left it.
 private struct SettingsWindowSetup: NSViewRepresentable {
-    let section: SettingsSection
+    let section: String
     /// Counts the requests to open Settings (the "E*TRADE not connected" pill, an agent).
     let request: Int
 
@@ -1246,7 +1208,7 @@ private struct SettingsWindowSetup: NSViewRepresentable {
     /// bottom) and scrolls there. Tab still goes to the fields. SwiftUI keeps the closed window with its scroll
     /// position, so this runs each time it opens, not only on another page.
     final class SetupView: NSView {
-        private var shown: (SettingsSection, Int)?
+        private var shown: (String, Int)?
         private var opening = true
 
         override func viewDidMoveToWindow() {
@@ -1267,7 +1229,7 @@ private struct SettingsWindowSetup: NSViewRepresentable {
             toTop()
         }
 
-        func show(_ section: SettingsSection, _ request: Int) {
+        func show(_ section: String, _ request: Int) {
             if let s = shown, s == (section, request) { return }
             shown = (section, request)
             toTop()
@@ -1393,26 +1355,25 @@ struct WatchColumns<A: View, B: View, C: View>: View {
     }
 }
 
-/// The toolbar's Reload button. Its tooltip says when quotes last came, so it alone redraws with each quote refresh
-/// (the window around it doesn't).
+/// The toolbar's Reload button. Its tooltip says when prices last came, asked as the pointer comes to it.
 struct ReloadButton: View {
     @Environment(Store.self) private var store
+    @StateVar private var tip = W("reload")
     var body: some View {
-        let at = store.updated
-        Button { store.does("reload") } label: { Image(systemName: "arrow.clockwise") }
-            .tip(at > 0 ? W("reloadUpdated", Date(timeIntervalSince1970: at).formatted(date: .omitted, time: .standard)) : W("reload"))
+        Button { store.run("reload") } label: { Image(systemName: "arrow.clockwise") }
+            .tip(tip)
+            .onHover { if $0 { tip = RustCore.answer("reloadTip").text("text") } }
     }
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
-        // The data check (CHARTIZER_VALIDATE) only prints: no AI-control socket (it would take over the running app's).
+        // The data check (CHARTIZER_VALIDATE) only prints.
         guard Platform.debug("VALIDATE") == nil else { return }
         MainActor.assumeIsolated {
             WindowTracker.follow()
             WindowKeys.follow()
             SystemAppearance.observe()
-            ControlServer.shared.setEnabled(Core.shared.pref("aiControl") as? Bool == true)
             Hooks.start()
         }
     }
@@ -1531,15 +1492,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
 /// The draggable left edge of the watchlist panel.
 struct SplitHandle: View {
-    let onDrag: (CGFloat) -> Void
-    @StateVar private var last: CGFloat = 0
+    let width: CGFloat
+    let set: (CGFloat) -> Void
+    @StateVar private var start: CGFloat?
     var body: some View {
         Color.clear.frame(width: 1)
             .padding(.horizontal, 3).contentShape(Rectangle())
             .hoverCursor(true, vertical: true)
             .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
-                .onChanged { g in onDrag(g.translation.width - last); last = g.translation.width }
-                .onEnded { _ in last = 0 })
+                .onChanged { g in
+                    let from = start ?? width
+                    start = from
+                    set(from - g.translation.width)
+                }
+                .onEnded { _ in start = nil })
             .padding(.horizontal, -3)
     }
 }

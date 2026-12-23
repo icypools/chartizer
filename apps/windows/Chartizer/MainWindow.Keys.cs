@@ -13,9 +13,6 @@ public sealed partial class MainWindow
     private static readonly Lazy<List<JsonNode>> ShortcutItems = new(() =>
         (Call(new { fn = "shortcuts" })?["groups"]?.AsArray() ?? new JsonArray()).SelectMany(g => g!["items"]!.AsArray()).Select(i => i!).ToList());
 
-    /// <summary>A shortcut as a menu shows it ("Ctrl+N").</summary>
-    private static string KeyText(string id) => (string?)ShortcutItems.Value.FirstOrDefault(i => (string?)i["id"] == id)?["text"] ?? "";
-
     /// <summary>The keys pressed as the core's table writes them ("mod+shift+k", "alt+return").</summary>
     private static string Combo(KeyRoutedEventArgs e)
     {
@@ -63,49 +60,35 @@ public sealed partial class MainWindow
         }.ShowAsync();
     }
 
+    /// <summary>Runs the shortcut by the core's name for it (windows/menu.rs `run`); those of the watchlist while the keys go to
+    /// it, those of the chart's drawings in their own place (BuildDrawTools).</summary>
     private bool HandleShortcut(KeyRoutedEventArgs e)
     {
         if (Shortcut(e) is not { } id) return false;
         if (e.OriginalSource is TextBox or AutoSuggestBox or NumberBox or PasswordBox && id != "settings") return false;
         switch (id)
         {
-            case "settings": _ = OpenPrefs(); return true;
-            case "shortcuts": _ = OpenShortcuts(); return true;
-            case "undo" or "redo": Undo(redo: id == "redo"); return true;
-            case "compare": CompareButton.Flyout?.ShowAt(CompareButton); return true;
-            case "search": SymbolBox.Text = ""; SymbolBox.Focus(Microsoft.UI.Xaml.FocusState.Keyboard); return true;
-            case "reload": Reload(); return true;
-            case "financials": if (FinancialsButton.IsEnabled) _ = OpenFinancials(); return true;
-            case "options": if (OptionsButton.IsEnabled) _ = OpenOptions(); return true;
-            case "screener": _ = OpenScreener(); return true;
-            case "indicators": StudiesButton.Flyout?.ShowAt(StudiesButton); return true;
-            case "saveLayout": LayoutAction("save"); return true;
-            case "newWindow": OpenNew(tab: false); return true;
-            case "newTab": OpenNew(tab: true); return true;
+            case "stopDrawing" or "delete": return false;
+            case "previousSymbol" or "nextSymbol" or "flag" or "removeRow":
+                if (e.OriginalSource is not Microsoft.UI.Xaml.DependencyObject at || !IsInside(at, Watchlist)) return false;
+                ListKey(id);
+                break;
+            case "search": SearchFor(""); break;
+            case "saveLayout": Run("save"); break;
+            default: Run(id); break;
         }
-        // The rest are the watchlist's, while the keys go to it.
-        if (e.OriginalSource is not Microsoft.UI.Xaml.DependencyObject at || !IsInside(at, Watchlist)) return false;
-        var picked = Watchlist.SelectedItem is Row { IsSection: false } row ? row.Symbol : null;
-        var fixedList = On(listView, "readOnly");
-        switch (id)
-        {
-            case "previousSymbol" or "nextSymbol": StepSymbol(picked, id == "previousSymbol"); return true;
-            case "flag" when picked != null: FlagEdit(new { op = "toggle", symbol = picked }); return true;
-            case "removeRow" when picked != null && !fixedList: _ = RunWatchItem("remove", new { symbol = picked }); return true;
-        }
-        return false;
+        return true;
     }
 
-    /// <summary>The arrow keys on the watchlist: the next or previous symbol on the chart (list_ui.rs `step`).</summary>
-    private void StepSymbol(string? from, bool back)
+    /// <summary>A key on the watchlist, for its picked row; the keys stay on the row of the chart's symbol.</summary>
+    private async void ListKey(string id)
     {
-        var to = (string?)Here(new { fn = "listStep", symbol = from ?? symbol, back })?["symbol"];
-        if (to == null || to == from || rows.FirstOrDefault(r => !r.IsSection && r.Symbol == to) is not { } row) return;
-        Watchlist.SelectedItem = row;
+        await RunWatchItem(id, new { symbol = Watchlist.SelectedItem is Row { IsSection: false } picked ? picked.Symbol : null });
+        ShowNow();
+        if (Watchlist.SelectedItem is not { } row) return;
         Watchlist.ScrollIntoView(row);
         Watchlist.UpdateLayout();
         (Watchlist.ContainerFromItem(row) as Control)?.Focus(Microsoft.UI.Xaml.FocusState.Keyboard);
-        Does(new { op = "symbol", symbol = to });
     }
 
     /// <summary>A letter or digit, of any script, typed with nothing open over the window: the symbol search, starting with it.</summary>
@@ -144,22 +127,5 @@ public sealed partial class MainWindow
             if (FindChild<T>(c) is { } found) return found;
         }
         return null;
-    }
-
-    /// <summary>Debug hook: CHARTIZER_KEYS=search types "N" over the chart (the search starts with it); =indicators
-    /// presses Ctrl+/; =newwindow opens a second window (Ctrl+N) (CI).</summary>
-    private void KeysDebug()
-    {
-        switch (Debug("KEYS"))
-        {
-            case "search": SearchFor("N"); break;
-            case "indicators": StudiesButton.Flyout?.ShowAt(StudiesButton); break;
-            case "newwindow": OpenNew(tab: false); break;
-            case "newtab": OpenNew(tab: true, "NVDA"); break;
-            case "drawmenu" when moreTools is { } mt && mt.Names.Count > 0:
-                SetTool(mt.Names[0]);
-                mt.Button.Flyout?.ShowAt(mt.Button);
-                break;
-        }
     }
 }

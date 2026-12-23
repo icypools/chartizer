@@ -114,7 +114,6 @@ public sealed partial class MainWindow
         bar.Children.Add(more);
         bar.Children.Add(new MenuFlyoutSeparator());
         magnetButton = new ToggleButton { Content = Glyph((string?)icons?["magnet"] ?? ""), Width = 36, Height = 34, Padding = new Thickness(0), BorderThickness = new Thickness(0) };
-        ToolTipService.SetToolTip(magnetButton, W("magnetHelp"));
         magnetButton.Click += (_, _) => Cmd(new { cmd = "magnet", on = magnetButton.IsChecked == true });
         bar.Children.Add(magnetButton);
         // Lock chart in place: no moving, zooming or drawing by hand until unlocked (the core refuses the gestures).
@@ -124,7 +123,7 @@ public sealed partial class MainWindow
         drawColorButton = Plain(new Border(), W("drawingColor"));
         bar.Children.Add(drawColorButton);
         deleteDrawingButton = Plain(new FontIcon { Glyph = "", FontSize = 14 }, W("deleteDrawingHelp"));
-        deleteDrawingButton.Click += (_, _) => RunMenu("deleteDrawing");
+        deleteDrawingButton.Click += (_, _) => Run("deleteDrawing");
         bar.Children.Add(deleteDrawingButton);
         clearDrawingsButton = Plain(new FontIcon { Glyph = "\uE74D", FontSize = 14 }, W("removeDrawings"));
         clearDrawingsButton.Click += (_, _) => { Cmd(new { cmd = "clearDrawings" }); RefreshDrawTools(); Canvas.Invalidate(); };
@@ -148,17 +147,18 @@ public sealed partial class MainWindow
             {
                 case "stopDrawing":
                     Cmd(new { cmd = "escape" });
-                    RefreshDrawTools();
-                    ShowLegend();
-                    Canvas.Invalidate();
+                    AfterPointer();
                     break;
-                case "delete": RunMenu("deleteDrawing"); break;
+                case "delete": Run("deleteDrawing"); break;
                 default: return;
             }
             e.Handled = true;
         };
+        // Ctrl turns the magnet the other way while it is down.
+        void Snap(KeyRoutedEventArgs e, bool on) { if (e.Key == Windows.System.VirtualKey.Control && !(on && e.KeyStatus.WasKeyDown)) Pointer("key", more: new { snap = on }); }
+        Root.PreviewKeyDown += (_, e) => Snap(e, true);
+        Root.PreviewKeyUp += (_, e) => Snap(e, false);
         RefreshDrawTools();
-        InitSeriesMenu();
     }
 
     /// <summary>Syncs the toolbar with the core: the tool being placed, magnet, the selection's color and delete.</summary>
@@ -170,6 +170,7 @@ public sealed partial class MainWindow
         foreach (var (name, b) in toolButtons) b.IsChecked = (string?)ds["tool"] == name;
         if (cursorButton != null) cursorButton.IsChecked = ds["tool"] == null;
         magnetButton.IsChecked = (bool?)ds["magnet"] == true;
+        ToolTipService.SetToolTip(magnetButton, (string?)ds["magnetTip"]);
         var locked = (bool?)ds["locked"] == true;
         lockButton!.IsChecked = locked;
         ((FontIcon)lockButton.Content).Glyph = locked ? "\uE72E" : "\uE785";

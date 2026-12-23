@@ -13,7 +13,7 @@ import XCTest
         let s = Core.shared.front
         XCTAssertEqual(Core.shared.windows.count, 1)
         XCTAssertFalse(s.symbol.isEmpty)
-        XCTAssertFalse(s.listPanel.rows.isEmpty)
+        XCTAssertFalse(s.listPanel.list("rows").isEmpty)
         let was = s.interval, touched = s.touched
         s.interval = was == "W" ? "D" : "W"
         XCTAssertNotEqual(s.interval, was)
@@ -27,11 +27,11 @@ import XCTest
     }
 
     func testANewWindowAndClosingIt() {
-        let id = Core.shared.open(from: Core.shared.front), s = Core.shared.store(id)
+        let id = RustCore.answer("windowOpen", ["from": Core.shared.front.id]).id, s = Core.shared.store(id)
         XCTAssertEqual(s.symbol, Core.shared.front.symbol)
         s.does("preset", ["preset": ["groups": [2, 2]]])
         XCTAssertEqual(s.charts.count, 4)
-        Core.shared.close(s)
+        _ = Core.shared.closed(s)
         XCTAssertNil(Core.shared.known(id))
     }
 

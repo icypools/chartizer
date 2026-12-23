@@ -9,6 +9,9 @@ use gtk::glib;
 use serde_json::{json, Value};
 use std::rc::Rc;
 
+/// About how tall the label is.
+const HEIGHT: f64 = 24.0;
+
 pub struct Source {
     /// The label's place over the chart: the broker's warning (sources.rs), then the label or the menu's button.
     pub row: gtk::Box,
@@ -50,7 +53,9 @@ pub fn show(ui: &Ui) {
 pub fn place(ui: &Ui) {
     let (f, size) = { let g = ui.grid.borrow(); (g.frame(ui.active()), g.size) };
     let up = ui.with(|s| s.chart.source_label_bottom(f.2, f.3)).unwrap_or(0.0);
-    let m = (if f.0 < 1.0 { 60 } else { f.0 as i32 + 10 }, (size.1 - f.1 - f.3 + up).max(0.0) as i32);
+    let bottom = f.1 + f.3 - up;
+    let left = f.0 + chartizer_core::legend::inset(ui.grid.borrow().tools, f.0, 10.0, bottom - HEIGHT, HEIGHT);
+    let m = (left as i32, (size.1 - bottom).max(0.0) as i32);
     let row = ui.source.row.clone();
     if (row.margin_start(), row.margin_bottom()) != m {
         glib::idle_add_local_once(move || {

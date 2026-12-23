@@ -3,24 +3,33 @@
 //! and the page asks again. No app starts a load, waits for a pause in typing or tells an old answer from a new one.
 //!
 //! - `optionsDo`, `portfolioDo`, `screenerDo`: what "load" in the answer says is missing is already on its way.
-//! - `searchView` {"desk"?,"q",…} → list_ui.rs `search_view`: the matches here at once, those online ("search") after a pause
-//!   in typing. `searchChoice` {"desk"?,"q","picked"?} → {"symbol"}: what Enter opens.
-//! - `finView` {"symbol","tab",…} ("financials"): the copy kept from last time with "refreshing", or {"loading"}.
-//!   `finTabs` {"phone"?,"symbol"?,"tab"?}: its tabs, its "windowTitle" and the "tab" to show, which is remembered when given.
-//! - `curveView` {"symbol","w","h","dark","hover"?} ("curve"), or its titles with "loading". `curveToggle` {"id"}.
-//! - `eventDetail` {"spot","symbol"} ("event").
+//! - `searchView` {"desk","q","field"?,"compare"?,"platform","step"?: ±1 (the arrow keys),"row"?: the symbol of the row the
+//!   system's own list is on} → list_ui.rs `search_view`: the matches here at once, those online ("search/<desk>") after a
+//!   pause in typing. Each field its own desk. `searchChoice` {"desk","q"} → {"symbol"}: what Enter opens.
+//! - `finView` {"symbol","tab"?,"phone"?} ("financials"): the Financials window (fin_desk.rs `frame` and `show`) on the
+//!   tab picked last, or on `tab`, which is remembered; "loading" or "error" and "heading" while there is nothing to show,
+//!   "refreshing" while a kept copy is brought up to date, "waiting" while the tab's own data is on its way.
+//!   `finCard` {"desk","symbol","card","w","phone"?, …} → one of its "cards" with what is picked on it, which the same
+//!   call changes (fin_desk.rs `FinDesk::card`). `finClose` {"desk"}: the picks are forgotten.
+//!   Debug hook: CHARTIZER_FIN_ANNUAL starts the cards by year.
+//! - `curveView` {"symbol","w","h","hover"?} ("curve"), or its titles with "loading". `curveToggle` {"id"}.
+//! - `eventCard` {"window"} → the event card its view says is open (null: none), with "at": where its bubble is on the active
+//!   chart, [x, y], or null while it is out of view ("event").
 //! - `chartSource` {"chart"} → {"label","line","menu"}: a chart's source label, the funding and open interest under it for
 //!   a perpetual, and whether it opens a menu of sources. The chart is told to redraw when they change.
-//! - `chartQuote` {"chart"} → {"symbol","display","delay","updated" (when quotes last came, unix seconds),"quote"?}: the header's name, its delayed mark and price
-//!   (format.rs `quote_text`).
+//! - `chartQuote` {"chart"} → {"symbol","display","delay"} and, once there is a price, format.rs `quote_text`'s: the header. `reloadTip` → {"text"}: the reload button's tooltip, with when quotes last came.
 //! - `logo` {"symbol"} → logo.rs `kind`, a "remote" one with its image file ("png", null while there is none: the letter
-//!   shows) and the discs behind it ("light", "dark"). `wait` tells "images" [{"key","data"}] to decode and scale to 36
-//!   px, handed back with `logoKeep` {"key","png"?,"px"?,"premultiplied"?} (base64; without "png": it didn't decode; "px":
-//!   its pixels at 24 × 24, RGBA), and "logos": the keys that show another image now.
+//!   shows) and the discs behind it ("light", "dark"). `wait` tells "images" [{"key","data","px","dots"}] to decode
+//!   and scale to "px" on the longer side, handed back with `logoKeep` {"key","png"?,"px"?,"premultiplied"?} (base64;
+//!   without "png": it didn't decode; "px": its pixels at "dots" × "dots", RGBA), and "logos": the keys that show another
+//!   image now.
 
 use crate::charts::with;
+use crate::options_call::Desks;
 use crate::windows::{self, tell};
 use base64::Engine;
+use chartizer_core::fin_desk::{self, FinDesk};
+use chartizer_core::fin_view::{self, Company};
 use chartizer_core::lock;
 use chartizer_core::search::SearchHit;
 use chartizer_data::{logos, net};
@@ -76,51 +85,83 @@ pub(crate) fn named(page: &str, desk: &str) -> String {
 
 // MARK: Symbol search
 
-/// What each search field shows: its text, and the online matches once they are in.
-static SEARCH: Mutex<BTreeMap<String, (String, Option<Vec<SearchHit>>)>> = Mutex::new(BTreeMap::new());
+/// How long a search field waits for the typing to pause before it asks online, in milliseconds.
+const SEARCH_PAUSE_MS: u64 = 120;
+
+/// A search field: its text, the online matches once they are in, the symbol the arrow keys moved to, and the rows shown.
+#[derive(Default)]
+struct Search {
+    q: String,
+    online: Option<Vec<SearchHit>>,
+    moved: Option<String>,
+    shown: Vec<String>,
+}
+
+static SEARCH: Mutex<BTreeMap<String, Search>> = Mutex::new(BTreeMap::new());
 
 fn search(v: &Value) -> Value {
-    let (desk, q) = (st(&v["desk"]).to_string(), st(&v["q"]).to_string());
+    let (desk, q) = (st(&v["desk"]).to_string(), st(&v["q"]).trim().to_uppercase());
     let known: Vec<String> = chartizer_core::list_ui::lists_of(v).watchlists.iter().flat_map(|l| &l.symbols).filter(|s| !chartizer_core::watchlist::is_header(s)).cloned().collect();
-    let mut v = v.clone();
-    if q.trim().is_empty() {
-        v["online"] = json!(true);
-        return crate::found(&[], &v);
+    let (new, online) = {
+        let mut all = lock(&SEARCH);
+        let s = all.entry(desk.clone()).or_default();
+        let new = s.q != q;
+        if new {
+            *s = Search { q: q.clone(), ..Search::default() };
+        }
+        // The keys move from the row they are on; a system's own list says which row that is.
+        if let Some(step) = v["step"].as_i64().filter(|_| !s.shown.is_empty()) {
+            let at = chartizer_core::search::pick_after_update(s.moved.as_deref(), &s.shown) as i64 + step;
+            s.moved = s.shown.get(at.clamp(0, s.shown.len() as i64 - 1) as usize).cloned();
+        } else if let Some(row) = v["row"].as_str() {
+            s.moved = Some(row.into());
+        }
+        (new, s.online.clone())
+    };
+    let hits = match &online {
+        Some(hits) => hits.clone(),
+        None if q.is_empty() => vec![],
+        None => chartizer_data::search(&q, &known, false),
+    };
+    let mut ask = v.clone();
+    (ask["q"], ask["online"]) = (json!(q), json!(online.is_some()));
+    let mut view = chartizer_core::list_ui::search_view(&hits, &chartizer_core::list_ui::lists_of(v), &ask);
+    let mut shown = vec![];
+    for h in view["hits"].as_array_mut().into_iter().flatten() {
+        h["delay"] = chartizer_data::index::delay_json(st(&h["symbol"]));
+        shown.push(st(&h["symbol"]).to_string());
     }
-    let kept = lock(&SEARCH).get(&desk).filter(|s| s.0 == q).cloned();
-    if let Some((_, Some(hits))) = kept {
-        v["online"] = json!(true);
-        return crate::found(&hits, &v);
+    if let Some(s) = lock(&SEARCH).get_mut(&desk).filter(|s| s.q == q) {
+        view["pick"] = json!(chartizer_core::search::pick_after_update(s.moved.as_deref(), &shown));
+        s.shown = shown;
     }
-    v["online"] = json!(false);
-    let now = crate::found(&chartizer_data::search(&q, &known, false), &v);
-    if kept.is_none() {
-        lock(&SEARCH).insert(desk.clone(), (q.clone(), None));
+    if new && !q.is_empty() {
         // (Each text its own: a slow answer for an earlier one doesn't hold this one up.)
         std::thread::spawn(move || {
-            let latest = || lock(&SEARCH).get(&desk).is_some_and(|s| s.0 == q);
-            std::thread::sleep(Duration::from_millis(chartizer_core::list_ui::SEARCH_PAUSE_MS));
-            if !latest() {
+            std::thread::sleep(Duration::from_millis(SEARCH_PAUSE_MS));
+            if !lock(&SEARCH).get(&desk).is_some_and(|s| s.q == q) {
                 return;
             }
             let hits = chartizer_data::search(&q, &known, true);
-            if let Some(s) = lock(&SEARCH).get_mut(&desk).filter(|s| s.0 == q) {
-                s.1 = Some(hits);
+            if let Some(s) = lock(&SEARCH).get_mut(&desk).filter(|s| s.q == q) {
+                s.online = Some(hits);
                 tell(|n| _ = n.pages.insert(named("search", &desk)));
             }
         });
     }
-    now
+    view
 }
 
+/// What Enter opens: the row the keys are on, else the first of the final matches (before anything is typed, of the rows
+/// shown), else list_ui.rs `search_choice`.
 fn choice(v: &Value) -> Value {
-    let mut v = v.clone();
-    if v["picked"].is_null() {
-        // The first row counts when it is for this very text.
-        let kept = lock(&SEARCH).get(st(&v["desk"])).filter(|s| s.0 == st(&v["q"])).and_then(|s| s.1.clone());
-        v["picked"] = json!(kept.and_then(|h| h.first().map(|h| h.symbol.clone())));
-    }
-    crate::list_call("searchChoice", &v)
+    let q = st(&v["q"]).trim().to_uppercase();
+    let picked = lock(&SEARCH).get(st(&v["desk"])).filter(|s| s.q == q).and_then(|s| {
+        let first = || if q.is_empty() { s.shown.first().cloned() } else { s.online.as_ref()?.first().map(|h| h.symbol.clone()) };
+        s.moved.clone().or_else(first)
+    });
+    let known = || -> Vec<String> { chartizer_core::list_ui::lists_of(v).watchlists.into_iter().flat_map(|l| l.symbols).filter(|s| !chartizer_core::watchlist::is_header(s)).collect() };
+    json!({"symbol": chartizer_core::list_ui::search_choice(&q, picked.as_deref(), || chartizer_data::search(&q, &known(), false).first().map(|h| h.symbol.clone()))})
 }
 
 // MARK: Financials, the curve, a bubble's card
@@ -161,24 +202,70 @@ fn fetched(page: &'static str, what: String, work: impl FnOnce() -> Result<(), S
     (true, None)
 }
 
-fn financials(v: &Value) -> Value {
-    if v["demo"] == true {
-        return crate::fin_view_call(v);
-    }
-    let (sym, divs) = (st(&v["symbol"]).trim().to_string(), v["tab"] == "dividends");
-    let s = sym.clone();
-    let (busy, failed) = fetched("financials", format!("financials:{sym}:{divs}"), move || crate::fin_data(&s, false, false, divs).map_or(Ok(()), |r| r.and_then(|d| if d.stale { Err("stale".into()) } else { Ok(()) })));
-    let mut q = v.clone();
-    q["cached"] = json!(true);
-    let mut r = crate::fin_view_call(&q);
-    if r["uncached"] == true {
-        return match failed {
-            Some(e) => json!({"error": e, "heading": chartizer_core::fin_view::none_for(&sym)}),
-            None => json!({"loading": true}),
-        };
-    }
-    (r["refreshing"], r["stale"]) = (json!(busy), json!(busy || failed.is_some()));
+static FINANCIALS: Desks<FinDesk> = Desks::new();
+
+/// A company's financials, with its dividends when `divs` (their own request, in parallel). Blocks (network); a failure
+/// leaves the copy kept from the last time as it is.
+fn load_financials(sym: &str, divs: bool) -> Result<(), String> {
+    let s = sym.to_string();
+    let paid = divs.then(|| std::thread::spawn(move || chartizer_data::dividends(&s)));
+    let r = chartizer_data::financials(sym).map(|_| ()).map_err(|e| e.to_string());
+    paid.map(|h| h.join());
     r
+}
+
+/// What is known of a company, whether more is on its way ("refreshing"), and why the last try failed.
+fn company(sym: &str, divs: bool) -> (Option<Company>, bool, Option<String>) {
+    let now = net::now();
+    if crate::demo() {
+        let (dividends, splits) = fin_view::demo_dividends(now);
+        return (Some(Company { fin: fin_view::demo(now), dividends, splits }), false, None);
+    }
+    let s = sym.to_string();
+    let (busy, failed) = fetched("financials", format!("financials:{sym}:{divs}"), move || load_financials(&s, divs));
+    let paid = if divs { chartizer_data::dividends_cached(sym) } else { Some(Default::default()) };
+    // (The dividends that never came are none to show once the try is over.)
+    let paid = if busy { paid } else { paid.or(Some(Default::default())) };
+    let c = chartizer_data::financials_cached(sym).zip(paid).map(|((fin, _), (dividends, splits))| Company { fin, dividends, splits });
+    (c, busy, failed)
+}
+
+fn financials(v: &Value) -> Value {
+    let (sym, phone) = (st(&v["symbol"]).trim(), v["phone"] == true);
+    let asked = v["tab"].as_str().map(fin_desk::tab_id);
+    let tab = fin_desk::tab_id(&chosen("fin.tab", asked));
+    let mut r = fin_desk::frame(sym, tab, phone);
+    let (c, busy, failed) = company(sym, false);
+    let Some(mut c) = c else {
+        return match failed {
+            Some(e) => json!({"error": e, "heading": fin_desk::none_for(sym), "windowTitle": r["windowTitle"], "name": r["name"]}),
+            None => {
+                r["loading"] = json!(true);
+                r
+            }
+        };
+    };
+    r["refreshing"] = json!(busy);
+    if tab == "dividends" {
+        let (paid, busy, _) = company(sym, true);
+        r["refreshing"] = json!(busy);
+        match paid {
+            Some(p) => c = p,
+            None => {
+                r["waiting"] = json!(true);
+                return r;
+            }
+        }
+    }
+    fin_desk::show(&mut r, &c, sym, tab);
+    r
+}
+
+fn fin_card(v: &Value) -> Value {
+    let sym = st(&v["symbol"]).trim();
+    let Some(c) = company(sym, v["card"] == "dividends").0 else { return json!({}) };
+    let annual = std::env::var_os("CHARTIZER_FIN_ANNUAL").is_some();
+    FINANCIALS.with(st(&v["desk"]), |d| d.card(&c, sym, v, crate::look::dark(), annual, net::now()))
 }
 
 fn curve(v: &Value) -> Value {
@@ -201,13 +288,18 @@ fn curve(v: &Value) -> Value {
     r
 }
 
-/// A bubble's card (fin_view.rs `event_card`): what is known at once, all of it once the financials are in.
+/// The open card of the window (fin_view.rs `event_card`): what is known at once, all of it once the financials are in.
 fn event(v: &Value) -> Value {
-    let sym = st(&v["symbol"]).trim().to_string();
-    let fin = if v["demo"] == true { Some(chartizer_core::fin_view::demo(chartizer_core::unix_now())) } else { chartizer_data::financials_cached(&sym).map(|f| f.0) };
+    let Some((sym, spot)) = windows::card_now(st(&v["window"])) else { return Value::Null };
+    if spot.is_null() {
+        return json!({"at": null});
+    }
+    let fin = if crate::demo() { Some(fin_view::demo(chartizer_core::unix_now())) } else { chartizer_data::financials_cached(&sym).map(|f| f.0) };
     let what = format!("financials:{sym}:false");
     let busy = fin.is_none() && fetched("event", what, move || chartizer_data::financials(&sym).map(|_| ()).map_err(|e| e.to_string())).0;
-    chartizer_core::fin_view::event_card(&v["spot"], fin.as_ref(), busy)
+    let mut r = fin_view::event_card(&spot, fin.as_ref(), busy);
+    r["at"] = json!([spot["x"], spot["y"]]);
+    r
 }
 
 // MARK: The chart's source and price
@@ -276,7 +368,9 @@ fn chart_symbol(v: &Value) -> Option<String> {
 
 fn quote(v: &Value) -> Value {
     let Some(sym) = chart_symbol(v) else { return json!({}) };
-    json!({"symbol": sym, "display": chartizer_core::symbols::display(&sym), "delay": chartizer_data::index::delay_json(&sym), "updated": chartizer_data::stream::came(), "quote": chartizer_data::stream::quote(&sym).map(|q| quote_text(&q))})
+    let mut r = chartizer_data::stream::quote(&sym).map_or_else(|| json!({}), |q| quote_text(&q));
+    (r["symbol"], r["display"], r["delay"]) = (json!(sym), json!(chartizer_core::symbols::display(&sym)), chartizer_data::index::delay_json(&sym));
+    r
 }
 
 fn quote_text(q: &chartizer_data::Quote) -> Value {
@@ -289,7 +383,7 @@ fn quote_text(q: &chartizer_data::Quote) -> Value {
 static ROWS: Mutex<BTreeMap<String, Value>> = Mutex::new(BTreeMap::new());
 
 /// The rows of `symbols` that read otherwise than last told, by symbol: {"name","tip","delay"} with a quote's texts (format.rs
-/// `quote_text`), or "missing": why there is none.
+/// `quote_text`); without a quote "—", and under it why there is none, where that is known.
 pub(crate) fn rows(symbols: &[String], missing: &Value) -> Value {
     let names = chartizer_core::docs::text(chartizer_core::docs::Doc::Prefs);
     let futures = chartizer_core::prefs::values(&names, &["watchlist.futuresNames"])["watchlist.futuresNames"] != false;
@@ -298,7 +392,7 @@ pub(crate) fn rows(symbols: &[String], missing: &Value) -> Value {
     told.retain(|k, _| symbols.contains(k));
     let mut out = serde_json::Map::new();
     for s in symbols {
-        let mut r = chartizer_data::stream::quote(s).map_or_else(|| json!({"missing": missing[s]}), |q| quote_text(&q));
+        let mut r = chartizer_data::stream::quote(s).map_or_else(|| json!({"price": "—", "ext": missing[s]}), |q| quote_text(&q));
         r["name"] = names[s]["subtitle"].clone();
         r["tip"] = names[s]["legend"].clone();
         r["delay"] = chartizer_data::index::delay_json(s);
@@ -371,7 +465,7 @@ fn look(s: &mut Logos, key: &str, urls: Vec<String>) {
         if let Ok(b) = std::fs::read(p) {
             let w = Wanted { key: key.into(), urls: vec![meta.url.unwrap_or_default()], start: 0, check: true };
             s.asked.insert(key.into(), Some((w, meta.hash.unwrap_or_default(), 0)));
-            tell(|n| n.images.push(json!({"key": key, "data": B64.encode(b)})));
+            to_app(key, &b);
             return;
         }
     }
@@ -408,7 +502,7 @@ fn work(s: &mut Logos) {
             logos::Fetch::New { bytes, hash, index } => {
                 let key = w.key.clone();
                 s.asked.insert(key.clone(), Some((w, hash, index)));
-                tell(|n| n.images.push(json!({"key": key, "data": B64.encode(bytes)})));
+                to_app(&key, &bytes);
             }
             _ => {
                 s.asked.remove(&w.key);
@@ -418,6 +512,11 @@ fn work(s: &mut Logos) {
             }
         }
     });
+}
+
+/// An image for the app to decode.
+fn to_app(key: &str, image: &[u8]) {
+    tell(|n| n.images.push(json!({"key": key, "data": B64.encode(image), "px": logos::PX, "dots": 24})));
 }
 
 fn keep(v: &Value) -> Value {
@@ -475,21 +574,27 @@ pub(crate) fn call(name: &str, v: &Value) -> Option<Value> {
             chosen("curve.overlays", Some(&chartizer_core::curve_view::toggled(&chosen("curve.overlays", None), st(&v["id"]))));
             json!({})
         }
+        // Settings (settings_ui.rs): {"window"?: whose active chart's zone the Time Zone row names}.
         "settingsUi" => {
-            let prefs = chartizer_core::prefs::values(&chartizer_core::docs::text(chartizer_core::docs::Doc::Prefs), &["appearance"]);
-            chartizer_core::settings_ui::all(st(&v["platform"]), &prefs)
+            let prefs = chartizer_core::docs::text(chartizer_core::docs::Doc::Prefs);
+            let window = v["window"].as_str().map(String::from).or_else(|| crate::windows::target(&Value::Null)).unwrap_or_default();
+            let zone = chartizer_core::prefs::values(&prefs, &["chart.timeZone"]);
+            let zone = chartizer_core::timezones::title(st(&zone["chart.timeZone"]), &crate::windows::symbol(&window));
+            chartizer_core::settings_ui::all(chartizer_core::platform(v), &prefs, &zone)
         }
-        "finTabs" => {
-            let mut w = chartizer_core::fin_view::tabs(v["phone"] == true, Some(v["tab"].as_str().unwrap_or(&chosen("fin.tab", None))));
-            if v["tab"].is_string() {
-                chosen("fin.tab", w["tab"].as_str());
-            }
-            w["windowTitle"] = json!(chartizer_core::fin_view::window_title(None, st(&v["symbol"])));
-            w
+        "finCard" => fin_card(v),
+        "finClose" => {
+            FINANCIALS.with(st(&v["desk"]), |d| *d = FinDesk::default());
+            json!({})
         }
-        "eventDetail" => event(v),
+        "eventCard" => event(v),
         "chartSource" => source(v),
         "chartQuote" => quote(v),
+        "reloadTip" => {
+            let at = chartizer_data::stream::came() as f64;
+            let time = || chartizer_core::timezones::time_of_day(at, true);
+            json!({"text": if at > 0.0 { chartizer_core::words::named("reloadUpdated", &time()) } else { chartizer_core::words::here("reloadHelp") }})
+        }
         "logo" => {
             let mut k = chartizer_core::logo::kind(st(&v["symbol"]), chartizer_core::names::now()).to_json();
             logo(&mut k);
@@ -499,7 +604,7 @@ pub(crate) fn call(name: &str, v: &Value) -> Option<Value> {
         // The secure store didn't take a secret (watch.rs): {"account","reason"}.
         "secretFailed" => {
             crate::broker_call::refuse(st(&v["account"]), Some(st(&v["reason"])));
-            tell(|n| _ = n.pages.insert("sources".into()));
+            crate::broker_call::tell_page();
             json!({})
         }
         "cacheClear" => {

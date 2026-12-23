@@ -19,7 +19,7 @@ Notes say only where a platform differs; the details of a feature are in [featur
 | The phones' chart menu | n/a | ✓ | n/a | n/a | ✓ | 2026-12-21 | n/a: the desktops have these as toolbar buttons |
 | 13 chart types, volume, last-price tag, chart style settings | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-13 | |
 | Symbol or timeframe switch: the new name at once, an empty chart that says "loading…" until its bars are in | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-23 | |
-| Pan, zoom, crosshair, price-axis stretch and fit (indicator panes too), panes resized; zoom and price scale kept per chart | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-13 | A long press shows the crosshair on the phones |
+| Pan, zoom, crosshair, price-axis stretch and fit (indicator panes too), panes resized; zoom and price scale kept per chart | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-13 | A long press shows the crosshair on touch screens |
 | Log, %, invert, auto scale, extended hours | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-13 | iPhone: Invert is in the chart menu |
 | Price axis: its currency or unit, decimals by size, shortened only where it doesn't fit | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-22 | |
 | 24 timeframes, starred ones as chips, your own ones, foldable groups | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-13 | Nothing shorter than a minute: no source here has second bars |

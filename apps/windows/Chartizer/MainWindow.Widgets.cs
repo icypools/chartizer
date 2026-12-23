@@ -14,6 +14,10 @@ public sealed partial class MainWindow
     private static string Text(JsonNode? n, string k) => (string?)n?[k] ?? "";
     private static bool On(JsonNode? n, string k) => (bool?)n?[k] == true;
 
+    private static Visibility Shown(bool on) => on ? Visibility.Visible : Visibility.Collapsed;
+
+    private static void AutomationNameOf(UIElement e, string name) => AutomationProperties.SetName(e, name);
+
     /// <summary>"#RRGGBB" as a color; gray when there is none.</summary>
     private static Windows.UI.Color ParseColor(string? hex)
     {
@@ -23,12 +27,70 @@ public sealed partial class MainWindow
 
     private static SolidColorBrush HexBrush(string? hex) => new(ParseColor(hex));
 
+    private static Brush Res(string key) => (Brush)Application.Current.Resources[key];
+
+    private static Brush Secondary => Res("TextFillColorSecondaryBrush");
+
+    /// <summary>A button that is an icon; its tooltip is its spoken name too. <paramref name="flat"/>: without a frame.</summary>
+    private static Button IconButton(string glyph, string tip, bool flat = false, double size = 14)
+    {
+        var b = new Button { Content = new FontIcon { Glyph = glyph, FontSize = size }, Padding = flat ? new Thickness(5) : new Thickness(8, 6, 8, 6), VerticalAlignment = VerticalAlignment.Center };
+        if (flat) (b.Background, b.BorderThickness, b.MinWidth, b.MinHeight) = (new SolidColorBrush(Microsoft.UI.Colors.Transparent), new Thickness(0), 0, 0);
+        ToolTipService.SetToolTip(b, tip);
+        AutomationProperties.SetName(b, tip);
+        return b;
+    }
+
+    /// <summary>What sits on a panel's or a page's card.</summary>
+    private static Border Card(UIElement child) => new()
+    {
+        Child = child, Padding = new Thickness(14, 10, 14, 12), CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1),
+        Background = Res("CardBackgroundFillColorDefaultBrush"), BorderBrush = Res("CardStrokeColorDefaultBrush"),
+    };
+
+    /// <summary><paramref name="left"/> over the width there is, <paramref name="right"/> at its end.</summary>
+    private static Grid Ends(FrameworkElement left, FrameworkElement right)
+    {
+        var g = new Grid { ColumnSpacing = 12 };
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        left.VerticalAlignment = right.VerticalAlignment = VerticalAlignment.Center;
+        Grid.SetColumn(right, 1);
+        g.Children.Add(left);
+        g.Children.Add(right);
+        return g;
+    }
+
     /// <summary>Small secondary text that wraps: a page's explanation, a status.</summary>
     private static TextBlock Caption(string? text = null) => new()
     {
-        Text = text ?? "", TextWrapping = TextWrapping.Wrap, Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"], Foreground = Res("TextFillColorSecondaryBrush"),
+        Text = text ?? "", TextWrapping = TextWrapping.Wrap, Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"], Foreground = Secondary,
         VerticalAlignment = VerticalAlignment.Center,
     };
+
+    /// <summary>A heading over a group.</summary>
+    private static TextBlock Strong(string? text) => new() { Text = text ?? "", Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"], TextWrapping = TextWrapping.Wrap };
+
+    /// <summary>The figures at the top of a page, each a caption over its value ([caption, value, color?, tooltip?]).</summary>
+    private static Grid Figures(JsonNode? rows, int across, double gap = 16)
+    {
+        var g = new Grid { ColumnSpacing = gap, RowSpacing = 10 };
+        for (var c = 0; c < across; c++) g.ColumnDefinitions.Add(new ColumnDefinition());
+        foreach (var r in Arr(rows))
+        {
+            var i = g.Children.Count;
+            if (i % across == 0) g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            var f = r as JsonArray;
+            var value = new TextBlock { Text = (string?)f?[1], FontSize = 15, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap };
+            if ((string?)f?.ElementAtOrDefault(2) is { } color) value.Foreground = HexBrush(color);
+            var p = new StackPanel { Spacing = 2, Children = { Caption((string?)f?[0]), value } };
+            if ((string?)f?.ElementAtOrDefault(3) is { Length: > 0 } help) ToolTipService.SetToolTip(p, help);
+            Grid.SetRow(p, i / across);
+            Grid.SetColumn(p, i % across);
+            g.Children.Add(p);
+        }
+        return g;
+    }
 
     /// <summary>A number with its arrows; an emptied field changes nothing.</summary>
     private static NumberBox Number(string name, double value, double min, double max, double step, Action<double> changed)

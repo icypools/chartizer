@@ -1,61 +1,58 @@
-//! Symbol search under the header's field (Store.searchSymbols): built-in instruments and the watchlists at once,
-//! then Yahoo's search of every instrument type. Each hit opens the chart, or adds to the watchlist or compares.
+//! Symbol search under the header's field: the core's matches (list_ui.rs `search_view`), those it has at once, then the
+//! online ones. Each opens the chart, joins it as a compare or goes to a watchlist (`listRun`).
 
-use crate::{compare, lists, Ui};
+use crate::widgets::text;
+use crate::{lists, menus, Ui};
 use adw::prelude::*;
 use gtk::glib;
 use serde_json::{json, Value};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-/// The matches of a symbol field as its text changes (pages.rs `searchView`): those the core has at once, the online ones
-/// when they come.
+/// The matches of a symbol field as its text changes (pages.rs `searchView`), with a desk of their own in the core, which
+/// knows the row the arrow keys are on.
 pub struct Matches {
     desk: String,
     results: gtk::ListBox,
-    /// A panel's switcher or a form's field, not the header's search.
-    panel: bool,
+    /// "panel": a panel's switcher, "form": a form's field; null: the header's search.
+    field: Value,
     row: Box<dyn Fn(&Value) -> gtk::ListBoxRow>,
     /// Runs once an answer's rows are in the list.
     drawn: Box<dyn Fn(&Value)>,
     /// The text looked for (none: nothing is).
     text: RefCell<Option<String>>,
-    /// The symbol the arrow keys moved to for that text (none: Enter opens the top row).
-    moved: RefCell<Option<String>>,
     /// Counts the texts looked for.
     turn: Cell<u64>,
 }
 
 impl Matches {
-    pub fn new(results: &gtk::ListBox, panel: bool, row: impl Fn(&Value) -> gtk::ListBoxRow + 'static, drawn: impl Fn(&Value) + 'static) -> Rc<Matches> {
+    pub fn new(results: &gtk::ListBox, field: Value, row: impl Fn(&Value) -> gtk::ListBoxRow + 'static, drawn: impl Fn(&Value) + 'static) -> Rc<Matches> {
         thread_local! {
             static FIELDS: Cell<u32> = const { Cell::new(0) };
         }
-        let desk = format!("search {}", FIELDS.replace(FIELDS.get() + 1));
-        let m = Rc::new(Matches { desk: desk.clone(), results: results.clone(), panel, row: Box::new(row), drawn: Box::new(drawn), text: RefCell::default(), moved: RefCell::default(), turn: Cell::new(0) });
+        let desk = format!("field {}", FIELDS.replace(FIELDS.get() + 1));
+        let m = Rc::new(Matches { desk: desk.clone(), results: results.clone(), field, row: Box::new(row), drawn: Box::new(drawn), text: RefCell::default(), turn: Cell::new(0) });
         let shown = Rc::downgrade(&m);
-        crate::app::follow(results, &format!("search/{desk}"), move || if let Some(m) = shown.upgrade() { m.show() });
+        crate::app::follow(results, &format!("search/{desk}"), move || if let Some(m) = shown.upgrade() { m.show(None) });
         m
     }
 
-    fn show(&self) {
+    /// The rows as the core has them now, after a step of the arrow keys.
+    fn show(&self, step: Option<i32>) {
         let Some(q) = self.text.borrow().clone() else { return };
-        let v = chartizer_ffi::call(&json!({"fn": "searchView", "desk": self.desk, "q": q, "panel": self.panel, "platform": "linux"}));
-        self.fill(&v);
-    }
-
-    fn fill(&self, v: &Value) {
-        self.results.remove_all();
-        for h in crate::widgets::list(v, "hits") {
-            self.results.append(&(self.row)(h));
+        let v = chartizer_ffi::call(&json!({"fn": "searchView", "desk": self.desk, "q": q, "field": self.field, "step": step}));
+        if step.is_none() {
+            self.results.remove_all();
+            for h in crate::widgets::list(&v, "hits") {
+                self.results.append(&(self.row)(h));
+            }
         }
-        // The row the arrow keys moved to stays picked when the online matches come.
-        let moved = self.moved.borrow();
-        let at = crate::widgets::list(v, "hits").position(|h| h["symbol"].as_str() == moved.as_deref()).unwrap_or(0);
-        if let Some(r) = self.results.row_at_index(at as i32) {
+        if let Some(r) = v["pick"].as_i64().and_then(|k| self.results.row_at_index(k as i32)) {
             self.results.select_row(Some(&r));
         }
-        (self.drawn)(v);
+        if step.is_none() {
+            (self.drawn)(&v);
+        }
     }
 
     /// Answers still on their way show nothing.
@@ -64,24 +61,16 @@ impl Matches {
         self.text.replace(None);
     }
 
-    /// No matches at all, for a field that was emptied.
-    pub fn clear(&self) {
-        self.stop();
-        self.fill(&Value::Null);
-    }
-
     /// Shows the matches of `q`.
     pub fn look(&self, q: &str) {
         self.stop();
-        self.moved.replace(None);
         self.text.replace(Some(q.to_string()));
-        self.show();
+        self.show(None);
     }
 
-    /// The symbol Enter opens for the typed text: the selected row's when the list shows the matches of that text.
+    /// The symbol Enter opens for the typed text.
     pub fn choice(&self, q: &str) -> Option<String> {
-        let picked = self.results.selected_row().filter(|_| self.text.borrow().as_deref() == Some(q)).map(|r| r.widget_name().to_string());
-        chartizer_ffi::call(&json!({"fn": "searchChoice", "desk": self.desk, "q": q, "picked": picked}))["symbol"].as_str().map(String::from)
+        chartizer_ffi::call(&json!({"fn": "searchChoice", "desk": self.desk, "q": q}))["symbol"].as_str().map(String::from)
     }
 
     /// ↑ / ↓ in `entry` move the selection without leaving the field.
@@ -89,16 +78,11 @@ impl Matches {
         let keys = gtk::EventControllerKey::new();
         let m = self.clone();
         keys.connect_key_pressed(move |_, key, _, _| {
-            let step = match key {
+            m.show(Some(match key {
                 gtk::gdk::Key::Down => 1,
                 gtk::gdk::Key::Up => -1,
                 _ => return glib::Propagation::Proceed,
-            };
-            let i = m.results.selected_row().map(|r| r.index()).unwrap_or(-1) + step;
-            if let Some(r) = m.results.row_at_index(i.max(0)) {
-                m.results.select_row(Some(&r));
-                *m.moved.borrow_mut() = Some(r.widget_name().to_string());
-            }
+            }));
             glib::Propagation::Stop
         });
         entry.add_controller(keys);
@@ -112,37 +96,33 @@ pub fn close(ui: &Ui) {
 }
 
 fn row(ui: &Rc<Ui>, h: &Value) -> gtk::ListBoxRow {
-    let text = |k: &str| h[k].as_str().unwrap_or("");
-    let symbol = text("symbol").to_string();
-    let sym = gtk::Label::builder().label(text("display")).xalign(0.0).css_classes(["heading"]).width_chars(10).build();
-    let name = gtk::Label::builder().label(text("name")).xalign(0.0).hexpand(true).ellipsize(gtk::pango::EllipsizeMode::End).width_chars(26).max_width_chars(34).build();
-    let exch = gtk::Label::builder().label(text("where")).css_classes(["dim-label", "caption"]).build();
+    let symbol = text(h, "symbol").to_string();
+    let sym = gtk::Label::builder().label(text(h, "display")).xalign(0.0).css_classes(["heading"]).width_chars(10).build();
+    let name = gtk::Label::builder().label(text(h, "name")).xalign(0.0).hexpand(true).ellipsize(gtk::pango::EllipsizeMode::End).width_chars(26).max_width_chars(34).build();
+    let exch = gtk::Label::builder().label(text(h, "where")).css_classes(["dim-label", "caption"]).build();
     let b = gtk::Box::builder().spacing(10).margin_top(4).margin_bottom(4).margin_start(6).margin_end(4).build();
     b.append(&crate::logos::widget(&symbol, 18));
     b.append(&sym);
     b.append(&lists::badge(&h["delay"]));
-    if !text("lists").is_empty() {
-        b.append(&gtk::Image::builder().icon_name("view-list-symbolic").pixel_size(12).tooltip_text(text("lists")).css_classes(["dim-label"]).build());
+    if !text(h, "lists").is_empty() {
+        b.append(&gtk::Image::builder().icon_name("view-list-symbolic").pixel_size(12).tooltip_text(text(h, "lists")).css_classes(["dim-label"]).build());
     }
     b.append(&name);
     b.append(&exch);
     // The +: a section of the shown list or its end, or another list (list_ui.rs `add_menu`); a check once it is in.
-    let m = ui.here(json!({"fn": "listMenu", "menu": "add", "symbol": symbol}));
-    let tip = m["tip"].as_str().unwrap_or("");
-    if m["inList"] == true {
+    let tip = text(h, "addTip");
+    if h["inList"] == true {
         b.append(&gtk::Image::builder().icon_name("object-select-symbolic").tooltip_text(tip).margin_start(9).margin_end(9).build());
     } else {
-        let menu = lists::list_menu(ui, "list-pick", &m["items"], &json!({"symbol": symbol}));
-        b.append(&gtk::MenuButton::builder().icon_name("list-add-symbolic").tooltip_text(tip).css_classes(["flat", "circular"]).menu_model(&menu).build());
+        let add = gtk::MenuButton::builder().icon_name("list-add-symbolic").tooltip_text(tip).css_classes(["flat", "circular"]).build();
+        let (u, r, about) = (ui.clone(), ui.clone(), json!({"symbol": symbol}));
+        let of = about.clone();
+        menus::hang(&add, move || lists::menu_items(&u, "add", &of), move |it| _ = lists::run_item(&r, it["id"].clone(), &about));
+        b.append(&add);
     }
-    let cmp = gtk::Button::builder().label("vs").tooltip_text(crate::w("compareWithChart")).css_classes(["flat"]).build();
-    {
-        let (ui, s) = (ui.clone(), symbol.clone());
-        cmp.connect_clicked(move |_| {
-            compare::add_or_say(&ui, &s);
-            close(&ui);
-        });
-    }
+    let cmp = gtk::Button::builder().label(crate::w("versus")).tooltip_text(crate::w("compareWithChart")).css_classes(["flat"]).build();
+    let (u, about) = (ui.clone(), json!({"symbol": symbol}));
+    cmp.connect_clicked(move |_| _ = lists::run_item(&u, json!("compare"), &about));
     b.append(&cmp);
     let r = gtk::ListBoxRow::builder().child(&b).build();
     r.set_widget_name(&symbol);
@@ -177,8 +157,8 @@ pub fn install(ui: &Rc<Ui>) {
     });
     let matches = {
         let (u, pop) = (ui.clone(), pop.clone());
-        Matches::new(&results, false, move |h| row(&u, h), move |v| {
-            status.set_text(crate::widgets::text(v, "note"));
+        Matches::new(&results, Value::Null, move |h| row(&u, h), move |v| {
+            status.set_text(text(v, "note"));
             // Answers that come after the tab closed (or while it is hidden) show nothing.
             if !pop.parent().is_some_and(|w| w.is_mapped()) {
                 return;
@@ -196,11 +176,11 @@ pub fn install(ui: &Rc<Ui>) {
     {
         let (matches, pop) = (matches.clone(), pop.clone());
         entry.connect_search_changed(move |e| {
-            let q = e.text().trim().to_string();
+            let q = e.text();
             if crate::env("CHARTIZER_SEARCH").is_some() {
-                eprintln!("search: changed to {q:?}");
+                eprintln!("search: changed to {:?}", q.as_str());
             }
-            if q.is_empty() {
+            if q.trim().is_empty() {
                 matches.stop();
                 pop.popdown();
             } else {
@@ -208,51 +188,24 @@ pub fn install(ui: &Rc<Ui>) {
             }
         });
     }
-    let open: Rc<dyn Fn(String)> = {
-        let (ui, pop, matches) = (ui.clone(), pop.clone(), matches.clone());
-        Rc::new(move |s: String| {
-            matches.stop();
-            pop.popdown();
-            close(&ui);
-            ui.does(json!({"op": "symbol", "symbol": s}));
-        })
+    // The search is over once the core did what was asked: the field empties (lists.rs `run_item`), and with it the matches.
+    let u = ui.clone();
+    results.connect_row_activated(move |_, r| _ = lists::run_item(&u, json!("open"), &json!({"symbol": r.widget_name().as_str()})));
+    // Enter opens the picked row; with a modifier (the core's shortcuts) it is compared with, or added to the shown list.
+    let enter = {
+        let (matches, ui) = (matches.clone(), ui.clone());
+        move |id: &str| if let Some(s) = matches.choice(&ui.search.text()) { lists::run_item(&ui, json!(id), &json!({"symbol": s})); }
     };
-    {
-        let open = open.clone();
-        results.connect_row_activated(move |_, r| open(r.widget_name().to_string()));
-    }
-    // The symbol Enter means now.
-    let chosen: Rc<dyn Fn() -> Option<String>> = {
-        let (matches, entry) = (matches.clone(), entry.downgrade());
-        Rc::new(move || matches.choice(entry.upgrade()?.text().trim()))
-    };
-    {
-        let (open, chosen) = (open.clone(), chosen.clone());
-        entry.connect_activate(move |_| if let Some(s) = chosen() { open(s) });
-    }
-    // Enter with a modifier (the core's shortcuts): compare with it, or add it to the shown list.
-    {
-        let keys = gtk::EventControllerKey::new();
-        keys.set_propagation_phase(gtk::PropagationPhase::Capture);
-        let (ui, pop) = (ui.clone(), pop.clone());
-        keys.connect_key_pressed(move |_, key, _, mods| {
-            let compare = crate::shortcuts::pressed("searchCompare", key, mods);
-            if !compare && !crate::shortcuts::pressed("searchAdd", key, mods) {
-                return glib::Propagation::Proceed;
-            }
-            if let Some(s) = chosen() {
-                lists::run_item(&ui, json!({"id": if compare { "compare" } else { "add" }, "symbol": s}));
-                if compare {
-                    close(&ui);
-                }
-                if ui.search.text().is_empty() {
-                    pop.popdown();
-                }
-            }
-            glib::Propagation::Stop
-        });
-        entry.add_controller(keys);
-    }
+    let e = enter.clone();
+    entry.connect_activate(move |_| e("open"));
+    let keys = gtk::EventControllerKey::new();
+    keys.set_propagation_phase(gtk::PropagationPhase::Capture);
+    keys.connect_key_pressed(move |_, key, _, mods| {
+        let is = |id: &str| crate::shortcuts::pressed(id, key, mods);
+        enter(if is("searchCompare") { "compare" } else if is("searchAdd") { "add" } else { return glib::Propagation::Proceed });
+        glib::Propagation::Stop
+    });
+    entry.add_controller(keys);
     matches.arrow_keys(entry);
     {
         let (pop, ui) = (pop.clone(), ui.clone());

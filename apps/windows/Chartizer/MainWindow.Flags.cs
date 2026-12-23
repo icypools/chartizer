@@ -42,8 +42,7 @@ public sealed partial class MainWindow
                 row.Children.Add(name);
                 if ((bool?)c?["custom"] == true)
                 {
-                    var rm = new Button { Content = new FontIcon { Glyph = "\uE738", FontSize = 12 }, Padding = new Thickness(6, 2, 6, 2) };
-                    ToolTipService.SetToolTip(rm, W("flagRemoveHelp"));
+                    var rm = IconButton("\uE738", W("flagRemoveHelp"), size: 12);
                     Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(rm, W("removeNamed", id));
                     rm.Click += (_, _) => { FlagEdit(new { op = "removeColor", color = id }); Fill(); };
                     Grid.SetColumn(rm, 2);

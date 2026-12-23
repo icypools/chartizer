@@ -49,7 +49,7 @@ pub fn suggest(entry: &gtk::SearchEntry, current: Option<&str>, pick: impl Fn(St
         }
         gtk::ListBoxRow::builder().child(&row).name(text("symbol")).build()
     };
-    let matches = Matches::new(&results, true, row, move |v| {
+    let matches = Matches::new(&results, json!(if listed { "panel" } else { "form" }), row, move |v| {
         let any = crate::widgets::list(v, "hits").next().is_some();
         scroll.set_visible(any || listed);
         // The list's name, what a formula is, or why there are no matches.
@@ -61,18 +61,15 @@ pub fn suggest(entry: &gtk::SearchEntry, current: Option<&str>, pick: impl Fn(St
     {
         let matches = matches.clone();
         entry.connect_search_changed(move |e| {
-            let q = e.text().trim().to_uppercase();
             // Text put in by the app (a saved holding's) asks for nothing.
-            if q.is_empty() && !listed {
-                matches.clear();
-            } else if q.is_empty() || e.state_flags().contains(gtk::StateFlags::FOCUS_WITHIN) {
-                matches.look(&q);
+            if e.text().is_empty() || e.state_flags().contains(gtk::StateFlags::FOCUS_WITHIN) {
+                matches.look(&e.text());
             }
         });
     }
     {
         let (matches, pick) = (matches.clone(), pick.clone());
-        entry.connect_activate(move |e| if let Some(s) = matches.choice(&e.text().trim().to_uppercase()) { pick(s) });
+        entry.connect_activate(move |e| if let Some(s) = matches.choice(&e.text()) { pick(s) });
     }
     matches.arrow_keys(entry);
     results.connect_row_activated(move |_, r| {

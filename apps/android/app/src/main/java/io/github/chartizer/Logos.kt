@@ -37,24 +37,25 @@ import java.io.ByteArrayOutputStream
 /** The images on the screen, by file and turn. */
 private val images = LruCache<String, Bitmap>(600)
 
-/** Decodes an image the core fetched, scales it to `px` on its long side and hands it back to keep (nothing: it
- *  doesn't decode), with its pixels at 24 × 24 for the discs. */
+/** Decodes an image the core fetched, scales it to "px" on its long side and hands it back to keep (nothing: it
+ *  doesn't decode), with its pixels at "dots" × "dots" for the discs. */
 fun keepLogo(image: JSONObject) {
-    val (raw, px, n) = Triple(Base64.decode(image.text("data"), Base64.DEFAULT), 36, 24)
+    val (key, px, n) = Triple("key" to image.text("key"), image.optInt("px"), image.optInt("dots"))
+    val raw = Base64.decode(image.text("data"), Base64.DEFAULT)
     // A large source is decoded at a power-of-two fraction that still leaves it 4 × the target or more (a 1024 px
-    // logo isn't held whole in memory to make 36 px).
+    // logo isn't held whole in memory to make a small one).
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeByteArray(raw, 0, raw.size, bounds)
     var sample = 1
     while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= px * 4) sample *= 2
     val src = BitmapFactory.decodeByteArray(raw, 0, raw.size, BitmapFactory.Options().apply { inSampleSize = sample })
-    if (src == null) { core("logoKeep", "key" to image.text("key")); return }
+    if (src == null) { core("logoKeep", key); return }
     val s = px.toFloat() / maxOf(src.width, src.height)
     val small = if (s < 1f) Bitmap.createScaledBitmap(src, maxOf(1, (src.width * s).toInt()), maxOf(1, (src.height * s).toInt()), true) else src
     val png = ByteArrayOutputStream().also { small.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
     val dots = IntArray(n * n).also { Bitmap.createScaledBitmap(small, n, n, true).getPixels(it, 0, n, 0, 0, n, n) }
     val rgba = ByteArray(n * n * 4) { i -> (dots[i / 4] ushr intArrayOf(16, 8, 0, 24)[i % 4]).toByte() }
-    core("logoKeep", "key" to image.text("key"), "png" to Base64.encodeToString(png, Base64.NO_WRAP), "px" to Base64.encodeToString(rgba, Base64.NO_WRAP))
+    core("logoKeep", key, "png" to Base64.encodeToString(png, Base64.NO_WRAP), "px" to Base64.encodeToString(rgba, Base64.NO_WRAP))
 }
 
 private val ICONS: Map<String, ImageVector> = mapOf(

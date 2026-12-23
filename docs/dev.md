@@ -9,19 +9,19 @@ platform has in [parity.md](parity.md), the features in [features.md](features.m
 - **Calls.** Everything goes through one JSON call, `{"fn": …}` → answer (`cz_call`, core/chartizer-ffi/src/lib.rs;
   Linux: `chartizer_ffi::call`), plus the functions about a chart, which take its number (`cz_chart_command`,
   `cz_chart_draw`). `open` comes first: the data folder, the cache folder and what kind of app it is.
-- **Files.** The core reads, keeps, writes and syncs the person's files (docs.rs, docs_call.rs). An app never sees a
-  file's text, only answers made from it.
+- **Files and settings.** The core reads, keeps, writes and syncs the person's files (docs.rs, docs_call.rs). An app
+  never sees a file's text, only answers made from it, and never says which of them a step changed.
 - **Windows and charts.** windows.rs has the open windows, their grids and charts, with bars, live prices, loads and
-  saving. An app opens a window by its id, draws `windowView`, and sends steps (`windowDo`, chart commands, the mouse
-  and touch as they are: pointer.rs).
+  saving. An app opens a window by its id, draws `windowView`, and sends steps: `windowDo`, chart commands, a menu's
+  items (`windowMenu`, `windowRun`), the mouse and touch as they are (`windowPointer`).
 - **Changes.** An app waits in `wait` on a thread of its own; the answer names what reads otherwise now (`charts`,
   `rows`, `files`, `pages`, `logos`, …) and the app asks again for what it shows. Nothing in an app polls.
-- **Pages.** Options, screener, portfolios, financials, the curve and search answer at once with what is known and are
+- **Pages.** Settings, themes, options, screener, portfolios, financials, the curve and search answer at once with what is known and are
   told when more came (pages.rs). A step on one (`optionsDo`, `screenerDo`, `portfolioDo`, `listRun`) does what it
   means for the chart, the lists and the files too (effects.rs).
 - **Words** are one table (words.rs), each window's under its name (`options.chain`); an app asks with `W` / `w`.
-- **AI control and undo** run on the open windows in the core (agent.rs, control.rs); an app does only what needs its
-  own windows: a screenshot, opening a panel, closing a window.
+- **AI control and undo** are the core's: it listens (serve.rs), and runs the commands on the open windows (agent.rs,
+  control.rs). `wait` asks an app only for what needs its own windows ("asks": a screenshot, Settings or a panel opened).
 - **What an app lends the core:** Apple's network session (transport.rs; elsewhere the core has its own), the secure
   store for secrets, pictures' decoding, text measuring, iCloud's file coordination, the browser for sign-ins.
 - **Apple's build.** `scripts/build-rust-core.sh` builds `apps/apple/build/rust/ChartizerFFI.xcframework` (rustup and
@@ -60,9 +60,9 @@ Environment variables, `CHARTIZER_` in front; on Android intent extras in small 
 
 | Read by | Hooks |
 |---|---|
-| The core, everywhere | `SYMBOL`, `INTERVAL`, `STUDIES`, `SETTINGS`, `PREFS`, `GRID` (RxC) with `GRID_SIZES`, `WATCHLIST_OPS`, `THEME_DEMO`: what the first window starts with. `DEMO_EXT`, `DEMO_FALLBACK`, `EXT_LINE`, `FAKE_FRESH` (`<broker>[:stale]`): made-up prices. `OFFLINE`: every request fails. `NET_LOG` (a file): a line per request. `DATA_DIR`, `SYNC_DIR` |
-| Mac and iPhone (Hooks.swift, ChartCapture.swift, App.swift) | `DO` (steps after launch, iPhone too), `POPOVER`, `SHEET`, `TAB`, `SETTINGS_PAGE`, `OPTIONS_PAGE`, `SCROLL`, `THEME_EDIT`, `CARD`, `SELECT`, `HOVER`, `COMPARE`, `QUERY`, `FIN`, `FIN_ANNUAL`, `TYPE` (typed text), `FAKE_TICKS`, `FAKE_ENDED`, `FAKE_APPEARANCE`, `WINDOW_STATE` with `WINDOW_AFTER`, `UITEST` and `SELFTEST` (state written to a file), `VALIDATE`, `CHART_PNG`, `FRAME_BENCH`, `PAINT_LOG` |
-| Linux and Windows (ci.rs, Ci.cs) | `DEMO`, `DARK`, `SCREENSHOT`, `READY`, `POPUP`, `HOVER`, `CHART_MENU`, `LEGEND_MENU`, `LEGEND_HOVER`, `COMPARE`, `EVENTS`, `SCALE`, `SEARCH`, `FLASH`, `DRAW_DEMO`, `PANEL_SWITCH`, `OPTIONS_PRESET`, `OPTIONS_COLUMNS`, `OPTIONS_SAVE`, `PAYOFF_ZOOM`, `FIN_TAB`, `CURVE_OVERLAYS`, `DATE_PRESETS`, `FAKE_ENDED`, `IMPORT`; Linux: `WINDOW_SIZE`, `NEW_WINDOW` |
+| The core, everywhere | `SYMBOL`, `INTERVAL`, `STUDIES`, `SETTINGS`, `PREFS`, `GRID` (RxC) with `GRID_SIZES`, `WATCHLIST_OPS`, `THEME_DEMO`: what the first window starts with. `DEMO_EXT`, `DEMO_FALLBACK`, `EXT_LINE`, `FAKE_FRESH` (`<broker>[:stale]`): made-up prices. `FIN_TAB`, `FIN_ANNUAL`, `CURVE_OVERLAYS`: how those two open. `OFFLINE`: every request fails. `NET_LOG` (a file): a line per request. `MCP`: AI control on. `DATA_DIR`, `SYNC_DIR`, `SOCKET` |
+| Mac and iPhone (Hooks.swift, ChartCapture.swift, App.swift) | `DO` (steps after launch, iPhone too), `POPOVER`, `SHEET`, `TAB`, `SETTINGS_PAGE`, `OPTIONS_PAGE`, `SCROLL`, `THEME_EDIT`, `CARD`, `SELECT`, `HOVER`, `COMPARE`, `QUERY`, `TYPE` (typed text), `FAKE_TICKS`, `FAKE_ENDED`, `FAKE_APPEARANCE`, `WINDOW_STATE` with `WINDOW_AFTER`, `UITEST` and `SELFTEST` (state written to a file), `VALIDATE`, `CHART_PNG`, `FRAME_BENCH`, `PAINT_LOG` |
+| Linux and Windows (ci.rs, Ci.cs) | `DEMO`, `DARK`, `SCREENSHOT`, `READY`, `POPUP`, `HOVER`, `CHART_MENU`, `LEGEND_MENU`, `LEGEND_HOVER`, `COMPARE`, `EVENTS`, `SCALE`, `SEARCH`, `FLASH`, `DRAW_DEMO`, `PANEL_SWITCH`, `OPTIONS_PRESET`, `OPTIONS_COLUMNS`, `OPTIONS_SAVE`, `PAYOFF_ZOOM`, `DATE_PRESETS`, `FAKE_ENDED`, `IMPORT`; Linux: `WINDOW_SIZE`, `NEW_WINDOW` |
 | Android (Hooks.kt) | the same ideas: `popup`, `events`, `hover`, `pan`, `cell_tf`, `search`, `screener`, `select_series`, `raw_prefs`, … |
 
 ## Measuring tools

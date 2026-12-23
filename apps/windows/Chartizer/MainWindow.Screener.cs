@@ -7,22 +7,20 @@ using Microsoft.UI.Xaml.Media;
 namespace Chartizer;
 
 /// <summary>The stock screener: saved and built-in screens on the left, the open screen's universe, filters and sort, and
-/// its matches. A match charts on a click, its menu adds it to a watchlist; the matches go to one too. Its state and every rule are the core's
-/// (screener_desk.rs): the dialog sends what was done and draws the answer; the core saves and runs.
+/// its matches. A match charts on a click, its menu adds it to a watchlist; the matches go to one too. Its state and every
+/// rule are the core's (screener_desk.rs): the dialog sends what was done and draws the answer; the core saves and runs.
 /// Debug hook: CHARTIZER_POPUP=screener.</summary>
 public sealed partial class MainWindow
 {
-    private void Screener_Click(object sender, RoutedEventArgs e) => _ = OpenScreener();
-
     private async Task OpenScreener(string? open = null)
     {
         JsonObject last = new();
         bool syncing = false;
-        string? charted = null;
 
         var list = new ListView { SelectionMode = ListViewSelectionMode.Single, IsItemClickEnabled = true, Width = 230 };
         var form = new StackPanel { Spacing = 8 };
-        var status = new TextBlock { FontSize = 12, Foreground = Secondary, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
+        // What the matches are, what was said of the last step, and the notes under them.
+        var (status, said, notes) = (Caption(), Caption(), Caption());
         var header = new Grid { ColumnSpacing = 8, Padding = new Thickness(12, 0, 12, 0) };
         var table = new ListView { SelectionMode = ListViewSelectionMode.Single, IsItemClickEnabled = true };
         var host = new Grid { Width = Math.Min(1080, Root.ActualWidth - 100), Height = Math.Min(680, Root.ActualHeight - 180), ColumnSpacing = 16 };
@@ -40,15 +38,16 @@ public sealed partial class MainWindow
         right.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         right.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         right.RowDefinitions.Add(new RowDefinition());
+        right.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         var formScroll = new ScrollViewer { Content = form, MaxHeight = 280 };
         right.Children.Add(formScroll);
-        var statusRow = new Grid { ColumnSpacing = 10, ColumnDefinitions = { new ColumnDefinition(), new ColumnDefinition { Width = GridLength.Auto } } };
+        var statusRow = new Grid { ColumnSpacing = 10, ColumnDefinitions = { new ColumnDefinition { Width = GridLength.Auto }, new ColumnDefinition(), new ColumnDefinition { Width = GridLength.Auto } } };
         var toList = new MenuFlyout();
         var addTo = new DropDownButton { Content = W("addToWatchlist"), Flyout = toList };
         ToolTipService.SetToolTip(addTo, W("screener.addToHelp"));
-        Grid.SetColumn(addTo, 1);
-        statusRow.Children.Add(status);
-        statusRow.Children.Add(addTo);
+        Grid.SetColumn(said, 1);
+        Grid.SetColumn(addTo, 2);
+        foreach (var part in new UIElement[] { status, said, addTo }) statusRow.Children.Add(part);
         Grid.SetRow(statusRow, 1); right.Children.Add(statusRow);
         // The titles and the rows move sideways together when the columns need more room than there is.
         Grid.SetRow(table, 1);
@@ -58,6 +57,7 @@ public sealed partial class MainWindow
         void Fit() => results.Width = Math.Max(least, sideways.ActualWidth);
         sideways.SizeChanged += (_, _) => Fit();
         Grid.SetRow(sideways, 2); right.Children.Add(sideways);
+        Grid.SetRow(notes, 3); right.Children.Add(notes);
         Grid.SetColumn(right, 1);
         host.Children.Add(right);
         var dlg = new ContentDialog { Title = W("screener"), Content = host, CloseButtonText = W("close"), XamlRoot = Root.XamlRoot };
@@ -66,7 +66,11 @@ public sealed partial class MainWindow
 
         // A step (screener_desk.rs `act`) and its answer drawn, and again when a run ends.
         FrameworkElement? asking = null;
-        Button? save = null, revert = null;
+        // Run, and what can be done with the screen: saved here, the rest in a menu.
+        var save = new Button();
+        var others = new DropDownButton { Content = new FontIcon { Glyph = "\uE712", FontSize = 14 } };
+        ToolTipService.SetToolTip(others, W("screenerActions"));
+        AutomationNameOf(others, W("screenerActions"));
         void Act(string op, JsonObject? args = null)
         {
             if (syncing) return;
@@ -96,13 +100,13 @@ public sealed partial class MainWindow
             var old = last;
             last = r;
             if (!JsonNode.DeepEquals(old["sections"], r["sections"])) RenderSide();
-            if ((bool?)r["typing"] != true && !(JsonNode.DeepEquals(old["editor"], r["editor"]) && JsonNode.DeepEquals(old["name"], r["name"]) && JsonNode.DeepEquals(old["saved"], r["saved"]) && JsonNode.DeepEquals(old["canReset"], r["canReset"]))) RenderForm();
-            if (save != null) save.IsEnabled = (bool?)r["canSave"] == true;
-            if (revert != null) revert.Visibility = (bool?)r["canRevert"] == true ? Visibility.Visible : Visibility.Collapsed;
-            var error = Text(r, "problem");
-            var said = error.Length > 0 ? error : Text(r, "note");
-            status.Text = string.Join("  ", new[] { Text(r, "status"), said, Text(r, "notes") }.Where(t => t.Length > 0));
-            addTo.IsEnabled = (bool?)r["canAdd"] == true;
+            if (!On(r, "typing") && !(JsonNode.DeepEquals(old["editor"], r["editor"]) && JsonNode.DeepEquals(old["name"], r["name"]))) RenderForm();
+            ShowActions(r["actions"], save, others, item => RunItem(item, others));
+            status.Text = Text(r, "status");
+            (said.Text, notes.Text) = (Text(r, "problem"), Text(r, "notes"));
+            if (said.Text.Length == 0) said.Text = Text(r, "note");
+            notes.Visibility = Shown(notes.Text.Length > 0);
+            addTo.IsEnabled = On(r, "canAdd");
             toList.Items.Clear();
             foreach (var l in Arr(r["addTo"]))
             {
@@ -130,7 +134,7 @@ public sealed partial class MainWindow
                     var (id, menu) = (Text(s, "id"), s!["menu"]);
                     MenuOn(row, () => CoreMenu(menu, item => RunItem(item, list, id)));
                     list.Items.Add(row);
-                    if ((bool?)s!["selected"] == true) list.SelectedItem = row;
+                    if (On(s, "selected")) list.SelectedItem = row;
                 }
             }
         }
@@ -193,36 +197,16 @@ public sealed partial class MainWindow
                 }
                 var item = new ListViewItem { Content = g, HorizontalContentAlignment = HorizontalAlignment.Stretch };
                 ToolTipService.SetToolTip(item, Text(r, "chartHelp"));
-                MenuOn(item, () => CoreMenu(Here(new { fn = "listMenu", menu = "match", symbol = sym })?["items"], id =>
-                {
-                    if (id == "open") { charted = sym; dlg.Hide(); }
-                    else _ = Run(id);
-                    async Task Run(string item)
-                    {
-                        var refused = false;
-                        var done = await RunWatchItem(item, new JsonObject { ["symbol"] = sym }, why => { status.Text = why; refused = true; });
-                        if ((bool?)done?["close"] == true && !refused) dlg.Hide();
-                    }
-                }));
+                MenuOn(item, () => WatchMenu("match", new { symbol = sym }, why => said.Text = why));
                 table.Items.Add(item);
             }
             if (table.Items.Count == 0) table.Items.Add(new ListViewItem { Content = new TextBlock { Text = W("screener.emptyBody"), Foreground = Secondary }, IsEnabled = false });
-        }
-
-        // A button that asks first, in a flyout.
-        Button Asks(string label, string item)
-        {
-            var b = new Button { Content = label };
-            b.Click += (_, _) => RunItem(item, b);
-            return b;
         }
 
         void RenderForm()
         {
             form.Children.Clear();
             if (last["editor"] is not JsonNode ed) return;
-            var isSaved = (bool?)last["saved"] == true;
-
             var top = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
             var nameBox = new TextBox { Header = W("name"), Text = Text(last, "name"), PlaceholderText = Text(last, "title"), Width = 200 };
             nameBox.TextChanged += (_, _) => Act("set", new JsonObject { ["name"] = nameBox.Text });
@@ -296,15 +280,13 @@ public sealed partial class MainWindow
                 }
                 Grid.SetColumn(value, 1);
                 row.Children.Add(value);
-                var rm = new Button { Content = new FontIcon { Glyph = "\uE711", FontSize = 11 } };
-                ToolTipService.SetToolTip(rm, W("screener.removeFilter"));
+                var rm = IconButton("\uE711", W("screener.removeFilter"), size: 11);
                 rm.Click += (_, _) => Act("removeFilter", new JsonObject { ["i"] = i });
                 Grid.SetColumn(rm, 2);
                 row.Children.Add(rm);
                 form.Children.Add(row);
             }
 
-            var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(0, 4, 0, 0) };
             var addMenu = new MenuFlyout();
             foreach (var g in Arr(ed["addFilter"]))
             {
@@ -318,40 +300,25 @@ public sealed partial class MainWindow
                 }
                 addMenu.Items.Add(sub);
             }
-            actions.Children.Add(new DropDownButton { Content = W("screener.addFilter"), Flyout = addMenu });
             var run = new Button { Content = W("screener.runShort"), Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
             run.Click += (_, _) => Act("run");
-            actions.Children.Add(run);
-            save = new Button { Content = isSaved ? W("save") : W("screener.saveNew") };
-            ToolTipService.SetToolTip(save, isSaved ? W("screener.saveHelp") : W("screener.saveAsHelp"));
-            save.Click += (_, _) => Act("save");
-            actions.Children.Add(save);
-            revert = new Button { Content = W("revert") };
-            revert.Click += (_, _) => Act("revert");
-            actions.Children.Add(revert);
-            if (isSaved)
+            // (The two that stay leave the row they were in.)
+            if (save.Parent is Panel row0) row0.Children.Clear();
+            form.Children.Add(new StackPanel
             {
-                actions.Children.Add(Asks(W("screener.duplicate"), "duplicate"));
-                actions.Children.Add(Asks(W("deleteMore"), "delete"));
-            }
-            if ((bool?)last["canReset"] == true)
-            {
-                var reset = Asks(W("resetToDefaultsMore"), "reset");
-                ToolTipService.SetToolTip(reset, W("screener.resetHelp"));
-                actions.Children.Add(reset);
-            }
-            form.Children.Add(actions);
+                Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(0, 4, 0, 0),
+                Children = { new DropDownButton { Content = W("screener.addFilter"), Flyout = addMenu }, run, save, others },
+            });
         }
 
         // Also the one already open: it runs again.
         list.ItemClick += (_, e) => { if (e.ClickedItem is StackPanel { Tag: string id }) Act("pick", new JsonObject { ["id"] = id }); };
         newBtn.Click += (_, _) => Act("new");
-        table.ItemClick += (_, e) => { if (e.ClickedItem is Grid { Tag: string sym }) { charted = sym; dlg.Hide(); } };
+        table.ItemClick += (_, e) => { if (e.ClickedItem is Grid { Tag: string symbol }) _ = RunWatchItem("open", new { symbol }); };
 
         Act("open", new JsonObject { ["name"] = open });
         await dlg.ShowAsync();
         syncing = true;
         Here(new { fn = "screenerDo", op = "close" });
-        if (charted != null) Does(new { op = "symbol", symbol = charted });
     }
 }

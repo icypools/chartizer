@@ -3,14 +3,17 @@
 //! picked folders) reads and writes it for them.
 //!
 //! - `syncStatus` → {"enabled","canSync","folder" (in use: CHARTIZER_SYNC_DIR first, then the picked one),"envFolder",
-//!   "folderText","text" (the page's status line, "{time}" in it to be filled in with "lastSync"),"state" ("off",
-//!   "needsFolder", "error", "idle", "syncing"),"lastSync" (Unix seconds or null),"error","bundle"}.
-//! - `syncSet` {"enabled"?,"folder"?,"reset"?} → status. `reset` puts the switch back to the shipped default (off); the
-//!   picked folder is kept.
+//!   "folderText","folderTip","text" (the page's status line),"state" ("off", "needsFolder", "error", "idle", "syncing"),
+//!   "lastSync" (Unix seconds or null),"error"}.
+//! - `syncChoices` → {"items"}: the Choose menu; `syncChoose` {"id"} → the status, or {"ask": {"kind": "folder" | "file" |
+//!   "newFile","title","at"?: where its window opens,"name"?}} for the system's window, whose answer goes to `syncSet`.
+//! - `syncSet` {"enabled"?,"folder"?,"name"?: the folder's, where only the app can tell it,"reset"?} → status, with an "ask"
+//!   as above (or {"kind": "choices"}: the menu) when it was switched on with nothing to sync with. `reset` puts the switch
+//!   back to the shipped default (off); the picked folder is kept.
 //! - `syncNow` {"remote"?} → status + {"changes"}: one pass, when on. `remote` ({name: {"text","modified" (ms),"unread"?}})
-//!   stands in for reading the place: the answer then has "writeRemote" ({name: text}) for the app to write (keeping the
-//!   old copy as `<name>.bak`), followed by `syncCommit` {"error"?} → status. `fileOnly`: the person shares one file
-//!   (`sync::BUNDLE`, the status's "bundle") and `remote` holds just that.
+//!   stands in for reading the place: the answer then has "writeRemote" ([[name, text]…], old copies as `<name>.bak` first)
+//!   for the app to write in this order, followed by `syncCommit` {"error"?} → status. `fileOnly`: the person shares one
+//!   file (`sync::BUNDLE`) and `remote` holds just that.
 //! - `syncTimes` {"times": {name: ms}}: the shared files' times as the app sees them; others than before start a pass.
 //! - `syncExport` → {"text"}: "Export settings…", the files here in one document. `syncImport` {"text"} → {"changed","text"}
 //!   or {"error"}: "Import…", the document merged into the files here.
@@ -97,7 +100,7 @@ pub(crate) fn open(v: &Value) -> Value {
     }
     let Some(place) = app_place() else { return Value::Null };
     let names: Vec<&str> = Doc::ALL.into_iter().filter_map(|d| userfile::load_for_shell(&dir.join(d.file(docs::own_names())), true).1).collect();
-    if names.is_empty() { Value::Null } else { json!({"place": place, "names": names}) }
+    if names.is_empty() { Value::Null } else { json!({"place": place, "names": names, "file": sync::BUNDLE}) }
 }
 
 pub(crate) enum Next {
@@ -216,8 +219,10 @@ fn shared(v: &Value) -> Option<sync::Shared> {
     }).collect())
 }
 
-fn writes(p: &sync::Pass) -> Value {
-    Value::Object(p.writes.iter().map(|(k, t)| (k.clone(), json!(t))).collect())
+/// What the app writes there, each file's old copy before it (the one file is all it may touch there: none).
+fn writes(p: &sync::Pass, remote: &sync::Shared, alone: bool) -> Value {
+    let old = |k: &String| remote.get(k).and_then(|r| r.0.clone()).filter(|_| !alone).map(|t| json!([format!("{k}.bak"), t]));
+    p.writes.iter().flat_map(|(k, t)| old(k).into_iter().chain([json!([k, t])])).collect()
 }
 
 fn env_dir() -> Option<String> {
@@ -228,19 +233,39 @@ fn status(st: &SyncState) -> Value {
     let st = &SyncState { enabled: st.enabled || forced(), ..st.clone() };
     let folder = folder(st);
     let state = st.state(folder.as_deref());
+    let name = st.folder_name.clone().filter(|_| folder == st.folder && folder.is_some());
+    let name = name.unwrap_or_else(|| chartizer_core::settings_ui::folder_text(folder.as_ref().map(|f| if f.starts_with("content://") { chartizer_data::broker::oauth::decode(f) } else { f.clone() }).as_deref(), &home()));
     json!({
         "enabled": st.enabled,
         // Whether there is something to sync with (Sync Now), and the place as the page names it.
         "canSync": st.enabled && folder.is_some(),
-        "folderText": chartizer_core::settings_ui::folder_text(folder.as_deref(), &std::env::var("HOME").unwrap_or_default()),
-        "text": chartizer_core::settings_ui::sync_status(state, st.last_sync.is_some(), &st.last_changes, st.error.as_deref()),
+        "folderText": name,
+        "folderTip": if env_dir().is_some() { word("envFolder") } else { json!(folder) },
+        "text": chartizer_core::settings_ui::sync_status(state, st.last_sync.map(|t| chartizer_core::timezones::time_of_day(t, false)).as_deref(), &st.last_changes, st.error.as_deref()),
         "folder": folder,
         "envFolder": env_dir().is_some(),
         "state": state,
         "lastSync": st.last_sync,
         "error": st.error,
-        "bundle": sync::BUNDLE,
     })
+}
+
+fn word(key: &str) -> Value {
+    chartizer_core::settings_ui::sync_words(chartizer_core::platform(&Value::Null))[key].take()
+}
+
+fn home() -> String {
+    ["HOME", "USERPROFILE"].iter().find_map(|k| std::env::var(k).ok()).unwrap_or_default()
+}
+
+/// The system's window that picks what to sync with.
+fn ask(kind: &str, at: Option<&str>) -> Value {
+    let (title, name) = match kind {
+        "file" => ("chooseFile", None),
+        "newFile" => ("newFile", Some(sync::BUNDLE)),
+        _ => ("pickTitle", None),
+    };
+    json!({"kind": kind, "title": word(title), "at": at, "name": name})
 }
 
 /// Changes what is kept of the sync, whoever else changed it meanwhile (the page, a pass that ends), and answers the
@@ -251,19 +276,31 @@ fn change(dir: &Path, f: impl FnOnce(&mut SyncState)) -> Value {
     let mut st = SyncState::load(dir);
     f(&mut st);
     let saved = st.save(dir);
+    crate::windows::tell(|n| _ = n.pages.insert("sync".into()));
     if let Err(e) = saved {
         st.error = Some(e.to_string());
     }
     status(&st)
 }
 
+fn phone(platform: &str) -> bool {
+    matches!(platform, "ios" | "android")
+}
+
 pub fn call(v: &Value) -> Value {
     let f = v["fn"].as_str().unwrap_or("");
-    // The cloud folders on this computer, for the Choose menu: {"platform","home"} → {"places": [{"title","path","pick"}]}.
-    if f == "syncPlaces" {
-        let home = PathBuf::from(v["home"].as_str().unwrap_or(""));
-        let places = sync::cloud_places(v["platform"].as_str().unwrap_or(""), &home, &|k| std::env::var(k).ok());
-        return json!({"places": places.iter().map(|p| json!({"title": if p.pick { format!("{}…", p.title) } else { p.title.clone() }, "path": p.path.display().to_string(), "pick": p.pick})).collect::<Vec<_>>()});
+    if f == "syncChoices" {
+        let platform = chartizer_core::platform(v);
+        let places = if phone(platform) { vec![] } else { sync::cloud_places(platform, Path::new(&home()), &|k| std::env::var(k).ok()) };
+        return json!({"items": chartizer_core::settings_ui::sync_choices(platform, &places)});
+    }
+    if f == "syncChoose" {
+        let id = v["id"].as_str().unwrap_or("");
+        return match id.split_once(':') {
+            Some(("place", path)) => call(&json!({"fn": "syncSet", "folder": path})),
+            Some((_, path)) => json!({"ask": ask("folder", Some(path))}),
+            None => json!({"ask": ask(id, None)}),
+        };
     }
     // One file's copy in the one-file sync's text: {"text","name"} → {"text": or null}.
     if f == "syncFromFile" {
@@ -309,6 +346,7 @@ pub fn call(v: &Value) -> Value {
                 }
                 if let Some(f) = v["folder"].as_str() {
                     st.folder = Some(f.to_string()).filter(|s| !s.is_empty() && here().0.as_ref() != Some(s));
+                    st.folder_name = v["name"].as_str().map(String::from);
                     st.error = None;
                 }
             });
@@ -316,6 +354,9 @@ pub fn call(v: &Value) -> Value {
             if s["canSync"] == true && (v["enabled"] == true || v["folder"].is_string()) {
                 std::thread::spawn(crate::watch::pass);
                 s["state"] = json!("syncing");
+            }
+            if s["canSync"] != true && v["enabled"] == true {
+                s["ask"] = if phone(chartizer_core::platform(v)) { json!({"kind": "choices"}) } else { ask("folder", None) };
             }
             s
         }
@@ -327,7 +368,7 @@ pub fn call(v: &Value) -> Value {
                 crate::windows::note_all();
                 pass_started();
                 let p = sync::sync_shared(&device(&dir), s["folder"].as_str().unwrap_or(""), &remote, v["fileOnly"] == true);
-                let (rep, w) = (p.report.clone(), writes(&p));
+                let (rep, w) = (p.report.clone(), writes(&p, &remote, v["fileOnly"] == true));
                 *lock(&PENDING) = Some((dir.clone(), p));
                 if rep.error.is_some() {
                     s = change(&dir, |st| st.error = rep.error.clone());

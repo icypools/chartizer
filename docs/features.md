@@ -77,7 +77,7 @@ On the Mac, Linux and Windows (⌘ is Ctrl off the Mac, ⌥ is Alt); ⌘? lists 
   axes, candles, volume, moving averages, every indicator, drawings, volume profiles. Colors you pick yourself stay;
   "Reset Colors to Theme" drops them. Pick one in the chart style menu (`list_themes`, `set_theme`)
 - Custom themes: "New Theme" in the theme grid (or right-click a theme → Customize a Copy) starts one from the current
-  theme; the editor sets every color of its light and dark variants (chart, candles, volume, volume profile, the 8
+  theme; the editor picks the theme it opens, and sets every color of its light and dark variants (chart, candles, volume, volume profile, the 8
   moving averages, the 15 indicator and compare colors) with the chart updating as you go; Reset Colors… puts back
   the colors of the theme it was made from. Export… / Import Theme… share a theme as a JSON file. Saved in themes.json, which syncs like the watchlists; Reset to defaults keeps them.
   (`create_theme`, `get_theme`, `update_theme`, `delete_theme`, `export_theme`, `import_theme`)
@@ -119,7 +119,7 @@ On the Mac, Linux and Windows (⌘ is Ctrl off the Mac, ⌥ is Alt); ⌘? lists 
 
 ## Drawings, compares and formulas
 
-- Drawing tools with magnet mode (the magnet in the tool capsule, or hold ⌘: points snap to the high, low, open or
+- Drawing tools with magnet mode (the magnet in the tool capsule, or hold ⌘ or Ctrl: points snap to the high, low, open or
   close), compare symbols, formula symbols (e.g. `AAPL/COST`)
 - Lock chart in place (the lock by the drawing tools): no moving, zooming or drawing until you unlock it
 - Date & price range labels move out of the way: past the end the range points to, else the other end, inside, or

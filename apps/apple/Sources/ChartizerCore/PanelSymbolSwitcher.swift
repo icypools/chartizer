@@ -35,7 +35,7 @@ struct PanelSymbolSearch: View {
     let current: String
     let pick: (String) -> Void
     @StateVar private var text = ""
-    @StateVar private var search = SymbolSearch(panel: true)
+    @StateVar private var search = SymbolSearch("panel")
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -47,23 +47,18 @@ struct PanelSymbolSearch: View {
                 .textInputAutocapitalization(.characters)
                 #endif
                 .focused($focused)
-                .onSubmit { if let s = search.choice(text, store) { pick(s) } }
+                .onSubmit { if let s = search.choice(text) { pick(s) } }
                 .onKeyPress(.downArrow) { search.move(1); return .handled }
                 .onKeyPress(.upArrow) { search.move(-1); return .handled }
-            if !search.caption.isEmpty {
-                // Before typing: the current watchlist, for one-click hops between its companies.
-                Text(search.caption).font(.caption).foregroundStyle(.secondary)
-            }
+            // (Before typing the current watchlist, for one-click hops between its companies.)
+            if !search.note.isEmpty { Text(search.note).font(.caption).foregroundStyle(.secondary) }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
                     ForEach(Array(search.hits.enumerated()), id: \.element.symbol) { k, h in
                         Button { pick(h.symbol) } label: {
                             HStack(spacing: 8) {
                                 TickerLogo(symbol: h.symbol)
-                                Text(h.display).fontWeight(.semibold).lineLimit(1)
-                                DelayBadge(h.delay).padding(.leading, -4)
-                                Text(h.name).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
-                                Spacer(minLength: 4)
+                                SearchHitName(hit: h)
                                 if h.symbol == current { Image(systemName: "checkmark").foregroundStyle(.secondary) }
                             }
                             .padding(.horizontal, 8).padding(.vertical, 5)

@@ -8,7 +8,7 @@ namespace Chartizer;
 
 /// <summary>A panel's title (Financials, Options, futures curve) as a button (PanelSymbolSwitcher on the Mac): click it
 /// to search for another symbol and switch the panel to it in place; the chart follows, so closing the panel shows the
-/// same symbol. Before typing, the current watchlist's symbols; local matches at once, online ones after a pause.</summary>
+/// same symbol. Before typing, the current watchlist's symbols.</summary>
 public sealed partial class MainWindow
 {
     /// <summary>The title with a chevron; picking a symbol calls <paramref name="pick"/>.</summary>
@@ -23,7 +23,7 @@ public sealed partial class MainWindow
         };
         ToolTipService.SetToolTip(button, W("switchSymbol"));
         var flyout = new Flyout();
-        flyout.Opening += (_, _) => flyout.Content = SwitcherSearch(symbol, s => { flyout.Hide(); if (!s.Equals(symbol, StringComparison.OrdinalIgnoreCase)) pick(s); });
+        flyout.Opening += (_, _) => flyout.Content = SwitcherSearch(symbol, s => { flyout.Hide(); if (s != symbol) pick(s); });
         button.Flyout = flyout;
         var outer = new StackPanel { Orientation = Orientation.Horizontal };
         outer.Children.Add(button);
@@ -50,30 +50,27 @@ public sealed partial class MainWindow
         panel.Children.Add(box);
         panel.Children.Add(caption);
         panel.Children.Add(list);
-        // The core's rows (list_ui.rs `search_view`): the shown list before typing, then the matches.
-        Matches matches = null!;
-        matches = new(panel, true, view =>
+        var matches = new Matches(panel, "panel", view =>
         {
             list.Items.Clear();
-            foreach (var h in matches.Hits)
+            foreach (var h in Arr(view["hits"]))
             {
-                var row = SymbolRow(h);
-                if (h.Symbol.Equals(current, StringComparison.OrdinalIgnoreCase)) row.Children.Add(new FontIcon { Glyph = "\uE73E", FontSize = 12, Opacity = 0.6 });
+                var row = SymbolRow(h!);
+                if (Text(h, "symbol") == current) row.Children.Add(new FontIcon { Glyph = "\uE73E", FontSize = 12, Opacity = 0.6 });
                 list.Items.Add(row);
             }
-            if (list.Items.Count > 0) list.SelectedIndex = matches.Picked;
+            list.SelectedIndex = (int?)view["pick"] ?? -1;
             caption.Text = Text(view, "note");
             caption.Visibility = caption.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         });
         void Move(int step)
         {
-            if (matches.Hits.Count == 0) return;
-            list.SelectedIndex = Math.Clamp(list.SelectedIndex + step, 0, matches.Hits.Count - 1);
-            matches.Moved = matches.Hits[list.SelectedIndex].Symbol;
+            list.SelectedIndex = (int?)matches.View(step: step)["pick"] ?? -1;
+            if (list.SelectedItem != null) list.ScrollIntoView(list.SelectedItem);
         }
         matches.Look("");
-        list.ItemClick += (_, e) => { if (e.ClickedItem is StackPanel { Tag: Hit h }) pick(h.Symbol); };
-        box.TextChanged += (_, _) => matches.Look(box.Text.Trim());
+        list.ItemClick += (_, e) => { if (e.ClickedItem is StackPanel { Tag: string s }) pick(s); };
+        box.TextChanged += (_, _) => matches.Look(box.Text);
         box.KeyDown += (_, e) =>
         {
             if (e.Key == Windows.System.VirtualKey.Down) Move(1);

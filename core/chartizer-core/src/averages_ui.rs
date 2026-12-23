@@ -1,16 +1,22 @@
 //! The moving averages' editor as every app shows it (the Mac's MovingAverageEditor is the reference): the words, a
 //! row per average with its values and ranges, and the rules for an edit (lengths 1–2000, offsets ±500, widths
 //! 0.5–6 pt, a value back at its default dropped) and for adding one (the next unused palette color, an EMA twice the
-//! longest length). The apps draw the rows with their own controls and send each change back.
+//! longest length). An average's fields are rows as study_ui.rs has them, so an app draws them with the same code and sends
+//! each change back the same way (`studyEdit`, the indicator "ma").
 
+use crate::format::typed_number;
 use crate::indicators::{MaKind, PriceSource};
 use crate::records::MovingAverage;
+use crate::words::w;
 use serde_json::{json, Value};
 
 /// The colors a new average takes, the first one no average uses yet.
 pub const PALETTE: [&str; 8] = ["#2962FF", "#FF9800", "#E91E63", "#00BCD4", "#9C27B0", "#4CAF50", "#FFC107", "#795548"];
 /// A line's width when it has none of its own.
 pub const WIDTH: f64 = 1.2;
+const LENGTH: f64 = 2000.0;
+const OFFSET: f64 = 500.0;
+const WIDTHS: (f64, f64) = (0.5, 6.0);
 
 /// "EMA 50", "SMA 20 HL2 +3": the average's name in the editor and the legend.
 pub fn label(m: &MovingAverage) -> String {
@@ -24,28 +30,38 @@ pub fn label(m: &MovingAverage) -> String {
     s
 }
 
-fn bars(n: i64) -> String {
-    format!("{n} {}", if n.abs() == 1 { "bar" } else { "bars" })
-}
-
-/// "1.2 pt", "2 pt".
-fn points(w: f64) -> String {
-    let t = format!("{:.1}", w);
-    format!("{} pt", t.trim_end_matches('0').trim_end_matches('.'))
-}
-
-/// The editor for `list`. `hidden(id)`: the average is hidden on the chart; `saved`: the person has a set of their own.
+/// The editor for `list`: {"title","help","empty" (none yet: said so) | null,"add","items": [{"id","title","shown","color",
+/// "rows","remove"}],"defaults","footer"}. "remove": the menu item that takes it away. A row's id is "<average>:<field>"; the average's own id is the row of "shown" and "color"
+/// (`studyEdit`'s "field"). `hidden(id)`: the average is hidden on the chart; `saved`: the person has a set of their own.
 pub fn page(list: &[MovingAverage], hidden: impl Fn(&str) -> bool, saved: bool) -> Value {
-    let rows: Vec<Value> = list
+    let kinds: Vec<Value> = MaKind::ALL.iter().map(|k| json!({"value": k.name(), "title": k.title()})).collect();
+    let sources: Vec<Value> = PriceSource::ALL.iter().map(|s| json!({"value": s.name(), "title": s.title()})).collect();
+    let items: Vec<Value> = list
         .iter()
         .map(|m| {
-            let (offset, width) = (m.offset.unwrap_or(0), m.width.unwrap_or(WIDTH));
+            let id = |field: &str| format!("{}:{field}", m.id);
+            let choice = |field: &str, label: &str, value: &str, options: &[Value]| json!({"kind": "choice", "id": id(field), "label": label, "value": value, "options": options, "redraw": true});
+            let number = |field: &str, label: &str, value: f64, (min, max): (f64, f64), step: f64| {
+                json!({"kind": "number", "id": id(field), "label": label, "value": value, "text": crate::study_ui::num(value), "min": min, "max": max, "step": step, "digits": if step < 1.0 { 1 } else { 0 }})
+            };
+            // (The title says them.)
+            let titled = |mut row: Value| {
+                row["redraw"] = json!(true);
+                row
+            };
+            let mut offset = titled(number("offset", w("averages.offset"), m.offset.unwrap_or(0) as f64, (-OFFSET, OFFSET), 1.0));
+            offset["help"] = json!(w("averages.offsetHelp"));
             json!({
                 "id": m.id, "title": label(m), "shown": !hidden(&m.id), "color": m.color,
-                "kind": m.kind.name(), "length": m.length,
-                "source": m.source.unwrap_or(PriceSource::Close).name(),
-                "offset": offset, "offsetText": bars(offset),
-                "width": width, "widthText": points(width), "dashed": m.dashed == Some(true),
+                "remove": {"id": format!("remove:ma:{}", m.id), "label": w("remove")},
+                "rows": [
+                    choice("kind", w("type"), m.kind.name(), &kinds),
+                    titled(number("length", w("averages.length"), m.length as f64, (1.0, LENGTH), 1.0)),
+                    choice("source", w("averages.source"), m.source.unwrap_or(PriceSource::Close).name(), &sources),
+                    offset,
+                    number("width", w("width"), m.width.unwrap_or(WIDTH), WIDTHS, 0.5),
+                    {"kind": "toggle", "id": id("dashed"), "label": w("dashed"), "value": m.dashed == Some(true)},
+                ],
             })
         })
         .collect();
@@ -54,20 +70,15 @@ pub fn page(list: &[MovingAverage], hidden: impl Fn(&str) -> bool, saved: bool) 
         "empty": if list.is_empty() { json!("No moving averages. Add one.") } else { Value::Null },
         "add": "Add Moving Average", "footer": "Your default is used on new charts and when you reset.",
         "defaults": crate::study_ui::default_buttons(saved),
-        "kinds": MaKind::ALL.iter().map(|k| json!({"value": k.name(), "title": k.title()})).collect::<Vec<_>>(),
-        "sources": PriceSource::ALL.iter().map(|s| json!({"value": s.name(), "title": s.title()})).collect::<Vec<_>>(),
-        "ranges": {"length": [1, 2000], "offset": [-500, 500], "width": [0.5, 6.0, 0.5]},
-        // The fields in an average's title: a change to one needs the page again.
-        "redraw": ["kind", "length", "source", "offset"],
-        "rows": rows,
+        "items": items,
     })
 }
 
 /// Keeps an average within the editor's ranges, with a value back at its default dropped (Swift's `validated`).
 pub fn validate(m: &mut MovingAverage) {
-    m.length = m.length.clamp(1, 2000);
-    m.offset = m.offset.map(|o| o.clamp(-500, 500)).filter(|o| *o != 0);
-    m.width = m.width.map(|w| w.clamp(0.5, 6.0));
+    m.length = m.length.clamp(1, LENGTH as usize);
+    m.offset = m.offset.map(|o| o.clamp(-OFFSET as i64, OFFSET as i64)).filter(|o| *o != 0);
+    m.width = m.width.map(|w| w.clamp(WIDTHS.0, WIDTHS.1));
     m.source = m.source.filter(|s| *s != PriceSource::Close);
     m.dashed = m.dashed.filter(|d| *d);
 }
@@ -76,7 +87,8 @@ pub fn validate(m: &mut MovingAverage) {
 /// no such average or the value doesn't fit the field.
 pub fn edit(list: &mut [MovingAverage], id: &str, field: &str, value: &Value) -> bool {
     let Some(m) = list.iter_mut().find(|m| m.id == id) else { return false };
-    let int = || value.as_f64().or_else(|| value.as_str().and_then(|s| s.trim().parse().ok())).map(|x| x.round() as i64);
+    let number = || value.as_f64().or_else(|| typed_number(value.as_str()?));
+    let int = || number().map(|x| x.round() as i64);
     match field {
         "kind" => match value.as_str().and_then(MaKind::from_name) {
             Some(k) => m.kind = k,
@@ -98,7 +110,7 @@ pub fn edit(list: &mut [MovingAverage], id: &str, field: &str, value: &Value) ->
             Some(n) => m.offset = Some(n),
             None => return false,
         },
-        "width" => match value.as_f64() {
+        "width" => match number() {
             Some(w) => m.width = Some(w),
             None => return false,
         },
@@ -183,11 +195,13 @@ mod tests {
         assert_eq!(l.last().unwrap().length, 1);
         assert!(!edit(&mut l, "nope", "length", &json!(3)));
         let p = page(&l, |id| id == "new", false);
-        let r = p["rows"].as_array().unwrap().last().unwrap().clone();
+        let r = p["items"].as_array().unwrap().last().unwrap().clone();
         assert_eq!(r["title"], "EMA 1 +500");
         assert_eq!(r["shown"], false);
-        assert_eq!(r["offsetText"], "500 bars");
-        assert_eq!(r["widthText"], "1.2 pt");
+        let row = |k: usize| (r["rows"][k]["id"].as_str().unwrap(), r["rows"][k]["text"].as_str().unwrap());
+        assert_eq!((row(1), row(3), row(4)), (("new:length", "1"), ("new:offset", "500"), ("new:width", "1.2")));
+        assert!(edit(&mut l, "new", "width", &json!("2,5")));
+        assert_eq!(l.last().unwrap().width, Some(2.5));
         assert!(p["defaults"]["mine"].is_null());
     }
 }

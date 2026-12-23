@@ -83,6 +83,11 @@ pub(crate) fn dispatch(f: &str, v: &Value) -> Option<Value> {
     let id = v["desk"].as_str().unwrap_or("");
     Some(match f {
         "optionsDo" => {
+            let mut v = v.clone();
+            if v["dark"].is_null() {
+                v["dark"] = json!(crate::look::dark());
+            }
+            let v = &v;
             let (was, extra, is) = with_desk(id, |d| (d.snapshot(), d.act(v, now(), chartizer_core::watchlist::new_id), d.snapshot()));
             let mut out = with_desk(id, |d| d.view(v["have"].as_str(), now()));
             // The strategy as it was, when this changed it: a step to undo.

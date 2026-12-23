@@ -191,7 +191,7 @@ public sealed partial class MainWindow
         }
     }
 
-    /// <summary>"resize" (between panes or charts, up and down), "resizeSideways", "hand" (an event bubble) or null.</summary>
+    /// <summary>The core's cursor: "columns" or "rows" (between charts), "resize" (between panes), "hand" (an event bubble) or null.</summary>
     private void SetChartCursor(string? kind)
     {
         // UIElement.ProtectedCursor is protected: set through reflection on the canvas.
@@ -199,8 +199,8 @@ public sealed partial class MainWindow
         {
             Microsoft.UI.Input.InputSystemCursorShape? shape = kind switch
             {
-                "resize" => Microsoft.UI.Input.InputSystemCursorShape.SizeNorthSouth,
-                "resizeSideways" => Microsoft.UI.Input.InputSystemCursorShape.SizeWestEast,
+                "rows" or "resize" => Microsoft.UI.Input.InputSystemCursorShape.SizeNorthSouth,
+                "columns" => Microsoft.UI.Input.InputSystemCursorShape.SizeWestEast,
                 "hand" => Microsoft.UI.Input.InputSystemCursorShape.Hand,
                 _ => null,
             };
@@ -210,21 +210,6 @@ public sealed partial class MainWindow
         catch (Exception) { }
     }
 
-    /// <summary>A point of the canvas in the active chart's coordinates.</summary>
-    private Windows.Foundation.Point Local(Windows.Foundation.Point p)
-    {
-        if (cells.Count <= 1 || active >= frames.Count) return p;
-        return new(p.X - frames[active].X, p.Y - frames[active].Y);
-    }
-
-    /// <summary>Makes chart <paramref name="i"/> the active one and brings the header and panels in step with it.</summary>
-    private void Activate(int i)
-    {
-        if (i == active || i < 0 || i >= cells.Count) return;
-        Native.cz_chart_hover(chart, -1, -1);
-        Does(new { op = "activate", cell = i });
-    }
-
     /// <summary>The header and what lies over the chart, as the active chart has them.</summary>
     private void SyncHeader()
     {
@@ -232,21 +217,21 @@ public sealed partial class MainWindow
         BuildIntervalChips();
         SyncTypeBox();
         syncingHeader = false;
-        ShowSymbolChip();
         SyncPanelButtons();
-        SyncStudiesMenu();
+        if (StudiesFlyout.IsOpen) SyncStudiesMenu();
         RefreshCompares();
         RefreshDrawTools();
         ShowPins();
         SelectChartRow();
         PlaceLegend();
-        Redraw();
+        ShowSource();
+        ShowTopQuote();
+        Canvas.Invalidate();
         foreach (var t in Tabs()) t.ShowTabs();
     }
 
     private void PlaceLegend()
     {
-        var grid = cells.Count > 1 && active < frames.Count;
         var f = ActiveFrame();
         // Within the active chart, left of its price axis (the legend line ellipsizes), clear of the drawing strip.
         var left = f.X + LegendLeft(f, 8 + f.Y + Math.Max(0, plotTop), Math.Max(20, LegendPanel.ActualHeight));
@@ -260,21 +245,21 @@ public sealed partial class MainWindow
         // The source label: bottom left of the active chart's price chart, above indicator panes, the time axis and
         // the lowest row of event bubbles (a grid's other charts draw theirs, DrawCellSource).
         if (sourceBadge != null)
-            sourceBadge.Margin = grid
-                ? new Thickness(f.X < 1 ? 56 : f.X + 12, 0, 0, Math.Max(0, ChartGrid.ActualHeight - f.Bottom) + sourceBottom)
-                : new Thickness(56, 0, 0, sourceBottom);
+            sourceBadge.Margin = new Thickness(f.X + LegendLeft(f, f.Bottom - sourceBottom - SourceHeight, SourceHeight), 0, 0, Math.Max(0, ChartGrid.ActualHeight - f.Bottom) + sourceBottom);
     }
+
+    private const double SourceHeight = 21;
 
     /// <summary>A grid's other chart's source label where the active one's badge sits: bottom left of the price chart,
     /// <paramref name="bottom"/> above the chart's bottom edge (core sourceLabelBottom: above indicator panes, the time
-    /// axis and the lowest row of event bubbles), clear of the drawing strip at the area's left edge.</summary>
+    /// axis and the lowest row of event bubbles), clear of the drawing tools.</summary>
     private void DrawCellSource(CanvasDrawingSession ds, ulong cell, Windows.Foundation.Rect f, double bottom)
     {
         if ((string?)Call(new { fn = "chartSource", chart = cell })?["label"] is not { Length: > 0 } text) return;
-        var left = f.X < 1 ? 56.0 : 12.0;
-        var maxW = f.Width - left - 12 - 20;
-        const double h = 21;
+        const double h = SourceHeight;
         var y = f.Height - bottom - h;
+        var left = LegendLeft(f, f.Y + y, h);
+        var maxW = f.Width - left - 12 - 20;
         if (maxW < 30 || y < 0) return;
         using var layout = new CanvasTextLayout(ds, text, CellFormat, (float)maxW, (float)h);
         var w = layout.LayoutBounds.Width + 20;
@@ -390,28 +375,8 @@ public sealed partial class MainWindow
 
     private MenuFlyout LayoutMenu()
     {
-        var m = new MenuFlyout { Placement = FlyoutPlacementMode.Bottom };
-        // The core's Layouts menu (menus.rs `layouts`), the same items on every platform.
-        AddCoreItems(m.Items, Reads(new { op = "layoutMenu" })?["items"], id => LayoutAction(id));
-        // Another window, its own charts (File > New Window on the Mac).
-        m.Items.Add(new MenuFlyoutSeparator());
-        var nw = new MenuFlyoutItem { Text = W("newWindow"), KeyboardAcceleratorTextOverride = KeyText("newWindow") };
-        nw.Click += (_, _) => OpenNew(tab: false);
-        m.Items.Add(nw);
-        var nt = new MenuFlyoutItem { Text = W("newTab"), KeyboardAcceleratorTextOverride = KeyText("newTab") };
-        nt.Click += (_, _) => OpenNew(tab: true);
-        m.Items.Add(nt);
-        m.Items.Add(new MenuFlyoutSeparator());
-        var keys = new MenuFlyoutItem { Text = W("keyboardShortcuts"), KeyboardAcceleratorTextOverride = KeyText("shortcuts") };
-        keys.Click += (_, _) => _ = OpenShortcuts();
-        m.Items.Add(keys);
+        var m = WindowMenu(new { menu = "layouts" });
+        m.Placement = FlyoutPlacementMode.Bottom;
         return m;
-    }
-
-    /// <summary>One item of the Layouts menu; one that asks for a name runs again with it.</summary>
-    private async void LayoutAction(string id, string? name = null)
-    {
-        var ask = Does(new { op = "layoutAction", id, name })["ask"];
-        if (ask != null && await AskName((string?)ask["title"] ?? "", (string?)ask["name"] ?? "") is { } n) LayoutAction((string?)ask["id"] ?? "", n);
     }
 }

@@ -1,10 +1,9 @@
-//! Ticker logos' disk cache and its refresh (the Mac and iPhone draw them; the other apps show no logos yet, and get
-//! the same rule when they do). A cached logo is kept and shown; after `RECHECK` its source is asked again in the
+//! Ticker logos' disk cache and its refresh. A cached logo is kept and shown; after `RECHECK` its source is asked again in the
 //! background with `If-Modified-Since` (a 304 means unchanged), else the body's hash is compared with the one stored:
 //! only a changed logo is handed back to be downsampled and stored (and redrawn). A failure keeps the old logo and
 //! tries again a day later. A logo no source has is remembered as a miss for `RECHECK` too.
 //!
-//! Files in `<cache>/logos`: `<name>.png` (the shell's 36 px image), `<name>.meta` (`{"checked", "hash", "url"}`),
+//! Files in `<cache>/logos`: `<name>.png` (the image the app scaled to `PX`), `<name>.meta` (`{"checked", "hash", "url", "discs", "px"}`),
 //! `<name>.miss`. The app decodes them; the core fetches, decides and keeps the files.
 
 use chartizer_core::lock;
@@ -12,6 +11,10 @@ use crate::{cache, net};
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::Mutex;
+
+/// A kept logo's longer side in pixels: the largest a list draws, on a phone's screen (30 points, three pixels each) or a
+/// computer's (22, two each).
+pub const PX: u64 = if cfg!(any(target_os = "ios", target_os = "android")) { 96 } else { 48 };
 
 /// A cached logo is checked again after a week.
 pub const RECHECK: f64 = 7.0 * 86_400.0;
@@ -50,6 +53,8 @@ pub struct Meta {
     pub url: Option<String>,
     /// The discs drawn behind it (chartizer_core::logo `discs`).
     pub discs: Option<serde_json::Value>,
+    /// Its size; None: kept before it was noted.
+    pub px: Option<u64>,
 }
 
 /// What is known of a cached logo.
@@ -59,12 +64,17 @@ pub fn meta(key: &str) -> Meta {
 
 fn read_meta(key: &str) -> Option<Meta> {
     let v: serde_json::Value = serde_json::from_slice(&std::fs::read(path(key, "meta")?).ok()?).ok()?;
-    Some(Meta { checked: v["checked"].as_f64()?, hash: v["hash"].as_str().map(String::from), url: v["url"].as_str().map(String::from), discs: v.get("discs").filter(|d| d.is_object()).cloned() })
+    let mut m = Meta { checked: v["checked"].as_f64()?, hash: v["hash"].as_str().map(String::from), url: v["url"].as_str().map(String::from), discs: v.get("discs").filter(|d| d.is_object()).cloned(), px: v["px"].as_u64() };
+    if m.px != Some(PX) {
+        // Of another size: shown until its source is asked for the whole image again.
+        (m.checked, m.hash) = (m.checked.min(0.0), None);
+    }
+    Some(m)
 }
 
 fn write_meta(key: &str, m: &Meta) {
     if let Some(p) = path(key, "meta") {
-        cache::write(&p, serde_json::json!({"checked": m.checked, "hash": m.hash, "url": m.url, "discs": m.discs}).to_string().as_bytes());
+        cache::write(&p, serde_json::json!({"checked": m.checked, "hash": m.hash, "url": m.url, "discs": m.discs, "px": m.px}).to_string().as_bytes());
     }
 }
 
@@ -158,7 +168,7 @@ pub fn fetch(key: &str, urls: &[String], start: usize, check: bool, now: f64) ->
 pub fn store(key: &str, png: &[u8], hash: &str, url: &str, discs: Option<serde_json::Value>, now: f64) -> bool {
     let Some(p) = path(key, "png") else { return false };
     let ok = cache::write(&p, png);
-    write_meta(key, &Meta { checked: now, hash: Some(hash.to_string()), url: Some(url.to_string()), discs });
+    write_meta(key, &Meta { checked: now, hash: Some(hash.to_string()), url: Some(url.to_string()), discs, px: Some(PX) });
     if let Some(m) = path(key, "miss") {
         let _ = std::fs::remove_file(m);
     }

@@ -15,6 +15,19 @@ pub fn local_zone() -> Tz {
     iana_time_zone::get_timezone().ok().and_then(|id| id.parse().ok()).unwrap_or(chrono_tz::America::New_York)
 }
 
+/// The time of day at `t` as this device writes it: "14:05", or "2:05 PM" on a 12-hour clock.
+pub fn time_of_day(t: f64, seconds: bool) -> String {
+    let Some(d) = chrono::DateTime::from_timestamp(t as i64, 0) else { return String::new() };
+    let twelve = crate::chart::CLOCK12.load(std::sync::atomic::Ordering::Relaxed);
+    let f = match (twelve, seconds) {
+        (true, true) => "%-I:%M:%S %p",
+        (true, false) => "%-I:%M %p",
+        (false, true) => "%H:%M:%S",
+        (false, false) => "%H:%M",
+    };
+    d.with_timezone(&local_zone()).format(f).to_string()
+}
+
 /// The moment in `to` whose clock reads what `t`'s does in `from`: a date field shows the device's clock, so a date of the
 /// chart's goes to it and back this way.
 pub fn same_clock(t: f64, from: Tz, to: Tz) -> f64 {
@@ -213,24 +226,27 @@ pub fn search(query: &str) -> Vec<String> {
         .collect()
 }
 
-/// The picker's sections for what was typed: Exchange, UTC and Local, the recent zones, then every zone; or the matches.
-/// `[{"title": or null, "rows": [{"id", "title"}]}]`.
-pub fn picker(query: &str, recents: &[String], symbol: &str) -> serde_json::Value {
+/// The picker for what was typed: {"sections": [{"title" | null, "rows": [{"id","title","on"}]}], "also", "showsLocal"}:
+/// Exchange, UTC and Local, the recent zones, then every zone, or the matches; the one in use "on"; and the switch for
+/// one's own zone beside it.
+pub fn picker(query: &str, p: &crate::prefs::Prefs, symbol: &str) -> serde_json::Value {
     use crate::words::w;
     use serde_json::json;
-    let row = |id: &str| json!({"id": id, "title": title(id, symbol)});
-    let all: Vec<_> = search(query).iter().map(|id| json!({"id": id, "title": format!("{} ({})", id.replace('_', " "), offset(zone(id, symbol), crate::unix_now()))})).collect();
-    if !query.trim().is_empty() {
-        return json!([{"title": w("matches"), "rows": all}]);
+    let row = |id: &str, title: String| json!({"id": id, "title": title, "on": id == p.time_zone});
+    let named = |id: &str| row(id, title(id, symbol));
+    let all: Vec<_> = search(query).iter().map(|id| row(id, format!("{} ({})", id.replace('_', " "), offset(zone(id, symbol), crate::unix_now())))).collect();
+    let mut sections = vec![];
+    if query.trim().is_empty() {
+        sections.push(json!({"title": null, "rows": ([EXCHANGE, UTC, LOCAL].map(named))}));
+        let recents: Vec<_> = p.time_zone_recents.iter().filter(|r| is_valid(r)).map(|r| named(r)).collect();
+        if !recents.is_empty() {
+            sections.push(json!({"title": w("recentZones"), "rows": recents}));
+        }
+        sections.push(json!({"title": w("allZones"), "rows": all}));
+    } else {
+        sections.push(json!({"title": w("matches"), "rows": all}));
     }
-    let main = [EXCHANGE, UTC, LOCAL].map(row);
-    let mut out = vec![json!({"title": null, "rows": main})];
-    let recents: Vec<_> = recents.iter().filter(|r| is_valid(r)).map(|r| row(r)).collect();
-    if !recents.is_empty() {
-        out.push(json!({"title": w("recentZones"), "rows": recents}));
-    }
-    out.push(json!({"title": w("allZones"), "rows": all}));
-    json!(out)
+    json!({"sections": sections, "also": also_mine(), "showsLocal": p.show_local_time})
 }
 
 /// Recently picked zones, newest first, at most 6 (prefs "chart.timeZoneRecents").

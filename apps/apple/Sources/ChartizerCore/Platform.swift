@@ -83,12 +83,6 @@ enum Platform {
         return caches.appendingPathComponent("Chartizer", isDirectory: true)
     }
 
-    /// The MCP control socket: CHARTIZER_SOCKET, else control.sock in the support folder.
-    static func socketPath(env: [String: String], bundleID: String?) -> String {
-        if let p = env["CHARTIZER_SOCKET"], !p.isEmpty { return p }
-        return supportDir(env: env, bundleID: bundleID).appendingPathComponent("control.sock").path
-    }
-
     /// A test copy (CHARTIZER_DATA_DIR or CHARTIZER_HIDDEN=1): no cookies, URL cache or HSTS store on disk.
     static let isTestCopy: Bool = isTestCopy(env: ProcessInfo.processInfo.environment)
     static func isTestCopy(env: [String: String]) -> Bool { dataDir(env: env) != nil || env["CHARTIZER_HIDDEN"] == "1" }

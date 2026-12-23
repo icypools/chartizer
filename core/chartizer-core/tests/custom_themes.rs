@@ -182,11 +182,11 @@ fn settings_round_trip_with_custom_theme() {
     theme::set_custom(CustomThemes::parse(&c.to_json()));
 
     let mut s = Session::new(false);
-    let ch = s.command(&json!({"cmd":"choices"}));
+    let ch = theme::picker(&s.prefs, false);
     let fam = ch["families"].as_array().unwrap().iter().find(|f| f["id"] == t.id.as_str()).unwrap();
     assert_eq!(fam["custom"], true);
     assert_eq!(fam["dark"], t.dark.id.as_str());
-    let page = chartizer_core::settings_ui::page("appearance", "mac", &json!({}));
+    let page = &chartizer_core::settings_ui::all("mac", "{}", "")["sections"][1];
     assert!(page["rows"][1]["choices"].as_array().unwrap().contains(&json!([t.light.id, t.light.name])));
 
     s.command(&json!({"cmd":"applyPrefs","prefs":{"appearance":"dark","lightTheme": t.light.id, "darkTheme": t.dark.id}}));

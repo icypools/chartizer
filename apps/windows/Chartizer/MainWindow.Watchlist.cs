@@ -10,7 +10,7 @@ using Microsoft.UI.Xaml.Media;
 namespace Chartizer;
 
 /// <summary>The watchlist beside the chart: the core's view of the shown list (list_ui.rs `view`), its menus and edits
-/// (`listMenu`, `listRun`, `listApply`), and its rows' prices, names and tick flashes as the core tells them.</summary>
+/// (`listMenu`, `listRun`), and its rows' prices, names and tick flashes as the core tells them.</summary>
 public sealed partial class MainWindow
 {
     private JsonNode listView = new JsonObject();
@@ -20,7 +20,7 @@ public sealed partial class MainWindow
     /// <summary>The shown list, in every window, as the core has it now.</summary>
     private void ShowWatchlist()
     {
-        listView = Call(new { fn = "listView", platform = "windows" })!;
+        listView = Call(new { fn = "listView" })!;
         // The flags apart: a new one colors its row's marker and leaves the list (and where it is scrolled to) alone.
         var flags = Arr(listView["rows"]).Select(r => { var hex = (string?)r!["flag"]; r.AsObject().Remove("flag"); return hex; }).ToList();
         var text = listView.ToJsonString();
@@ -34,10 +34,10 @@ public sealed partial class MainWindow
         rows.Clear();
         foreach (var r in Arr(listView["rows"]))
         {
-            var (sym, index) = (Text(r, "symbol"), (int)r!["index"]!);
-            rows.Add((string?)r["section"] is { } section
-                ? new Row { Symbol = sym, Name = section, IsSection = true, Index = index, Logo = Chevron(On(r, "collapsed")) }
-                : new Row { Symbol = sym, Name = Text(r, "display"), Index = index, Logo = Logo(sym) });
+            var sym = Text(r, "symbol");
+            rows.Add((string?)r!["section"] is { } section
+                ? new Row { Symbol = sym, Name = section, Section = section, Place = rows.Count, Logo = Chevron(On(r, "collapsed")) }
+                : new Row { Symbol = sym, Name = Text(r, "display"), Place = rows.Count, Logo = Logo(sym) });
         }
         // The Portfolios list follows the saved portfolios: its rows have a menu but don't move.
         Watchlist.CanDragItems = Watchlist.CanReorderItems = !On(listView, "readOnly");
@@ -50,18 +50,16 @@ public sealed partial class MainWindow
         SelectChartRow();
     }
 
-    /// <summary>The rows' prices, names and marks as the core last told them (of the symbols in <paramref name="only"/>); a
-    /// row without a price says why.</summary>
+    /// <summary>The rows' prices, names and marks as the core last told them (of the symbols in <paramref name="only"/>).</summary>
     private void FillRows(HashSet<string>? only = null)
     {
         foreach (var r in rows)
         {
             if (r.IsSection || only?.Contains(r.Symbol) == false || !quotes.TryGetValue(r.Symbol, out var q)) continue;
-            var why = (string?)q["missing"];
-            r.Price = why == null ? Text(q, "price") : "—";
+            r.Price = Text(q, "price");
             r.Change = Text(q, "change");
             r.ChangeBrush = MoveBrush((int?)q["dir"] ?? 0, IsDark);
-            r.Ext = why ?? Text(q, "ext");
+            r.Ext = Text(q, "ext");
             r.ExtChange = Text(q, "extChange");
             r.ExtBrush = MoveBrush((int?)q["extDir"] ?? 0, IsDark);
             r.Subtitle = Text(q, "name");
@@ -84,38 +82,24 @@ public sealed partial class MainWindow
 
     private void Watchlist_ItemClick(object sender, ItemClickEventArgs e)
     {
-        if (e.ClickedItem is Row { IsSection: false } r) Does(new { op = "symbol", symbol = r.Symbol });
-        else if (e.ClickedItem is Row { IsSection: true } s) _ = RunWatchItem("toggle", new JsonObject { ["section"] = s.Name });
-    }
-
-    /// <summary>One edit of the lists (watchlist.rs `apply`).</summary>
-    private static void Edit(object op) => Call(new { fn = "listApply", op });
-
-    private async Task<string?> AskName(string title, string initial = "")
-    {
-        var box = new TextBox { Text = initial, Width = 280 };
-        box.SelectAll();
-        var d = new ContentDialog
-        {
-            Title = title, Content = box, PrimaryButtonText = W("save"), CloseButtonText = W("cancel"), Tag = LightDismiss.Asks,
-            DefaultButton = ContentDialogButton.Primary, XamlRoot = Root.XamlRoot,
-        };
-        return await d.ShowAsync() == ContentDialogResult.Primary && box.Text.Trim().Length > 0 ? box.Text.Trim() : null;
+        if (e.ClickedItem is not Row r) return;
+        if (r.IsSection) _ = RunWatchItem("toggle", About(r));
+        else Does(new { op = "symbol", symbol = r.Symbol });
     }
 
     // MARK: List menu
 
     private void ListButton_Click(object sender, RoutedEventArgs e) => ListMenu().ShowAt(ListButton);
 
-    private MenuFlyout ListMenu() => WatchMenu(new { menu = "lists", choices = true }, new { });
+    private MenuFlyout ListMenu() => WatchMenu("lists", new { });
 
     /// <summary>A watchlist menu, the core's (list_ui.rs `menu`): the same items on every platform. <paramref name="about"/>:
-    /// the row's symbol, the section or the list it is for.</summary>
-    private MenuFlyout WatchMenu(object ask, object about)
+    /// the row's symbol, the section or the list it is for. <paramref name="say"/> gets why an item couldn't run.</summary>
+    private MenuFlyout WatchMenu(string menu, object about, Action<string>? say = null)
     {
-        var q = Body(ask);
-        q["fn"] = "listMenu";
-        return CoreMenu(Here(q)?["items"], id => _ = RunWatchItem(id, about));
+        var q = (JsonObject)Body(about).DeepClone();
+        (q["fn"], q["menu"]) = ("listMenu", menu);
+        return CoreMenu(Here(q)?["items"], id => _ = RunWatchItem(id, about, say));
     }
 
     /// <summary>Runs a watchlist menu's item. The core does it (list_ui.rs `run`, effects.rs), after the name it asks for;
@@ -131,17 +115,15 @@ public sealed partial class MainWindow
         var r = Run(null);
         if (r["ask"] is { } ask)
         {
-            if (await AskName(Text(ask, "title"), Text(ask, "name")) is not { } name) return null;
+            if (await AskName(ask) is not { } name) return null;
             r = Run(name);
         }
         if ((string?)r["problem"] is { } problem) (say ?? Notice)(problem);
-        if (r["open"] != null || r["show"] != null) LeaveSearch();
-        switch ((string?)r["panel"])
-        {
-            case "search": SymbolBox.Focus(FocusState.Programmatic); break;
-            case "portfolio": _ = OpenPortfolios(); break;
-            case "flagColors": FlagColorsDialog(); break;
-        }
+        if (On(r, "done")) LeaveSearch();
+        // It shows on the chart: the panel over it closes.
+        if (On(r, "close")) await CloseDialogs();
+        if ((string?)r["panel"] == "flagColors") FlagColorsDialog();
+        else if ((string?)r["panel"] is { } panel) _ = Open(panel);
         return r;
     }
 
@@ -167,7 +149,7 @@ public sealed partial class MainWindow
                 FontWeight = on ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal,
             };
             ToolTipService.SetToolTip(tab, W("rowHelp"));
-            tab.ContextFlyout = WatchMenu(new { menu = "tab", list = id }, new { list = id });
+            tab.ContextFlyout = WatchMenu("tab", new { list = id });
             ListStrip.Items.Add(tab);
             if (!on) continue;
             ListStrip.SelectedItem = tab;
@@ -177,14 +159,13 @@ public sealed partial class MainWindow
 
     private void ListStrip_ItemClick(object sender, ItemClickEventArgs e)
     {
-        if (e.ClickedItem is TextBlock { Tag: string id }) Edit(new { op = "select", id });
+        if (e.ClickedItem is TextBlock { Tag: string id }) _ = RunWatchItem("list:" + id, new { });
     }
 
     private void ListStrip_DragItemsCompleted(ListViewBase sender, DragItemsCompletedEventArgs e)
     {
         if (e.Items.FirstOrDefault() is not TextBlock { Tag: string id } tab) return;
-        var by = ListStrip.Items.IndexOf(tab) - Arr(listView["lists"]).ToList().FindIndex(l => Text(l, "id") == id);
-        if (by != 0) Edit(new { op = "moveList", id, by });
+        _ = RunWatchItem("moveList", new { list = id, to = ListStrip.Items.IndexOf(tab) });
     }
 
     // MARK: Add flyout
@@ -236,7 +217,7 @@ public sealed partial class MainWindow
     /// <summary>Right-click below the rows: the list's own menu.</summary>
     private void Watchlist_RightTapped(object sender, RightTappedRoutedEventArgs e)
     {
-        WatchMenu(new { menu = "area" }, new { }).ShowAt(Watchlist, e.GetPosition(Watchlist));
+        WatchMenu("area", new { }).ShowAt(Watchlist, e.GetPosition(Watchlist));
         e.Handled = true;
     }
 
@@ -248,9 +229,9 @@ public sealed partial class MainWindow
     }
 
     /// <summary>A ticker's or a section header's menu. Rows are dragged to reorder.</summary>
-    private MenuFlyout RowMenu(Row r) => r.IsSection
-        ? WatchMenu(new { menu = "section", section = r.Name }, new { section = r.Name })
-        : WatchMenu(new { menu = "row", symbol = r.Symbol, drag = true }, new { symbol = r.Symbol });
+    private MenuFlyout RowMenu(Row r) => WatchMenu(r.IsSection ? "section" : "row", About(r));
+
+    private static object About(Row r) => r.IsSection ? new { section = r.Section } : new { symbol = r.Symbol };
 
     // MARK: Drag to reorder
 
@@ -262,11 +243,9 @@ public sealed partial class MainWindow
         reorderPending = false;
         var to = rows.IndexOf(moved);
         if (to < 0) return;
-        // Rows of collapsed sections aren't shown: insert before the row now after it, as positions in the full list.
-        var dst = to + 1 < rows.Count ? rows[to + 1].Index : (int)listView["count"]!;
         // (Dropped where it was, or refused: the rows as the core has them.)
         shownList = "";
-        Edit(new { op = "move", from = moved.Index, to = dst });
+        _ = RunWatchItem("moveRows", new { from = new[] { moved.Place }, to = to + 1 < rows.Count ? rows[to + 1].Place : rows.Count });
         ShowWatchlist();
     }
 
@@ -353,39 +332,36 @@ public sealed partial class MainWindow
         if (flashHold != null) Call(new { fn = "streamFlash", symbol = flashHold, up = true });
     }
 
+    /// <summary>CHARTIZER_POPUP: the menus by the button they hang on, the pages by the core's name; "row:&lt;n&gt;" is that
+    /// row's menu.</summary>
     private void OpenDebugPopup()
     {
         switch (Debug("POPUP"))
         {
+            case null: break;
             case "lists": ListMenu().ShowAt(ListButton); break;
-            case "indicators": StudiesButton.Flyout?.ShowAt(StudiesButton); break;
-            case "studies": OpenChartSettings(0); break;
-            case "averages": OpenChartSettings(1); break;
             case "add": AddButton.Flyout?.ShowAt(AddButton); break;
-            case "compare": CompareButton.Flyout?.ShowAt(CompareButton); break;
             case "grid": GridFlyout().ShowAt(GridButton); break;
-            case "prefs": _ = OpenPrefs(); break;
-            case "style": _ = OpenChartStyle(); break;
-            case "sync": _ = OpenPrefs("sync"); break;
-            case "data-sources": _ = OpenDataSources(); break;
-            case "theme-edit": _ = OpenThemeEditorHook(); break;
-            case "curve": _ = OpenCurve(); break;
-            case "portfolios": _ = OpenPortfolios(); break;
-            case "screener": _ = OpenScreener(); break;
-            case "options": _ = OpenOptions(Debug("OPTIONS_PRESET")); break;
-            case "financials": _ = OpenFinancials(Debug("FIN_TAB"), Debug("FIN_ANNUAL") != null); break;
             case "layouts": LayoutMenu().ShowAt(LayoutButton); break;
             case "timeframes": IntervalMore.Flyout?.ShowAt(IntervalMore); break;
             case "feed": _ = ShowFeedMenu(); break;
+            case "prefs": _ = Open("settings"); break;
+            case "sync": SetPref("settings.section", "sync"); _ = Open("settings"); break;
+            case "data-sources": _ = Open("data"); break;
+            case "portfolios": _ = Open("portfolio"); break;
+            case "theme-edit": EditTheme(Text(Call(new { fn = "themeDo", op = "edit" }), "edit"), OpenPrefs); break;
             // An agent's build_strategy (CHARTIZER_OPTIONS_PRESET), saved as CHARTIZER_OPTIONS_SAVE when set: the
             // Options dialog opens showing it.
-            case "options-agent":
-                _ = Dispatch("build_strategy", new JsonObject { ["preset"] = Debug("OPTIONS_PRESET") });
-                if (Debug("OPTIONS_SAVE") is { } save) _ = Dispatch("save_strategy", new JsonObject { ["name"] = save });
+            case "options-agent": _ = Task.Run(() =>
+                {
+                    Call(new { fn = "control", command = "build_strategy", args = new { preset = Debug("OPTIONS_PRESET") } });
+                    if (Debug("OPTIONS_SAVE") is { } name) Call(new { fn = "control", command = "save_strategy", args = new { name } });
+                });
                 break;
-            case string r when r.StartsWith("row:") && int.TryParse(r[4..], out var i) && i < rows.Count:
+            case var r when r.StartsWith("row:") && int.TryParse(r[4..], out var i) && i < rows.Count:
                 if (Watchlist.ContainerFromIndex(i) is FrameworkElement c) RowMenu(rows[i]).ShowAt(c, new Windows.Foundation.Point(120, 20));
                 break;
+            case var page: _ = Open(page); break;
         }
     }
 }

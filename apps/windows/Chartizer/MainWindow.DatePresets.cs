@@ -2,45 +2,36 @@ using System.Globalization;
 using System.Text.Json.Nodes;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 
 namespace Chartizer;
 
-/// <summary>A date field (DateField on the Mac): typed in any common form (the core's dateParse), picked from a calendar,
-/// or one of the core's quick dates (start of this year, 1, 3, 5 and 10 years ago), on this device's clock.</summary>
+/// <summary>A date field, one of the core's date rows (date_presets.rs `row`): typed in any common form, picked from a
+/// calendar, or one of the quick dates (start of this year, 1, 3, 5 and 10 years ago).</summary>
 public sealed partial class MainWindow
 {
-    private static IEnumerable<(string Title, DateTime Date)> DatePresetList()
+    /// <summary><paramref name="changed"/> gets each new date (Unix seconds, within the row's range).</summary>
+    private static Grid DateField(JsonNode of, Action<JsonNode?> changed, bool header = false)
     {
-        var now = DateTimeOffset.Now;
-        TimeZoneInfo.TryConvertWindowsIdToIanaId(TimeZoneInfo.Local.Id, out var zone);
-        foreach (var p in Call(new { fn = "datePresets", zone, now = now.ToUnixTimeSeconds(), offset = (int)now.Offset.TotalSeconds })?.AsArray() ?? new JsonArray())
-            yield return ((string?)p!["title"] ?? "", DateTimeOffset.FromUnixTimeSeconds((long)(double)p["date"]!).LocalDateTime);
-    }
-
-    /// <summary>The field, showing <paramref name="at"/>, with its time of day when it takes one; <paramref name="picked"/>
-    /// gets each new date, kept between <paramref name="min"/> and <paramref name="max"/>.</summary>
-    private static Grid DateField(string? header, DateTime? at, bool time, Action<DateTime> picked, DateTime? min = null, DateTime? max = null)
-    {
-        string Show() => at?.ToString(time ? "yyyy-MM-dd HH:mm" : "yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "";
-        var box = new TextBox { Header = header, Text = Show(), PlaceholderText = W(time ? "dateTimeHint" : "dateHint") };
-        void Take(DateTime d)
+        var row = (JsonObject)of.DeepClone();
+        var box = new TextBox { Header = header ? Text(row, "label") : null, Text = Text(row, "text"), PlaceholderText = W(On(row, "time") ? "dateTimeHint" : "dateHint") };
+        AutomationNameOf(box, Text(row, "label"));
+        void Set(JsonObject to)
         {
-            var was = Show();
-            if (d < min) d = min.Value;
-            if (d > max) d = max.Value;
-            at = time ? d : d.Date;
-            box.Description = null;
-            box.Text = Show();
-            if (box.Text != was) picked(at.Value);
+            (to["fn"], to["row"]) = ("dateChange", row.DeepClone());
+            var now = Call(to);
+            box.Description = now == null ? new TextBlock { Text = W("notADate"), TextWrapping = TextWrapping.Wrap } : null;
+            if (now == null) return;
+            var same = now["value"]?.ToJsonString() == row["value"]?.ToJsonString();
+            (row["value"], row["text"]) = (now["value"]?.DeepClone(), Text(now, "text"));
+            box.Text = Text(now, "text");
+            if (!same) changed(now["value"]?.DeepClone());
         }
         void Typed()
         {
-            if (box.Text == Show()) { box.Description = null; return; }
             // 3/4/2026 as this device's region writes it.
             var dayFirst = CultureInfo.CurrentCulture.DateTimeFormat.ShortDatePattern.TrimStart().StartsWith('d');
-            if (Call(new { fn = "dateParse", text = box.Text, dayFirst }) is { } d)
-                Take(new DateTime((int)d["y"]!, (int)d["m"]!, (int)d["d"]!).AddMinutes((int)d["minutes"]!));
-            else box.Description = new TextBlock { Text = W("notADate"), TextWrapping = TextWrapping.Wrap };
+            if (box.Text != Text(row, "text") || box.Description != null) Set(new JsonObject { ["text"] = box.Text, ["dayFirst"] = dayFirst });
         }
         box.LostFocus += (_, _) => Typed();
         box.KeyDown += (_, e) =>
@@ -50,42 +41,42 @@ public sealed partial class MainWindow
             e.Handled = true;
         };
 
+        DateTimeOffset? At(string k) => row[k] is { } t ? DateTimeOffset.FromUnixTimeSeconds((long)(double)t).ToLocalTime() : null;
         var calendar = new Flyout();
         calendar.Opening += (_, _) =>
         {
             var days = new CalendarView { SelectionMode = CalendarViewSelectionMode.Single };
-            if (min is { } from) days.MinDate = new DateTimeOffset(from);
-            if (max is { } to) days.MaxDate = new DateTimeOffset(to);
-            if (at is { } shown)
+            if (At("min") is { } from) days.MinDate = from;
+            if (At("max") is { } to) days.MaxDate = to;
+            if (At("value") is { } shown)
             {
-                days.SelectedDates.Add(new DateTimeOffset(shown));
-                days.SetDisplayDate(new DateTimeOffset(shown));
+                days.SelectedDates.Add(shown);
+                days.SetDisplayDate(shown);
             }
             days.SelectedDatesChanged += (_, e) =>
             {
                 if (e.AddedDates.Count == 0) return;
-                Take(e.AddedDates[0].LocalDateTime.Date + (at?.TimeOfDay ?? TimeSpan.Zero));
+                Set(new JsonObject { ["text"] = e.AddedDates[0].ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) });
                 calendar.Hide();
             };
             calendar.Content = days;
         };
         var menu = new MenuFlyout();
-        foreach (var (title, date) in DatePresetList())
+        foreach (var p in Arr(Call(new { fn = "datePresets" })))
         {
-            var item = new MenuFlyoutItem { Text = title };
-            item.Click += (_, _) => Take(date);
+            var item = new MenuFlyoutItem { Text = Text(p, "title") };
+            item.Click += (_, _) => Set(new JsonObject { ["to"] = p!["date"]!.DeepClone() });
             menu.Items.Add(item);
         }
 
         var g = new Grid { ColumnSpacing = 4 };
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         g.Children.Add(box);
-        void Add(string glyph, string tip, Microsoft.UI.Xaml.Controls.Primitives.FlyoutBase flyout)
+        void Add(string glyph, string tip, FlyoutBase flyout)
         {
+            var b = IconButton(glyph, tip);
             // Level with the text box, whose header is above it and whose message is under it.
-            var b = new Button { Content = new FontIcon { Glyph = glyph, FontSize = 14 }, Flyout = flyout, Padding = new Thickness(8, 6, 8, 6), VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, header == null ? 0 : 27, 0, 0) };
-            ToolTipService.SetToolTip(b, tip);
-            AutomationNameOf(b, tip);
+            (b.Flyout, b.VerticalAlignment, b.Margin) = (flyout, VerticalAlignment.Top, new Thickness(0, header ? 27 : 0, 0, 0));
             g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             Grid.SetColumn(b, g.ColumnDefinitions.Count - 1);
             g.Children.Add(b);

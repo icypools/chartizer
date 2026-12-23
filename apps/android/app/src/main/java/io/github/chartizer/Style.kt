@@ -26,6 +26,16 @@ fun Segments(names: List<String>, picked: Int, modifier: Modifier = Modifier.fil
     }
 }
 
+/** A number stepped by two buttons around its text. */
+@Composable
+fun Steps(text: String, value: Double, range: ClosedFloatingPointRange<Double>, step: Double, set: (Double) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        TextButton(onClick = { set(value - step) }, enabled = value > range.start) { Text("−") }
+        Text(text, fontFamily = FontFamily.Monospace)
+        TextButton(onClick = { set(value + step) }, enabled = value < range.endInclusive) { Text("+") }
+    }
+}
+
 @Composable
 private fun PercentSlider(title: String, value: Float, range: ClosedFloatingPointRange<Float>, text: String, onValue: (Float) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -98,14 +108,10 @@ private fun StyleRow(r: JSONObject, edit: (String, Any?) -> Unit) {
             Switch(r.optBoolean("value"), { edit(id, it) })
         }
         "line" -> r.optJSONObject("width")?.let { w ->
-            val v = w.optDouble("value")
-            fun step(n: Int) = edit(w.optString("id"), v + n * w.optDouble("step"))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(label, modifier = Modifier.weight(1f))
                 ColorChoice(r.optString("color"), label) { edit(id, it) }
-                TextButton(onClick = { step(-1) }, enabled = v > w.optDouble("min")) { Text("−") }
-                Text(w.optString("text"), fontFamily = FontFamily.Monospace)
-                TextButton(onClick = { step(1) }, enabled = v < w.optDouble("max")) { Text("+") }
+                Steps(w.optString("text"), w.optDouble("value"), w.optDouble("min")..w.optDouble("max"), w.optDouble("step")) { edit(w.optString("id"), it) }
             }
         }
         "percent" -> PercentSlider(label, r.optDouble("value").toFloat(), r.optDouble("min").toFloat()..r.optDouble("max").toFloat(), text = r.optString("text")) { edit(id, it.toDouble()) }

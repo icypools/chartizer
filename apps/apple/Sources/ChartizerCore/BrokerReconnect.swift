@@ -1,58 +1,36 @@
 import SwiftUI
 
-// Sign-ins (the core decides everything: how a broker connects, when it has ended a sign-in, which one prompt to show,
-// what each answer asks for next). This file only renders it: the steps of a sign-in on its way, the bar at the top of the
-// window and the red mark on the chart's source label once the bar was closed. The broker's page opens in the system
-// browser; nothing here sees or types a password.
+// Sign-ins (the core decides everything: how a broker connects, where that stands, when it has ended a sign-in, which one
+// prompt to show). This file only renders it: the bar at the top of the window and the red mark on the chart's source label
+// once the bar was closed. The broker's page opens in the system browser; nothing here sees or types a password.
 
-/// A broker's sign-in on its way (the core's `brokerDo`): what to say, and the field for what the broker's page gives back.
-@MainActor @Observable
-final class BrokerSteps {
-    var message = ""
-    /// The code field's label; nil: no field.
-    var codeLabel: String?
-    var code = ""
-    private(set) var busy = false
-
-    /// Runs one step and does what its answer says. `form`: shows the broker's form in Settings.
-    func run(_ act: String, _ broker: String, values: [String: String] = [:], openURL: OpenURLAction, form: @escaping () -> Void) {
-        busy = true
-        message = W(act == "test" ? "data.testing" : "data.working")
-        Task {
-            let r = await RustCore.later("brokerDo", ["broker": broker, "act": act, "values": values, "code": code])
-            busy = false
-            message = r.text("message")
-            if let u = r["open"] as? String {
-                guard let url = URL(string: u) else { message = W("data.noPage"); return }
-                openURL(url) { if !$0 { self.message = W("data.noPage") } }
-            }
-            if r.on("paste") { codeLabel = r.text("codeLabel") }
-            if r.on("form") { form() }
-            if r.on("done"), !r.on("failed") { codeLabel = nil; code = "" }
-        }
+/// One step of connecting a broker (the core's `brokerDo`), and what it leaves to the app: a page to open in the browser, or
+/// the broker's `form` to show.
+@MainActor func brokerDo(_ act: String, _ broker: String, _ openURL: OpenURLAction, _ more: [String: Any] = [:], form: @escaping () -> Void) {
+    Task {
+        let r = await RustCore.later("brokerDo", more.merging(["broker": broker, "act": act]) { a, _ in a })
+        if r.on("form") { form() }
+        guard let page = r["open"] as? String else { return }
+        let failed = { _ = RustCore.answer("brokerDo", ["broker": broker, "act": "noPage"]) }
+        guard let url = URL(string: page) else { return failed() }
+        openURL(url) { if !$0 { failed() } }
     }
 }
 
-/// The code field with Finish, and what the last step said.
-struct BrokerStepsView: View {
-    let broker: String
-    @Bindable var steps: BrokerSteps
+/// The field for what the broker's page gives back, with Finish.
+struct BrokerCode: View {
+    let broker: String, label: String, busy: Bool
+    @StateVar private var code = ""
     @Environment(\.openURL) private var openURL
 
     var body: some View {
-        if let label = steps.codeLabel {
-            HStack {
-                TextField(label, text: $steps.code)
-                    .textFieldStyle(.roundedBorder)
-                    #if os(iOS)
-                    .textInputAutocapitalization(.never).autocorrectionDisabled()
-                    #endif
-                Button(W("data.finish")) { steps.run("finish", broker, openURL: openURL) {} }
-                    .disabled(steps.code.trimmingCharacters(in: .whitespaces).isEmpty || steps.busy)
-            }
-        }
-        if !steps.message.isEmpty {
-            Text(steps.message).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        HStack {
+            TextField(label, text: $code)
+                .textFieldStyle(.roundedBorder)
+                #if os(iOS)
+                .textInputAutocapitalization(.never).autocorrectionDisabled()
+                #endif
+            Button(W("data.finish")) { brokerDo("finish", broker, openURL, ["code": code]) {} }.disabled(busy)
         }
     }
 }
@@ -61,22 +39,21 @@ struct BrokerStepsView: View {
 /// broker ends a later one).
 struct BrokerPrompt: View {
     let prompt: [String: Any]
-    let steps: BrokerSteps
     @Environment(\.openURL) private var openURL
 
     var body: some View {
-        let id = prompt.text("broker")
+        let id = prompt.text("broker"), busy = prompt.on("busy")
         NoticeBanner(icon: "person.crop.circle.badge.exclamationmark", closeHelp: W("closeUntilSignIn")) {
             RustCore.answer("brokerDismissPrompt", ["broker": id])
         } content: {
             Text(prompt.text("text")).font(.callout).fixedSize(horizontal: false, vertical: true)
-            if steps.codeLabel == nil {
-                Button(prompt.text("button")) { steps.run("reconnect", id, openURL: openURL) { Core.shared.openSettings("data") } }
+            if let button = prompt["button"] as? String {
+                Button(button) { brokerDo("reconnect", id, openURL) { Core.shared.openSettings("data") } }
                     .buttonStyle(.borderedProminent)
-                    .disabled(steps.busy)
+                    .disabled(busy)
                     .accessibilityIdentifier("reconnect-\(id)")
             }
-            BrokerStepsView(broker: id, steps: steps)
+            if let label = prompt["code"] as? String { BrokerCode(broker: id, label: label, busy: busy).id(id) }
         }
     }
 }

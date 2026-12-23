@@ -584,34 +584,48 @@ impl CustomTheme {
         if dark { &mut self.dark } else { &mut self.light }
     }
 
-    /// What to ask before deleting it or resetting its colors: {delete, reset}, each {title, message, button}.
-    fn ask(&self) -> Value {
+    fn asks(&self) -> Value {
         serde_json::json!({
             "delete": {"title": crate::words::named("deleteNamed", &self.name), "message": "Charts using it go back to Paper.", "button": crate::words::w("delete")},
             "reset": {"title": "Reset Colors?", "message": "Every color goes back to the theme it was made from.", "button": "Reset"},
         })
     }
 
-    /// The editor's view: id, name, base, each variant with its colors by key, and its "ask".
-    pub fn to_view(&self) -> Value {
-        let v = |t: &ChartTheme| serde_json::json!({"id": t.id, "name": t.name, "monospaced": t.monospaced, "colors": t.colors(), "background": t.background, "up": t.up_body, "down": t.down_body, "line": t.line});
-        serde_json::json!({"id": self.id, "name": self.name, "base": self.base.clone().unwrap_or_else(|| "paper".into()), "light": v(&self.light), "dark": v(&self.dark), "ask": self.ask()})
+    /// The editor's page on one variant: {"id","name","light","dark" (the variants' theme ids, for their samples),"variant",
+    /// "variants": [[id, name]],"groups": [{"group","swatches"?,"keys": [{"key","title","color"}]}],"monospaced","menu"}.
+    /// "swatches": a row of colors rather than one line each.
+    pub fn editor(&self, dark: bool) -> Value {
+        use crate::words::w as word;
+        let t = if dark { &self.dark } else { &self.light };
+        let colors = t.colors();
+        let group = |name: &str, keys: Vec<(String, String)>, swatches: bool| {
+            let keys: Vec<Value> = keys.into_iter().map(|(k, title)| serde_json::json!({"color": colors[&k], "key": k, "title": title})).collect();
+            serde_json::json!({"group": name, "keys": keys, "swatches": swatches})
+        };
+        let numbered = |key: &str, title: &str, n: usize| (1..=n).map(|i| (format!("{key}{i}"), format!("{title} {i}"))).collect::<Vec<_>>();
+        let mut groups: Vec<Value> = ["Chart", "Candles", "Volume", "Volume Profile"]
+            .into_iter()
+            .map(|g| group(g, COLOR_KEYS.iter().filter(|e| e.2 == g).map(|e| (e.0.into(), e.1.into())).collect(), false))
+            .collect();
+        groups.push(group("Moving Averages", numbered("ma", "Moving Average", 8), true));
+        groups.push(group("Indicator and Compare Colors", numbered("series", "Color", 15), true));
+        serde_json::json!({
+            "id": self.id, "name": self.name, "light": self.light.id, "dark": self.dark.id,
+            "variant": if dark { "dark" } else { "light" }, "variants": [["light", word("themes.light")], ["dark", word("themes.dark")]],
+            "groups": groups, "monospaced": t.monospaced,
+            "menu": [menu_item("duplicate", "duplicate"), menu_item("export", "themes.export"), menu_item("reset", "themes.reset"),
+                     {"separator": true}, {"id": "delete", "label": word("themes.delete"), "icon": "trash", "destructive": true}],
+        })
+    }
+
+    /// What to ask before `item` of a menu runs ("delete", "reset"): {title, message, button}; None: nothing.
+    pub fn ask(&self, item: &str) -> Option<Value> {
+        self.asks().as_object_mut()?.remove(item)
     }
 }
 
-/// The editor's color groups: `[{"group","keys":[{"key","title"}]}]`, then moving averages (ma1…8) and series (series1…15), which show as
-/// rows of swatches ("swatches": true) rather than a row per color.
-pub fn color_keys_json() -> Value {
-    let mut groups: Vec<Value> = vec![];
-    for g in ["Chart", "Candles", "Volume", "Volume Profile"] {
-        let keys: Vec<Value> = COLOR_KEYS.iter().filter(|e| e.2 == g).map(|e| serde_json::json!({"key": e.0, "title": e.1})).collect();
-        groups.push(serde_json::json!({"group": g, "keys": keys}));
-    }
-    let ma: Vec<Value> = (1..=8).map(|i| serde_json::json!({"key": format!("ma{i}"), "title": format!("Moving Average {i}")})).collect();
-    let se: Vec<Value> = (1..=15).map(|i| serde_json::json!({"key": format!("series{i}"), "title": format!("Color {i}")})).collect();
-    groups.push(serde_json::json!({"group": "Moving Averages", "keys": ma, "swatches": true}));
-    groups.push(serde_json::json!({"group": "Indicator and Compare Colors", "keys": se, "swatches": true}));
-    Value::Array(groups)
+fn menu_item(id: &str, word: &str) -> Value {
+    serde_json::json!({"id": id, "label": crate::words::w(word)})
 }
 
 /// The person's custom themes: themes.json's contents.
@@ -844,31 +858,35 @@ pub fn all_families_json() -> Vec<Value> {
     out
 }
 
-/// The theme picker: every family with its menu (and what to "ask" before one of yours is deleted), whether it is the one in use ("picked": both variants; "lightPicked" and
-/// "darkPicked" for one half), "current" (the chart shows one of its variants: what a new theme starts from) and its
-/// spoken name, and the line under the appearance choice.
-pub fn picker(light: &str, dark: &str, showing: &str, appearance: &str) -> Value {
+/// The theme picker: every family with its menu, whether it is the one in use ("picked": both variants; "lightPicked"
+/// and "darkPicked" for one half), "current" (the charts show one of its variants: what a new theme starts from), its
+/// spoken name and, of one's own, two colors of each variant ("swatches": [[background, up], …]); and the appearance
+/// with the line under it.
+pub fn picker(p: &crate::prefs::Prefs, system_dark: bool) -> Value {
     use crate::words::w as word;
+    let showing = p.theme_id(system_dark);
+    let own = custom();
     let families: Vec<Value> = all_families_json()
         .into_iter()
         .map(|mut f| {
-            let (l, d) = (f["light"] == light, f["dark"] == dark);
+            let (l, d) = (f["light"] == p.light_theme.as_str(), f["dark"] == p.dark_theme.as_str());
             f["current"] = (f["light"] == showing || f["dark"] == showing).into();
             // Its menu: a custom theme's own, or a copy of a built-in one to change.
-            let item = |id: &str, k: &str| serde_json::json!({"id": id, "label": word(k)});
-            f["menu"] = if f["custom"] == true {
-                serde_json::json!([item("edit", "themes.editItem"), item("duplicate", "duplicate"), item("export", "themes.export"), {"id": "delete", "label": crate::words::w("delete"), "icon": "trash", "destructive": true}])
-            } else {
-                serde_json::json!([item("duplicate", "themes.customizeCopy")])
+            f["menu"] = match own.themes.iter().find(|t| f["id"] == t.id.as_str()) {
+                Some(t) => {
+                    f["swatches"] = serde_json::json!([[t.light.background, t.light.up_body], [t.dark.background, t.dark.up_body]]);
+                    serde_json::json!([menu_item("edit", "themes.editItem"), menu_item("duplicate", "duplicate"), menu_item("export", "themes.export"),
+                                       {"id": "delete", "label": word("delete"), "icon": "trash", "destructive": true}])
+                }
+                None => serde_json::json!([menu_item("duplicate", "themes.customizeCopy")]),
             };
-            f["ask"] = custom().themes.iter().find(|t| f["id"] == t.id.as_str()).map(|t| t.ask()).into();
             f["tile"] = word("themes.tile").replace("{name}", f["name"].as_str().unwrap_or_default()).into();
-            (f["lightPicked"], f["darkPicked"], f["picked"]) = (l.into(), d.into(), (l && d).into());
+            (f["lightPicked"], f["darkPicked"], f["picked"]) = ((l && !d).into(), (d && !l).into(), (l && d).into());
             f
         })
         .collect();
-    let note = word(match appearance { "light" => "themes.alwaysLight", "dark" => "themes.alwaysDark", _ => "themes.system" });
-    serde_json::json!({"families": families, "note": note, "appearances": crate::settings_ui::appearance_choices()})
+    let note = word(match p.appearance.as_str() { "light" => "themes.alwaysLight", "dark" => "themes.alwaysDark", _ => "themes.system" });
+    serde_json::json!({"families": families, "note": note, "appearance": p.appearance, "appearances": crate::settings_ui::appearance_choices()})
 }
 
 /// Every theme variant, built-in then custom.

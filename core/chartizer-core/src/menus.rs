@@ -2,7 +2,7 @@
 //! they're enabled or checked. The shells draw them natively (SwiftUI menus, GTK popovers, WinUI flyouts, Compose
 //! dropdowns) and run an item by its `id`.
 //!
-//! An item is `{"id","label"}` with optional `"enabled": false`, `"checked": true`, `"swatch": "#RRGGBB"` (a color
+//! An item is `{"id","label"}` with optional `"enabled": false`, `"checked"` (with `"choice": true` one of several, else a switch), `"swatch": "#RRGGBB"` (a color
 //! dot), `"icon"` (a name the shells map to their own symbol: chart, compare, flag, flag.slash, portfolio, calendar, section, addSection,
 //! removeSection, rename, expand, collapse, newList, trash, layers, save, saveAs, revert, indicators, charts, layouts, dataSource,
 //! screener, options, curve, financials, and a chart type's saved name as "chartType:<name>"), `"confirm": {"title","message","button"}` (ask first), `"destructive": true`
@@ -14,6 +14,11 @@ use serde_json::{json, Value};
 
 fn item(id: &str, label: impl Into<String>) -> Value {
     json!({"id": id, "label": label.into()})
+}
+
+/// One of several items of which one is checked.
+fn choice(id: String, label: impl Into<String>, on: bool) -> Value {
+    json!({"id": id, "label": label.into(), "checked": on, "choice": true})
 }
 
 fn sep() -> Value {
@@ -53,7 +58,9 @@ pub fn row(v: &Value) -> Value {
         .flatten()
         .map(|c| {
             let id = c["id"].as_str().unwrap_or("");
-            json!({"id": format!("flag:{id}"), "label": c["name"], "swatch": c["hex"], "checked": cur == Some(id)})
+            let mut it = choice(format!("flag:{id}"), c["name"].as_str().unwrap_or(""), cur == Some(id));
+            it["swatch"] = c["hex"].clone();
+            it
         })
         .collect();
     colors.push(sep());
@@ -107,7 +114,9 @@ pub fn contract_items(sym: &str) -> Vec<Value> {
     let choices = crate::futures::contract_choices(sym, crate::names::now());
     let pick = |c: &crate::futures::ContractChoice| {
         let label = format!("{}{} ({})", c.label, c.detail.as_ref().map(|d| format!(" · {d}")).unwrap_or_default(), c.symbol);
-        json!({"id": format!("contract:{}", c.symbol), "label": label, "checked": c.current, "symbol": c.symbol})
+        let mut it = choice(format!("contract:{}", c.symbol), label, c.current);
+        it["symbol"] = json!(c.symbol);
+        it
     };
     if choices.is_empty() {
         return vec![];
@@ -151,7 +160,7 @@ pub fn watchlists(v: &Value) -> Value {
         out.push(sep());
     }
     if v["choices"].as_bool() == Some(true) {
-        out.extend(lists.iter().map(|l| json!({"id": format!("list:{}", l["id"].as_str().unwrap_or("")), "label": l["name"], "checked": l["id"] == cur})));
+        out.extend(lists.iter().map(|l| choice(format!("list:{}", l["id"].as_str().unwrap_or("")), l["name"].as_str().unwrap_or(""), l["id"] == cur)));
         out.push(sep());
     }
     out.push(json!({"id": "newList", "label": "New Watchlist…", "icon": "newList"}));
@@ -186,7 +195,7 @@ pub fn layouts(v: &Value) -> Value {
     let name = ls.iter().find(|l| l["id"] == cur).and_then(|l| l["name"].as_str()).unwrap_or("");
     let mut out: Vec<Value> = ls
         .iter()
-        .map(|l| json!({"id": format!("layout:{}", l["id"].as_str().unwrap_or("")), "label": l["name"], "checked": l["id"] == cur}))
+        .map(|l| choice(format!("layout:{}", l["id"].as_str().unwrap_or("")), l["name"].as_str().unwrap_or(""), l["id"] == cur))
         .collect();
     out.push(sep());
     out.push(json!({"id": if built_in { "saveAs" } else { "save" }, "label": "Save Layout", "icon": "save"}));
@@ -208,7 +217,11 @@ pub fn chart_type(v: &Value) -> Value {
     let note = v["note"].as_str().map(|n| json!({"id": "", "label": n, "enabled": false}));
     let mut out: Vec<Value> = note
         .into_iter()
-        .chain(crate::theme::ChartType::ALL.iter().map(|t| json!({"id": format!("type:{}", t.name()), "label": t.label(), "icon": format!("chartType:{}", t.name()), "checked": t.name() == cur})))
+        .chain(crate::theme::ChartType::ALL.iter().map(|t| {
+            let mut it = choice(format!("type:{}", t.name()), t.label(), t.name() == cur);
+            it["icon"] = json!(format!("chartType:{}", t.name()));
+            it
+        }))
         .collect();
     out.push(sep());
     out.push(item("style", "Style Settings…"));
@@ -234,7 +247,7 @@ pub fn window_title(symbol: &str, interval: &str) -> String {
     format!("{} · {interval}", crate::symbols::display(symbol))
 }
 
-/// The panels a chart opens, in the toolbars' order: `applies` (panelsFor's answers for its symbol) greys out Financials
+/// The panels a chart opens, in the toolbars' order: `applies` (lib.rs `panels_for` its symbol) greys out Financials
 /// and Options and hides the futures curve ("shown") where they don't apply. "label" is short, for a button; "title" is
 /// the window's name, for a menu. "onChart": it is about the chart's symbol itself (the phone's buttons over the chart).
 pub fn panels(applies: &Value) -> Value {
@@ -245,10 +258,30 @@ pub fn panels(applies: &Value) -> Value {
         .iter()
         .map(|(id, label, title, tip)| {
             let on = applies[id] != false;
-            json!({"id": id, "label": w(label), "title": w(title), "tip": tip, "icon": if *id == "portfolios" { "portfolio" } else { id }, "enabled": on, "shown": *id != "curve" || on,
+            json!({"id": id, "label": w(label), "title": w(title), "tip": crate::words::here(tip), "icon": if *id == "portfolios" { "portfolio" } else { id }, "enabled": on, "shown": *id != "curve" || on,
                    "onChart": if *id == "portfolios" { applies["portfolio"] == true } else { on && *id != "screener" }, "sheet": if *id == "portfolios" { "portfolio" } else { id }})
         })
         .collect::<Vec<_>>())
+}
+
+/// The Linux app's main menu, and what Windows' Layouts menu has after the layouts (the Mac's menu bar): `panels`, those
+/// that fit the chart; another window; undo; the settings and the keys.
+pub fn main(platform: &str, panels: &Value, can_undo: bool, can_redo: bool) -> Value {
+    use crate::words::w;
+    let keyed = |id: &str, word: &str| json!({"id": id, "label": w(word), "keys": crate::shortcuts::text(id)});
+    let windows = [keyed("newWindow", "newWindow"), keyed("newTab", "newTab"), sep()];
+    if platform == "windows" {
+        return json!([vec![sep()], windows.to_vec(), vec![keyed("shortcuts", "keyboardShortcuts")]].concat());
+    }
+    let shown = panels.as_array().into_iter().flatten().filter(|p| p["shown"] == true);
+    let mut m: Vec<Value> = shown.map(|p| json!({"id": p["id"], "label": p["title"], "enabled": p["enabled"], "keys": crate::shortcuts::text(p["id"].as_str().unwrap_or(""))})).collect();
+    m.push(sep());
+    m.extend(windows);
+    let mut steps = undo(true, true);
+    (steps[0]["enabled"], steps[1]["enabled"]) = (json!(can_undo), json!(can_redo));
+    m.extend(steps);
+    m.extend([keyed("settings", "settings"), keyed("shortcuts", "keyboardShortcuts")]);
+    Value::Array(m)
 }
 
 /// The phone chart grid presets: name, groups (charts per row), and whether only a wide screen (a tablet) offers it.
@@ -262,15 +295,15 @@ const PHONE_GRIDS: [(&str, &[usize], bool); 6] = [
 ];
 
 /// The phones' chart menu (the iPhone's chart menu button, Android's overflow): what the Mac's toolbar holds, in one
-/// list. `v`: `{"type": saved chart type, "grid": {"groups": [..], "wide": bool, "sync": {"symbol","interval",
-/// "crosshair","time"} (several charts)}, "layout": {"name", "modified"}, "layouts": the `layouts` menu's input,
-/// "note": the chart type button's, "crypto": bool (a crypto symbol: Data Source), "panels": {"options","financials","curve"} (the core's panelsFor),
-/// "compares": n, "inverted": bool, "undo", "redo" (as `chart`), "platform": "iphone" | "android"}`: what the phone shows elsewhere, as a toolbar button or a chip, is left out.
-/// "dataSource" has no items: the phone shows its own source list there.
+/// list, then the chart's own menu. `v`: `{"type": saved chart type, "grid": {"groups": [..], "wide": bool, "sync":
+/// {"symbol","interval","crosshair","time"} (several charts)}, "layout": {"name", "modified"}, "layouts": the `layouts`
+/// menu's input, "note": the chart type button's, "panels": {"options","financials","curve"} (lib.rs `panels_for`),
+/// "inverted": bool, "undo", "redo" (as `chart`), "chart": the items of `chart`, "platform": "ios" | "android"}`: what
+/// the phone shows elsewhere, as a toolbar button or a chip, is left out.
 pub fn phone_chart(v: &Value) -> Value {
     let omit: &[&str] = match v["platform"].as_str() {
-        Some("iphone") => &["options", "curve", "financials", "clearCompares"],
-        Some("android") => &["indicators", "chartType", "invert", "clearCompares"],
+        Some("ios") => &["options", "curve", "financials"],
+        Some("android") => &["indicators", "chartType", "invert"],
         _ => &[],
     };
     let mut out = undo(v["undo"] == true, v["redo"] == true);
@@ -291,7 +324,7 @@ pub fn phone_chart(v: &Value) -> Value {
         .filter(|(_, _, w)| !w || wide)
         .map(|(name, g, _)| {
             let id = g.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(",");
-            json!({"id": format!("grid:{id}"), "label": name, "checked": g.iter().map(|x| *x as u64).eq(groups.iter().copied())})
+            choice(format!("grid:{id}"), *name, g.iter().map(|x| *x as u64).eq(groups.iter().copied()))
         })
         .collect();
     if n > 1 {
@@ -315,9 +348,8 @@ pub fn phone_chart(v: &Value) -> Value {
     push(sep());
     push(json!({"id": "reload", "label": crate::words::w("reload"), "icon": "reload"}));
     push(json!({"id": "invert", "label": "Invert", "checked": v["inverted"].as_bool() == Some(true)}));
-    if v["compares"].as_u64().unwrap_or(0) > 0 {
-        push(json!({"id": "clearCompares", "label": "Remove All Compares", "icon": "trash", "destructive": true}));
-    }
+    push(sep());
+    v["chart"].as_array().into_iter().flatten().for_each(|i| push(i.clone()));
     // No separator first, last or twice in a row (what an omitted group leaves).
     let mut tidy: Vec<Value> = vec![];
     for it in out {
@@ -360,7 +392,7 @@ pub fn crypto_feed(v: &Value) -> Value {
     let m = &v["menu"];
     let current = m["current"].as_str();
     let def = m["default"].as_str().unwrap_or("first exchange that lists it");
-    let mut out = vec![json!({"id": "feed:", "label": format!("Default: {def}, Longest History"), "checked": current.is_none()})];
+    let mut out = vec![choice("feed:".into(), format!("Default: {def}, Longest History"), current.is_none())];
     let mut rows = vec![];
     for (key, title) in [("spot", "Spot"), ("perp", "Perpetual Futures")] {
         let items: Vec<Value> = m[key]
@@ -370,7 +402,7 @@ pub fn crypto_feed(v: &Value) -> Value {
             .map(|p| {
                 let (sym, label) = (p["symbol"].as_str().unwrap_or(""), p["label"].as_str().unwrap_or(""));
                 rows.push((label.to_string(), sym.to_string()));
-                json!({"id": format!("feed:{sym}"), "label": label, "checked": current == Some(sym)})
+                choice(format!("feed:{sym}"), label, current == Some(sym))
             })
             .collect();
         if !items.is_empty() {
@@ -386,15 +418,13 @@ pub fn crypto_feed(v: &Value) -> Value {
 /// "listId", "inList"}`. "indexFeed:<feed>" picks one ("automatic" too).
 pub fn index_feed(v: &Value) -> Value {
     let i = &v["info"];
-    let choice = i["choice"].as_str().unwrap_or("automatic");
-    let mut out = vec![
-        json!({"id": "indexFeed:automatic", "label": format!("Automatic: {}", i["automatic_source"].as_str().unwrap_or("")), "checked": choice == "automatic"}),
-        sep(),
-    ];
+    let on = i["choice"].as_str().unwrap_or("automatic");
+    let automatic = format!("Automatic: {}", i["automatic_source"].as_str().unwrap_or(""));
+    let mut out = vec![choice("indexFeed:automatic".into(), automatic, on == "automatic"), sep()];
     let mut rows = vec![];
     for f in i["feeds"].as_array().into_iter().flatten() {
         let (feed, source) = (f["feed"].as_str().unwrap_or(""), f["source"].as_str().unwrap_or(""));
-        out.push(json!({"id": format!("indexFeed:{feed}"), "label": format!("{source} · {}", f["freshness"].as_str().unwrap_or("")), "checked": choice == feed}));
+        out.push(choice(format!("indexFeed:{feed}"), format!("{source} · {}", f["freshness"].as_str().unwrap_or("")), on == feed));
         if let Some(r) = f["row"].as_str().filter(|r| !r.is_empty()) {
             rows.push((source.to_string(), r.to_string()));
         }
@@ -435,35 +465,30 @@ fn layer_moves(key: &str, moves: &Value, custom: bool) -> Vec<Value> {
 }
 
 /// The chart's menu (right-click on the desktops; on the phones, long-press or the overflow menu, at the crosshair).
-/// `v`: `{"editable": bool (the chart can be changed: not a grid's preview cell), "drawing": bool (a drawing is
+/// `v`: `{"drawing": bool (a drawing is
 /// selected), "target": layer key under the pointer ("price" when none, "drawings" with a drawing selected),
 /// "layers": the session's "layers" answer or null (pointer off the price chart), "remove": {"key","title"} | null
 /// (the series under the pointer), "anchor": {"time","label"} | null (the bar under the pointer on the price chart),
 /// "panes": {"above","below"} (indicator panes around the price chart), "compares": bool, "undo", "redo": whether there
 /// is a change to undo or redo (for an app without another menu for them; none: neither item)}`.
 pub fn chart(v: &Value) -> Value {
-    let editable = v["editable"].as_bool() != Some(false);
     let mut top = undo(v["undo"] == true, v["redo"] == true);
     if v["drawing"] == true {
         top.push(json!({"id": "deleteDrawing", "label": "Delete Drawing", "icon": "trash", "destructive": true}));
     }
     let target = v["target"].as_str().unwrap_or("price");
-    if editable {
-        top.extend(order_items(target, &v["layers"]));
-        if let Some(key) = v["remove"]["key"].as_str() {
-            top.push(json!({"id": format!("remove:{key}"), "label": format!("Remove {}", v["remove"]["title"].as_str().unwrap_or(key)), "icon": "trash", "destructive": true}));
-        }
+    top.extend(order_items(target, &v["layers"]));
+    if let Some(key) = v["remove"]["key"].as_str() {
+        top.push(json!({"id": format!("remove:{key}"), "label": format!("Remove {}", v["remove"]["title"].as_str().unwrap_or(key)), "icon": "trash", "destructive": true}));
     }
     let mut rest = vec![item("resetView", "Reset Chart View")];
-    if editable {
-        if let Some(t) = v["anchor"]["time"].as_f64() {
-            rest.push(item(&format!("anchorVwap:{}", t as i64), format!("Anchor VWAP Here ({})", v["anchor"]["label"].as_str().unwrap_or(""))));
-        }
-        let (above, below) = (v["panes"]["above"].as_u64().unwrap_or(0), v["panes"]["below"].as_u64().unwrap_or(0));
-        if above + below > 0 {
-            rest.push(json!({"id": "priceUp", "label": "Move Price Chart Up", "enabled": above > 0}));
-            rest.push(json!({"id": "priceDown", "label": "Move Price Chart Down", "enabled": below > 0}));
-        }
+    if let Some(t) = v["anchor"]["time"].as_f64() {
+        rest.push(item(&format!("anchorVwap:{}", t as i64), format!("Anchor VWAP Here ({})", v["anchor"]["label"].as_str().unwrap_or(""))));
+    }
+    let (above, below) = (v["panes"]["above"].as_u64().unwrap_or(0), v["panes"]["below"].as_u64().unwrap_or(0));
+    if above + below > 0 {
+        rest.push(json!({"id": "priceUp", "label": "Move Price Chart Up", "enabled": above > 0}));
+        rest.push(json!({"id": "priceDown", "label": "Move Price Chart Down", "enabled": below > 0}));
     }
     if v["compares"] == true {
         rest.push(item("clearCompares", "Remove All Compares"));
@@ -489,6 +514,33 @@ pub fn saved_item(first: (&str, &str), edit: bool, own: bool) -> Value {
         }
         m.push(sep());
         m.push(json!({"id": "delete", "label": crate::words::w("deleteMore"), "icon": "trash", "destructive": true}));
+    }
+    Value::Array(m)
+}
+
+/// What can be done with the open screen or portfolio, each a menu item run through its desk's `menu` op; a button shows
+/// one of them where it is wanted most. `save`: its word and whether there is something to save; `own`: it is saved among
+/// the person's; `reset`: there are saved ones to give up.
+pub fn open_item(save: (&str, bool), changed: bool, own: bool, rename: bool, reset: bool) -> Value {
+    let it = |id: &str, word: &str, icon: &str| json!({"id": id, "label": crate::words::w(word), "icon": icon});
+    let mut m = vec![it("save", save.0, "save")];
+    m[0]["enabled"] = json!(save.1);
+    if changed {
+        m.push(it("revert", "revert", "revert"));
+    }
+    m.push(it("duplicate", if rename { "screener.duplicate" } else { "duplicate" }, "duplicate"));
+    if own {
+        if rename {
+            m.push(it("rename", "renameMore", "rename"));
+        }
+        m.push(it("delete", "deleteMore", "trash"));
+    }
+    if reset {
+        m.push(sep());
+        m.push(it("reset", "resetToDefaultsMore", "reset"));
+    }
+    for i in m.iter_mut().filter(|i| i["id"] == "delete" || i["id"] == "reset") {
+        i["destructive"] = json!(true);
     }
     Value::Array(m)
 }
@@ -527,15 +579,33 @@ fn order_items(key: &str, layers: &Value) -> Vec<Value> {
     ]
 }
 
+/// Arrange All as a page (Android's; elsewhere the chart menu's submenu), of the session's "layers" answer: {"title","rows":
+/// [{"title","moves": [{"id","label","icon": "front" | "forward" | "backward" | "back","enabled"}]}],"reset": {"id","label"} |
+/// null}. The ids are `run_menu`'s.
+pub fn arrange_page(layers: &Value) -> Value {
+    let rows: Vec<Value> = layers["items"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|i| {
+            let mut moves = layer_moves(i["key"].as_str().unwrap_or(""), &i["moves"], false);
+            for (m, icon) in moves.iter_mut().zip(crate::layers::MOVES) {
+                m["icon"] = json!(icon);
+            }
+            json!({"title": i["title"], "moves": moves})
+        })
+        .collect();
+    json!({"title": crate::words::w("arrangeAll"), "rows": rows, "reset": (layers["custom"] == true).then(|| item("layerReset", "Reset Order"))})
+}
+
 /// A legend line's menu (right-click on the desktops, long-press on the iPhone; Android's selection bar).
-/// `v`: `{"key": "st:<id>" | "ma" | "volume" | "cmp:<symbol>", "editable": bool, "hidden": bool, "short": the
+/// `v`: `{"key": "st:<id>" | "ma" | "volume" | "cmp:<symbol>", "hidden": bool, "short": the
 /// indicator's short name, "pane": {"up","down"} | null (an indicator in a pane of its own), "layers": the session's
 /// "layers" answer}`.
 pub fn legend(v: &Value) -> Value {
     let key = v["key"].as_str().unwrap_or("");
-    let editable = v["editable"].as_bool() != Some(false);
     let mut out = vec![];
-    if editable && v["pane"].is_object() {
+    if v["pane"].is_object() {
         out.push(json!({"id": "paneUp", "label": "Move Pane Up", "enabled": v["pane"]["up"] == true}));
         out.push(json!({"id": "paneDown", "label": "Move Pane Down", "enabled": v["pane"]["down"] == true}));
         out.push(sep());
@@ -544,14 +614,12 @@ pub fn legend(v: &Value) -> Value {
         out.push(item("settings", "Settings…"));
     }
     out.push(item("toggleHidden", if v["hidden"] == true { "Show" } else { "Hide" }));
-    if editable {
-        out.extend(order_items(key, &v["layers"]));
-        let what = match key {
-            k if k.starts_with("st:") => v["short"].as_str().unwrap_or("").to_string(),
-            k => crate::layers::title(k, &[]),
-        };
-        out.push(json!({"id": format!("remove:{key}"), "label": format!("Remove {what}"), "icon": "trash", "destructive": true}));
-    }
+    out.extend(order_items(key, &v["layers"]));
+    let what = match key {
+        k if k.starts_with("st:") => v["short"].as_str().unwrap_or("").to_string(),
+        k => crate::layers::title(k, &[]),
+    };
+    out.push(json!({"id": format!("remove:{key}"), "label": format!("Remove {what}"), "icon": "trash", "destructive": true}));
     Value::Array(out)
 }
 
@@ -580,11 +648,10 @@ pub fn legend_buttons(v: &Value) -> Value {
 
 /// The indicator picker's rows (the Mac's IndicatorPicker), filtered by `v["query"]`: the moving averages' editor while
 /// they're on, then sections "Moving Averages, Volume and Events" (each switched on or off: "builtin:<key>"), "On the
-/// Price Chart" and "Below the Chart" (each adds one more: "study:<name>", "added" once one is on). `v`: query,
-/// studies (the kind names on the chart), builtins (the keys on: ma, volume, events), maCount, phone (the iPhone lists
-/// what's on the chart in its first section, "On the Chart", from onChart [{id, title, overlay}]: "edit:<id>" opens an
-/// indicator's settings, "edit:ma" the averages, "remove:<key>" a built-in; "remove": the item a swipe runs; a built-in shows below
-/// only to add back), touch (a touch screen: "Tap to Remove").
+/// Price Chart" and "Below the Chart" (each adds one more: "study:<name>", "added" once one is on). A row runs its "id"
+/// with its "key", as a legend line's menu does. `v`: query, studies (the kind names on the chart), builtins (the keys on: ma,
+/// volume, events), maCount. The phones list what's on the chart in a first section, "On the Chart", from onChart [{id, title,
+/// overlay}]: a row with a "key" opens those settings, a swipe runs "remove", and a built-in shows below only to add back.
 /// The line under the Mac's picker naming what's on the chart, or None.
 pub fn indicator_picker_footer(v: &Value) -> Option<String> {
     let titles: Vec<&str> = v["onChart"].as_array()?.iter().filter_map(|s| s["title"].as_str()).collect();
@@ -595,29 +662,31 @@ pub fn indicator_picker(v: &Value) -> Value {
     use crate::indicators::StudyKind;
     let q = v["query"].as_str().unwrap_or("").trim().to_lowercase();
     let on = |k: &str| v["builtins"].as_array().is_some_and(|a| a.iter().any(|x| x == k));
-    let phone = v["phone"] == true;
-    let touch = if phone || v["touch"] == true { "Tap" } else { "Click" };
+    let phone = matches!(crate::platform(v), "ios" | "android");
+    let touch = if phone { "Tap" } else { "Click" };
     let mut out = vec![];
     if q.is_empty() && phone {
         let mut items: Vec<Value> = v["onChart"].as_array().into_iter().flatten()
-            .map(|s| json!({"id": format!("edit:{}", s["id"].as_str().unwrap_or("")), "label": s["title"],
-                            "detail": if s["overlay"] == true { "Price Chart" } else { "Pane" }, "remove": format!("remove:st:{}", s["id"].as_str().unwrap_or(""))}))
+            .map(|s| {
+                let key = format!("st:{}", s["id"].as_str().unwrap_or(""));
+                json!({"id": "settings", "key": key, "label": s["title"], "detail": if s["overlay"] == true { "Price Chart" } else { "Pane" }, "remove": format!("remove:{key}")})
+            })
             .collect();
         if on("ma") {
-            items.push(json!({"id": "edit:ma", "label": "Moving Averages", "detail": v["maCount"].as_i64().unwrap_or(0).to_string(), "remove": "remove:ma"}));
+            items.push(json!({"id": "settings", "key": "ma", "label": "Moving Averages", "detail": v["maCount"].as_i64().unwrap_or(0).to_string(), "remove": "remove:ma"}));
         }
         if on("volume") {
-            items.push(json!({"id": "remove:volume", "label": "Volume", "detail": "Price Chart", "remove": "remove:volume"}));
+            items.push(json!({"label": "Volume", "detail": "Price Chart", "remove": "remove:volume"}));
         }
         if on("events") {
-            items.push(json!({"id": "remove:events", "label": "Earnings & Dividends", "detail": "Bubbles", "remove": "remove:events"}));
+            items.push(json!({"label": "Earnings & Dividends", "detail": "Bubbles", "remove": "remove:events"}));
         }
         if !items.is_empty() {
             out.push(json!({"section": "On the Chart", "items": items}));
         }
     }
     if q.is_empty() && on("ma") && !phone {
-        out.push(json!({"id": "editMAs", "label": "Moving Averages…", "detail": format!("{} on Chart", v["maCount"].as_i64().unwrap_or(0))}));
+        out.push(json!({"id": "settings", "key": "ma", "label": "Moving Averages…", "detail": format!("{} on Chart", v["maCount"].as_i64().unwrap_or(0))}));
     }
     let builtins: Vec<Value> = [("ma", "Moving Averages", "MA"), ("volume", "Volume", "Vol"), ("events", "Earnings & Dividends", "Events")]
         .into_iter()
@@ -711,11 +780,9 @@ mod tests {
         assert_eq!(m[2]["label"], "Remove Volume");
         assert_eq!(m[5]["label"], "Anchor VWAP Here (Fri, Jul 14, 17)");
         assert_eq!((m[6]["enabled"].clone(), m[7]["enabled"].clone()), (json!(false), json!(true)));
-        // A drawing selected; a preview cell (not editable) keeps only what doesn't change it.
+        // A drawing selected.
         let d = chart(&json!({"drawing": true, "target": "drawings", "layers": layers}));
         assert_eq!(ids(&d)[..3], ["deleteDrawing", "visualOrder", "arrange"]);
-        let p = chart(&json!({"editable": false, "layers": layers, "anchor": {"time": 1.0}, "compares": true}));
-        assert_eq!(ids(&p), ["resetView", "clearCompares"]);
     }
 
     #[test]
@@ -723,10 +790,10 @@ mod tests {
         let d = crate::layouts::DEFAULT_LAYOUT_ID;
         let v = json!({"type": "Line", "grid": {"groups": [1, 1], "sync": {"symbol": true}}, "layout": {"name": "Default", "modified": true},
                        "layouts": {"layouts": [{"id": d, "name": "Default"}], "current": d}, "panels": {"options": false, "curve": false, "financials": true},
-                       "compares": 1, "inverted": false, "platform": "android"});
+                       "inverted": false, "platform": "android", "chart": [{"id": "resetView"}]});
         let m = phone_chart(&v);
         let ids: Vec<&str> = m.as_array().unwrap().iter().map(|i| i["id"].as_str().unwrap_or("-")).collect();
-        assert_eq!(ids, ["charts", "layouts", "-", "compare", "portfolios", "screener", "-", "options", "financials", "-", "reload"]);
+        assert_eq!(ids, ["charts", "layouts", "-", "compare", "portfolios", "screener", "-", "options", "financials", "-", "reload", "-", "resetView"]);
         assert_eq!(m[0]["label"], "Charts: 2");
         let grid = m[0]["items"].as_array().unwrap();
         assert_eq!(grid.len(), 4 + 1 + 4);
@@ -777,6 +844,24 @@ mod tests {
     }
 
     #[test]
+    fn the_main_menu() {
+        let m = main("linux", &panels(&json!({"curve": false, "options": false})), true, false);
+        assert_eq!(ids(&m), ["financials", "options", "portfolios", "screener", "-", "newWindow", "newTab", "-", "undo", "redo", "-", "settings", "shortcuts"]);
+        assert_eq!((&m[0]["enabled"], &m[1]["enabled"]), (&json!(true), &json!(false)));
+        let redo = m.as_array().unwrap().iter().find(|i| i["id"] == "redo").unwrap();
+        assert_eq!(redo["enabled"], false);
+        assert_eq!(ids(&main("windows", &Value::Null, true, true)), ["-", "newWindow", "newTab", "-", "shortcuts"]);
+    }
+
+    #[test]
+    fn what_the_open_one_offers() {
+        assert_eq!(ids(&open_item(("save", false), false, false, true, false)), ["save", "duplicate"]);
+        let m = open_item(("save", true), true, true, true, true);
+        assert_eq!(ids(&m), ["save", "revert", "duplicate", "rename", "delete", "-", "reset"]);
+        assert_eq!((&m[0]["enabled"], &m[4]["destructive"]), (&json!(true), &json!(true)));
+    }
+
+    #[test]
     fn layouts_menu() {
         let d = crate::layouts::DEFAULT_LAYOUT_ID;
         let ls = json!([{"id": d, "name": "Default"}, {"id": "a", "name": "Swing"}]);
@@ -806,7 +891,6 @@ mod tests {
         assert_eq!(rsi[4]["label"], "Show");
         assert_eq!(rsi[1]["enabled"], false);
         assert_eq!(ids(&legend(&json!({"key": "cmp:MSFT"}))), ["toggleHidden", "remove:cmp:MSFT"]);
-        assert_eq!(ids(&legend(&json!({"key": "volume", "editable": false}))), ["toggleHidden"]);
         assert_eq!(legend(&json!({"key": "ma"}))[2]["label"], "Remove Moving Averages");
     }
 
@@ -844,7 +928,7 @@ mod tests {
         assert_eq!(b[1]["id"], "builtin:events");
         let below = all.as_array().unwrap().iter().find(|s| s["section"] == "Below the Chart").unwrap();
         assert!(below["items"].as_array().unwrap().iter().any(|i| i["label"] == "RSI" && i["detail"] == "2 Added"));
-        let phone = indicator_picker(&json!({"builtins": ["ma", "volume", "events"], "phone": true, "onChart": [{"id": "x", "title": "RSI 14", "overlay": false}]}));
+        let phone = indicator_picker(&json!({"builtins": ["ma", "volume", "events"], "platform": "ios", "onChart": [{"id": "x", "title": "RSI 14", "overlay": false}]}));
         assert_eq!(phone[0]["section"], "On the Chart");
         assert_eq!(phone[0]["items"][0]["detail"], "Pane");
         assert_eq!(phone[0]["items"][3]["detail"], "Bubbles");

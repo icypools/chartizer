@@ -14,6 +14,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
 import org.json.JSONArray
 
@@ -37,7 +39,6 @@ fun SourceLabel(model: ChartModel, modifier: Modifier = Modifier, openAtStart: B
     }
     fun pick(id: String) {
         model.here("feedPick", "symbol" to sym, "id" to id)
-        model.filesChanged(listOf("prefs", "watchlists"))
     }
     // Debug hook: index_feed=<perp|futures|cash|automatic> picks that source once at start.
     LaunchedEffect(Unit) { if (pickAtStart != null) pick("indexFeed:$pickAtStart") }
@@ -72,10 +73,10 @@ fun SourceLabel(model: ChartModel, modifier: Modifier = Modifier, openAtStart: B
  *  of event bubbles (`bottom` dp: the core's sourceLabelBottom, above indicator panes too), right of the drawing tools'
  *  edge (14 dp), as far short of the chart's right edge; a capsule like SourceLabel's. `w`, `h`: the chart's size in dp,
  *  the canvas already at its corner. */
-fun drawCellSource(nc: android.graphics.Canvas, text: String, w: Float, h: Float, bottom: Float, density: Float, dark: Boolean) {
+fun drawCellSource(nc: android.graphics.Canvas, text: String, w: Float, h: Float, bottom: Float, density: Float, ink: Color, ground: Color) {
     val paint = android.text.TextPaint().apply {
         textSize = 11 * density; isAntiAlias = true
-        color = if (dark) android.graphics.Color.LTGRAY else android.graphics.Color.DKGRAY
+        color = ink.toArgb()
     }
     val left = 14f; val height = 20f
     val maxW = (w - 2 * left - 20f) * density
@@ -85,7 +86,7 @@ fun drawCellSource(nc: android.graphics.Canvas, text: String, w: Float, h: Float
     val tw = paint.measureText(shown) / density + 20f
     val bg = android.graphics.Paint().apply {
         isAntiAlias = true
-        color = if (dark) android.graphics.Color.argb(217, 40, 40, 40) else android.graphics.Color.argb(217, 250, 250, 250)
+        color = ground.copy(alpha = 0.85f).toArgb()
     }
     nc.drawRoundRect(left * density, top * density, (left + tw) * density, (top + height) * density, height / 2 * density, height / 2 * density, bg)
     nc.drawText(shown, (left + 10f) * density, (top + 14f) * density, paint)

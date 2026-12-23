@@ -7,11 +7,10 @@
 //! type picker (Style has it too). What still doesn't fit scrolls sideways.
 
 use crate::widgets::{list, text};
-use crate::{lists, logos, Ui};
+use crate::{lists, logos, menus, Ui};
 use adw::prelude::*;
-use chartizer_core::symbols::display;
 use gtk::glib;
-use serde_json::json;
+use serde_json::{json, Value};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
@@ -54,10 +53,8 @@ pub struct Toolbar {
     pub reload: gtk::Button,
     pub watch: gtk::ToggleButton,
     pub panels: gtk::Box,
-    /// The panel buttons in order (Financials, Options, Portfolio, Screener, Curve).
-    panel_buttons: Vec<gtk::Button>,
-    /// Whether the chart's symbol has a futures curve (the Curve button shows only then).
-    has_curve: Cell<bool>,
+    /// The panel buttons in order, each by the core's id (Financials, Options, Portfolio, Screener, Curve).
+    panel_buttons: Vec<(String, gtk::Button)>,
     /// Labels beside an icon, each hidden from its level on.
     labels: RefCell<Vec<(gtk::Widget, u32)>>,
     /// What the bar has folded (0: nothing).
@@ -199,22 +196,22 @@ impl Toolbar {
         let panels = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).spacing(2).css_classes(["bar-group"]).build();
         // The core's panels in order (menus.rs `panels`).
         let mut panel_buttons = vec![];
-        for p in chartizer_core::menus::panels(&serde_json::Value::Null).as_array().into_iter().flatten() {
-            let t = |k: &str| p[k].as_str().unwrap_or("");
+        for p in chartizer_core::menus::panels(&Value::Null).as_array().into_iter().flatten() {
+            let t = |k: &str| text(p, k);
             let (c, l) = content(&icon(t("icon")), t("label"));
             labels.borrow_mut().push((l.upcast(), 1));
-            let b = gtk::Button::builder().child(&c).tooltip_text(crate::w(t("tip"))).action_name(format!("win.{}", t("id"))).css_classes(["flat"]).build();
+            let b = gtk::Button::builder().child(&c).tooltip_text(t("tip")).css_classes(["flat"]).build();
             panels.append(&b);
-            panel_buttons.push(b);
+            panel_buttons.push((t("id").to_string(), b));
         }
         let quote = gtk::Box::builder().spacing(8).css_classes(["numeric", "bar-quote"]).visible(false).build();
         let price = gtk::Label::builder().css_classes(["heading", "tick-price"]).valign(gtk::Align::Center).build();
         let change = gtk::Label::builder().use_markup(true).build();
         quote.append(&price);
         quote.append(&change);
-        let reload = gtk::Button::builder().icon_name("view-refresh-symbolic").tooltip_text(crate::w("reloadHelp")).build();
+        let reload = gtk::Button::builder().icon_name("view-refresh-symbolic").has_tooltip(true).build();
         let watch = gtk::ToggleButton::builder().icon_name("sidebar-show-right-symbolic").tooltip_text(crate::w("showHideWatchlist")).active(true).build();
-        Toolbar { start: gtk::Box::new(gtk::Orientation::Horizontal, 4), stack, logo, name, badge, contract, quote, price, change, ext_fits: Cell::new(true), has_ext: Cell::new(false), charts: gtk::Label::builder().visible(false).build(), reload, watch, panels, panel_buttons, has_curve: Cell::new(false), labels, level: Cell::new(0), width: Cell::new(0), queued: Cell::new(false), shown: RefCell::default() }
+        Toolbar { start: gtk::Box::new(gtk::Orientation::Horizontal, 4), stack, logo, name, badge, contract, quote, price, change, ext_fits: Cell::new(true), has_ext: Cell::new(false), charts: gtk::Label::builder().visible(false).build(), reload, watch, panels, panel_buttons, labels, level: Cell::new(0), width: Cell::new(0), queued: Cell::new(false), shown: RefCell::default() }
     }
 
     /// A button's label that goes at `level` (Indicators, Layout).
@@ -255,23 +252,9 @@ pub fn refresh(ui: &Rc<Ui>) {
     if *bar.shown.borrow() != symbol {
         crate::widgets::clear(&bar.logo);
         bar.logo.append(&logos::widget(&symbol, 18));
-        bar.name.set_label(&display(&symbol));
-        // A future: its contract menu beside the symbol, the chart's own contract marked.
-        let contracts = lists::contract_menu(ui, &symbol);
-        bar.contract.set_visible(contracts.is_some());
-        if contracts.is_some() {
-            bar.contract.set_menu_model(contracts.as_ref());
-        }
-        // As on the Mac: Financials and Options greyed out where they don't apply, the curve only for a future with one.
-        // The window's actions, so the main menu and the shortcuts follow too (the buttons take their state).
-        let panels = chartizer_ffi::call(&json!({"fn": "panelsFor", "symbol": symbol}));
-        for p in list(&panels, "items") {
-            if let Some(a) = ui.actions.lookup_action(text(p, "id")).and_downcast::<gtk::gio::SimpleAction>() {
-                a.set_enabled(p["enabled"] == true);
-            }
-        }
-        bar.has_curve.set(panels["curve"] == true);
-        apply_panels(&bar.panel_buttons, bar.has_curve.get(), bar.level.get());
+        // A future: its contract menu beside the symbol.
+        bar.contract.set_visible(lists::menu_items(ui, "contract", &json!({"symbol": symbol})).as_array().is_some_and(|i| !i.is_empty()));
+        apply_panels(ui, bar.level.get());
         bar.shown.replace(symbol);
         refit(ui);
     }
@@ -282,12 +265,12 @@ pub fn refresh(ui: &Rc<Ui>) {
 /// post-market or overnight price with its own change where there is room; and the delayed mark at the symbol.
 pub fn quote(ui: &Rc<Ui>) {
     let bar = &ui.bar;
-    let mut q = chartizer_ffi::call(&json!({"fn": "chartQuote", "chart": ui.chart()}));
-    lists::set_badge(&bar.badge, &q["delay"]);
-    let t = q["quote"].take();
+    let t = chartizer_ffi::call(&json!({"fn": "chartQuote", "chart": ui.chart()}));
+    bar.name.set_label(text(&t, "display"));
+    lists::set_badge(&bar.badge, &t["delay"]);
     let had = (bar.quote.is_visible(), bar.has_ext.get());
-    bar.quote.set_visible(t.is_object());
-    if t.is_object() {
+    bar.quote.set_visible(t["price"].is_string());
+    if t["price"].is_string() {
         let dark = adw::StyleManager::default().is_dark();
         let colored = |words: &str, dir: &str| format!("<span foreground=\"{}\">{words}</span>", lists::move_color(t[dir].as_i64().unwrap_or(0), dark));
         let mut change = colored(text(&t, if bar.level.get() <= 1 { "move" } else { "change" }), "dir");
@@ -305,7 +288,20 @@ pub fn quote(ui: &Rc<Ui>) {
 
 /// Wires the buttons and follows the header's width.
 pub fn install(ui: &Rc<Ui>, ruler: &gtk::DrawingArea) {
-    ui.bar.reload.set_action_name(Some("win.reload"));
+    let u = ui.clone();
+    ui.bar.reload.connect_clicked(move |_| u.run("reload", Value::Null));
+    // (It says when prices last came.)
+    ui.bar.reload.connect_query_tooltip(|_, _, _, _, tip| {
+        tip.set_text(chartizer_ffi::call(&json!({"fn": "reloadTip"}))["text"].as_str());
+        true
+    });
+    for (id, b) in &ui.bar.panel_buttons {
+        let (u, id) = (ui.clone(), id.clone());
+        b.connect_clicked(move |_| u.run(&id, Value::Null));
+    }
+    // Another contract charts it.
+    let (u, r) = (ui.clone(), ui.clone());
+    menus::hang(&ui.bar.contract, move || lists::menu_items(&u, "contract", &json!({"symbol": u.symbol()})), move |it| _ = r.does(json!({"op": "symbol", "symbol": it["id"]})));
     let u = ui.clone();
     ui.bar.watch.connect_toggled(move |b| if u.split.shows_sidebar() != b.is_active() {
         u.does(json!({"op": "watchlist", "shown": b.is_active()}));
@@ -383,19 +379,18 @@ fn apply(ui: &Ui, level: u32) {
         l.set_visible(level < *at);
     }
     ui.tf.set_compact(level >= 3);
-    apply_panels(&ui.bar.panel_buttons, ui.bar.has_curve.get(), level);
+    apply_panels(ui, level);
 }
 
-/// Shows the panel buttons the level leaves: past `FOLDED`, one fewer per level from the end (their entries stay in
-/// the main menu).
-fn apply_panels(buttons: &[gtk::Button], has_curve: bool, level: u32) {
-    let gone = level.saturating_sub(FOLDED) as usize;
-    let mut shown: Vec<&gtk::Button> = buttons.iter().filter(|b| has_curve || b.action_name().as_deref() != Some("win.curve")).collect();
-    for b in buttons {
-        b.set_visible(false);
-    }
-    shown.truncate(shown.len().saturating_sub(gone));
-    for b in shown {
-        b.set_visible(true);
+/// Shows the panel buttons that apply to the chart (Financials and Options greyed out where they don't, the curve only for
+/// a future with one) as far as the level leaves them: past `FOLDED`, one fewer per level from the end. The main menu has all.
+fn apply_panels(ui: &Ui, level: u32) {
+    let v = ui.view.borrow();
+    let mut shown: Vec<&Value> = list(&v["panels"], "items").filter(|p| p["shown"] == true).collect();
+    shown.truncate(shown.len().saturating_sub(level.saturating_sub(FOLDED) as usize));
+    for (id, b) in &ui.bar.panel_buttons {
+        let p = shown.iter().find(|p| text(p, "id") == id);
+        b.set_visible(p.is_some());
+        b.set_sensitive(p.is_some_and(|p| p["enabled"] == true));
     }
 }

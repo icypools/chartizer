@@ -3,10 +3,10 @@
 //! at expiry and on a date, IV change, stats). Its state, its words and every step are the core's (options_desk.rs):
 //! the window sends what was done and draws the answer.
 
-use crate::widgets::text;
-use crate::{app, env, paint, w, Ui};
+use crate::widgets::{list, text};
+use crate::{app, env, menus, paint, w, Ui};
 use adw::prelude::*;
-use gtk::{gio, glib};
+use gtk::glib;
 use serde_json::{json, Value};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -26,15 +26,14 @@ struct Parts {
     fewer: gtk::Button,
     more: gtk::Button,
     all: gtk::CheckButton,
-    /// The strategy's name over its legs, and the Add Leg menu.
+    /// The strategy's name over its legs.
     name: gtk::Label,
-    add_leg: gtk::MenuButton,
     legs: gtk::ListBox,
     /// The payoff chart and what goes with it (hidden without a price to work it out from).
     results: gtk::Box,
     payoff: gtk::DrawingArea,
     zoomed: gtk::Label,
-    stats: gtk::Grid,
+    stats: gtk::Box,
     days: gtk::Scale,
     days_label: gtk::Label,
     iv: gtk::Scale,
@@ -128,19 +127,9 @@ impl Desk {
         p.days_label.set_text(&format!("{}  {}", w("options.date"), text(pay, "dateLabel")));
         p.iv.set_value(pay["ivPercent"].as_f64().unwrap_or(0.0));
         p.iv_label.set_text(&format!("{}  {}", w("options.ivChange"), text(pay, "ivShiftText")));
-        if old["payoff"]["rows"] != pay["rows"] {
+        if old["payoff"]["groups"] != pay["groups"] {
             crate::widgets::clear(&p.stats);
-            for (i, r) in pay["rows"].as_array().into_iter().flatten().enumerate() {
-                let b = gtk::Box::new(gtk::Orientation::Vertical, 0);
-                b.append(&gtk::Label::builder().label(r[0].as_str().unwrap_or("")).xalign(0.0).css_classes(["caption", "dim-label"]).build());
-                let value = gtk::Label::builder().xalign(0.0).wrap(true).css_classes(["numeric", "heading"]).build();
-                match r[2].as_str() {
-                    Some(color) => value.set_markup(&format!("<span foreground='{color}'>{}</span>", crate::esc(r[1].as_str().unwrap_or("")))),
-                    None => value.set_text(r[1].as_str().unwrap_or("")),
-                }
-                b.append(&value);
-                p.stats.attach(&b, (i % 3) as i32, (i / 3) as i32, 1, 1);
-            }
+            list(pay, "groups").for_each(|g| p.stats.append(&crate::widgets::figures(g, 4, 16)));
         }
         p.zoomed.set_visible(pay["zoomed"].is_string());
         p.note.set_text(text(pay, "note"));
@@ -227,26 +216,18 @@ fn filled_button(label: &str, tip: &str, fill: impl Fn(&gtk::Box, &glib::WeakRef
 
 /// "Save…": names the strategy (its own name to start with) and saves it.
 fn save_dialog(d: &Rc<Desk>, parent: &impl IsA<gtk::Widget>) {
-    let entry = gtk::Entry::builder().text(d.last.borrow()["strategy"]["name"].as_str().unwrap_or("")).activates_default(true).build();
-    let dialog = adw::AlertDialog::builder().heading(w("options.saveTitle")).body(w("options.saveNote")).extra_child(&entry).build();
-    dialog.add_responses(&[("cancel", w("cancel")), ("save", w("save"))]);
-    dialog.set_response_appearance("save", adw::ResponseAppearance::Suggested);
-    dialog.set_default_response(Some("save"));
+    let ask = json!({"title": w("options.saveTitle"), "message": w("options.saveNote"), "name": d.last.borrow()["strategy"]["name"]});
     let d = d.clone();
-    dialog.connect_response(None, move |_, r| {
-        if r == "save" {
-            d.act("save", json!({"name": entry.text().as_str()}));
-        }
-    });
-    dialog.present(Some(parent));
+    menus::ask_name(parent, &ask, move |n| d.act("save", json!({"name": n})));
 }
 
-/// The strategy's width beside the chain (prefs.json).
-const STRATEGY_WIDTH: &str = "options.strategyWidth";
-const WIDTHS: (f64, f64) = chartizer_core::options_desk::STRATEGY_WIDTHS;
-
-fn strategy_width() -> i32 {
-    app::pref(STRATEGY_WIDTH).as_f64().unwrap_or_default().clamp(WIDTHS.0, WIDTHS.1) as i32
+/// The strategy's width beside the chain in a window `total` wide, once set `to` one.
+fn strategy_width(total: i32, to: Option<i32>) -> i32 {
+    let mut ask = json!({"fn": "strategyWidth", "total": total});
+    if to.is_some() {
+        ask["to"] = json!(to);
+    }
+    chartizer_ffi::call(&ask)["width"].as_f64().unwrap_or(0.0) as i32
 }
 
 /// Saves the strategy's width once the divider has been dragged.
@@ -261,22 +242,13 @@ fn keep_strategy_width(paned: &gtk::Paned) {
         let (p, queued) = (p.clone(), queued.clone());
         glib::timeout_add_local_once(std::time::Duration::from_millis(500), move || {
             queued.set(false);
-            let width = ((p.width() - p.position()) as f64).clamp(WIDTHS.0, WIDTHS.1);
-            app::set_prefs(json!({STRATEGY_WIDTH: width}));
+            strategy_width(p.width(), Some(p.width() - p.position()));
         });
     });
 }
 
-pub fn open(ui: &Rc<Ui>) {
-    open_on(ui, false);
-}
-
-/// On the strategy AI control built, whatever its symbol.
-pub fn open_builder(ui: &Rc<Ui>) {
-    open_on(ui, true);
-}
-
-fn open_on(ui: &Rc<Ui>, builder: bool) {
+/// `builder`: on the strategy AI control built, whatever its symbol.
+pub fn open(ui: &Rc<Ui>, builder: bool) {
     let symbol = ui.symbol();
     let win = crate::panel_dialog(ui, w("options"), 1400, 820);
     let tb = adw::ToolbarView::new();
@@ -323,7 +295,7 @@ fn open_on(ui: &Rc<Ui>, builder: bool) {
     let days_label = gtk::Label::builder().xalign(0.0).css_classes(["caption"]).build();
     let iv = gtk::Scale::with_range(gtk::Orientation::Horizontal, -1.0, 1.0, 1.0);
     let iv_label = gtk::Label::builder().xalign(0.0).css_classes(["caption"]).build();
-    let stats = gtk::Grid::builder().column_spacing(16).row_spacing(4).column_homogeneous(true).build();
+    let stats = gtk::Box::new(gtk::Orientation::Vertical, 8);
     let note = gtk::Label::builder().wrap(true).xalign(0.0).css_classes(["caption", "dim-label"]).build();
     let clear = gtk::Button::builder().label(w("options.clear")).css_classes(["flat"]).halign(gtk::Align::End).build();
     let legs_head = gtk::Box::new(gtk::Orientation::Horizontal, 6);
@@ -348,7 +320,7 @@ fn open_on(ui: &Rc<Ui>, builder: bool) {
     let wide = win.content_width() >= 1100;
     let paned = if wide {
         chain_side.set_width_request(420);
-        gtk::Paned::builder().orientation(gtk::Orientation::Horizontal).position(win.content_width() - strategy_width())
+        gtk::Paned::builder().orientation(gtk::Orientation::Horizontal).position(win.content_width() - strategy_width(win.content_width(), None))
     } else {
         gtk::Paned::builder().orientation(gtk::Orientation::Vertical).position(win.content_height() * 11 / 20)
     }
@@ -372,7 +344,7 @@ fn open_on(ui: &Rc<Ui>, builder: bool) {
         ui: ui.clone(),
         parts: Parts {
             title, titled: titled.clone(), busy, expiry: expiry.clone(), head, chain, chain_bar: chain_bar.clone(), strikes_label: strikes_label.clone(), fewer: fewer.clone(), more: more.clone(), all: all.clone(),
-            name, add_leg, legs, results, payoff: payoff.clone(), zoomed, stats, days: days.clone(), days_label, iv: iv.clone(), iv_label, note, stack,
+            name, legs, results, payoff: payoff.clone(), zoomed, stats, days: days.clone(), days_label, iv: iv.clone(), iv_label, note, stack,
         },
         last: Default::default(),
         syncing: Default::default(),
@@ -426,19 +398,8 @@ fn open_on(ui: &Rc<Ui>, builder: bool) {
         all.connect_toggled(move |b| d.act("allStrikes", json!({"on": b.is_active()})));
     }
     presets.set_popover(Some(&presets_popover(&d)));
-    // Add Leg's items (its shares item follows the symbol's multiplier: `apply_legs` fills the menu).
-    let actions = gio::SimpleActionGroup::new();
-    let act = gio::SimpleAction::new("addLeg", Some(glib::VariantTy::STRING));
-    {
-        let d = d.clone();
-        act.connect_activate(move |_, p| {
-            if let Some(id) = p.and_then(|p| p.get::<String>()) {
-                d.act("add", json!({"id": id}));
-            }
-        });
-    }
-    actions.add_action(&act);
-    win.insert_action_group("opt", Some(&actions));
+    let (from, run) = (d.clone(), d.clone());
+    menus::hang(&add_leg, move || from.last.borrow()["strategy"]["addLeg"].clone(), move |it| run.act("add", json!({"id": it["id"]})));
     {
         let d = d.clone();
         expiry.connect_selected_notify(move |x| {
@@ -453,10 +414,6 @@ fn open_on(ui: &Rc<Ui>, builder: bool) {
         scale.connect_value_changed(move |s| d.act(op, json!({"v": s.value()})));
     }
     install_payoff(&d, &payoff);
-    {
-        let d = d.clone();
-        crate::on_dark_change(&win, move |dark| d.act("", json!({"dark": dark})));
-    }
     // Debug hooks: CHARTIZER_OPTIONS_PRESET=<name> builds that strategy; for CI's screenshots, once loaded,
     // CHARTIZER_OPTIONS_SAVE=<name> saves it and opens the Saved menu, CHARTIZER_OPTIONS_COLUMNS opens the columns and
     // CHARTIZER_PAYOFF_ZOOM=<factor> zooms the payoff chart around its middle.
@@ -475,7 +432,7 @@ fn open_on(ui: &Rc<Ui>, builder: bool) {
         let d = d.clone();
         later(4000, Box::new(move || d.act("payoffZoom", json!({"factor": f}))));
     }
-    d.act("open", json!({"symbol": symbol, "builder": builder, "preset": env("CHARTIZER_OPTIONS_PRESET"), "dark": adw::StyleManager::default().is_dark(), "w": 440.0, "h": 260.0}));
+    d.act("open", json!({"symbol": symbol, "builder": builder, "preset": env("CHARTIZER_OPTIONS_PRESET"), "w": 440.0, "h": 260.0}));
     let again = || {
         let d = Rc::downgrade(&d);
         move || if let Some(d) = d.upgrade() { d.act("", json!({})) }
@@ -485,7 +442,7 @@ fn open_on(ui: &Rc<Ui>, builder: bool) {
     let (split, read) = (paned.downgrade(), again());
     app::follow(&tb, "prefs", move || {
         if let Some(p) = split.upgrade().filter(|_| wide) {
-            p.set_position(p.width() - strategy_width());
+            p.set_position(p.width() - strategy_width(p.width(), None));
         }
         read();
     });
@@ -566,7 +523,7 @@ fn install_payoff(d: &Rc<Desk>, payoff: &gtk::DrawingArea) {
     {
         let d = d.clone();
         drag.connect_drag_update(move |g, dx, dy| {
-            if let Some((x, y)) = g.start_point().filter(|_| dx.abs() + dy.abs() >= 2.0) {
+            if let Some((x, y)) = g.start_point() {
                 d.act("payoffDrag", json!({"x": x + dx, "y": y + dy}));
             }
         });
@@ -628,16 +585,11 @@ fn apply_chain(d: &Rc<Desk>, c: &Value) {
     }
 }
 
-/// The strategy's name, the Add Leg menu, and each leg: − quantity +, what it is, its strike and expiry (from what the
+/// The strategy's name, and each leg: − quantity +, what it is, its strike and expiry (from what the
 /// chain lists), then its price and IV to type in.
 fn apply_legs(d: &Rc<Desk>, v: &Value) {
     let p = &d.parts;
     p.name.set_text(v["strategy"]["title"].as_str().unwrap_or(""));
-    let menu = gio::Menu::new();
-    for i in v["strategy"]["addLeg"].as_array().into_iter().flatten() {
-        menu.append(i[1].as_str(), Some(&format!("opt.addLeg::{}", i[0].as_str().unwrap_or(""))));
-    }
-    p.add_leg.set_menu_model(Some(&menu));
     // An entry being typed in keeps its focus and text when another edit's answer draws the legs again.
     let typing = p.legs.root().and_then(|r| r.focus()).and_then(|f| f.ancestor(gtk::Entry::static_type())).and_downcast::<gtk::Entry>().map(|e| (e.widget_name(), e.text(), e.position()));
     p.legs.remove_all();
@@ -656,35 +608,28 @@ fn apply_legs(d: &Rc<Desk>, v: &Value) {
         top.append(&qty);
         top.append(&small("list-add-symbolic", w("options.more"), "bump", json!({"i": i, "d": 1})));
         top.append(&gtk::Label::builder().label(text(l, "kindName")).hexpand(true).xalign(0.0).build());
-        for (op, list, sel, tip) in [("strike", "strikes", "strikeIndex", w("options.strikeHint")), ("expiryOf", "expiries", "expiryIndex", w("options.expiryHint"))] {
-            let items: Vec<(f64, String)> = l[list].as_array().into_iter().flatten().filter_map(|x| Some((x[0].as_f64()?, x[1].as_str()?.to_string()))).collect();
+        for k in list(l, "picks") {
+            let items: Vec<&Value> = list(k, "items").collect();
+            // Without a chain a leg's expiry is only shown.
             if items.is_empty() {
-                // Without a chain a leg's expiry is only shown; shares have neither.
-                if op == "expiryOf" && l["option"] == true {
-                    top.append(&gtk::Label::builder().label(text(l, "expiryLabel")).css_classes(["dim-label"]).build());
-                }
+                top.append(&gtk::Label::builder().label(text(k, "text")).css_classes(["dim-label"]).build());
                 continue;
             }
-            let names: Vec<&str> = items.iter().map(|k| k.1.as_str()).collect();
-            let dd = gtk::DropDown::builder().model(&gtk::StringList::new(&names)).valign(gtk::Align::Center).tooltip_text(tip).build();
-            dd.set_selected(l[sel].as_u64().map(|k| k as u32).unwrap_or(gtk::INVALID_LIST_POSITION));
-            let d = d.clone();
-            dd.connect_selected_notify(move |dd| {
-                if let Some(v) = items.get(dd.selected() as usize) {
-                    d.act(op, json!({"i": i, "v": v.0}));
-                }
+            let names: Vec<&str> = items.iter().map(|x| x[1].as_str().unwrap_or("")).collect();
+            let dd = gtk::DropDown::builder().model(&gtk::StringList::new(&names)).valign(gtk::Align::Center).tooltip_text(text(k, "tip")).build();
+            dd.set_selected(k["picked"].as_u64().map_or(gtk::INVALID_LIST_POSITION, |n| n as u32));
+            let (d, op, values) = (d.clone(), text(k, "op").to_string(), items.iter().map(|x| x[0].clone()).collect::<Vec<_>>());
+            dd.connect_selected_notify(move |dd| if let Some(v) = values.get(dd.selected() as usize) {
+                d.act(&op, json!({"i": i, "v": v}));
             });
             top.append(&dd);
         }
         top.append(&small("user-trash-symbolic", w("options.removeLeg"), "remove", json!({"i": i})));
         row.append(&top);
         let values = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-        let mut fields = vec![("price", w("options.price"), "priceText", "")];
-        if l["option"] == true {
-            fields.push(("iv", w("options.iv"), "ivText", "%"));
-        }
-        for (op, title, text, unit) in fields {
-            let text = l[text].as_str().unwrap_or("").to_string();
+        for f in list(l, "fields") {
+            let (op, title, unit) = (text(f, "op").to_string(), text(f, "label"), text(f, "unit"));
+            let text = text(f, "text").to_string();
             let e = gtk::Entry::builder().text(&text).width_chars(8).max_width_chars(8).xalign(1.0).input_purpose(gtk::InputPurpose::Number).css_classes(["numeric"]).build();
             e.set_widget_name(&format!("leg-{op}-{i}"));
             e.update_property(&[gtk::accessible::Property::Label(&title)]);
@@ -694,7 +639,7 @@ fn apply_legs(d: &Rc<Desk>, v: &Value) {
                 let now = e.text().to_string();
                 if now != text {
                     e.set_text(&text);
-                    d.act(op, json!({"i": i, "v": now}));
+                    d.act(&op, json!({"i": i, "v": now}));
                 }
             });
             {

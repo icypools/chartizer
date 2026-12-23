@@ -35,13 +35,9 @@ import org.json.JSONObject
  *  the chart (a tap opens its settings, a swipe removes it), the built-ins to add back, and every indicator in "On the
  *  Price Chart" / "Below the Chart", each tap adding one more. */
 @Composable
-fun IndicatorPicker(model: ChartModel, run: (String) -> Unit) {
+fun IndicatorPicker(model: ChartModel) {
     var query by remember { mutableStateOf("") }
-    // Reading version and prefs recomposes after each change ("added", the switched built-ins).
-    val answer = remember(query, model.prefs, model.studies, model.builtins) {
-        model.cmd("indicatorPicker", "query" to query, "phone" to true)
-            .let(::json) ?: JSONObject()
-    }
+    val answer = remember(query, model.view) { model.ask("indicatorPicker", "query" to query) ?: JSONObject() }
     val rows = answer.optJSONArray("items") ?: JSONArray()
     Column(Modifier.padding(bottom = 24.dp)) {
         OutlinedTextField(query, { query = it }, placeholder = { Text(w("searchIndicators")) }, singleLine = true,
@@ -55,8 +51,8 @@ fun IndicatorPicker(model: ChartModel, run: (String) -> Unit) {
                             modifier = Modifier.padding(start = 16.dp, top = 14.dp, bottom = 2.dp))
                     }
                     val items = r.optJSONArray("items")
-                    for (row in items.objects()) item(key = row.optString("id")) { PickerRow(row, run) }
-                } else item { PickerRow(r, run) }
+                    for (row in items.objects()) item(key = row.text("id") + row.text("key") + row.text("label")) { PickerRow(model, row) }
+                } else item { PickerRow(model, r) }
             }
             // What's on the chart, as the line under the Mac's picker.
             if (!answer.isNull("footer")) item {
@@ -69,21 +65,21 @@ fun IndicatorPicker(model: ChartModel, run: (String) -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun PickerRow(it: JSONObject, run: (String) -> Unit) {
+private fun PickerRow(model: ChartModel, it: JSONObject) {
     val detail = it.optString("detail")
-    val id = it.optString("id")
-    // One on the chart: what a swipe removes. Volume and the bubbles have no settings to open.
-    val remove = it.optString("remove").ifEmpty { null }
+    // (Volume and the bubbles have no settings to open.)
+    val id = it.text("id")
+    val remove = it.text("remove").ifEmpty { null }
     val row = @Composable {
         ListItem(
             headlineContent = { Text(it.optString("label")) },
             trailingContent = if (detail.isNotEmpty()) ({ Text(detail, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }) else null,
-            modifier = if (remove == id) Modifier else Modifier.clickable { run(id) },
+            modifier = if (id.isEmpty()) Modifier else Modifier.clickable { model.run(id, "key" to it.text("key").ifEmpty { null }) },
         )
     }
     if (remove == null) { row(); return }
     val swipe = rememberSwipeToDismissBoxState(confirmValueChange = { v ->
-        if (v == SwipeToDismissBoxValue.EndToStart) run(remove)
+        if (v == SwipeToDismissBoxValue.EndToStart) model.run(remove)
         // The row goes with the chart's next answer; added again, it isn't still swiped away.
         false
     })

@@ -53,7 +53,7 @@ struct SelectedDrawingButtons: View {
             ColorPicker(W("drawingColor"), selection: Binding(get: { Color(hex: state.text("color")) }, set: { store.edit(["cmd": "setDrawingColor", "color": $0.hexString]) }),
                         supportsOpacity: false)
                 .labelsHidden().help(W("drawingColor"))
-            Button { store.runMenu("deleteDrawing") } label: { Image(systemName: "delete.left").frame(width: size.width, height: size.height) }
+            Button { store.run("deleteDrawing") } label: { Image(systemName: "delete.left").frame(width: size.width, height: size.height) }
                 .help(W("deleteDrawingHelp")).accessibilityLabel(W("deleteDrawing"))
         }
     }

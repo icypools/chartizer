@@ -3,9 +3,9 @@
 //! sends what was done and draws the answer.
 
 use crate::widgets::{list, text};
-use crate::{app, Ui};
+use crate::{app, menus, Ui};
 use adw::prelude::*;
-use gtk::{gio, glib, pango};
+use gtk::{glib, pango};
 use serde_json::{json, Value};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -15,22 +15,16 @@ struct Desk {
     win: adw::Dialog,
     title: adw::WindowTitle,
     running: gtk::Spinner,
-    from: gtk::MenuButton,
     side: gtk::ListBox,
     body: gtk::Box,
-    buttons: Buttons,
+    /// Duplicate and delete, and beside Chart what is to be saved.
+    tools: gtk::Box,
+    saves: gtk::Box,
+    chart: gtk::Button,
     last: RefCell<Value>,
     /// What changes while the form is typed in.
     live: RefCell<Option<Live>>,
     syncing: Cell<bool>,
-}
-
-struct Buttons {
-    duplicate: gtk::Button,
-    delete: gtk::Button,
-    revert: gtk::Button,
-    save: gtk::Button,
-    chart: gtk::Button,
 }
 
 /// The parts of the form drawn again after every step.
@@ -61,7 +55,7 @@ impl Desk {
         self.show(&r);
         self.syncing.set(false);
         let d = self.clone();
-        crate::lists::ask_step(&self.ui, &r, move |op, args| d.act(op, args));
+        menus::ask_step(&self.win, &r, move |op, args| d.act(op, args));
     }
 
     fn show(self: &Rc<Self>, r: &Value) {
@@ -72,18 +66,10 @@ impl Desk {
         if old["portfolios"] != r["portfolios"] || old["draftName"] != r["draftName"] {
             self.fill_side(r);
         }
-        if old["from"] != r["from"] {
-            self.fill_from(r);
+        if old["actions"] != r["actions"] || old["dirty"] != r["dirty"] {
+            self.fill_actions(r);
         }
-        let b = &self.buttons;
-        let (saved, dirty) = (r["saved"] == true, r["dirty"] == true);
-        b.duplicate.set_sensitive(saved);
-        b.delete.set_sensitive(saved);
-        b.revert.set_visible(r["canRevert"] == true);
-        b.save.set_label(text(r, "saveLabel"));
-        b.save.set_visible(dirty);
-        b.save.set_sensitive(r["canSave"] == true);
-        b.chart.set_sensitive(r["canChart"] == true);
+        self.chart.set_sensitive(r["canChart"] == true);
         if old["form"] != r["form"] {
             self.fill_form(&r["editor"]);
         }
@@ -96,7 +82,7 @@ impl Desk {
             let row = adw::ActionRow::builder().use_markup(false).title(text(p, "name")).subtitle(text(p, "summary")).title_lines(1).subtitle_lines(1).activatable(true).tooltip_text(text(p, "chartHelp")).build();
             if let Some(g) = p["gainText"].as_str() {
                 let l = gtk::Label::builder().css_classes(["numeric", "caption"]).build();
-                l.set_markup(&format!("<span foreground='{}'>{g}</span>", crate::lists::move_color(if p["up"] == true { 1 } else { -1 }, false)));
+                l.set_markup(&format!("<span foreground='{}'>{g}</span>", color(&p["up"])));
                 row.add_suffix(&l);
             }
             let edit = gtk::Button::builder().icon_name("document-edit-symbolic").tooltip_text(text(p, "editHelp")).css_classes(["flat"]).valign(gtk::Align::Center).build();
@@ -104,8 +90,8 @@ impl Desk {
             edit.connect_clicked(move |_| d.act("edit", json!({"id": id})));
             row.add_suffix(&edit);
             row.set_widget_name(text(p, "id"));
-            let menu = crate::lists::core_menu(&p["menu"], &|it| Some(("pf.row".into(), format!("{}|{}", it["id"].as_str()?, text(p, "id")))));
-            crate::lists::menu_on(&row, move |row, x, y| crate::lists::popup_menu(row, &menu, x, y));
+            let (d, items, id) = (self.clone(), p["menu"].clone(), p["id"].clone());
+            menus::on(&row, move || items.clone(), move |it| d.act("menu", json!({"item": it["id"], "id": id})));
             self.side.append(&row);
             if p["selected"] == true {
                 self.side.select_row(Some(&row));
@@ -117,30 +103,27 @@ impl Desk {
         }
     }
 
-    /// New from a watchlist (its symbols, equally weighted) or a sector basket (weighted by market cap).
-    fn fill_from(self: &Rc<Self>, r: &Value) {
-        let pop = gtk::Popover::new();
-        let b = gtk::Box::new(gtk::Orientation::Vertical, 2);
-        let add = |x: &Value, op: &'static str, key: &'static str| {
-            let item = gtk::Button::builder().child(&gtk::Label::builder().label(text(x, "label")).xalign(0.0).build()).css_classes(["flat"]).build();
-            let (d, pop, id) = (self.clone(), pop.downgrade(), x["id"].clone());
-            item.connect_clicked(move |_| {
-                if let Some(p) = pop.upgrade() {
-                    p.popdown();
-                }
-                d.act(op, json!({key: id}));
-            });
-            b.append(&item);
-        };
-        for l in list(&r["from"], "lists") {
-            add(l, "newFrom", "list");
+    /// What can be done with the open one: the core's items, saving as words beside Chart while something changed, the
+    /// others as icons.
+    fn fill_actions(self: &Rc<Self>, r: &Value) {
+        [&self.tools, &self.saves].into_iter().for_each(crate::widgets::clear);
+        for it in list(r, "actions") {
+            let save = ["save", "revert"].contains(&text(it, "id"));
+            if save && r["dirty"] != true {
+                continue;
+            }
+            let b = gtk::Button::builder().sensitive(it["enabled"] != false).build();
+            if save {
+                b.set_label(text(it, "label"));
+                self.saves.prepend(&b);
+            } else {
+                b.set_icon_name(if it["id"] == "delete" { "user-trash-symbolic" } else { "edit-copy-symbolic" });
+                b.set_tooltip_text(Some(text(it, "label")));
+                self.tools.append(&b);
+            }
+            let (d, id) = (self.clone(), it["id"].clone());
+            b.connect_clicked(move |_| d.act("menu", json!({"item": id})));
         }
-        b.append(&gtk::Label::builder().label(crate::w("sectorBaskets")).xalign(0.0).css_classes(["dim-label", "caption"]).margin_top(6).margin_start(8).build());
-        for x in list(&r["from"], "baskets") {
-            add(x, "newBasket", "id");
-        }
-        pop.set_child(Some(&gtk::ScrolledWindow::builder().child(&b).hscrollbar_policy(gtk::PolicyType::Never).propagate_natural_height(true).max_content_height(460).build()));
-        self.from.set_popover(Some(&pop));
     }
 
     fn fill_form(self: &Rc<Self>, e: &Value) {
@@ -159,16 +142,8 @@ impl Desk {
             row
         };
         about.add(&entry(crate::w("name"), text(e, "name"), "name"));
-        // The start is a calendar day (the core's startDay), shown at this device's midnight.
-        let day = |k: &str| {
-            let day: Vec<i32> = text(e, k).split('-').filter_map(|x| x.parse().ok()).collect();
-            match day[..] {
-                [y, m, d] => glib::DateTime::from_local(y, m, d, 0, 0, 0.0).map(|t| t.to_unix()).unwrap_or(0),
-                _ => 0,
-            }
-        };
         let d = self.clone();
-        about.add(&crate::dates::row(crate::w("startDate"), day("startDay"), false, i64::MIN..=day("lastDay"), move |t| d.act("set", json!({"start": crate::dates::format(t, false)}))));
+        about.add(&crate::dates::row(&e["startDate"], move |t| d.act("set", json!({"start": t}))));
         about.add(&entry(crate::w("startingValue"), text(e, "startText"), "startValue"));
         let combo = |title: &str, all: &str, id: &'static str, label: &str, key: &'static str| {
             let items: Vec<(Value, &str)> = list(e, all).map(|o| (o[id].clone(), text(o, label))).collect();
@@ -321,7 +296,7 @@ impl Desk {
             row.set_title(text(h, "display"));
             // A pin when the currency was set here, not taken from the quotes.
             let face = gtk::Box::builder().spacing(3).build();
-            face.append(&gtk::Label::new(Some(h["shown"].as_str().unwrap_or("…"))));
+            face.append(&gtk::Label::new(Some(text(h, "shown"))));
             if h["pinned"] == true {
                 face.append(&gtk::Image::builder().icon_name("view-pin-symbolic").pixel_size(10).build());
             }
@@ -361,18 +336,21 @@ impl Desk {
     }
 }
 
+fn color(up: &Value) -> &'static str {
+    crate::lists::move_color(if *up == true { 1 } else { -1 }, adw::StyleManager::default().is_dark())
+}
+
 /// The core's table (a row a holding: weight at the start, now, P&L), then the value line.
 fn now_group(n: &Value) -> adw::PreferencesGroup {
     let g = adw::PreferencesGroup::builder().title(crate::w("now")).description(crate::esc(text(n, "note"))).build();
-    let cells = |texts: [&str; 3], up: Option<bool>| {
+    let cells = |texts: [&str; 3], up: &Value| {
         let b = gtk::Box::new(gtk::Orientation::Horizontal, 12);
         for (i, t) in texts.iter().enumerate() {
             let l = gtk::Label::builder().label(*t).xalign(1.0).width_chars(if i == 2 { 10 } else { 8 }).css_classes(["numeric"]).build();
-            match up {
-                None => l.add_css_class("dim-label"),
-                Some(_) if i == 0 => l.add_css_class("dim-label"),
-                Some(u) if i == 2 => l.set_markup(&format!("<span foreground='{}'>{}</span>", crate::lists::move_color(if u { 1 } else { -1 }, false), crate::esc(t))),
-                _ => {}
+            if up.is_null() || i == 0 {
+                l.add_css_class("dim-label");
+            } else if i == 2 {
+                l.set_markup(&format!("<span foreground='{}'>{}</span>", color(up), crate::esc(t)));
             }
             b.append(&l);
         }
@@ -380,11 +358,11 @@ fn now_group(n: &Value) -> adw::PreferencesGroup {
     };
     let head = adw::ActionRow::builder().use_markup(false).title("").build();
     let c = |i: usize| n["columns"][i].as_str().unwrap_or("");
-    head.add_suffix(&cells([c(0), c(1), c(2)], None));
+    head.add_suffix(&cells([c(0), c(1), c(2)], &Value::Null));
     g.add(&head);
     for r in list(n, "rows") {
         let row = adw::ActionRow::builder().use_markup(false).title(text(r, "symbol")).build();
-        row.add_suffix(&cells([text(r, "start"), text(r, "now"), text(r, "pnl")], Some(r["up"] != false)));
+        row.add_suffix(&cells([text(r, "start"), text(r, "now"), text(r, "pnl")], &r["up"]));
         g.add(&row);
     }
     let r = adw::ActionRow::builder().use_markup(false).title(crate::w("portfolioValue")).css_classes(["heading"]).build();
@@ -399,23 +377,16 @@ pub fn open(ui: &Rc<Ui>) {
     let header = adw::HeaderBar::new();
     let title = adw::WindowTitle::new(crate::w("portfolios"), "");
     header.set_title_widget(Some(&title));
-    let icon = |name: &str, tip: &str| gtk::Button::builder().icon_name(name).tooltip_text(tip).build();
-    let new_btn = icon("list-add-symbolic", crate::w("newPortfolio"));
+    let new_btn = gtk::Button::builder().icon_name("list-add-symbolic").tooltip_text(crate::w("newPortfolio")).build();
     let from = gtk::MenuButton::builder().icon_name("view-list-symbolic").tooltip_text(crate::w("newPortfolioHelp")).build();
-    let buttons = Buttons {
-        duplicate: icon("edit-copy-symbolic", crate::w("duplicate")),
-        delete: icon("user-trash-symbolic", crate::w("delete")),
-        revert: gtk::Button::builder().label(crate::w("revert")).build(),
-        save: gtk::Button::new(),
-        chart: gtk::Button::builder().label(crate::w("openChart")).css_classes(["suggested-action"]).build(),
-    };
+    let row = || gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    let (tools, saves) = (row(), row());
+    let chart = gtk::Button::builder().label(crate::w("openChart")).css_classes(["suggested-action"]).build();
     header.pack_start(&new_btn);
     header.pack_start(&from);
-    header.pack_start(&buttons.duplicate);
-    header.pack_start(&buttons.delete);
-    header.pack_end(&buttons.chart);
-    header.pack_end(&buttons.save);
-    header.pack_end(&buttons.revert);
+    header.pack_start(&tools);
+    header.pack_end(&chart);
+    header.pack_end(&saves);
     let running = gtk::Spinner::new();
     header.pack_end(&running);
     tb.add_top_bar(&header);
@@ -433,10 +404,11 @@ pub fn open(ui: &Rc<Ui>) {
         win: win.clone(),
         title,
         running,
-        from,
         side: side.clone(),
         body,
-        buttons,
+        tools,
+        saves,
+        chart: chart.clone(),
         last: RefCell::new(Value::Null),
         live: RefCell::new(None),
         syncing: Cell::new(false),
@@ -445,29 +417,13 @@ pub fn open(ui: &Rc<Ui>) {
         let d = desk.clone();
         side.connect_row_activated(move |_, row| d.act("chart", json!({"id": row.widget_name().as_str()})));
     }
-    let b = &desk.buttons;
-    for (button, op) in [(&new_btn, "new"), (&b.duplicate, "duplicate"), (&b.revert, "revert"), (&b.save, "save"), (&b.chart, "chart")] {
+    for (button, op) in [(&new_btn, "new"), (&chart, "chart")] {
         let d = desk.clone();
         button.connect_clicked(move |_| d.act(op, json!({})));
     }
-    {
-        let d = desk.clone();
-        b.delete.connect_clicked(move |_| d.act("menu", json!({"item": "delete"})));
-    }
-    // A row's own menu ("<action>|<id>").
-    {
-        let a = gio::SimpleAction::new("row", Some(glib::VariantTy::STRING));
-        let d = desk.clone();
-        a.connect_activate(move |_, v| {
-            let t = v.and_then(|v| v.get::<String>()).unwrap_or_default();
-            if let Some((item, id)) = t.split_once('|') {
-                d.act("menu", json!({"item": item, "id": id}));
-            }
-        });
-        let group = gio::SimpleActionGroup::new();
-        group.add_action(&a);
-        win.insert_action_group("pf", Some(&group));
-    }
+    // From a watchlist (its symbols, equally weighted) or a sector basket (weighted by market cap).
+    let (d, r) = (desk.clone(), desk.clone());
+    menus::hang(&from, move || d.last.borrow()["from"].clone(), move |it| r.act("menu", json!({"item": it["id"]})));
     {
         let ui = ui.clone();
         win.connect_closed(move |_| _ = ui.here(json!({"fn": "portfolioDo", "op": "close"})));

@@ -10,10 +10,6 @@ namespace Chartizer;
 /// is the core session's (styleEdit).</summary>
 public sealed partial class MainWindow
 {
-    private ContentDialog? styleDialog;
-
-    private void StyleButton_Click(object sender, RoutedEventArgs e) => _ = OpenChartStyle();
-
     /// <summary>The type picker shows the active chart's type; dimmed, with why beside it where there is room, while the
     /// chart is a line anyway.</summary>
     private void SyncTypeBox()
@@ -33,27 +29,24 @@ public sealed partial class MainWindow
 
     private async Task OpenChartStyle()
     {
-        if (styleDialog != null) return;
         var content = new ContentControl { HorizontalContentAlignment = HorizontalAlignment.Stretch };
-        var page = Cmd(new { cmd = "stylePage" });
-        void Build() => content.Content = StylePanel(Build);
+        JsonNode? page = null;
+        void Build() => content.Content = StylePanel(page = Cmd(new { cmd = "stylePage" }), Build);
         Build();
-        styleDialog = new ContentDialog
+        var dlg = new ContentDialog
         {
-            Title = (string?)page?["title"], Content = new ScrollViewer { Content = content, MaxHeight = 600, Padding = new Thickness(0, 0, 16, 0) },
-            PrimaryButtonText = W("done"), SecondaryButtonText = (string?)page?["reset"], DefaultButton = ContentDialogButton.Primary, XamlRoot = Root.XamlRoot,
+            Title = Text(page, "title"), Content = new ScrollViewer { Content = content, MaxHeight = 600, Padding = new Thickness(0, 0, 16, 0) },
+            PrimaryButtonText = W("done"), SecondaryButtonText = Text(page, "reset"), DefaultButton = ContentDialogButton.Primary, XamlRoot = Root.XamlRoot,
         };
-        styleDialog.Resources["ContentDialogMaxWidth"] = 560.0;
+        dlg.Resources["ContentDialogMaxWidth"] = 560.0;
         // Reset keeps the dialog open, showing the defaults.
-        styleDialog.SecondaryButtonClick += (_, a) =>
+        dlg.SecondaryButtonClick += (_, a) =>
         {
             a.Cancel = true;
             EditStyle("reset", null);
             Build();
         };
-        await styleDialog.ShowAsync();
-        styleDialog = null;
-        await RunPendingThemeEdit(OpenChartStyle);
+        await dlg.ShowAsync();
     }
 
     /// <summary>A row's change, done. Answers the new value as its row shows it ("55%").</summary>
@@ -61,20 +54,19 @@ public sealed partial class MainWindow
     {
         var e = Cmd(new { cmd = "styleEdit", row, value });
         SyncTypeBox();
-        Canvas.Invalidate();
         return (string?)e?["text"];
     }
 
-    private StackPanel StylePanel(Action rebuild)
+    private StackPanel StylePanel(JsonNode? page, Action rebuild)
     {
         var panel = new StackPanel { Spacing = 12, MinWidth = 440 };
-        panel.Children.Add(ThemePicker(rebuild));
+        panel.Children.Add(ThemePicker(rebuild, OpenChartStyle));
         // The candle parts, bars and line share one grid (their colors line up); the other rows stand on their own.
         var grid = new Grid { ColumnSpacing = 12, RowSpacing = 8 };
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(130) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        foreach (var r in Cmd(new { cmd = "stylePage" })?["rows"]?.AsArray() ?? new JsonArray())
+        foreach (var r in Arr(page?["rows"]))
             if (r != null) StyleRow(panel, grid, r, rebuild);
         return panel;
     }

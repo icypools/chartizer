@@ -1,4 +1,4 @@
-import Foundation
+import SwiftUI
 import ChartizerFFI
 
 /// The Rust core (core/, through chartizer-ffi's C ABI): everything of the app that isn't its look. A call is JSON
@@ -66,12 +66,34 @@ extension [String: Any] {
     func list(_ k: String) -> [[String: Any]] { self[k] as? [[String: Any]] ?? [] }
     func texts(_ k: String) -> [String] { self[k] as? [String] ?? [] }
     func numbers(_ k: String) -> [Double] { self[k] as? [Double] ?? [] }
+    /// Rows of values, such as [title, value] or [text, color].
+    func rows(_ k: String) -> [[Any]] { self[k] as? [[Any]] ?? [] }
+    /// A whole number that can be missing.
+    func int(_ k: String) -> Int { self[k] as? Int ?? 0 }
+    /// Choices as [value, title].
+    func pairs(_ k: String) -> [(String, String)] { rows(k).map { ($0.said(0), $0.said(1)) } }
     /// A control's limits, a range also when the core gave none.
     func span(_ lowest: String, _ highest: String) -> ClosedRange<Double> { let a = number(lowest); return a...Swift.max(a, number(highest)) }
     /// The keys the core's rows go by, for ForEach.
     var id: String { text("id") }
     var key: String { text("key") }
     var symbol: String { text("symbol") }
+    var name: String { text("name") }
+    var title: String { text("title") }
+    var label: String { text("label") }
+    var value: String { text("value") }
+    var section: String { text("section") }
+}
+
+/// Reading one row of values.
+extension [Any] {
+    func said(_ i: Int) -> String { self[safe: i] as? String ?? "" }
+    /// nil: it has none of its own.
+    func color(_ i: Int) -> Color? { (self[safe: i] as? String).map { Color(hex: $0) } }
+}
+
+extension Array {
+    subscript(safe i: Int) -> Element? { indices.contains(i) ? self[i] : nil }
 }
 
 enum SymbolMap {
@@ -81,6 +103,4 @@ enum SymbolMap {
         defer { cz_free(p) }
         return String(cString: p)
     }
-    /// The panels of a chart on `raw` in order (menus.rs `panels`).
-    static func panels(_ raw: String?) -> [[String: Any]] { RustCore.answer("panelsFor", ["symbol": raw ?? ""]).list("items") }
 }

@@ -1,137 +1,95 @@
 import SwiftUI
 
-// Settings sheets for the moving-average set and for any indicator, shared by the Mac and iOS apps.
-
-/// The chart's moving averages: type, length, price source, offset, color, width, dash and visibility of each;
-/// add and remove lines; save the set as your default or go back to it. The page and its edits are the core's
-/// (averages_ui.rs).
-struct MovingAverageEditor: View {
+/// The settings of a legend line (its gear): the moving averages ("ma") or one indicator ("st:<id>"). The core has the page
+/// (averages_ui.rs, study_ui.rs: sections, rows, words and what an edit does); this draws its rows with SwiftUI's controls.
+struct StudySettings: View {
     @Environment(Store.self) private var store
-    private var page: [String: Any] { store.chartAnswer(["cmd": "averagesPage"]) }
-    private func options(_ p: [String: Any], _ k: String) -> [(value: String, title: String)] {
-        (p[k] as? [[String: Any]] ?? []).map { ($0["value"] as? String ?? "", $0["title"] as? String ?? "") }
-    }
-    private func range(_ p: [String: Any], _ k: String) -> [Double] {
-        ((p["ranges"] as? [String: Any])?[k] as? [NSNumber] ?? []).map(\.doubleValue)
-    }
+    let key: String
 
-    private func edit(_ id: String, _ field: String, _ value: Any) {
-        store.edit(["cmd": "averagesEdit", "id": id, "field": field, "value": value])
+    /// Empty when it was removed.
+    private var page: [String: Any] {
+        _ = store.chart.drawn // (what it waits for has loaded: the venues of a net dollar volume)
+        let p = store.chartAnswer(["cmd": "studyPage", "id": key])
+        return p["error"] == nil ? p : [:]
     }
-    private func shown(_ id: String, _ r: [String: Any]) -> Binding<Bool> {
-        Binding(get: { r["shown"] as? Bool != false }, set: { edit(id, "shown", $0) })
-    }
-    private func add() { store.edit(["cmd": "averageAdd"]) }
-    private func remove(_ id: String) { removeAfterEditing { store.edit(["cmd": "averageRemove", "id": id]) } }
-
-    private func defaultButtons(_ p: [String: Any]) -> some View {
-        DefaultButtons(words: p["defaults"] as? [String: Any] ?? [:], save: { store.edit(["cmd": "saveAveragesDefault"]) },
-                       reset: { store.edit(["cmd": "resetAverages", "to": $0]) })
-    }
-
-    /// One average's values as the core gives them, by id.
-    private func rows(_ p: [String: Any]) -> [(id: String, r: [String: Any])] { p.list("rows").map { ($0.text("id"), $0) } }
-
-    var body: some View {
-        #if os(iOS)
-        phoneForm.keyboardDoneButton()
-        #else
-        macBody
-        #endif
+    private func edit(_ row: String, _ value: Any, field: String? = nil) {
+        store.edit(["cmd": "studyEdit", "id": key, "row": row, "value": value, "field": field as Any? ?? NSNull()])
     }
 
     #if os(iOS)
-    // The phone: a form, one section per average.
-    private var phoneForm: some View {
+    /// The phone: a form with a section per group of settings, or per average.
+    var body: some View {
         let p = page
-        return Form {
-            Section {} footer: { Text(p["help"] as? String ?? "") }
-            if let empty = p["empty"] as? String {
-                Section { Text(empty).foregroundStyle(.secondary) }
-            }
-            ForEach(Array(rows(p).enumerated()), id: \.element.id) { k, row in
-                let (id, r) = row
-                Section {
-                    HStack {
-                        Toggle("", isOn: shown(id, r)).labelsHidden()
-                        Spacer()
-                        ColorPicker(W("color"), selection: Binding(get: { Color(hex: r["color"] as? String ?? "") }, set: { edit(id, "color", $0.hexString) }))
-                            .labelsHidden()
-                    }
-                    Picker(W("type"), selection: Binding(get: { r["kind"] as? String ?? "" }, set: { edit(id, "kind", $0) })) {
-                        ForEach(options(p, "kinds"), id: \.value) { Text($0.title).tag($0.value) }
-                    }
-                    LabeledContent(W("averages.length")) {
-                        TextField(W("averages.length"), value: Binding(get: { r["length"] as? Int ?? 1 }, set: { edit(id, "length", $0) }), format: .number)
-                            .keyboardType(.numberPad).multilineTextAlignment(.trailing)
-                    }
-                    Picker(W("averages.source"), selection: Binding(get: { r["source"] as? String ?? "" }, set: { edit(id, "source", $0) })) {
-                        ForEach(options(p, "sources"), id: \.value) { Text($0.title).tag($0.value) }
-                    }
-                    stepper(p, r, id, "offset", text: "\(W("averages.offset")): \(r["offsetText"] as? String ?? "")")
-                    stepper(p, r, id, "width", text: "\(W("width")): \(r["widthText"] as? String ?? "")")
-                    Toggle(W("dashed"), isOn: Binding(get: { r["dashed"] as? Bool == true }, set: { edit(id, "dashed", $0) }))
-                    Button(W("remove"), role: .destructive) { remove(id) }
-                } header: {
-                    Text("\(k + 1). \(r["title"] as? String ?? "")").foregroundStyle(Color(hex: r["color"] as? String ?? ""))
+        if !p.isEmpty {
+            Form {
+                if let help = p["help"] as? String { Section {} footer: { Text(help) } }
+                if let empty = p["empty"] as? String { Section { Text(empty).foregroundStyle(.secondary) } }
+                ForEach(p.list("items"), id: \.id) { m in
+                    Section {
+                        HStack { shown(m); Spacer(); color(m) }
+                        ForEach(m.list("rows"), id: \.id) { row($0, steps: true) }
+                        remove(m)
+                    } header: { Text(m.text("title")).foregroundStyle(Color(hex: m.text("color"))) }
                 }
+                if let add = p["add"] as? String { Section { Button { addAverage() } label: { Label(add, systemImage: "plus") } } }
+                ForEach(Array(p.list("sections").enumerated()), id: \.offset) { _, sec in
+                    Section(sec.text("title")) { ForEach(sec.list("rows"), id: \.id) { row($0) } }
+                }
+                Section {
+                    defaults(p)
+                    if p["remove"] != nil { remove(p) }
+                } footer: { Text(p.text("footer")) }
             }
-            Section {
-                Button { add() } label: { Label(p["add"] as? String ?? "", systemImage: "plus") }
-            }
-            Section {
-                defaultButtons(p)
-            } footer: {
-                Text(p["footer"] as? String ?? "")
-            }
+            .keyboardDoneButton()
         }
     }
     #else
-    private var macBody: some View {
-        let p = page
-        return VStack(alignment: .leading, spacing: 10) {
-            Text(p["title"] as? String ?? "").font(.headline)
-            Text(p["help"] as? String ?? "").font(.caption).foregroundStyle(.secondary)
-            if let empty = p["empty"] as? String {
-                Text(empty).font(.callout).foregroundStyle(.secondary)
+    var body: some View {
+        let p = page, averages = p["items"] != nil
+        if !p.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(p.text("title")).font(.headline)
+                if let help = p["help"] as? String { Text(help).font(.caption).foregroundStyle(.secondary) }
+                if let empty = p["empty"] as? String { Text(empty).font(.callout).foregroundStyle(.secondary) }
+                ForEach(p.list("items"), id: \.id, content: average)
+                if let add = p["add"] as? String { Button { addAverage() } label: { Label(add, systemImage: "plus") } }
+                ForEach(Array(p.list("sections").enumerated()), id: \.offset) { _, sec in
+                    Text(sec.text("title")).textCase(.uppercase).font(.caption.weight(.semibold)).foregroundStyle(.secondary).padding(.top, 4)
+                    ForEach(sec.list("rows"), id: \.id) { row($0) }
+                }
+                Divider().padding(.vertical, 4)
+                HStack {
+                    defaults(p)
+                    Spacer()
+                    if p["remove"] != nil { remove(p).font(.callout) }
+                }
+                Text(p.text("footer")).font(.caption).foregroundStyle(.secondary)
             }
-            ForEach(rows(p), id: \.id) { row in macRow(p, row.id, row.r) }
-            Button { add() } label: { Label(p["add"] as? String ?? "", systemImage: "plus") }
-            Divider()
-            defaultButtons(p)
-            Text(p["footer"] as? String ?? "").font(.caption).foregroundStyle(.secondary)
+            .padding(16)
+            .frame(width: averages ? 500 : 340)
         }
-        .padding(16)
-        .frame(width: 470)
     }
 
-    @ViewBuilder private func macRow(_ p: [String: Any], _ id: String, _ r: [String: Any]) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+    /// One average on two lines: what it is, then how it is drawn.
+    private func average(_ m: [String: Any]) -> some View {
+        let rows = m.list("rows")
+        return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
-                Toggle("", isOn: shown(id, r)).labelsHidden().checkboxStyle()
-                    .help(W("averages.show"))
-                Picker("", selection: Binding(get: { r["kind"] as? String ?? "" }, set: { edit(id, "kind", $0) })) {
-                    ForEach(options(p, "kinds"), id: \.value) { Text($0.title).tag($0.value) }
-                }
-                .labelsHidden().frame(width: 190)
-                TextField(W("averages.length"), value: Binding(get: { r["length"] as? Int ?? 1 }, set: { edit(id, "length", $0) }), format: .number)
-                    .frame(width: 56).multilineTextAlignment(.trailing)
-                ColorPicker("", selection: Binding(get: { Color(hex: r["color"] as? String ?? "") }, set: { edit(id, "color", $0.hexString) }))
-                    .labelsHidden()
+                shown(m).checkboxStyle().help(W("averages.show"))
+                ForEach(rows.prefix(2), id: \.id) { control($0).help($0.text("label")) }
+                color(m)
                 Spacer(minLength: 0)
-                Button(role: .destructive) { remove(id) } label: { Image(systemName: "minus.circle") }
-                    .buttonStyle(.borderless).help(W("remove"))
+                Button(role: .destructive) { store.run(m.object("remove").id) } label: { Image(systemName: "minus.circle") }
+                    .buttonStyle(.borderless).help(m.object("remove").text("label"))
             }
             HStack(spacing: 10) {
-                Picker(W("averages.source"), selection: Binding(get: { r["source"] as? String ?? "" }, set: { edit(id, "source", $0) })) {
-                    ForEach(options(p, "sources"), id: \.value) { Text($0.title).tag($0.value) }
+                ForEach(rows.dropFirst(2), id: \.id) { r in
+                    HStack(spacing: 4) {
+                        if r.text("kind") != "toggle" { Text(r.text("label")) }
+                        control(r, steps: true)
+                    }
+                    .fixedSize().help(r.text("help"))
                 }
-                .fixedSize()
-                stepper(p, r, id, "offset", text: "\(W("averages.offset")) \(r["offsetText"] as? String ?? "")")
-                    .fixedSize().help(W("averages.offsetHelp"))
-                stepper(p, r, id, "width", text: r["widthText"] as? String ?? "").fixedSize()
-                Toggle(W("dashed"), isOn: Binding(get: { r["dashed"] as? Bool == true }, set: { edit(id, "dashed", $0) }))
-                    .checkboxStyle().fixedSize()
             }
             .font(.callout).padding(.leading, 24)
         }
@@ -139,28 +97,121 @@ struct MovingAverageEditor: View {
     }
     #endif
 
-    /// Offset (bars) or width (points), within the core's range and step.
-    private func stepper(_ p: [String: Any], _ r: [String: Any], _ id: String, _ field: String, text: String) -> some View {
-        let rg = range(p, field)
-        let lo = rg.first ?? 0, hi = rg.count > 1 ? rg[1] : 1, step = rg.count > 2 ? rg[2] : 1
-        return Stepper(text, value: Binding(get: { (r[field] as? NSNumber)?.doubleValue ?? 0 }, set: { edit(id, field, $0) }),
-                       in: lo...hi, step: step)
+    private func shown(_ m: [String: Any]) -> some View {
+        Toggle("", isOn: Binding(get: { m.on("shown") }, set: { edit(m.id, $0, field: "shown") })).labelsHidden()
+    }
+    private func color(_ m: [String: Any], row: String? = nil) -> some View {
+        ColorPicker("", selection: Binding(get: { Color(hex: m.text("color")) }, set: { edit(m.id, $0.hexString, field: "color") })).labelsHidden()
+    }
+    private func addAverage() { store.edit(["cmd": "averageAdd"]) }
+    private func remove(_ p: [String: Any]) -> some View {
+        let it = p.object("remove")
+        return Button(it.text("label"), role: .destructive) { store.run(it.id) }
+    }
+
+    /// "Save as My Default" and the Reset menu (study_ui.rs `default_buttons`).
+    private func defaults(_ p: [String: Any]) -> some View {
+        DefaultButtons(words: p.object("defaults"), save: { store.edit(["cmd": "saveStudyDefault", "id": key]) },
+                       reset: { store.edit(["cmd": "resetStudy", "id": key, "to": $0]) })
+    }
+
+    /// One row of the core's page.
+    @ViewBuilder private func row(_ r: [String: Any], steps: Bool = false) -> some View {
+        let label = r.text("label")
+        switch r.text("kind") {
+        case "line": lineRow(r)
+        case "toggles":
+            #if os(iOS)
+            ForEach(r.list("items"), id: \.id) { small($0, title: "long") }
+            #else
+            SettingRow(label) { ForEach(r.list("items"), id: \.id) { small($0, title: "title") } }
+            #endif
+        case "toggle" where r["detail"] == nil: control(r).checkboxStyle()
+        case "heading": Text(label).font(.caption).foregroundStyle(.secondary)
+        case "caption":
+            if Platform.isMac || !r.on("pointer") {
+                Text(label).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+        case "note": Text(label).font(.callout).foregroundStyle(.secondary)
+        default: SettingRow(label) { control(r, steps: steps) }
+        }
+    }
+
+    /// A row's control. `steps`: a stepper beside a number's field.
+    @ViewBuilder private func control(_ r: [String: Any], steps: Bool = false) -> some View {
+        let id = r.id, range = r.span("min", "max"), step = r["step"] == nil ? 1 : r.number("step")
+        let value = Binding(get: { r.number("value") }, set: { edit(id, $0) })
+        switch r.text("kind") {
+        case "number", "percent":
+            let percent = r.text("kind") == "percent"
+            if percent { Slider(value: value, in: range, step: step).frame(maxWidth: .infinity) }
+            CommitField(text: r.text("text")) { edit(id, $0) }
+                .frame(width: percent ? 44 : 60).multilineTextAlignment(.trailing)
+                #if os(iOS)
+                .keyboardType(range.lowerBound < 0 ? .numbersAndPunctuation : .decimalPad).textFieldStyle(.roundedBorder)
+                #endif
+            if steps, !percent { Stepper("", value: value, in: range, step: step).labelsHidden() }
+            if let h = r["hint"] as? String { Text(h).font(.caption).foregroundStyle(.secondary) }
+        case "stepper": Stepper(r.text("text"), value: value, in: range, step: step)
+        case "choice":
+            let options = r.list("options")
+            let picker = Picker("", selection: Binding(get: { r.text("value") }, set: { edit(id, $0) })) {
+                ForEach(options, id: \.value) { Text($0.text("title")).tag($0.value) }
+            }.labelsHidden()
+            if options.count == 2 { picker.pickerStyle(.segmented) } else { picker }
+        case "levels":
+            Toggle("", isOn: Binding(get: { r.on("shown") }, set: { edit(id, $0) })).labelsHidden().checkboxStyle()
+            CommitField(text: r.text("text")) { edit(id, $0) }.help(r.text("help"))
+        case "toggle":
+            let title = r["detail"] as? String
+            Toggle(title.map { Platform.isMac ? $0 : "" } ?? r.text("label"), isOn: Binding(get: { r.on("value") }, set: { edit(id, $0) })).checkboxStyle()
+        case "date": DateField(row: r) { edit(id, $0) }
+        default: EmptyView()
+        }
+    }
+
+    private func small(_ it: [String: Any], title: String) -> some View {
+        Toggle(it.text(title), isOn: Binding(get: { it.on("value") }, set: { edit(it.id, $0) })).checkboxStyle()
+    }
+
+    /// One output line: shown, color, width, dashed.
+    @ViewBuilder private func lineRow(_ r: [String: Any]) -> some View {
+        let label = r.text("label"), sized = r["sized"] as? Bool != false
+        let width = Stepper(r.text("widthText"), value: Binding(get: { r.number("width") }, set: { edit(r.id, $0, field: "width") }),
+                            in: r.span("minWidth", "maxWidth"), step: r.number("widthStep"))
+        let dashed = Toggle(W("dashed"), isOn: Binding(get: { r.on("dashed") }, set: { edit(r.id, $0, field: "dashed") }))
+        #if os(iOS)
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(label)
+                Spacer()
+                shown(r)
+                color(r).fixedSize()
+            }
+            if sized {
+                HStack {
+                    width
+                    Spacer(minLength: 12)
+                    if r.on("dashable") { dashed.fixedSize() }
+                }
+            }
+        }
+        #else
+        HStack(spacing: 8) {
+            shown(r).checkboxStyle()
+            Text(label).frame(width: 78, alignment: .leading).lineLimit(1)
+            color(r)
+            if sized {
+                width.fixedSize()
+                if r.on("dashable") { dashed.checkboxStyle().fixedSize() }
+            }
+        }
+        .font(.callout)
+        #endif
     }
 }
 
-/// Ends any edit in a text field first (it writes back to what it edits), then runs `remove` on the next turn of
-/// the run loop, so a field can't end editing on something that is gone.
-@MainActor func removeAfterEditing(_ remove: @escaping @MainActor () -> Void) {
-    #if os(macOS)
-    NSApp.keyWindow?.makeFirstResponder(nil)
-    #else
-    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-    #endif
-    DispatchQueue.main.async { remove() }
-}
-
-/// "Save as My Default" and the Reset menu, the same in every indicator sheet; the words are the core's (study_ui.rs
-/// `default_buttons`). `reset`: to "mine" or "shipped".
+/// "Save as My Default" and the Reset menu. `reset`: to "mine" or "shipped".
 struct DefaultButtons: View {
     let words: [String: Any]
     let save: () -> Void
@@ -172,7 +223,7 @@ struct DefaultButtons: View {
             Button(words.text(saved ? "saved" : "save")) { save(); saved = true }
                 .help(words.text("saveHelp"))
             Menu(words.text("reset")) {
-                if saved || words["mine"] is String { Button(words.text("mineTitle")) { reset("mine") } }
+                if let mine = words["mine"] as? String { Button(mine) { reset("mine") } }
                 Button(words.text("shipped")) { reset("shipped"); saved = false }
             }
             .help(words.text("resetHelp"))
@@ -180,198 +231,6 @@ struct DefaultButtons: View {
         }
         .buttonStyle(.borderless)   // in a List row on the phone, each control takes its own taps
         .font(.callout)
-    }
-}
-
-/// One indicator's settings (legend gear): the core's page (study_ui.rs: sections, rows, words and the edit rules),
-/// drawn with SwiftUI's controls; volume profiles, VWAP and net dollar volume add their own panels.
-struct StudySettings: View {
-    @Environment(Store.self) private var store
-    let id: String
-
-    /// The core's page for the indicator as it is now; empty when it was removed.
-    private var page: [String: Any] {
-        _ = store.chart.drawn // (what it waits for has loaded: the venues of a net dollar volume)
-        let p = store.chartAnswer(["cmd": "studyPage", "id": id])
-        return p["error"] == nil ? p : [:]
-    }
-    /// A row's edit: the core applies it with its rules.
-    private func edit(_ row: String, _ value: Any, field: String? = nil) {
-        store.edit(["cmd": "studyEdit", "id": id, "row": row, "value": value, "field": field as Any? ?? NSNull()])
-    }
-
-    var body: some View {
-        #if os(iOS)
-        phoneBody.keyboardDoneButton()
-        #else
-        macBody
-        #endif
-    }
-
-    private func defaultButtons(_ p: [String: Any]) -> some View {
-        DefaultButtons(words: p["defaults"] as? [String: Any] ?? [:], save: { store.edit(["cmd": "saveStudyDefault", "id": id]) },
-                       reset: { store.edit(["cmd": "resetStudy", "id": id, "to": $0]) })
-    }
-    /// Ends any edit in a field first (it writes back to the indicator), then removes it on the next turn of the run loop.
-    private func remove() { removeAfterEditing { store.runMenu("remove:st:\(id)") } }
-
-    #if os(iOS)
-    /// The phone: a form with a section per group of settings.
-    @ViewBuilder private var phoneBody: some View {
-        let p = page
-        if !p.isEmpty {
-            Form {
-                ForEach(Array(p.list("sections").enumerated()), id: \.offset) { _, sec in
-                    Section(sec.text("title")) {
-                        ForEach(Array(sec.list("rows").enumerated()), id: \.offset) { _, r in row(r) }
-                    }
-                }
-                Section {
-                    defaultButtons(p)
-                    Button(p.text("remove"), role: .destructive) { remove() }.foregroundStyle(.red)
-                } footer: { Text(p.text("footer")) }
-            }
-        }
-    }
-    #endif
-
-    @ViewBuilder private var macBody: some View {
-        let p = page
-        if !p.isEmpty {
-            VStack(alignment: .leading, spacing: 8) {
-                Text(p.text("title")).font(.headline)
-                ForEach(Array(p.list("sections").enumerated()), id: \.offset) { _, sec in
-                    Text(sec.text("title")).textCase(.uppercase).font(.caption.weight(.semibold)).foregroundStyle(.secondary).padding(.top, 4)
-                    ForEach(Array(sec.list("rows").enumerated()), id: \.offset) { _, r in row(r) }
-                }
-                Divider().padding(.vertical, 4)
-                HStack {
-                    defaultButtons(p)
-                    Spacer()
-                    Button(p.text("remove"), role: .destructive) { remove() }.font(.callout)
-                }
-                Text(p.text("footer")).font(.caption).foregroundStyle(.secondary)
-            }
-            .padding(16)
-            .frame(width: 340)
-        }
-    }
-
-    /// One row of the core's page.
-    @ViewBuilder private func row(_ r: [String: Any]) -> some View {
-        let rid = r["id"] as? String ?? ""
-        let label = r["label"] as? String ?? ""
-        let num = { (k: String) in (r[k] as? NSNumber)?.doubleValue ?? 0 }
-        switch r["kind"] as? String {
-        case "number":
-            SettingRow(label) {
-                TextField("", value: Binding(get: { num("value") }, set: { edit(rid, $0 as Any) }), format: .number)
-                    .frame(width: 70).multilineTextAlignment(.trailing)
-                #if os(iOS)
-                    .keyboardType(.decimalPad).textFieldStyle(.roundedBorder)
-                #endif
-                if let h = r["hint"] as? String { Text(h).font(.caption).foregroundStyle(.secondary) }
-            }
-        case "percent":
-            SettingRow(label) {
-                Slider(value: Binding(get: { num("value") }, set: { edit(rid, $0.rounded()) }), in: num("min")...num("max"))
-                    .frame(maxWidth: .infinity)
-                TextField("", value: Binding(get: { num("value") }, set: { edit(rid, $0 as Any) }), format: .number)
-                    .frame(width: 44).multilineTextAlignment(.trailing)
-            }
-        case "stepper":
-            SettingRow(label) {
-                Stepper(r["text"] as? String ?? "", value: Binding(get: { num("value") }, set: { edit(rid, $0) }),
-                        in: num("min")...num("max"), step: (r["step"] as? NSNumber)?.doubleValue ?? 1)
-            }
-        case "choice":
-            let opts = r["options"] as? [[String: Any]] ?? []
-            SettingRow(label) {
-                let picker = Picker("", selection: Binding(get: { "\(r["value"] ?? "")" }, set: { v in edit(rid, v) })) {
-                    ForEach(Array(opts.enumerated()), id: \.offset) { _, o in Text(o["title"] as? String ?? "").tag("\(o["value"] ?? "")") }
-                }.labelsHidden()
-                if opts.count == 2 { picker.pickerStyle(.segmented) } else { picker }
-            }
-        case "line":
-            lineRow(r, rid: rid, label: label)
-        case "levels":
-            SettingRow(label) {
-                Toggle("", isOn: Binding(get: { r["shown"] as? Bool != false }, set: { edit(rid, $0) })).labelsHidden().checkboxStyle()
-                CommitField(text: r["text"] as? String ?? "") { edit(rid, $0) }
-                    .help(r["help"] as? String ?? "")
-            }
-        case "toggle":
-            let on = Binding(get: { r["value"] as? Bool == true }, set: { edit(rid, $0) })
-            if let detail = r["detail"] as? String {
-                SettingRow(label) { Toggle(Platform.isMac ? detail : "", isOn: on).checkboxStyle() }
-            } else {
-                Toggle(label, isOn: on).checkboxStyle()
-            }
-        case "toggles":
-            let items = r["items"] as? [[String: Any]] ?? []
-            #if os(iOS)
-            ForEach(Array(items.enumerated()), id: \.offset) { _, it in togglesItem(it, title: "long") }
-            #else
-            SettingRow(label) { ForEach(Array(items.enumerated()), id: \.offset) { _, it in togglesItem(it, title: "title") } }
-            #endif
-        case "date":
-            SettingRow(label) {
-                DateField(date: Binding(get: { Date(timeIntervalSince1970: num("value")) }, set: { edit(rid, $0.timeIntervalSince1970) }),
-                          time: r["time"] as? Bool == true,
-                          range: Date(timeIntervalSince1970: num("min"))...Date(timeIntervalSince1970: num("max")))
-            }
-        case "heading":
-            Text(label).font(.caption).foregroundStyle(.secondary)
-        case "caption":
-            if Platform.isMac || r["pointer"] as? Bool != true {
-                Text(label).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            }
-        case "note":
-            Text(label).font(.callout).foregroundStyle(.secondary)
-        default:
-            EmptyView()
-        }
-    }
-
-    private func togglesItem(_ it: [String: Any], title: String) -> some View {
-        Toggle(it[title] as? String ?? "", isOn: Binding(get: { it["value"] as? Bool == true }, set: { edit(it["id"] as? String ?? "", $0) })).checkboxStyle()
-    }
-
-    /// One output line: shown, color, width, dashed.
-    @ViewBuilder private func lineRow(_ r: [String: Any], rid: String, label: String) -> some View {
-        let shown = Binding(get: { r["shown"] as? Bool != false }, set: { edit(rid, $0, field: "shown") })
-        let color = Binding(get: { Color(hex: r.text("color")) }, set: { edit(rid, $0.hexString, field: "color") })
-        let width = Binding(get: { (r["width"] as? NSNumber)?.doubleValue ?? 1 }, set: { edit(rid, $0, field: "width") })
-        let dashed = Binding(get: { r["dashed"] as? Bool == true }, set: { edit(rid, $0, field: "dashed") })
-        let range = r.span("minWidth", "maxWidth")
-        let step = r.number("widthStep")
-        let sized = r["sized"] as? Bool != false, dashable = r["dashable"] as? Bool == true
-        #if os(iOS)
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Toggle(label, isOn: shown)
-                ColorPicker("", selection: color).labelsHidden().fixedSize()
-            }
-            if sized {
-                HStack {
-                    Stepper(r["widthText"] as? String ?? "", value: width, in: range, step: step)
-                    Spacer(minLength: 12)
-                    if dashable { Toggle(W("dashed"), isOn: dashed).fixedSize() }
-                }
-            }
-        }
-        #else
-        HStack(spacing: 8) {
-            Toggle("", isOn: shown).labelsHidden().checkboxStyle()
-            Text(label).frame(width: 78, alignment: .leading).lineLimit(1)
-            ColorPicker("", selection: color).labelsHidden()
-            if sized {
-                Stepper(r["widthText"] as? String ?? "", value: width, in: range, step: step).fixedSize()
-                if dashable { Toggle(W("dashed"), isOn: dashed).checkboxStyle().fixedSize() }
-            }
-        }
-        .font(.callout)
-        #endif
     }
 }
 
@@ -396,6 +255,19 @@ struct CommitField: View {
     }
 }
 
-extension Array {
-    subscript(safe i: Int) -> Element? { indices.contains(i) ? self[i] : nil }
+/// One row of an indicator's settings: the name in a fixed-width column, then its control, so every row lines up.
+struct SettingRow<Content: View>: View {
+    let title: String
+    @ViewBuilder var content: Content
+    init(_ title: String, @ViewBuilder content: () -> Content) { self.title = title; self.content = content() }
+    var body: some View {
+        #if os(iOS)
+        LabeledContent(title) { HStack(spacing: 8) { content } }
+        #else
+        HStack(spacing: 8) {
+            Text(title).frame(width: 100, alignment: .leading)
+            content
+        }
+        #endif
+    }
 }

@@ -73,49 +73,6 @@ pub fn before_layout() -> Option<Value> {
     lock(&BEFORE_LAYOUT).take()
 }
 
-/// A chart kept as its saved setup.
-impl ChartCell for Value {
-    fn symbol(&self) -> String {
-        self["symbol"].as_str().unwrap_or("").to_string()
-    }
-    fn set_symbol(&mut self, symbol: &str) {
-        self["symbol"] = json!(symbol);
-    }
-    fn interval(&self) -> Interval {
-        self["interval"].as_str().and_then(Interval::from_name).unwrap_or(crate::session::defaults::INTERVAL)
-    }
-    fn set_interval(&mut self, interval: Interval) {
-        self["interval"] = json!(interval.name());
-    }
-    fn setup(&self) -> Value {
-        self.clone()
-    }
-    fn restore(&mut self, layout: &Value) {
-        let whole = layout["studies"].is_array();
-        if let (Some(me), Some(l)) = (self.as_object_mut(), layout.as_object()) {
-            // Left out of a whole setup when they are as shipped.
-            if whole {
-                me.remove("layers");
-                me.remove("volume");
-            }
-            for (k, v) in l.iter().filter(|(k, v)| !matches!(k.as_str(), "id" | "name" | "grid") && !v.is_null()) {
-                me.insert(k.clone(), v.clone());
-            }
-        }
-    }
-    fn set_extended_hours(&mut self, on: bool) {
-        self["extendedHours"] = json!(on);
-    }
-    fn incomplete(&self) -> bool {
-        false
-    }
-    fn copy(&self) -> Value {
-        let mut v = self.clone();
-        v["id"] = json!(crate::watchlist::new_id());
-        v
-    }
-}
-
 /// A window's state beside its charts, saved with them as a GridSnapshot.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Window {
@@ -221,7 +178,7 @@ impl Window {
         m
     }
 
-    /// The phones' chart menu (menus.rs `phone_chart`): `view` has what the app knows ("wide", "panels", "crypto", "platform").
+    /// The phones' chart menu (menus.rs `phone_chart`): `view` has what the window doesn't know of itself.
     /// Its grid, sync and layout items are the "menu" edit's.
     pub fn phone_menu<C: ChartCell>(&self, cells: &[C], file: &LayoutFile, view: &Value) -> Value {
         let (l, layouts, mut v) = (cells[self.active].setup(), self.layout_menu(cells, file), view.clone());
@@ -229,7 +186,6 @@ impl Window {
         v["grid"] = json!({"groups": self.preset.groups, "wide": view["wide"], "sync": self.sync.to_json()});
         v["layout"] = json!({"name": layouts["name"], "modified": layouts["modified"]});
         v["layouts"] = layouts;
-        v["compares"] = json!(l["compares"].as_array().map_or(0, Vec::len));
         v["inverted"] = l["inverted"].clone();
         crate::menus::phone_chart(&v)
     }
@@ -589,7 +545,7 @@ impl Window {
                 let op = match head {
                     "grid" => json!({"op": "preset", "preset": {"groups": arg.split(',').filter_map(|n| n.parse::<usize>().ok()).collect::<Vec<_>>(), "columns": false}}),
                     "sync" => json!({"op": "sync", "sync": {arg: self.sync.to_json()[arg] != true}}),
-                    "layout" | "save" | "saveAs" | "rename" | "revert" | "delete" | "includeSymbol" => json!({"op": "layoutAction", "id": id, "file": op["file"], "name": op["name"]}),
+                    _ if LAYOUT_ITEMS.contains(&head) => json!({"op": "layoutAction", "id": id, "file": op["file"], "name": op["name"]}),
                     _ => return Err(format!("{id} is not the window's")),
                 };
                 return self.run(cells, &op);
@@ -602,61 +558,26 @@ impl Window {
         }))
     }
 
-    /// What an app shows of the window, by `op`: "snapshot", "info", "panel" {"timeframes"}, "marks", "layoutMenu" {"file"},
-    /// "phoneMenu" {"file", "view"}, "capture" {"name", "includeSymbol"}; None: it is an edit. `number`: the window's, from 1.
-    pub fn read<C: ChartCell>(&self, cells: &[C], v: &Value, number: i64) -> Option<Value> {
-        let layouts = || LayoutFile::parse(v["file"].as_str().unwrap_or(""));
-        Some(match v["op"].as_str().unwrap_or("") {
-            "snapshot" => self.snapshot(cells),
-            "info" => self.info(cells, number),
-            "panel" => self.panel(cells, &v["timeframes"]),
-            "marks" => self.marks(cells),
-            "layoutMenu" => self.layout_menu(cells, &layouts()),
-            "phoneMenu" => self.phone_menu(cells, &layouts(), &v["view"]),
-            "capture" => self.capture(cells, v["name"].as_str().unwrap_or(""), v["includeSymbol"].as_bool().unwrap_or(false)),
-            _ => return None,
-        })
-    }
-
-    /// `run` with everything as JSON, for the apps that keep the window as text: `{"grid": the window, "op", …}` →
-    /// `{"grid", "load", "prefs"?, "file"?, "ask"?}` or `{"error"}`. Reads: "snapshot", "layoutMenu" {"file"}, "capture"
-    /// {"name", "includeSymbol"}, "info" {"window"}, "panel" {"timeframes"}, "marks" and "phoneMenu" {"file", "view"} answer `{"result"}`; a "command" answers with the window's info too.
-    pub fn call<C: ChartCell>(cells: &mut Vec<C>, v: &Value) -> Value {
-        if cells.is_empty() {
-            return json!({"error": counted("noChartN", 1, 0)});
-        }
-        let mut win = Window::from_json(&v["grid"]);
-        // The charts there are decide: a window saved with another number of them is shown in one row.
-        if win.preset.count() != cells.len() {
-            win.preset = GridPreset::new(&[cells.len()], false);
-            win.shares = GridShares::even(&win.preset);
-            win.ids = (0..cells.len()).map(|k| v["grid"]["cellIDs"][k].as_str().map_or_else(|| k.to_string(), String::from)).collect();
-            win.active = (v["grid"]["active"].as_u64().unwrap_or(0) as usize).min(cells.len() - 1);
-        }
-        let number = v["window"].as_i64().unwrap_or(1);
-        if let Some(r) = win.read(cells, v, number) {
-            return json!({"result": r});
-        }
-        match win.run(cells, v) {
-            Ok(d) => {
-                let mut r = json!({"grid": win.to_json(), "load": d.load});
-                for (k, x) in [("prefs", d.prefs), ("file", d.file.map(|f| json!(f.text()))), ("ask", d.ask)] {
-                    if let Some(x) = x {
-                        r[k] = x;
-                    }
-                }
-                if v["op"] == "command" {
-                    r["result"] = win.info(cells, number);
-                }
-                r
-            }
-            Err(e) => json!({"error": e}),
+    /// What an app shows of the window, by `op`: "panel" {"timeframes"}, "marks".
+    pub fn read<C: ChartCell>(&self, cells: &[C], v: &Value) -> Option<Value> {
+        match v["op"].as_str().unwrap_or("") {
+            "panel" => Some(self.panel(cells, &v["timeframes"])),
+            "marks" => Some(self.marks(cells)),
+            _ => None,
         }
     }
 }
 
 /// The most rows or columns the grid panel offers.
 const CUSTOM_SIDE: usize = 8;
+
+const LAYOUT_ITEMS: [&str; 7] = ["layout", "save", "saveAs", "rename", "revert", "delete", "includeSymbol"];
+
+/// Whether a menu's item is the window's (its grid, what its charts share, its layout): the "menu" edit's.
+pub fn is_item(id: &str) -> bool {
+    let head = id.split(':').next().unwrap_or("");
+    matches!(head, "grid" | "sync") || LAYOUT_ITEMS.contains(&head)
+}
 
 /// AI control's commands on a window's charts, answered with `Window::info`.
 pub const COMMANDS: [&str; 8] = ["set_grid", "select_chart", "set_chart_sync", "set_pane_symbol", "set_pane_interval", "clear_pane_interval", "set_shared_timeframe", "show_watchlist"];

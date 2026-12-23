@@ -14,10 +14,9 @@ namespace Chartizer;
 /// sends what was done and draws the answer.</summary>
 public sealed partial class MainWindow
 {
-    private void Options_Click(object sender, RoutedEventArgs e) => _ = OpenOptions();
-
-    /// <summary>Opens the dialog on the chart's symbol (or another); `builder`: on the strategy AI control built.</summary>
-    private async Task OpenOptions(string? preset = null, bool builder = false, string? forSymbol = null)
+    /// <summary>Opens the dialog on the chart's symbol (or another); <paramref name="builder"/>: on the strategy AI control
+    /// built.</summary>
+    private async Task OpenOptions(bool builder = false, string? forSymbol = null)
     {
         var symbol = forSymbol ?? this.symbol;
         JsonObject last = new();
@@ -39,9 +38,7 @@ public sealed partial class MainWindow
         Action<string, JsonObject?>? step = null;
         Button Glyph(string glyph, string tip, double size, string op, JsonObject? args = null)
         {
-            var b = new Button { Content = new FontIcon { Glyph = glyph, FontSize = size }, Padding = new Thickness(7) };
-            ToolTipService.SetToolTip(b, tip);
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(b, tip);
+            var b = IconButton(glyph, tip, size: size);
             b.Click += (_, _) => step!(op, (JsonObject?)args?.DeepClone());
             return b;
         }
@@ -78,14 +75,14 @@ public sealed partial class MainWindow
         var daysLabel = new TextBlock { FontSize = 12 };
         var ivSlider = new Slider { StepFrequency = 1 };
         var ivLabel = new TextBlock { FontSize = 12 };
-        var stats = new Grid { ColumnSpacing = 16, RowSpacing = 6 };
-        for (int i = 0; i < 3; i++) stats.ColumnDefinitions.Add(new ColumnDefinition());
+        var stats = new StackPanel { Spacing = 10 };
         var note = new TextBlock { FontSize = 11, Foreground = Secondary, TextWrapping = TextWrapping.Wrap };
         var clear = new HyperlinkButton { Content = W("options.clear") };
         var saveButtonSlot = new ContentControl();
         var strategyPanel = new StackPanel { Spacing = 8 };
         var legsHead = new Grid();
-        var name = new TextBlock { TextTrimming = TextTrimming.CharacterEllipsis, Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"], VerticalAlignment = VerticalAlignment.Center };
+        var name = Strong(null);
+        (name.TextWrapping, name.TextTrimming, name.VerticalAlignment) = (TextWrapping.NoWrap, TextTrimming.CharacterEllipsis, VerticalAlignment.Center);
         legsHead.Children.Add(name);
         var legsActions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right };
         legsActions.Children.Add(saveButtonSlot);
@@ -98,7 +95,7 @@ public sealed partial class MainWindow
         var side = new ContentControl { HorizontalContentAlignment = HorizontalAlignment.Stretch, Width = Width() };
         // The chain or a price is on its way.
         var busy = new ProgressRing { Width = 16, Height = 16, MinWidth = 0, MinHeight = 0, IsActive = false };
-        double Width() => (double?)Pref("options.strategyWidth") ?? 0;
+        double Width() => (double)Call(new { fn = "strategyWidth", total = host.Width })!["width"]!;
         var body = new Grid { ColumnSpacing = 4, RowSpacing = 10 };
         step = Act;
 
@@ -124,8 +121,8 @@ public sealed partial class MainWindow
             last = r;
             // A strategy of another symbol (a saved one, or AI control's): the switcher is on it, as the chart is.
             if (Text(r, "symbol") is { Length: > 0 } s && s != symbol) dlg.Title = Title(symbol = s, out titleText);
-            titleText.Text = (string?)r["title"] ?? "";
-            subtitle.Text = (string?)r["subtitle"] ?? "";
+            titleText.Text = Text(r, "title");
+            subtitle.Text = Text(r, "subtitle");
             busy.IsActive = On(r, "load");
             if (!ready && !On(r, "load"))
             {
@@ -134,24 +131,24 @@ public sealed partial class MainWindow
                 host.Children.Add(body);
             }
             var set = r["settings"];
-            strikesLabel.Text = (string?)set?["strikesText"] ?? "";
-            fewer.IsEnabled = (bool?)set?["canFewer"] == true;
-            more.IsEnabled = (bool?)set?["canMore"] == true;
+            strikesLabel.Text = Text(set, "strikesText");
+            fewer.IsEnabled = On(set, "canFewer");
+            more.IsEnabled = On(set, "canMore");
             allToggle.Content = Text(set, "allStrikesText");
-            allToggle.IsChecked = (bool?)set?["allStrikes"] == true;
-            expiryBox.Visibility = chainBar.Visibility = r["table"] == null ? Visibility.Collapsed : Visibility.Visible;
+            allToggle.IsChecked = On(set, "allStrikes");
+            expiryBox.Visibility = chainBar.Visibility = Shown(r["table"] != null);
             if (r["chain"] is JsonNode c) ApplyChain(c);
             else if (r["table"] == null && ((string?)old["note"] != (string?)r["note"] || old["table"] != null))
-                chainHost.Content = new TextBlock { Text = (string?)r["note"] ?? "", Foreground = Secondary, TextWrapping = TextWrapping.Wrap, MaxWidth = 420, Margin = new Thickness(0, 40, 0, 0), HorizontalAlignment = HorizontalAlignment.Center };
+                chainHost.Content = new TextBlock { Text = Text(r, "note"), Foreground = Secondary, TextWrapping = TextWrapping.Wrap, MaxWidth = 420, Margin = new Thickness(0, 40, 0, 0), HorizontalAlignment = HorizontalAlignment.Center };
             if (r["strategy"] is JsonNode st && !JsonNode.DeepEquals(st, old["strategy"])) ApplyLegs(st);
             var pay = r["payoff"];
             emptyPanel.Text = Text(r, "empty");
             side.Content = r["empty"] != null ? emptyPanel : strategyPanel;
             // Legs without a price have no payoff.
-            payoffPanel.Visibility = pay == null ? Visibility.Collapsed : Visibility.Visible;
+            payoffPanel.Visibility = Shown(pay != null);
             if (pay == null) return;
             zoomedNote.Text = Text(pay, "zoomed");
-            zoomedNote.Visibility = pay["zoomed"] != null ? Visibility.Visible : Visibility.Collapsed;
+            zoomedNote.Visibility = Shown(pay["zoomed"] != null);
             payoff.Show((string?)pay["ops"] ?? "[]");
             daysSlider.Maximum = (double?)pay["maxDays"] ?? 1;
             daysSlider.Value = (double?)pay["days"] ?? 0;
@@ -160,24 +157,10 @@ public sealed partial class MainWindow
             ivSlider.Minimum = -ivSlider.Maximum;
             ivSlider.Value = (double?)pay["ivPercent"] ?? 0;
             ivLabel.Text = $"{W("options.ivChange")}  {(string?)pay["ivShiftText"]}";
-            note.Text = (string?)pay["note"] ?? "";
-            if (!JsonNode.DeepEquals(pay["rows"], old["payoff"]?["rows"]))
-            {
-                stats.Children.Clear();
-                stats.RowDefinitions.Clear();
-                var rows = pay["rows"]!.AsArray();
-                for (int i = 0; i < rows.Count; i++)
-                {
-                    if (i % 3 == 0) stats.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-                    var p = new StackPanel();
-                    p.Children.Add(new TextBlock { Text = (string)rows[i]![0]!, FontSize = 11, Foreground = Secondary });
-                    var value = new TextBlock { Text = (string)rows[i]![1]!, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap };
-                    if ((string?)rows[i]![2] is { } color) value.Foreground = HexBrush(color);
-                    p.Children.Add(value);
-                    Grid.SetRow(p, i / 3); Grid.SetColumn(p, i % 3);
-                    stats.Children.Add(p);
-                }
-            }
+            note.Text = Text(pay, "note");
+            if (JsonNode.DeepEquals(pay["groups"], old["payoff"]?["groups"])) return;
+            stats.Children.Clear();
+            foreach (var g in Arr(pay["groups"])) stats.Children.Add(Figures(g, 3));
         }
 
         // The expiries and the chain table.
@@ -207,26 +190,18 @@ public sealed partial class MainWindow
         // lists), then its price and IV to type in.
         void ApplyLegs(JsonNode v)
         {
-            name.Text = (string?)v["title"] ?? "";
+            name.Text = Text(v, "title");
             addLegMenu.Items.Clear();
-            foreach (var it in v["addLeg"]?.AsArray() ?? new JsonArray())
-            {
-                var id = (string)it![0]!;
-                var item = new MenuFlyoutItem { Text = (string)it[1]! };
-                item.Click += (_, _) => Act("add", new JsonObject { ["id"] = id });
-                addLegMenu.Items.Add(item);
-            }
+            AddCoreItems(addLegMenu.Items, v["addLeg"], id => Act("add", new JsonObject { ["id"] = id }));
             legs.Children.Clear();
-            var legArr = v["legs"]?.AsArray() ?? new JsonArray();
+            var legArr = Arr(v["legs"]);
             for (int i = 0; i < legArr.Count; i++)
             {
                 var l = legArr[i]!;
                 var idx = i;
                 Button Small(string glyph, string tip, string op, JsonObject e)
                 {
-                    var b = new Button { Content = new FontIcon { Glyph = glyph, FontSize = 12 }, Padding = new Thickness(6), Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent), BorderThickness = new Thickness(0), VerticalAlignment = VerticalAlignment.Center };
-                    ToolTipService.SetToolTip(b, tip);
-                    Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(b, tip);
+                    var b = IconButton(glyph, tip, flat: true, size: 12);
                     b.Click += (_, _) => Act(op, (JsonObject)e.DeepClone());
                     return b;
                 }
@@ -241,33 +216,33 @@ public sealed partial class MainWindow
                 Put(new TextBlock { Text = (string)l["quantityText"]!, MinWidth = 28, TextAlignment = TextAlignment.Center, FontWeight = FontWeights.SemiBold, Foreground = HexBrush((string)l["quantityColor"]!), VerticalAlignment = VerticalAlignment.Center });
                 Put(Small("\uE710", W("options.more"), "bump", new JsonObject { ["i"] = idx, ["d"] = 1 }));
                 Put(new TextBlock { Text = (string)l["kindName"]!, VerticalAlignment = VerticalAlignment.Center }, grow: true);
-                foreach (var (op, list, sel, tip) in new[] { ("strike", "strikes", "strikeIndex", W("options.strikeHint")), ("expiryOf", "expiries", "expiryIndex", W("options.expiryHint")) })
+                foreach (var k in Arr(l["picks"]))
                 {
-                    var items = l[list]?.AsArray() ?? new JsonArray();
+                    var items = Arr(k!["items"]);
+                    // Without a chain a leg's expiry is only shown.
                     if (items.Count == 0)
                     {
-                        // Without a chain a leg's expiry is only shown; shares have neither.
-                        if (op == "expiryOf" && (bool?)l["option"] == true) Put(new TextBlock { Text = (string?)l["expiryLabel"] ?? "", Foreground = Secondary, VerticalAlignment = VerticalAlignment.Center });
+                        Put(new TextBlock { Text = Text(k, "text"), Foreground = Secondary, VerticalAlignment = VerticalAlignment.Center });
                         continue;
                     }
-                    var cb = new ComboBox { MinWidth = 84, VerticalAlignment = VerticalAlignment.Center };
-                    foreach (var it in items) cb.Items.Add((string)it![1]!);
-                    var now = (int?)l[sel] ?? -1;
-                    cb.SelectedIndex = now;
-                    ToolTipService.SetToolTip(cb, tip);
+                    var (op, now) = (Text(k, "op"), (int?)k["picked"] ?? -1);
+                    var cb = new ComboBox { MinWidth = 84, VerticalAlignment = VerticalAlignment.Center, ItemsSource = items.Select(it => (string?)it![1]).ToList(), SelectedIndex = now };
+                    ToolTipService.SetToolTip(cb, Text(k, "tip"));
+                    AutomationNameOf(cb, Text(k, "label"));
                     cb.SelectionChanged += (_, _) =>
                     {
-                        if (cb.SelectedIndex >= 0 && cb.SelectedIndex != now) Act(op, new JsonObject { ["i"] = idx, ["v"] = (double)items[cb.SelectedIndex]![0]! });
+                        if (cb.SelectedIndex >= 0 && cb.SelectedIndex != now) Act(op, new JsonObject { ["i"] = idx, ["v"] = items[cb.SelectedIndex]![0]!.DeepClone() });
                     };
                     Put(cb);
                 }
                 Put(Small("\uE74D", W("options.removeLeg"), "remove", new JsonObject { ["i"] = idx }));
                 var values = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
                 // Sent with Enter or on leaving the field; the core reads what was typed.
-                void Field(string op, string word, string text)
+                foreach (var f in Arr(l["fields"]))
                 {
+                    var (op, text) = (Text(f, "op"), Text(f, "text"));
                     var box = new TextBox { Text = text, Width = 90, TextAlignment = TextAlignment.Right };
-                    Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(box, W(word));
+                    AutomationNameOf(box, Text(f, "label"));
                     void Commit()
                     {
                         if (box.Text == text) return;
@@ -277,14 +252,9 @@ public sealed partial class MainWindow
                     }
                     box.LostFocus += (_, _) => Commit();
                     box.KeyDown += (_, e) => { if (e.Key == Windows.System.VirtualKey.Enter) { e.Handled = true; Commit(); } };
-                    values.Children.Add(new TextBlock { Text = W(word), FontSize = 12, Foreground = Secondary, VerticalAlignment = VerticalAlignment.Center });
+                    values.Children.Add(Caption(Text(f, "label")));
                     values.Children.Add(box);
-                }
-                Field("price", "options.price", (string?)l["priceText"] ?? "");
-                if ((bool?)l["option"] == true)
-                {
-                    Field("iv", "options.iv", (string?)l["ivText"] ?? "");
-                    values.Children.Add(new TextBlock { Text = "%", FontSize = 12, Foreground = Secondary, VerticalAlignment = VerticalAlignment.Center });
+                    values.Children.Add(Caption(Text(f, "unit")));
                 }
                 legs.Children.Add(new StackPanel { Spacing = 4, Padding = new Thickness(0, 4, 0, 8), Children = { top, values } });
             }
@@ -341,7 +311,7 @@ public sealed partial class MainWindow
         payoff.DoubleTapped += (_, _) => Act("payoffReset");
 
         var presets = new MenuFlyout();
-        foreach (var g in Call(new { fn = "optionsPresets" })?["presets"]?.AsArray() ?? new JsonArray())
+        foreach (var g in Arr(Call(new { fn = "optionsPresets" })?["presets"]))
         {
             var sub = new MenuFlyoutSubItem { Text = (string)g!["group"]! };
             foreach (var p in g["presets"]!.AsArray())
@@ -359,7 +329,7 @@ public sealed partial class MainWindow
         savedMenu.Opening += (_, _) =>
         {
             savedMenu.Items.Clear();
-            var list = last["saved"] as JsonArray ?? new JsonArray();
+            var list = Arr(last["saved"]);
             if (list.Count == 0) savedMenu.Items.Add(new MenuFlyoutItem { Text = W("options.noSaved"), IsEnabled = false });
             foreach (var st in list)
             {
@@ -379,9 +349,9 @@ public sealed partial class MainWindow
         var saveOk = new Button { Content = W("save"), Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
         var saveFlyout = new Flyout
         {
-            Content = new StackPanel { Spacing = 8, Children = { saveName, new TextBlock { Text = W("options.saveNote"), FontSize = 11, Foreground = Secondary }, saveOk } },
+            Content = new StackPanel { Spacing = 8, Children = { saveName, Caption(W("options.saveNote")), saveOk } },
         };
-        saveFlyout.Opening += (_, _) => (saveName.Text, saveName.Description) = ((string?)last["strategy"]?["name"] ?? "", null);
+        saveFlyout.Opening += (_, _) => (saveName.Text, saveName.Description) = (Text(last["strategy"], "name"), null);
         saveOk.Click += (_, _) =>
         {
             Act("save", new JsonObject { ["name"] = saveName.Text });
@@ -401,8 +371,8 @@ public sealed partial class MainWindow
             }
             var set = last["settings"];
             colPanel.Children.Clear();
-            colPanel.Children.Add(new TextBlock { Text = W("options.columnsTitle"), Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"], Margin = new Thickness(0, 0, 0, 4) });
-            foreach (var col in set?["columns"]?.AsArray() ?? new JsonArray())
+            colPanel.Children.Add(Strong(W("options.columnsTitle")));
+            foreach (var col in Arr(set?["columns"]))
             {
                 var cb = Check((string)col!["title"]!, col["on"], "column", (string)col["key"]!);
                 cb.IsEnabled = (bool?)col["enabled"] == true;
@@ -453,34 +423,35 @@ public sealed partial class MainWindow
         var divider = new SideDivider();
         ToolTipService.SetToolTip(divider, W("options.resizeHint"));
         double? grabbed = null;
-        double Limit(string key, double none) => (double?)last["settings"]?[key] ?? none;
-        divider.PointerPressed += (_, e) => { if (divider.CapturePointer(e.Pointer)) grabbed = side.Width + e.GetCurrentPoint(body).Position.X; };
+        JsonNode? limits = null;
+        divider.PointerPressed += (_, e) =>
+        {
+            if (!divider.CapturePointer(e.Pointer)) return;
+            limits = Call(new { fn = "strategyWidth", total = host.Width });
+            grabbed = side.Width + e.GetCurrentPoint(body).Position.X;
+        };
         divider.PointerMoved += (_, e) =>
         {
             if (grabbed is not { } from) return;
-            var most = Math.Min(Limit("strategyWidthMax", body.ActualWidth), body.ActualWidth - divider.ActualWidth);
-            side.Width = Math.Clamp(from - e.GetCurrentPoint(body).Position.X, Math.Min(Limit("strategyWidthMin", 0), most), most);
+            side.Width = Math.Clamp(from - e.GetCurrentPoint(body).Position.X, (double)limits!["min"]!, (double)limits["max"]!);
         };
         divider.PointerReleased += (_, e) => divider.ReleasePointerCapture(e.Pointer);
-        divider.PointerCaptureLost += (_, _) => { if (grabbed != null) { grabbed = null; SetPref("options.strategyWidth", side.Width); } };
+        divider.PointerCaptureLost += (_, _) => { if (grabbed != null) { grabbed = null; Call(new { fn = "strategyWidth", total = host.Width, to = side.Width }); } };
         Grid.SetRow(divider, 1); Grid.SetColumn(divider, 1);
         body.Children.Add(divider);
 
         // (The payoff chart's size until it is laid out.)
-        Act("open", new JsonObject { ["symbol"] = symbol, ["builder"] = builder, ["preset"] = preset, ["dark"] = IsDark, ["w"] = side.Width, ["h"] = payoff.Height });
+        Act("open", new JsonObject { ["symbol"] = symbol, ["builder"] = builder, ["preset"] = Debug("OPTIONS_PRESET"), ["w"] = side.Width, ["h"] = payoff.Height });
         Follow(host, "options/" + windowId, () => Act());
         Follow(host, "strategies", () => Act());
         Follow(host, "prefs", () => { if (grabbed == null) side.Width = Width(); Act(); });
-        void Themed(FrameworkElement s, object e) => Act("", new JsonObject { ["dark"] = IsDark });
-        Root.ActualThemeChanged += Themed;
-        // Debug hooks (CI): CHARTIZER_OPTIONS_COLUMNS=1 opens the Columns picker, CHARTIZER_OPTIONS_SAVED=1 the Saved
+        // Debug hooks (CI): CHARTIZER_OPTIONS_PRESET=<name> builds that strategy, CHARTIZER_OPTIONS_COLUMNS=1 opens the Columns picker, CHARTIZER_OPTIONS_SAVED=1 the Saved
         // menu, CHARTIZER_PAYOFF_ZOOM=<factor> zooms the payoff chart around its middle.
         foreach (var (key, button) in new[] { ("OPTIONS_COLUMNS", columnsButton), ("OPTIONS_SAVED", savedButton) })
             if (Debug(key) != null) button.Loaded += (_, _) => button.Flyout.ShowAt(button);
         if (double.TryParse(Debug("PAYOFF_ZOOM"), System.Globalization.CultureInfo.InvariantCulture, out var factor))
             payoff.Loaded += (_, _) => Act("payoffZoom", new JsonObject { ["factor"] = factor });
         await dlg.ShowAsync();
-        Root.ActualThemeChanged -= Themed;
         Act("close");
     }
 

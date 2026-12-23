@@ -40,10 +40,9 @@ struct DataSourcesSettings: View {
 }
 
 /// A change of the sources, shown at once.
-@MainActor @discardableResult private func sources(_ fn: String, _ args: [String: Any] = [:]) -> [String: Any] {
-    let r = RustCore.answer(fn, args)
-    Core.shared.changed(["sources"])
-    return r
+@MainActor private func sources(_ fn: String, _ args: [String: Any] = [:]) {
+    RustCore.answer(fn, args)
+    Core.shared.turned("sources")
 }
 
 private struct BrokerRow: View {
@@ -51,23 +50,20 @@ private struct BrokerRow: View {
     let issues: String
     @Binding var expanded: Bool
     @StateVar private var showHelp = false
-    @StateVar private var steps = BrokerSteps()
     @StateVar private var values: [String: String] = [:]
-    /// Why the switch went back.
-    @StateVar private var refused: String?
     @Environment(\.openURL) private var openURL
 
-    private func words(_ k: String) -> String { (row["texts"] as? [String: Any])?.text(k) ?? "" }
-    private func act(_ a: String) {
-        steps.run(a, row.id, values: a == "connect" ? values : [:], openURL: openURL) { expanded = true }
-    }
+    private func words(_ k: String) -> String { row.object("texts").text(k) }
 
     var body: some View {
-        let status = row["status"] as? [String: Any] ?? [:]
+        let status = row.object("status")
+        // Where connecting it stands moves on by itself, under what was typed here.
+        let _ = Core.shared.turn("broker/" + row.id)
+        let step = RustCore.answer("brokerStep", ["broker": row.id])
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
                 // Off and disabled until the broker is connected (the gear's Connect or Sign in switches it on).
-                Toggle("", isOn: Binding(get: { row.on("enabled") }, set: { on in refused = sources("brokerSetEnabled", ["broker": row.id, "enabled": on])["problem"] as? String })).labelsHidden()
+                Toggle("", isOn: Binding(get: { row.on("enabled") }, set: { sources("brokerSetEnabled", ["broker": row.id, "enabled": $0]) })).labelsHidden()
                     .disabled(!row.on("switchable"))
                     .tip(words(row.on("switchable") ? "use" : "connectFirst"))
                 VStack(alignment: .leading, spacing: 1) {
@@ -96,20 +92,23 @@ private struct BrokerRow: View {
             }
             .buttonStyle(.borderless)
             VStack(alignment: .leading, spacing: 6) {
-                if let refused { Text(refused).font(.caption).foregroundStyle(Color.down) }
-                // Connected before, the broker ended the sign-in: Reconnect with the keys already saved.
-                if row.on("reconnect") { Button(row.text("reconnectLabel")) { act("reconnect") }.disabled(steps.busy) }
                 if expanded { setup }
-                if expanded || row.on("reconnect") { BrokerStepsView(broker: row.id, steps: steps) }
-                if expanded && row.on("setUp") {
-                    Button(words("disconnect"), role: .destructive) { act("disconnect") }.font(.caption)
+                // Folded, only Reconnect shows: the broker ended the sign-in, the keys are saved.
+                ForEach(step.list("buttons").filter { expanded || $0.id == "reconnect" }, id: \.id) { b in
+                    Button(b.label, role: b.text("look") == "danger" ? .destructive : nil) {
+                        brokerDo(b.id, row.id, openURL, ["values": values]) { expanded = true }
+                    }
+                    .disabled(step.on("busy"))
+                }
+                if let label = step["code"] as? String { BrokerCode(broker: row.id, label: label, busy: step.on("busy")) }
+                if case let said = step.text("message"), !said.isEmpty {
+                    Text(said).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
             }
             .frame(maxWidth: 360, alignment: .leading)
             .padding(.leading, 30)
         }
         .padding(.vertical, 3)
-        .onAppear { if row.on("signingIn") { steps.codeLabel = row.text("codeLabel") } }
     }
 
     private func arrow(_ icon: String, _ word: String, _ delta: Int, _ enabled: Bool) -> some View {
@@ -117,9 +116,8 @@ private struct BrokerRow: View {
             .disabled(!enabled).tip(W(word)).accessibilityLabel(W(word))
     }
 
-    /// What it is, then the fields and buttons to connect it.
+    /// What it is, then the fields to connect it with.
     @ViewBuilder private var setup: some View {
-        let fields = row.list("fields")
         Text(row.text("blurb")).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         Text(words("serves")).font(.caption).foregroundStyle(.secondary)
         if !row.on("testedLive") {
@@ -129,11 +127,7 @@ private struct BrokerRow: View {
             }
             .font(.caption).foregroundStyle(Color.warn).fixedSize(horizontal: false, vertical: true)
         }
-        ForEach(fields, id: \.key) { f in field(f) }
-        HStack {
-            Button(row.text("connectLabel")) { act("connect") }.disabled(steps.busy)
-            if row.on("setUp") { Button(W("data.test")) { act("test") }.disabled(steps.busy) }
-        }
+        ForEach(row.list("fields"), id: \.key) { f in field(f) }
     }
 
     @ViewBuilder private func field(_ f: [String: Any]) -> some View {
@@ -158,7 +152,7 @@ private struct BrokerRow: View {
     private var help: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(words("helpTitle")).font(.headline)
-            ForEach(row["steps"] as? [String] ?? [], id: \.self) { Text($0).fixedSize(horizontal: false, vertical: true) }
+            ForEach(row.texts("steps"), id: \.self) { Text($0).fixedSize(horizontal: false, vertical: true) }
             Button(words("devPage")) { if let u = URL(string: row.text("setupUrl")) { openURL(u) } }
             Text(W("data.helpFooter"))
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -183,8 +177,8 @@ struct FREDKeySettings: View {
     @StateVar private var status = RustCore.answer("fredStatus")
     @Environment(\.openURL) private var openURL
 
-    /// (FRED is asked whether it takes the key.)
-    private func set(_ key: String) { draft = ""; Task { status = await RustCore.later("fredSetKey", ["key": key]) } }
+    /// (FRED is asked whether it takes the key. nil: forgotten.)
+    private func set(_ key: String?) { draft = ""; Task { status = await RustCore.later("fredSetKey", ["key": key ?? NSNull()]) } }
 
     var body: some View {
         Section {
@@ -194,10 +188,7 @@ struct FREDKeySettings: View {
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
                     #endif
                 Button(W("save")) { set(draft) }
-                    .disabled(draft.trimmingCharacters(in: .whitespaces).isEmpty)
-                if status["hasKey"] as? Bool == true {
-                    Button(W("remove"), role: .destructive) { set("") }
-                }
+                if status.on("hasKey") { Button(W("remove"), role: .destructive) { set(nil) } }
             }
             Text(status.text("message")).font(.caption).foregroundStyle(.secondary)
             Button(W("data.fredGet")) { if let u = URL(string: status.text("keyPage")) { openURL(u) } }

@@ -11,8 +11,6 @@ namespace Chartizer;
 /// dialog sends what was done and draws the answer; the core saves, charts and loads.</summary>
 public sealed partial class MainWindow
 {
-    private void Portfolios_Click(object sender, RoutedEventArgs e) => _ = OpenPortfolios();
-
     private async Task OpenPortfolios()
     {
         JsonObject last = new();
@@ -20,22 +18,21 @@ public sealed partial class MainWindow
         Action<JsonNode>? refresh = null;
         var error = Of("down");
 
-        Button Icon(string glyph, string tip)
+        TextBlock Heading(string text)
         {
-            var b = new Button { Content = new FontIcon { Glyph = glyph, FontSize = 12 } };
-            ToolTipService.SetToolTip(b, tip);
-            return b;
+            var t = Strong(text);
+            t.Margin = new Thickness(0, 8, 0, 0);
+            return t;
         }
-        TextBlock Heading(string text) => new() { Text = text, Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"], Margin = new Thickness(0, 8, 0, 0) };
         var list = new ListView { SelectionMode = ListViewSelectionMode.Single, IsItemClickEnabled = true, Width = 240 };
         var editor = new StackPanel { Spacing = 10, Padding = new Thickness(0, 0, 16, 8) };
-        var newBtn = Icon("\uE710", W("newPortfolio"));
-        var fromMenu = new MenuFlyout();
-        var fromBtn = Icon("\uE8FD", W("newPortfolioHelp"));
-        fromBtn.Flyout = fromMenu;
-        var dupBtn = Icon("\uE8C8", W("duplicate"));
-        var delBtn = Icon("\uE74D", W("delete"));
-        var revertBtn = new Button { Content = W("revert") };
+        var newBtn = IconButton("\uE710", W("newPortfolio"));
+        // New from a watchlist (its symbols, equally weighted) or a sector basket (weighted by market cap).
+        var fromBtn = IconButton("\uE8FD", W("newPortfolioHelp"));
+        var save = new Button();
+        var others = new DropDownButton { Content = new FontIcon { Glyph = "\uE712", FontSize = 14 } };
+        ToolTipService.SetToolTip(others, W("more"));
+        AutomationNameOf(others, W("more"));
         // A sector basket's members or the prices are on their way.
         var busy = new ProgressRing { Width = 16, Height = 16, MinWidth = 0, MinHeight = 0, IsActive = false };
         var host = new Grid { Width = Math.Min(900, Root.ActualWidth - 120), Height = Math.Min(620, Root.ActualHeight - 200), ColumnSpacing = 16 };
@@ -45,17 +42,18 @@ public sealed partial class MainWindow
         left.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         left.RowDefinitions.Add(new RowDefinition());
         left.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        left.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { newBtn, fromBtn, dupBtn, delBtn, revertBtn, busy } });
+        left.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { newBtn, fromBtn, save, others, busy } });
         Grid.SetRow(list, 1);
         left.Children.Add(list);
-        var about = new TextBlock { Text = W("portfoliosNote"), FontSize = 11, Foreground = Secondary, TextWrapping = TextWrapping.Wrap };
+        var about = Caption();
         Grid.SetRow(about, 2);
         left.Children.Add(about);
         host.Children.Add(left);
         var scroll = new ScrollViewer { Content = editor };
+        var (title, badge) = (new TextBlock(), Caption());
         Grid.SetColumn(scroll, 1);
         host.Children.Add(scroll);
-        var dlg = new ContentDialog { Title = W("portfolios"), Content = host, PrimaryButtonText = W("openChart"), CloseButtonText = W("close"), DefaultButton = ContentDialogButton.Primary, XamlRoot = Root.XamlRoot };
+        var dlg = new ContentDialog { Title = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Children = { title, badge } }, Content = host, PrimaryButtonText = W("openChart"), CloseButtonText = W("close"), DefaultButton = ContentDialogButton.Primary, XamlRoot = Root.XamlRoot };
         dlg.Resources["ContentDialogMaxWidth"] = 1000.0;
         dlg.Resources["ContentDialogMaxHeight"] = 820.0;
 
@@ -68,6 +66,7 @@ public sealed partial class MainWindow
             req["fn"] = "portfolioDo";
             req["op"] = op;
             if (Here(req) is not JsonObject r) return;
+            // On the chart now.
             if (r["open"] != null) { dlg.Hide(); return; }
             syncing = true;
             Show(r);
@@ -81,14 +80,11 @@ public sealed partial class MainWindow
         {
             var old = last;
             last = r;
-            dlg.Title = Text(r, "title") + (Text(r, "badge") is { Length: > 0 } badge ? $"  ·  {badge}" : "");
+            (title.Text, badge.Text, about.Text) = (Text(r, "title"), Text(r, "badge"), Text(r, "note"));
             if (!(JsonNode.DeepEquals(old["portfolios"], r["portfolios"]) && JsonNode.DeepEquals(old["draftName"], r["draftName"]))) RenderSide();
-            if (!JsonNode.DeepEquals(old["from"], r["from"])) RenderFrom();
+            if (!JsonNode.DeepEquals(old["from"], r["from"])) fromBtn.Flyout = CoreMenu(r["from"], item => RunItem(item, fromBtn));
             busy.IsActive = On(r, "running");
-            dupBtn.IsEnabled = delBtn.IsEnabled = On(r, "saved");
-            revertBtn.Visibility = On(r, "canRevert") ? Visibility.Visible : Visibility.Collapsed;
-            dlg.SecondaryButtonText = On(r, "dirty") ? Text(r, "saveLabel") : "";
-            dlg.IsSecondaryButtonEnabled = On(r, "canSave");
+            ShowActions(r["actions"], save, others, item => RunItem(item, others));
             dlg.IsPrimaryButtonEnabled = On(r, "canChart");
             if (!JsonNode.DeepEquals(old["form"], r["form"])) RenderForm();
             if (r["editor"] is JsonNode e) refresh?.Invoke(e);
@@ -119,9 +115,7 @@ public sealed partial class MainWindow
                     row.Children.Add(g);
                 }
                 var id = Text(p, "id");
-                var edit = Icon("\uE70F", Text(p, "editHelp"));
-                edit.Padding = new Thickness(6);
-                edit.VerticalAlignment = VerticalAlignment.Center;
+                var edit = IconButton("\uE70F", Text(p, "editHelp"), size: 12);
                 edit.Click += (_, _) => Act("edit", new JsonObject { ["id"] = id });
                 Grid.SetColumn(edit, 2);
                 row.Children.Add(edit);
@@ -134,32 +128,15 @@ public sealed partial class MainWindow
                 list.Items.Add(new ListViewItem { Content = new TextBlock { Text = draft, Foreground = Secondary, TextTrimming = TextTrimming.CharacterEllipsis }, IsEnabled = false });
         }
 
-        // New from a watchlist (its symbols, equally weighted) or a sector basket (weighted by market cap).
-        void RenderFrom()
-        {
-            fromMenu.Items.Clear();
-            void Add(IList<MenuFlyoutItemBase> to, JsonNode? x, string op, string key)
-            {
-                var item = new MenuFlyoutItem { Text = Text(x, "label") };
-                var id = Text(x, "id");
-                item.Click += (_, _) => Act(op, new JsonObject { [key] = id });
-                to.Add(item);
-            }
-            foreach (var l in Arr(last["from"]?["lists"])) Add(fromMenu.Items, l, "newFrom", "list");
-            var sectors = new MenuFlyoutSubItem { Text = W("sectorBaskets") };
-            foreach (var b in Arr(last["from"]?["baskets"])) Add(sectors.Items, b, "newBasket", "id");
-            fromMenu.Items.Add(sectors);
-        }
-
         void RenderForm()
         {
             editor.Children.Clear();
             refresh = null;
             if (last["editor"] is not JsonNode e) return;
             void Set(string key, JsonNode? v) => Act("set", new JsonObject { [key] = v });
-            var title = Heading(Text(e, "title"));
+            var heading = Heading(Text(e, "title"));
             var chartsAs = new TextBlock { Foreground = Secondary, FontSize = 12, TextWrapping = TextWrapping.Wrap };
-            editor.Children.Add(title);
+            editor.Children.Add(heading);
             editor.Children.Add(chartsAs);
             TextBox Field(string label, string key, string value)
             {
@@ -185,12 +162,9 @@ public sealed partial class MainWindow
             }
             editor.Children.Add(Field(W("name"), "name", Text(e, "name")));
             var rules = new Grid { ColumnSpacing = 12, RowSpacing = 8, ColumnDefinitions = { new ColumnDefinition(), new ColumnDefinition() }, RowDefinitions = { new RowDefinition { Height = GridLength.Auto }, new RowDefinition { Height = GridLength.Auto } } };
-            // The start is a calendar day (the core's startDay).
-            var invariant = System.Globalization.CultureInfo.InvariantCulture;
-            DateTime? Day(string k) => DateTime.TryParseExact(Text(e, k), "yyyy-MM-dd", invariant, System.Globalization.DateTimeStyles.None, out var parsed) ? parsed : null;
             var fields = new FrameworkElement[]
             {
-                DateField(W("startDate"), Day("startDay"), false, d => Set("start", d.ToString("yyyy-MM-dd", invariant)), max: Day("lastDay")), Field(W("startingValue"), "startValue", Text(e, "startText")),
+                DateField(e["startDate"]!, v => Set("start", v), header: true), Field(W("startingValue"), "startValue", Text(e, "startText")),
                 Choice(W("rebalance"), "rebalanceOptions", "value", "title", "rebalance"), Choice(W("baseCurrency"), "currencies", "id", "label", "base"),
             };
             for (int k = 0; k < 4; k++) { Grid.SetRow(fields[k], k / 2); Grid.SetColumn(fields[k], k % 2); rules.Children.Add(fields[k]); }
@@ -224,7 +198,7 @@ public sealed partial class MainWindow
                 side.SelectionChanged += (_, _) => { if ((side.SelectedIndex == 1) != On(Now(), "short")) Holding("short", side.SelectedIndex == 1); };
                 var name = new TextBlock { Foreground = Secondary, FontSize = 12, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
                 var cur = new DropDownButton();
-                var rm = Icon("\uE74D", W("removeHolding"));
+                var rm = IconButton("\uE74D", W("removeHolding"), size: 12);
                 rm.Click += (_, _) => Act("removeHolding", new JsonObject { ["i"] = i });
                 var cells = new FrameworkElement[] { s, weight, side, name, cur, rm };
                 for (int c = 0; c < cells.Length; c++) { Grid.SetColumn(cells[c], c); row.Children.Add(cells[c]); }
@@ -233,16 +207,16 @@ public sealed partial class MainWindow
                 currencies.Add(cur);
             }
             var weights = new TextBlock { FontSize = 12, Foreground = Secondary };
-            var problems = new TextBlock { FontSize = 12, Foreground = error, TextWrapping = TextWrapping.Wrap };
+            var problems = new StackPanel();
             editor.Children.Add(weights);
             editor.Children.Add(problems);
-            editor.Children.Add(new TextBlock { Text = W("holdingsNote"), FontSize = 11, Foreground = Secondary, TextWrapping = TextWrapping.Wrap });
+            editor.Children.Add(Caption(W("holdingsNote")));
             var now = new StackPanel { Spacing = 8 };
             editor.Children.Add(now);
             editor.Children.Add(Heading(W("chart")));
             editor.Children.Add(Switch(W("compareGeo"), "geo"));
             editor.Children.Add(Switch(W("showNetVolume"), "netVolume"));
-            editor.Children.Add(new TextBlock { Text = W("openChartNote"), FontSize = 11, Foreground = Secondary, TextWrapping = TextWrapping.Wrap });
+            editor.Children.Add(Caption(W("openChartNote")));
             var addTo = new Button();
             addTo.Click += (_, _) => Act("addToList");
             editor.Children.Add(addTo);
@@ -250,20 +224,20 @@ public sealed partial class MainWindow
             // What follows the typing: the texts, the currencies, the checks and what it's worth now.
             refresh = v =>
             {
-                title.Text = Text(v, "title");
+                heading.Text = Text(v, "title");
                 chartsAs.Text = Text(v, "chartsAs");
                 weights.Text = Text(v, "weightSummary");
                 weights.Foreground = On(v, "overLong") ? Of("warn") : Secondary;
-                var lines = Arr(v["problems"]).Select(p => (string?)p ?? "").ToList();
-                problems.Text = string.Join("\n", lines);
-                problems.Visibility = lines.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+                problems.Children.Clear();
+                foreach (var p in Arr(v["problems"])) problems.Children.Add(new TextBlock { Text = (string?)p, FontSize = 12, Foreground = error, TextWrapping = TextWrapping.Wrap });
+                problems.Visibility = Shown(problems.Children.Count > 0);
                 var rows = Arr(v["holdings"]);
                 for (int k = 0; k < rows.Count && k < names.Count; k++)
                 {
                     int i = k;
                     var h = rows[i]!;
                     names[i].Text = Text(h, "display");
-                    var shown = new TextBlock { Text = (string?)h["shown"] ?? "…" };
+                    var shown = new TextBlock { Text = Text(h, "shown") };
                     // A pin: set by hand.
                     currencies[i].Content = On(h, "pinned") ? new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Children = { new FontIcon { Glyph = "\uE718", FontSize = 9 }, shown } } : shown;
                     ToolTipService.SetToolTip(currencies[i], Text(h, "currencyHelp"));
@@ -279,7 +253,7 @@ public sealed partial class MainWindow
                     currencies[i].Flyout = menu;
                 }
                 addTo.Content = Text(v, "addToList");
-                addTo.Visibility = v["addToList"] != null ? Visibility.Visible : Visibility.Collapsed;
+                addTo.Visibility = Shown(v["addToList"] != null);
                 RenderNow(now, v["now"]);
             };
         }
@@ -314,17 +288,13 @@ public sealed partial class MainWindow
             value.Children.Add(new TextBlock { Text = W("portfolioValue"), FontWeight = FontWeights.SemiBold });
             value.Children.Add(new TextBlock { Text = Text(now, "valueLine"), FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Right });
             into.Children.Add(value);
-            into.Children.Add(new TextBlock { Text = Text(now, "note"), FontSize = 11, Foreground = Secondary, TextWrapping = TextWrapping.Wrap });
+            into.Children.Add(Caption(Text(now, "note")));
         }
 
         list.ItemClick += (_, e) => { if (e.ClickedItem is Grid { Tag: string id }) Act("chart", new JsonObject { ["id"] = id }); };
         newBtn.Click += (_, _) => Act("new");
-        dupBtn.Click += (_, _) => Act("duplicate");
-        revertBtn.Click += (_, _) => Act("revert");
-        delBtn.Click += (_, _) => RunItem("delete", delBtn);
-        // Both stay open until the core says so: a name that is taken is told in the form.
+        // It stays open until the core says so: a name that is taken is told in the form.
         dlg.PrimaryButtonClick += (_, a) => { a.Cancel = true; Act("chart"); };
-        dlg.SecondaryButtonClick += (_, a) => { a.Cancel = true; Act("save"); };
 
         // Opened on a portfolio's chart: that one.
         Act("open");

@@ -141,7 +141,7 @@ public sealed partial class MainWindow
         public void OpenMenu(Windows.Foundation.Point at)
         {
             window.SelectSeries(Key);
-            window.LegendMenu(Key).ShowAt(this, at);
+            window.WindowMenu(new { menu = "legend", key = Key }, Key).ShowAt(this, at);
         }
 
         /// <summary>As under the pointer, or not.</summary>
@@ -210,7 +210,7 @@ public sealed partial class MainWindow
                     };
                     ToolTipService.SetToolTip(button, tip);
                     AutomationProperties.SetName(button, $"{tip} {title}");
-                    button.Click += (_, _) => window.RunMenu(id, Key);
+                    button.Click += (_, _) => window.Run(id, Key);
                     buttons.Children.Add(button);
                 }
             }
@@ -225,11 +225,11 @@ public sealed partial class MainWindow
 
     private void LegendFold_Click(object sender, RoutedEventArgs e) => SetPref("chart.legendFolded", !legendFolded);
 
-    /// <summary>A legend line's menu (menus.rs `legend`).</summary>
-    private MenuFlyout LegendMenu(string key)
+    private void SelectSeries(string? key)
     {
-        var items = Cmd(new { cmd = "legendMenu", key })?["items"];
-        return CoreMenu(items, id => RunMenu(id, key));
+        Cmd(new { cmd = "selectSeries", key });
+        ShowLegend();
+        Canvas.Invalidate();
     }
 
     /// <summary>The zone's short name under the price axis ("ET"; your own zone under it when the axis shows both).</summary>
@@ -243,12 +243,14 @@ public sealed partial class MainWindow
                 HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 2, 1),
                 Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent), BorderThickness = new Thickness(0),
             };
-            zoneCorner.Click += (_, _) => _ = OpenPrefs("chart");
+            zoneCorner.Click += (_, _) => { SetPref("settings.section", "chart"); Run("settings"); };
             ChartGrid.Children.Add(zoneCorner);
         }
         var zone = (string?)v?["zone"] ?? "";
-        if ((string?)v?["zone2"] is { Length: > 0 } second) zone += " · " + second;
-        zoneCorner.Content = zone;
+        zoneCorner.Content = (string?)v?["zone2"] is { Length: > 0 } second
+            ? new StackPanel { Children = { Line(zone), Line(second) } }
+            : zone;
+        static TextBlock Line(string t) => new() { Text = t, FontSize = 9, LineHeight = 10, LineStackingStrategy = LineStackingStrategy.BlockLineHeight, HorizontalAlignment = HorizontalAlignment.Center };
         var tip = (string?)v?["zoneTip"] ?? "";
         ToolTipService.SetToolTip(zoneCorner, tip);
         AutomationProperties.SetName(zoneCorner, tip);

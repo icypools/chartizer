@@ -8,8 +8,8 @@ using Microsoft.UI.Xaml.Media;
 
 namespace Chartizer;
 
-/// <summary>The Settings dialog (SettingsView): appearance and chart themes, time zone, right margin, extended hours,
-/// with Reset to defaults. Values live in the core, which saves them.</summary>
+/// <summary>The Settings dialog: the core's sections and rows (settings_ui.rs) one under the other, with the themes, the way to
+/// the data sources and sync's own section, and "Reset to Defaults".</summary>
 public sealed partial class MainWindow
 {
     private void InitKeys()
@@ -30,17 +30,18 @@ public sealed partial class MainWindow
         SymbolChip.Focus(FocusState.Programmatic);
     });
 
+    /// <summary>Light or dark as the core says (look.rs `themeNow`): the choice in Settings, Windows' mode, or the variant of
+    /// a theme being edited.</summary>
     private void ApplyAppearance()
     {
-        if (Debug("DARK") == null)
-            Root.RequestedTheme = (string?)Pref("appearance") switch { "light" => ElementTheme.Light, "dark" => ElementTheme.Dark, _ => ElementTheme.Default };
+        Root.RequestedTheme = On(Call(new { fn = "themeNow" }), "dark") ? ElementTheme.Dark : ElementTheme.Light;
         ApplyWindowTheme();
     }
 
     /// <summary>The app's theme at start (App.xaml.cs): the backdrop, the window frame and every brush read from the app's
     /// resources follow the app's theme, which can only be set before the first window, not the element theme set above.</summary>
     internal static ApplicationTheme? SavedAppTheme() =>
-        (string?)Pref("appearance") switch { "dark" => ApplicationTheme.Dark, "light" => ApplicationTheme.Light, _ => null };
+        Text(Call(new { fn = "themeNow" }), "appearance") switch { "dark" => ApplicationTheme.Dark, "light" => ApplicationTheme.Light, _ => null };
 
     [LibraryImport("dwmapi.dll")]
     private static partial int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
@@ -71,159 +72,143 @@ public sealed partial class MainWindow
         tb.ButtonPressedBackgroundColor = dark ? Windows.UI.Color.FromArgb(14, 255, 255, 255) : Windows.UI.Color.FromArgb(10, 0, 0, 0);
     }
 
-    private void MoreSettings_Click(object sender, RoutedEventArgs e) => _ = OpenPrefs();
-
-    /// <summary>The chart's time zone: search every zone, pick one. The core's sections, the zone in use checked.</summary>
-    private AutoSuggestBox ZoneBox(JsonNode r, JsonObject prefs)
+    /// <summary>The chart's time zone: search every zone, pick one; the one in use is checked.</summary>
+    private AutoSuggestBox ZoneBox(JsonNode r, Func<JsonNode?> now)
     {
-        var zone = new AutoSuggestBox { Header = (string?)r["label"], PlaceholderText = (string?)prefs["timeZoneTitle"], QueryIcon = new SymbolIcon(Symbol.Find) };
+        var zone = new AutoSuggestBox { Header = Text(r, "label"), PlaceholderText = Text(r, "text"), QueryIcon = new SymbolIcon(Symbol.Find), UpdateTextOnSelect = false };
         ToolTipService.SetToolTip(zone, (string?)r["help"]);
-        zone.UpdateTextOnSelect = false;
-        var key = (string)r["key"]!;
-        List<TextBlock> Zones(string q)
+        List<TextBlock> Zones(string query)
         {
-            var current = (string?)Cmd(new { cmd = "prefs" })?[key];
             var rows = new List<TextBlock>();
-            foreach (var part in Cmd(new { cmd = "choices", query = q })!["timeZones"]!.AsArray())
+            foreach (var part in Arr(Cmd(new { cmd = "timeZones", query })?["sections"]))
             {
-                if ((string?)part!["title"] is { } title)
-                    rows.Add(Caption(title));
-                foreach (var z in part["rows"]!.AsArray())
-                    rows.Add(new TextBlock { Text = ((string?)z!["id"] == current ? "\u2713  " : "     ") + (string?)z["title"], Tag = (string?)z["id"] });
+                if ((string?)part?["title"] is { } title) rows.Add(Caption(title));
+                foreach (var z in Arr(part?["rows"]))
+                    rows.Add(new TextBlock { Text = (On(z, "on") ? "\u2713  " : "     ") + Text(z, "title"), Tag = Text(z, "id") });
             }
             return rows;
         }
-        zone.ItemsSource = Zones("");
-        zone.GotFocus += (_, _) => zone.IsSuggestionListOpen = true;
-        zone.TextChanged += (s, a) =>
-        {
-            if (a.Reason != AutoSuggestionBoxTextChangeReason.UserInput) return;
-            s.ItemsSource = Zones(s.Text);
-        };
+        zone.GotFocus += (_, _) => { zone.ItemsSource = Zones(zone.Text); zone.IsSuggestionListOpen = true; };
+        zone.TextChanged += (s, a) => { if (a.Reason == AutoSuggestionBoxTextChangeReason.UserInput) s.ItemsSource = Zones(s.Text); };
         zone.QuerySubmitted += (s, a) =>
         {
             if (a.ChosenSuggestion is not TextBlock { Tag: string id }) return;
-            SetPref(key, id);
+            SetPref(Text(r, "key"), id);
             s.Text = "";
-            s.ItemsSource = Zones("");
-            s.PlaceholderText = (string?)Cmd(new { cmd = "prefs" })?["timeZoneTitle"];
+            s.PlaceholderText = Text(now(), "text");
         };
         return zone;
     }
 
-    /// <summary>The Settings dialog, from its top or on a section (the core's id).</summary>
-    private async Task OpenPrefs(string? section = null)
+    private ContentDialog? prefsDialog;
+
+    /// <summary>The Settings dialog, on the section last shown.</summary>
+    private async Task OpenPrefs()
     {
-        var prefs = Cmd(new { cmd = "prefs" })!.AsObject();
+        var ui = Here(new { fn = "settingsUi" })!;
         var panel = new StackPanel { Spacing = 14, MinWidth = 420 };
-        TextBlock Header(string t) => new() { Text = t, Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"], Margin = new Thickness(0, 8, 0, 0) };
-
-        // The Mac's General, Appearance and Chart pages, from the core (settings_ui.rs), as headed groups.
-        JsonNode Rows() => Call(new { fn = "settingsUi", platform = "windows" })!;
-        var ui = Rows();
-        // A label with the core's help under it, as Windows' Settings rows read.
-        object Label(JsonNode r)
+        var controls = new Dictionary<string, Control>();
+        JsonNode? Row(string key) => Arr(Here(new { fn = "settingsUi" })?["sections"]).SelectMany(s => Arr(s?["rows"])).FirstOrDefault(r => Text(r, "key") == key);
+        // One setting may decide which others apply.
+        void Enable() { foreach (var (key, c) in controls) c.IsEnabled = (bool?)Row(key)?["enabled"] != false; }
+        var tops = new List<(string Id, FrameworkElement At)>();
+        foreach (var s in Arr(ui["sections"]))
         {
-            var sp = new StackPanel();
-            sp.Children.Add(new TextBlock { Text = (string?)r["label"] });
-            if ((string?)r["help"] is { } h)
+            var (id, at) = (Text(s, "id"), panel.Children.Count);
+            if (id == "data")
             {
-                var help = Caption(h);
-                help.MaxWidth = 480;
-                sp.Children.Add(help);
+                // (Data sources have a dialog of their own.)
+                var data = new Button { Content = W("data.title"), Margin = new Thickness(0, 8, 0, 0) };
+                ToolTipService.SetToolTip(data, W("data.entry"));
+                data.Click += (_, _) => _ = Open("data");
+                panel.Children.Add(data);
             }
-            return sp;
-        }
-        ComboBox Combo(JsonNode r, List<(string id, string name)> items, string current, Action<string> set)
-        {
-            var c = new ComboBox { Header = Label(r), HorizontalAlignment = HorizontalAlignment.Stretch, IsEnabled = (bool?)r["enabled"] != false };
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(c, (string?)r["label"]);
-            foreach (var (_, n) in items) c.Items.Add(n);
-            c.SelectedIndex = Math.Max(0, items.FindIndex(i => i.id == current));
-            c.SelectionChanged += (_, _) => { if (c.SelectedIndex >= 0) set(items[c.SelectedIndex].id); };
-            return c;
-        }
-        var combos = new Dictionary<string, ComboBox>();
-        var starts = new Dictionary<string, int>();
-        foreach (var id in ui["sections"]!.AsArray().Select(s => (string)s!["id"]!))
-        {
-            starts[id] = panel.Children.Count;
-            if (id == "data") AddDataSourcesEntry(panel);
-            if (id == "sync") AddSyncSection(panel);
-            if (id == "ai") AddAIControlSection(panel);
-            if (ui["pages"]![id] is not { } page) continue;
-            panel.Children.Add(Header((string?)page["title"] ?? id));
-            foreach (var r in page["rows"]!.AsArray())
+            else if (id == "sync") AddSyncSection(panel);
+            else
             {
-                var key = (string)r!["key"]!;
-                switch ((string?)r["kind"])
+                var head = Strong(Text(s, "title"));
+                head.Margin = new Thickness(0, 8, 0, 0);
+                panel.Children.Add(head);
+                foreach (var r in Arr(s?["rows"]))
                 {
-                    case "toggle":
-                        var t = new ToggleSwitch { Header = Label(r), IsOn = (bool?)prefs[key] == true };
-                        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(t, (string?)r["label"]);
-                        t.Toggled += (_, _) => SetPref(key, t.IsOn);
-                        panel.Children.Add(t);
-                        break;
-                    case "choice":
-                        var opts = r["choices"]!.AsArray().Select(a => ((string)a![0]!, (string)a[1]!)).ToList();
-                        combos[key] = Combo(r, opts, (string?)prefs[key] ?? "", v =>
-                        {
-                            SetPref(key, v);
-                            // The appearance rules out one theme row or the other.
-                            if ((bool?)r["refills"] == true)
-                                foreach (var x in Rows()["pages"]![id]!["rows"]!.AsArray())
-                                    if (combos.TryGetValue((string)x!["key"]!, out var box)) box.IsEnabled = (bool?)x["enabled"] != false;
-                        });
-                        panel.Children.Add(combos[key]);
-                        break;
-                    case "stepper":
-                        // "Right Margin: 6 bars", the core's text, as on the Mac.
-                        object StepperText(double v) => Text(Call(new { fn = "stepperText", row = r, value = (int)v }), "text");
-                        NumberBox margin = null!;
-                        margin = Number(Text(r, "label"), (double?)prefs[key] ?? 0, (double?)r["min"] ?? 0, (double?)r["max"] ?? 0, 1, v => { margin.Header = StepperText(v); SetPref(key, v); });
-                        margin.Header = StepperText(margin.Value);
-                        panel.Children.Add(margin);
-                        break;
-                    case "timeZone":
-                        panel.Children.Add(ZoneBox(r, prefs));
-                        break;
+                    var c = SettingRow(r!, () => Row(Text(r, "key")), Enable);
+                    controls[Text(r, "key")] = c;
+                    panel.Children.Add(c);
                 }
+                if (Text(s, "footer") is { Length: > 0 } footer) panel.Children.Add(Caption(footer));
+                if (id == "appearance") AddThemesSection(panel);
             }
-            if ((string?)page["footer"] is { } f)
-                panel.Children.Add(Caption(f));
-            if (id == "appearance") AddThemesSection(panel, Cmd(new { cmd = "choices" })!.AsObject());
+            tops.Add((id, (FrameworkElement)panel.Children[at]));
         }
+        Enable();
 
-        if (section != null && starts.TryGetValue(section, out var at) && panel.Children[at] is FrameworkElement top)
-            top.Loaded += (_, _) => top.StartBringIntoView(new BringIntoViewOptions { VerticalAlignmentRatio = 0.0 });
+        var scroll = new ScrollViewer { Content = panel, MaxHeight = 560, Padding = new Thickness(0, 0, 16, 0) };
+        // The section at the top is the one Settings opens on next time.
+        var section = Text(ui, "section");
+        var start = tops.FindIndex(t => t.Id == section);
+        if (start > 0) tops[start].At.Loaded += (_, _) => tops[start].At.StartBringIntoView(new BringIntoViewOptions { VerticalAlignmentRatio = 0.0, AnimationDesired = false });
+        scroll.ViewChanged += (_, e) =>
+        {
+            if (e.IsIntermediate) return;
+            var top = tops.LastOrDefault(t => t.At.TransformToVisual(scroll).TransformPoint(default).Y < 24).Id ?? section;
+            if (top != section) SetPref("settings.section", section = top);
+        };
 
         var dlg = new ContentDialog
         {
-            Title = W("settings"),
-            Content = new ScrollViewer { Content = panel, MaxHeight = 560, Padding = new Thickness(0, 0, 16, 0) },
-            PrimaryButtonText = W("done"),
-            SecondaryButtonText = W("resetToDefaultsMore"),
-            DefaultButton = ContentDialogButton.Primary,
-            XamlRoot = Root.XamlRoot,
+            Title = W("settings"), Content = scroll, PrimaryButtonText = W("done"), SecondaryButtonText = W("resetToDefaultsMore"),
+            DefaultButton = ContentDialogButton.Primary, XamlRoot = Root.XamlRoot,
         };
         dlg.Resources["ContentDialogMaxWidth"] = 560.0;
         prefsDialog = dlg;
         var result = await dlg.ShowAsync();
         if (prefsDialog == dlg) prefsDialog = null;
-        if (await RunPendingThemeEdit(() => OpenPrefs())) return;
-        if (await RunPendingDataSources()) return;
-        if (result == ContentDialogResult.Secondary)
+        if (result == ContentDialogResult.Secondary && await Confirmed(ui["reset"])) Here(new { fn = "reset" });
+    }
+
+    /// <summary>One of the core's rows bound to its key: the label with the help under it, as Windows' Settings reads.
+    /// <paramref name="now"/> reads the row again; <paramref name="refill"/> runs after a choice others go by.</summary>
+    private Control SettingRow(JsonNode r, Func<JsonNode?> now, Action refill)
+    {
+        var (key, name) = (Text(r, "key"), Text(r, "label"));
+        var label = new StackPanel { Children = { new TextBlock { Text = name } } };
+        if ((string?)r["help"] is { } h)
         {
-            // The core's question first, as on the Mac.
-            var confirm = ui["reset"]!;
-            var ask = new ContentDialog
-            {
-                Title = (string?)confirm["title"], Content = new TextBlock { Text = (string?)confirm["message"], TextWrapping = TextWrapping.Wrap },
-                PrimaryButtonText = (string?)confirm["button"] ?? "", CloseButtonText = W("cancel"), Tag = LightDismiss.Asks, DefaultButton = ContentDialogButton.Close, XamlRoot = Root.XamlRoot,
-            };
-            if (await ask.ShowAsync() != ContentDialogResult.Primary) return;
-            Here(new { fn = "reset" });
-            SetAIControl(false);
+            var help = Caption(h);
+            help.MaxWidth = 480;
+            label.Children.Add(help);
+        }
+        switch (Text(r, "kind"))
+        {
+            case "toggle":
+                var t = new ToggleSwitch { Header = label, IsOn = On(r, "value") };
+                AutomationNameOf(t, name);
+                t.Toggled += (_, _) => SetPref(key, t.IsOn);
+                return t;
+            case "choice":
+                var choices = Arr(r["choices"]);
+                var c = new ComboBox
+                {
+                    Header = label, HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = choices.Select(x => (string?)x![1]).ToList(),
+                    SelectedIndex = Math.Max(0, choices.ToList().FindIndex(x => (string?)x![0] == Text(r, "value"))),
+                };
+                AutomationNameOf(c, name);
+                c.SelectionChanged += (_, _) =>
+                {
+                    if (c.SelectedIndex < 0) return;
+                    SetPref(key, (string?)choices[c.SelectedIndex]![0]);
+                    if (On(r, "refills")) refill();
+                };
+                return c;
+            case "stepper":
+                // "Right Margin: 6 bars": the core has the title of each value.
+                var min = (double)r["min"]!;
+                NumberBox n = null!;
+                n = Number(name, (double)r["value"]!, min, (double)r["max"]!, 1, v => { n.Header = (string?)Arr(r["texts"]).ElementAtOrDefault((int)(v - min)); SetPref(key, v); });
+                n.Header = Text(r, "text");
+                return n;
+            default:
+                return ZoneBox(r, now);
         }
     }
 }

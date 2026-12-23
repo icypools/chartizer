@@ -4,10 +4,8 @@
 //! here hands the key back, writes it to disk or logs it, and the MCP control layer has no FRED key functions (only
 //! the read-only `fred_key_set`).
 //!
-//! - `{"fn":"fredSetKey","key": string | null}` → status (null or "" forgets it).
-//! - `{"fn":"fredStatus"}` → `{"hasKey","publicDownload","keyPage","title","blurb","placeholder","message"}`.
-//!   `publicDownload`: whether FRED's free download is tried first (the Mac and iPhone); elsewhere FRED series need
-//!   the key.
+//! - `{"fn":"fredSetKey","key": as typed (blank: nothing changes) | null: forget it}` → status.
+//! - `{"fn":"fredStatus"}` → `{"hasKey","keyPage","title","blurb","placeholder","message"}`.
 
 use chartizer_data::fred;
 use serde_json::{json, Value};
@@ -16,10 +14,9 @@ pub const STORE_ACCOUNT: &str = "fred.key";
 
 pub fn status(v: &Value) -> Value {
     let (public, has) = (fred::public_download(), fred::has_key());
-    let words = chartizer_core::settings_ui::data_words(crate::broker_call::platform(v));
+    let words = chartizer_core::settings_ui::data_words(chartizer_core::platform(v));
     json!({
         "hasKey": has,
-        "publicDownload": public,
         "keyPage": fred::KEY_PAGE,
         "message": crate::broker_call::refused(STORE_ACCOUNT).map_or_else(|| words[if has { "fredSaved" } else { "fredNone" }].clone(), Value::String),
         "title": "FRED API Key",
@@ -36,8 +33,12 @@ pub fn call(f: &str, v: &Value) -> Value {
     match f {
         "fredSetKey" => {
             let key = v["key"].as_str().unwrap_or("").trim();
+            if key.is_empty() && !v["key"].is_null() {
+                return status(v);
+            }
             fred::set_key(Some(key));
             crate::broker_call::refuse(STORE_ACCOUNT, None);
+            crate::broker_call::tell_page();
             let mut out = status(v);
             out["saves"] = json!([{"account": STORE_ACCOUNT, "secret": (!key.is_empty()).then_some(key)}]);
             out

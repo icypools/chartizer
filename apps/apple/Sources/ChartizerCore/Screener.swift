@@ -4,12 +4,14 @@ import SwiftUI
 struct ScreenerView: View {
     @Environment(Store.self) private var store
     @Environment(\.dismiss) private var dismiss
-    @StateVar private var desk = Desk("screenerDo", "screener", files: ["prefs", "watchlists"], key: "tableKey", body: "table")
+    @StateVar private var desk = Desk("screenerDo", "screener", key: "tableKey", body: "table")
     @StateVar private var question = StepQuestion()
 
-    private var page: FinPage { desk.page }
-    private var editor: FinPage { page.page("editor") }
-    private func text(_ k: String) -> String { page.string(k) ?? "" }
+    private var page: [String: Any] { desk.page }
+    private var editor: [String: Any] { page.object("editor") }
+    /// What can be done with the open screen (menus.rs `open_item`).
+    private var actions: [[String: Any]] { page.list("actions") }
+    private func text(_ k: String) -> String { page.text(k) }
     private func act(_ op: String, _ args: [String: Any] = [:]) { desk.act(op, args) }
 
     /// A menu's item, for the screen it is for or the open one; the core says what to ask first.
@@ -19,10 +21,10 @@ struct ScreenerView: View {
 
     /// A value of the screen being edited, changed with `set`.
     private func field<T>(_ k: String, _ fallback: T) -> Binding<T> {
-        Binding(get: { editor.v[k] as? T ?? fallback }, set: { desk.act("set", [k: $0]) })
+        Binding(get: { editor[k] as? T ?? fallback }, set: { desk.act("set", [k: $0]) })
     }
 
-    private var running: Bool { page.bool("running") }
+    private var running: Bool { page.on("running") }
 
     var body: some View {
         content
@@ -71,7 +73,7 @@ struct ScreenerView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { PanelCloseButton() }
                 ToolbarItem(placement: .principal) { screenMenu }
-                ToolbarItem(placement: .confirmationAction) { Button(W("save")) { run("save") }.disabled(!page.bool("canSave")) }
+                ToolbarItem(placement: .confirmationAction) { CoreMenuButton(items: actions, id: "save") { run($0) } }
             }
         }
         #else
@@ -109,9 +111,7 @@ struct ScreenerView: View {
                     if running { ProgressView().controlSize(.small) }
                     Text(text("problem")).font(.callout).foregroundStyle(.red).lineLimit(2)
                     Spacer()
-                    if page.bool("saved") { Button(W("deleteMore"), role: .destructive) { run("delete") } }
-                    if page.bool("canRevert") { Button(W("revert")) { act("revert") } }
-                    Button(W(page.bool("saved") ? "save" : "screener.saveAs")) { run("save") }.disabled(!page.bool("canSave"))
+                    ForEach(["delete", "revert", "save"], id: \.self) { CoreMenuButton(items: actions, id: $0) { run($0) } }
                 }
                 .padding(.horizontal, 14).padding(.vertical, 10)
                 Divider()
@@ -133,12 +133,11 @@ struct ScreenerView: View {
             Divider()
             HStack(spacing: 4) {
                 Button { act("new") } label: { Image(systemName: "plus").frame(width: 22, height: 20) }.help(W("newScreen"))
-                Button { run("duplicate") } label: { Image(systemName: "plus.square.on.square").frame(width: 22, height: 20) }
-                    .help(W("screener.duplicate"))
-                Button { run("delete") } label: { Image(systemName: "minus").frame(width: 22, height: 20) }.help(W("delete")).disabled(!page.bool("saved"))
+                CoreMenuButton(items: actions, id: "duplicate", icon: "plus.square.on.square") { run($0) }
+                CoreMenuButton(items: actions, id: "delete", icon: "minus") { run($0) }
                 Spacer()
                 Menu {
-                    Button(W("resetToDefaultsMore")) { run("reset") }.disabled(!page.bool("canReset"))
+                    CoreMenuItems(items: actions) { run($0) }
                 } label: { Image(systemName: "ellipsis.circle").frame(width: 22, height: 20) }
                     .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help(W("more"))
             }
@@ -146,19 +145,19 @@ struct ScreenerView: View {
         }
     }
 
-    private func screenRow(_ s: FinPage) -> some View {
-        let summary = s.string("summary") ?? ""
+    private func screenRow(_ s: [String: Any]) -> some View {
+        let summary = s.text("summary")
         return VStack(alignment: .leading, spacing: 1) {
-            Text(s.string("name") ?? "").lineLimit(1)
+            Text(s.text("name")).lineLimit(1)
             Text(summary).font(.caption).foregroundStyle(.secondary).lineLimit(1)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
         .onTapGesture { act("pick", ["id": s.id]) }
         .help(summary)
-        .listRowBackground(Capsule().fill(s.bool("selected") ? Color.accentColor.opacity(0.12) : .clear).padding(.horizontal, 6))
+        .listRowBackground(Capsule().fill(s.on("selected") ? Color.accentColor.opacity(0.12) : .clear).padding(.horizontal, 6))
         .contextMenu {
-            CoreMenuItems(items: s.v.list("menu")) { run($0, s.id) }
+            CoreMenuItems(items: s.list("menu")) { run($0, s.id) }
         }
     }
     #endif
@@ -168,21 +167,9 @@ struct ScreenerView: View {
         Menu {
             Button { act("new") } label: { Label(W("newScreen"), systemImage: "plus") }
             ForEach(page.list("sections"), id: \.title) { g in
-                Section(g.title) { ForEach(g.list("screens"), id: \.id) { s in Button(s.string("name") ?? "") { act("pick", ["id": s.id]) } } }
+                Section(g.title) { ForEach(g.list("screens"), id: \.id) { s in Button(s.text("name")) { act("pick", ["id": s.id]) } } }
             }
-            Section {
-                Button { run("duplicate") } label: { Label(W("screener.duplicate"), systemImage: "plus.square.on.square") }
-                if page.bool("saved") {
-                    Button { run("rename") } label: { Label(W("renameMore"), systemImage: "pencil") }
-                    Button(role: .destructive) { run("delete") } label: { Label(W("deleteMore"), systemImage: "trash") }
-                }
-                if page.bool("canRevert") {
-                    Button { act("revert") } label: { Label(W("revert"), systemImage: "arrow.uturn.backward") }
-                }
-                if page.bool("canReset") {
-                    Button(role: .destructive) { run("reset") } label: { Label(W("resetToDefaultsMore"), systemImage: "arrow.counterclockwise") }
-                }
-            }
+            Section { CoreMenuItems(items: actions) { run($0) } }
         } label: {
             HStack(spacing: 4) {
                 Text(text("title")).font(.headline).lineLimit(1)
@@ -195,7 +182,7 @@ struct ScreenerView: View {
 
     // MARK: Filters
 
-    private var filters: [(Int, FinPage)] { Array(editor.list("filters").enumerated()).map { ($0.offset, $0.element) } }
+    private var filters: [(Int, [String: Any])] { Array(editor.list("filters").enumerated()).map { ($0.offset, $0.element) } }
 
     @ViewBuilder private var noFilters: some View {
         if filters.isEmpty { Text(W("screener.noFilters")).font(.callout).foregroundStyle(.secondary) }
@@ -237,14 +224,14 @@ struct ScreenerView: View {
         } label: { Label(W("screener.addFilter"), systemImage: "plus.circle") }
     }
 
-    @ViewBuilder private func filterRow(_ i: Int, _ f: FinPage) -> some View {
+    @ViewBuilder private func filterRow(_ i: Int, _ f: [String: Any]) -> some View {
         let label = f.label
-        let hint = f.string("hint") ?? ""
-        let bound = { (k: String) in Binding(get: { f.string(k) ?? "" }, set: { desk.act(k, ["i": i, "v": $0]) }) }
+        let hint = f.text("hint")
+        let bound = { (k: String) in Binding(get: { f.text(k) }, set: { desk.act(k, ["i": i, "v": $0]) }) }
         #if os(iOS)
         VStack(alignment: .leading, spacing: 6) {
             Text(label).font(.subheadline)
-            if f.bool("choice") { choiceMenu(i, f) } else {
+            if f.on("choice") { choiceMenu(i, f) } else {
                 HStack(spacing: 8) {
                     TextField(W("screener.min"), text: bound("min")).textFieldStyle(.roundedBorder).keyboardType(.numbersAndPunctuation)
                     Text(W("screener.to")).foregroundStyle(.secondary)
@@ -257,7 +244,7 @@ struct ScreenerView: View {
         #else
         HStack(spacing: 8) {
             Text(label).lineLimit(1).frame(width: 330, alignment: .leading).help(label)
-            if f.bool("choice") { choiceMenu(i, f) } else {
+            if f.on("choice") { choiceMenu(i, f) } else {
                 TextField(W("screener.min"), text: bound("min")).textFieldStyle(.roundedBorder).frame(width: 90).onSubmit { act("run") }
                 Text(W("screener.to")).foregroundStyle(.secondary)
                 TextField(W("screener.max"), text: bound("max")).textFieldStyle(.roundedBorder).frame(width: 90).onSubmit { act("run") }
@@ -270,12 +257,12 @@ struct ScreenerView: View {
         #endif
     }
 
-    private func choiceMenu(_ i: Int, _ f: FinPage) -> some View {
+    private func choiceMenu(_ i: Int, _ f: [String: Any]) -> some View {
         Menu {
             ForEach(f.list("choices"), id: \.label) { c in
-                Toggle(c.label, isOn: Binding(get: { c.bool("on") }, set: { desk.act("choice", ["i": i, "v": c.label, "on": $0]) }))
+                Toggle(c.label, isOn: Binding(get: { c.on("on") }, set: { desk.act("choice", ["i": i, "v": c.label, "on": $0]) }))
             }
-        } label: { Text(f.string("text") ?? "").lineLimit(1) }
+        } label: { Text(f.text("text")).lineLimit(1) }
         #if os(macOS)
         .frame(maxWidth: 320, alignment: .leading)
         #endif
@@ -293,38 +280,38 @@ struct ScreenerView: View {
     }
 
     private var watchlistMenu: some View {
-        let to = page.list("addTo")
-        func add(_ l: FinPage) { act("addMatches", ["list": l.v["id"] ?? NSNull()]) }
+        let to = page.list("addTo") // (the first: a new list)
+        func add(_ l: [String: Any]) { act("addMatches", ["list": l["id"] ?? NSNull()]) }
         return Menu {
             if let new = to.first { Button(new.label) { add(new) } }
             Section(W("screener.addTo")) { ForEach(to.dropFirst(), id: \.id) { l in Button(l.label) { add(l) } } }
         } label: { Label(W("addToWatchlist"), systemImage: "text.badge.plus") }
-        .disabled(!page.bool("canAdd"))
+        .disabled(!page.on("canAdd"))
     }
 
     /// A match's menu (list_ui.rs, "match").
     private func rowMenu(_ symbol: String) -> some View {
         CoreMenuItems(items: store.listMenu("match", ["symbol": symbol])) { id in
-            store.runListItem(id, ["symbol": symbol], openChart: { dismiss() })
+            store.runList(id, ["symbol": symbol]) { dismiss() }
         }
     }
 
-    private func cell(_ row: FinPage, _ i: Int) -> Text {
-        let cells = row.strings("cells"), tones = row.v["tones"] as? [Int] ?? []
+    private func cell(_ row: [String: Any], _ i: Int) -> Text {
+        let cells = row.texts("cells"), tones = row["tones"] as? [Int] ?? []
         return Text(i < cells.count ? cells[i] : "").foregroundStyle(tone(i < tones.count ? tones[i] : 0))
     }
 
     #if os(iOS)
     /// The core's columns for a phone: the first two, then the one sorted on under its title.
-    private func phoneRow(_ row: FinPage, _ table: FinPage) -> some View {
-        let compact = table.v["compact"] as? [Int] ?? [], columns = table.list("columns")
+    private func phoneRow(_ row: [String: Any], _ table: [String: Any]) -> some View {
+        let compact = table["compact"] as? [Int] ?? [], columns = table.list("columns")
         return Button { open(row.symbol) } label: {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 8) {
                     TickerLogo(symbol: row.symbol, size: 26)
                     VStack(alignment: .leading, spacing: 0) {
                         Text(SymbolMap.display(row.symbol)).font(.body.weight(.semibold))
-                        Text(row.string("name") ?? "").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        Text(row.text("name")).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                     }
                     Spacer()
                     VStack(alignment: .trailing, spacing: 0) {
@@ -337,7 +324,7 @@ struct ScreenerView: View {
                         }
                     }
                 }
-                if let d = row.string("detail"), !d.isEmpty {
+                if let d = row["detail"] as? String, !d.isEmpty {
                     Text(d)
                         .font(.caption2.monospacedDigit()).foregroundStyle(.secondary).lineLimit(2)
                 }
@@ -370,11 +357,11 @@ struct ScreenerView: View {
                             HStack(spacing: 2) {
                                 Spacer(minLength: 0)
                                 Text(c.label).lineLimit(1)
-                                if let a = c.string("arrow"), !a.isEmpty { Image(systemName: "chevron.\(a)").font(.caption2) }
+                                if let a = c["arrow"] as? String, !a.isEmpty { Image(systemName: "chevron.\(a)").font(.caption2) }
                             }
                             .frame(width: w).contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain).help(c.string("help") ?? "")
+                        .buttonStyle(.plain).help(c.text("help"))
                     }
                     Spacer(minLength: 0)
                 }
@@ -388,7 +375,7 @@ struct ScreenerView: View {
                                 HStack(spacing: 6) {
                                     TickerLogo(symbol: row.symbol)
                                     Text(SymbolMap.display(row.symbol)).fontWeight(.medium).lineLimit(1)
-                                    Text(row.string("name") ?? "").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                    Text(row.text("name")).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                                 }
                                 .frame(width: 230, alignment: .leading)
                                 ForEach(columns.indices, id: \.self) { i in
@@ -400,10 +387,10 @@ struct ScreenerView: View {
                             .padding(.horizontal, 14).padding(.vertical, 4)
                             .contentShape(Rectangle())
                             .onTapGesture { open(row.symbol) }
-                            .help(row.string("chartHelp") ?? "")
+                            .help(row.text("chartHelp"))
                             .contextMenu { rowMenu(row.symbol) }
                         }
-                        if !page.bool("canAdd") { Text(W("screener.emptyBody")).foregroundStyle(.secondary).padding(30) }
+                        if !page.on("canAdd") { Text(W("screener.emptyBody")).foregroundStyle(.secondary).padding(30) }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -424,10 +411,4 @@ struct ScreenerView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
     #endif
-}
-
-private extension FinPage {
-    var label: String { string("label") ?? "" }
-    var title: String { string("title") ?? "" }
-    var symbol: String { string("symbol") ?? "" }
 }

@@ -71,6 +71,11 @@ fn switch_folder_pass_and_reset() {
     assert_eq!(s["folder"], folder.to_str().unwrap());
     assert_eq!(c(json!({"fn": "syncNow"}))["changes"], json!([]));
     assert!(!folder.join("watchlists.json").exists());
+    // Where to: a folder used as it is, one to look in, and the window for any other.
+    let ask = c(json!({"fn": "syncChoose", "id": "pick:/g"}))["ask"].take();
+    assert_eq!((&ask["kind"], &ask["at"], &ask["title"]), (&json!("folder"), &json!("/g"), &json!("Folder to Sync With")));
+    assert_eq!(c(json!({"fn": "syncChoose", "id": format!("place:{}", folder.display())}))["folder"], folder.to_str().unwrap());
+    assert_eq!(c(json!({"fn": "syncChoices"}))["items"].as_array().unwrap().last().unwrap()["id"], "folder");
     // On: a pass at once.
     assert_eq!(c(json!({"fn": "syncSet", "enabled": true}))["state"], "syncing");
     let t = std::time::Instant::now();
@@ -98,19 +103,19 @@ fn remote_flow() {
     let _dev = open("remote", r#"{"chart.rightMargin": 6}"#);
     c(json!({"fn":"syncSet", "enabled": true, "folder": "content://tree/x"}));
     let r = c(json!({"fn":"syncNow", "remote": {"prefs.json": {"text": null, "modified": 0}}}));
-    assert_eq!(r["writeRemote"]["prefs.json"].as_str().map(|t| t.contains("rightMargin")), Some(true));
+    let written = |r: &Value, name: &str| r["writeRemote"].as_array().unwrap().iter().find(|w| w[0] == name).map(|w| w[1].as_str().unwrap().to_string());
+    assert!(written(&r, "prefs.json").unwrap().contains("rightMargin") && written(&r, "prefs.json.bak").is_none());
     // The write failed: the error shows and the next pass writes again.
     let s = call(&json!({"fn":"syncCommit", "error": "Permission denied"}));
     assert_eq!(s["state"], "error");
     assert_eq!(s["error"], "Permission denied");
     // (the last error shows until a pass succeeds)
     let r = call(&json!({"fn":"syncNow", "remote": {}}));
-    let text = r["writeRemote"]["prefs.json"].as_str().unwrap().to_string();
-    let bundle = r["writeRemote"][s["bundle"].as_str().unwrap()].as_str().unwrap().to_string();
+    let (text, bundle) = (written(&r, "prefs.json").unwrap(), written(&r, "Chartizer Sync.json").unwrap());
     let s = c(json!({"fn":"syncCommit"}));
     assert_eq!(s["state"], "idle");
     let r = c(json!({"fn":"syncNow", "remote": {"prefs.json": {"text": text, "modified": 1}, "Chartizer Sync.json": {"text": bundle, "modified": 1}}}));
-    assert_eq!(r["writeRemote"], json!({}));
+    assert_eq!(r["writeRemote"], json!([]));
     assert_eq!(r["changes"], json!([]));
     c(json!({"fn":"syncCommit"}));
 }

@@ -485,6 +485,14 @@ impl Default for Prefs {
     }
 }
 
+/// The theme editor shows a theme's light (1) or dark (2) variant, whatever is picked.
+static SHOWN: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// Shows everything light or dark while a theme's variant is edited; None: as picked again.
+pub fn show(dark: Option<bool>) {
+    SHOWN.store(dark.map_or(0, |d| 1 + d as u8), std::sync::atomic::Ordering::Relaxed);
+}
+
 impl Prefs {
     /// Reads the keys present (others keep their current value), clamped and checked as the Mac app does.
     pub fn apply(&mut self, v: &Value) {
@@ -734,8 +742,17 @@ impl Prefs {
         lookup(self.theme_id(system_dark)).unwrap_or_else(|| named(paper).clone())
     }
 
+    /// "system", "light" or "dark": what is picked, or the variant being edited (`show`).
+    pub fn shown_appearance(&self) -> &str {
+        match SHOWN.load(std::sync::atomic::Ordering::Relaxed) {
+            1 => "light",
+            2 => "dark",
+            _ => &self.appearance,
+        }
+    }
+
     pub fn is_dark(&self, system_dark: bool) -> bool {
-        match self.appearance.as_str() {
+        match self.shown_appearance() {
             "light" => false,
             "dark" => true,
             _ => system_dark,

@@ -9,68 +9,50 @@ using Microsoft.UI.Xaml.Media;
 
 namespace Chartizer;
 
-/// <summary>Indicator settings and the moving-average editor, in one dialog with a selector bar. Edits are core
-/// commands (Session::command).</summary>
+/// <summary>The indicators: the header's list to add them from, and their settings with the moving averages', the core's
+/// pages (study_ui.rs, averages_ui.rs) with WinUI's controls.</summary>
 public sealed partial class MainWindow
 {
     private readonly TextBox indicatorSearch = new() { PlaceholderText = W("searchIndicators") };
     private readonly StackPanel indicatorRows = new();
 
-    /// <summary>The Indicators flyout: "Settings…", a search, then the core's rows (menus.rs `indicator_picker`), as
-    /// the Mac's picker: the averages' editor while they're on, built-ins switched on or off, and every indicator in
-    /// "On the Price Chart" / "Below the Chart", each click adding one more.</summary>
+    /// <summary>The Indicators flyout: "Settings…", a search, then the core's rows (menus.rs `indicator_picker`), read when it
+    /// opens and while it is open.</summary>
     private void BuildIndicatorPicker()
     {
         var settings = new Button { Content = W("settingsMore"), HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left };
-        settings.Click += (_, _) => { StudiesFlyout.Hide(); OpenChartSettings(0); };
+        settings.Click += (_, _) => { StudiesFlyout.Hide(); Run("studies"); };
         indicatorSearch.TextChanged += (_, _) => SyncStudiesMenu();
-        var panel = new StackPanel { Spacing = 6, Width = 320 };
-        panel.Children.Add(settings);
-        panel.Children.Add(indicatorSearch);
-        panel.Children.Add(new ScrollViewer { Content = indicatorRows, MaxHeight = 420 });
-        StudiesFlyout.Content = panel;
+        StudiesFlyout.Content = new StackPanel { Spacing = 6, Width = 320, Children = { settings, indicatorSearch, new ScrollViewer { Content = indicatorRows, MaxHeight = 420 } } };
         StudiesFlyout.Opening += (_, _) => { indicatorSearch.Text = ""; SyncStudiesMenu(); };
-        SyncStudiesMenu();
     }
 
-    /// <summary>Fills the Indicators flyout's rows from the core for the chart and the search.</summary>
     private void SyncStudiesMenu()
     {
         indicatorRows.Children.Clear();
-        Button Row(JsonNode it)
+        TextBlock Small(string text, Thickness margin) => new() { Text = text, Opacity = 0.7, TextWrapping = TextWrapping.Wrap, Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"], Margin = margin };
+        void Row(JsonNode? it)
         {
-            var g = new Grid();
-            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            g.Children.Add(new TextBlock { Text = (string?)it["label"] });
-            var d = new TextBlock { Text = (string?)it["detail"] ?? "", Opacity = 0.6, Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"], VerticalAlignment = VerticalAlignment.Center };
-            Grid.SetColumn(d, 1);
-            g.Children.Add(d);
-            var b = new Button { Content = g, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch, Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent), BorderThickness = new Thickness(0) };
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(b, (string?)it["label"]);
-            var id = (string?)it["id"] ?? "";
-            b.Click += (_, _) => { if (id == "editMAs") StudiesFlyout.Hide(); RunMenu(id); };
-            return b;
+            var b = new Button
+            {
+                Content = Ends(new TextBlock { Text = Text(it, "label") }, Small(Text(it, "detail"), default)), HorizontalAlignment = HorizontalAlignment.Stretch,
+                HorizontalContentAlignment = HorizontalAlignment.Stretch, Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent), BorderThickness = new Thickness(0),
+            };
+            AutomationProperties.SetName(b, Text(it, "label"));
+            var (id, key) = (Text(it, "id"), (string?)it?["key"]);
+            // (Its settings open over the window: the list makes way.)
+            b.Click += (_, _) => { if (key != null) StudiesFlyout.Hide(); Run(id, key); };
+            indicatorRows.Children.Add(b);
         }
         var answer = Cmd(new { cmd = "indicatorPicker", query = indicatorSearch.Text });
-        foreach (var r in answer?["items"]?.AsArray() ?? new JsonArray())
+        foreach (var r in Arr(answer?["items"]))
         {
-            if ((string?)r?["section"] is { } title)
-            {
-                indicatorRows.Children.Add(new TextBlock { Text = title, Opacity = 0.7, Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"], Margin = new Thickness(12, 8, 0, 2) });
-                foreach (var it in r["items"]!.AsArray()) indicatorRows.Children.Add(Row(it!));
-            }
-            else if (r != null) indicatorRows.Children.Add(Row(r));
+            if ((string?)r?["section"] is not { } title) { Row(r); continue; }
+            indicatorRows.Children.Add(Small(title, new Thickness(12, 8, 0, 2)));
+            foreach (var it in Arr(r["items"])) Row(it);
         }
         // What's on the chart, as the line under the Mac's picker.
-        if ((string?)answer?["footer"] is { } footer)
-            indicatorRows.Children.Add(new TextBlock { Text = footer, Opacity = 0.7, TextWrapping = TextWrapping.Wrap, Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"], Margin = new Thickness(12, 8, 12, 0) });
-    }
-
-    private void Changed(bool redrawMenu = false)
-    {
-        if (redrawMenu) SyncStudiesMenu();
-        Canvas.Invalidate();
+        if ((string?)answer?["footer"] is { } footer) indicatorRows.Children.Add(Small(footer, new Thickness(12, 8, 12, 0)));
     }
 
     private static string Hex(Windows.UI.Color c) => $"#{c.R:X2}{c.G:X2}{c.B:X2}";
@@ -84,134 +66,151 @@ public sealed partial class MainWindow
         return new Button { Content = swatch, Padding = new Thickness(5), Flyout = new Flyout { Content = picker }, VerticalAlignment = VerticalAlignment.Center };
     }
 
-    private void ChartSettings_Click(object sender, RoutedEventArgs e) => OpenChartSettings(0);
-
-    private ContentDialog? settingsDialog;
-
-    /// <summary>`only`: one legend line's settings alone ("st:&lt;id&gt;", "ma"), as the Mac's popover.</summary>
-    private async void OpenChartSettings(int page, string? only = null)
+    /// <summary>The settings of what is on the chart: "studies" or "averages" (the dialog's two pages), or one legend line's
+    /// alone ("st:&lt;id&gt;", "ma"), which closes once that is removed.</summary>
+    private async Task OpenChartSettings(string page)
     {
-        if (settingsDialog != null) return;
-        var study = only is { } key && key.StartsWith("st:") ? key[3..] : null;
-        var bar = new SelectorBar();
-        bar.Items.Add(new SelectorBarItem { Text = W("indicators"), Icon = new FontIcon { Glyph = "\uE9D9" } });
-        bar.Items.Add(new SelectorBarItem { Text = W("movingAverages"), Icon = new FontIcon { Glyph = "\uE8FD" } });
+        var only = page is "studies" or "averages" ? null : page.StartsWith("st:") ? page[3..] : page;
         var body = new ScrollViewer { Height = 520, Padding = new Thickness(0, 0, 12, 0) };
-        void Show()
-        {
-            body.Content = bar.SelectedItem == bar.Items[1] ? AveragesPanel(Show) : StudiesPanel(Show, study);
-        }
-        bar.SelectionChanged += (_, _) => Show();
-        bar.SelectedItem = bar.Items[page];
-        Show();
         var root = new StackPanel { Spacing = 8, Width = 600 };
-        if (only == null) root.Children.Add(bar);
+        var dlg = new ContentDialog { Title = W("chartSettings"), Content = root, CloseButtonText = W("done"), XamlRoot = Root.XamlRoot };
+        dlg.Resources["ContentDialogMaxWidth"] = 720.0;
+        JsonNode? Page(string of) => Cmd(new { cmd = "studyPage", id = of });
+        if (only is { } id)
+        {
+            dlg.Title = Text(Page(id), "title");
+            void Show()
+            {
+                if (Page(id) is { } pg && pg["error"] == null) body.Content = StudyCard(id, pg, Show);
+                else dlg.Hide();
+            }
+            Show();
+        }
+        else
+        {
+            var bar = new SelectorBar();
+            bar.Items.Add(new SelectorBarItem { Text = W("indicators"), Icon = new FontIcon { Glyph = "\uE9D9" } });
+            bar.Items.Add(new SelectorBarItem { Text = W("movingAverages"), Icon = new FontIcon { Glyph = "\uE8FD" } });
+            void Show() => body.Content = bar.SelectedItem == bar.Items[1] ? StudyCard("ma", Page("ma")!, Show) : StudiesPanel(Show);
+            bar.SelectedItem = bar.Items[page == "averages" ? 1 : 0];
+            bar.SelectionChanged += (_, _) => Show();
+            Show();
+            root.Children.Add(bar);
+        }
         root.Children.Add(body);
-        var title = study != null ? (string?)Cmd(new { cmd = "studyPage", id = study })?["title"] ?? "" : only != null ? W("movingAverages") : W("chartSettings");
-        settingsDialog = new ContentDialog { Title = title, Content = root, CloseButtonText = W("done"), XamlRoot = Root.XamlRoot };
-        settingsDialog.Resources["ContentDialogMaxWidth"] = 720.0;
-        await settingsDialog.ShowAsync();
-        settingsDialog = null;
+        await dlg.ShowAsync();
     }
-
-    private static Border Card(UIElement child) => new()
-    {
-        Child = child, Padding = new Thickness(14, 10, 14, 12), CornerRadius = new CornerRadius(8),
-        Background = (Brush)Application.Current.Resources["CardBackgroundFillColorDefaultBrush"],
-        BorderBrush = (Brush)Application.Current.Resources["CardStrokeColorDefaultBrush"], BorderThickness = new Thickness(1),
-    };
 
     private static Grid LabeledRow(string label, FrameworkElement control)
     {
-        var g = new Grid { ColumnSpacing = 12, MinHeight = 36 };
-        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        g.Children.Add(new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center });
-        Grid.SetColumn(control, 1);
-        control.VerticalAlignment = VerticalAlignment.Center;
-        g.Children.Add(control);
+        var g = Ends(new TextBlock { Text = label }, control);
+        g.MinHeight = 36;
         return g;
     }
 
-    /// <summary>The indicators' cards; with `only` (an id) that indicator's alone, and the dialog closes once it's removed.</summary>
-    private StackPanel StudiesPanel(Action rebuild, string? only = null)
+    /// <summary>A button that runs an item which removes something ({"id", "label"}).</summary>
+    private Button Trash(JsonNode? item, Action rebuild)
+    {
+        var b = IconButton("\uE74D", Text(item, "label"));
+        var id = Text(item, "id");
+        b.Click += (_, _) => { Run(id); rebuild(); };
+        return b;
+    }
+
+    /// <summary>A card for each indicator on the chart.</summary>
+    private StackPanel StudiesPanel(Action rebuild)
     {
         var panel = new StackPanel { Spacing = 10 };
-        var list = (Cmd(new { cmd = "studies" })?.AsArray() ?? new JsonArray()).Where(s => only == null || (string?)s?["id"] == only).ToList();
-        if (only != null && list.Count == 0) settingsDialog?.Hide();
         // The moving averages and the volume, while on the chart: shown or hidden, and removed, like any indicator.
-        var builtins = (Cmd(new { cmd = "builtins" })?.AsArray() ?? new JsonArray()).Where(b => only == null && (bool?)b?["on"] == true).ToList();
-        foreach (var b in builtins)
+        foreach (var b in Arr(Cmd(new { cmd = "builtins" })).Where(b => On(b, "on")))
         {
-            var key = (string?)b!["key"] ?? "";
+            var key = Text(b, "key");
             var card = new StackPanel { Spacing = 4 };
-            var head = new Grid();
-            head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            head.Children.Add(new TextBlock { Text = (string?)b["title"], Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"], VerticalAlignment = VerticalAlignment.Center });
-            var remove = new Button { Content = new FontIcon { Glyph = "\uE74D", FontSize = 14 } };
-            ToolTipService.SetToolTip(remove, W("removeIndicator"));
-            remove.Click += (_, _) => { RunMenu("remove:" + key); rebuild(); };
-            Grid.SetColumn(remove, 1);
-            head.Children.Add(remove);
-            card.Children.Add(head);
-            card.Children.Add(Caption((string?)b["detail"] ?? ""));
-            var shown = new ToggleSwitch { IsOn = (bool?)b["hidden"] != true, OnContent = "", OffContent = "", MinWidth = 0 };
-            shown.Toggled += (_, _) => RunMenu("toggleHidden", key);
+            card.Children.Add(Ends(Strong(Text(b, "title")), Trash(new JsonObject { ["id"] = "remove:" + key, ["label"] = W("removeIndicator") }, rebuild)));
+            card.Children.Add(Caption(Text(b, "detail")));
+            var shown = new ToggleSwitch { IsOn = !On(b, "hidden"), OnContent = "", OffContent = "", MinWidth = 0 };
+            shown.Toggled += (_, _) => Run("toggleHidden", key);
             card.Children.Add(LabeledRow(W("shown"), shown));
             panel.Children.Add(Card(card));
         }
-        if (list.Count == 0 && builtins.Count == 0)
+        foreach (var s in Arr(Cmd(new { cmd = "studies" })))
+            panel.Children.Add(StudyCard(Text(s, "id"), Cmd(new { cmd = "studyPage", id = Text(s, "id") })!, rebuild));
+        if (panel.Children.Count == 0)
             panel.Children.Add(new TextBlock { Text = W("noIndicators"), TextWrapping = TextWrapping.Wrap, Opacity = 0.7 });
-        foreach (var st in list)
-        {
-            var id = (string?)st!["id"] ?? "";
-            // The core's page (study_ui.rs): sections and rows in the Mac's order and words.
-            var pg = Cmd(new { cmd = "studyPage", id }) ?? new JsonObject();
-            var card = new StackPanel { Spacing = 4 };
-            var head = new Grid();
-            head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            head.Children.Add(new TextBlock { Text = (string?)pg["title"], Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"], VerticalAlignment = VerticalAlignment.Center });
-            var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
-            void ResetTo(string to) { Cmd(new { cmd = "resetStudy", id, to }); Changed(); rebuild(); }
-            var (saveDefault, reset) = DefaultButtons(pg["defaults"], () => Cmd(new { cmd = "saveStudyDefault", id }), ResetTo);
-            var remove = new Button { Content = new FontIcon { Glyph = "\uE74D", FontSize = 14 } };
-            ToolTipService.SetToolTip(remove, (string?)pg["remove"]);
-            AutomationProperties.SetName(remove, (string?)pg["remove"]);
-            remove.Click += (_, _) => { RunMenu("remove:st:" + id); rebuild(); };
-            actions.Children.Add(saveDefault);
-            actions.Children.Add(reset);
-            actions.Children.Add(remove);
-            Grid.SetColumn(actions, 1);
-            head.Children.Add(actions);
-            card.Children.Add(head);
-            var firstLine = true;
-            foreach (var sec in pg["sections"]?.AsArray() ?? new JsonArray())
-            {
-                card.Children.Add(new TextBlock { Text = ((string?)sec?["title"] ?? "").ToUpperInvariant(), FontSize = 11, FontWeight = FontWeights.SemiBold, Opacity = 0.7, Margin = new Thickness(0, 6, 0, 0) });
-                foreach (var r in sec?["rows"]?.AsArray() ?? new JsonArray())
-                    if (r != null) PageRow(card, id, r, rebuild, ref firstLine);
-            }
-            // Something it tells is still loading (net volume's venues): drawn again when that is in.
-            if (On(pg, "waits")) Follow(card, "charts", rebuild);
-            card.Children.Add(Caption((string?)pg["footer"] ?? ""));
-            panel.Children.Add(Card(card));
-        }
         return panel;
     }
 
-    /// <summary>One row of the core's page with WinUI's controls; an edit goes back as the core's studyEdit. `rebuild`
-    /// draws the page again, for a row others come and go with.</summary>
-    private void PageRow(StackPanel card, string id, JsonNode r, Action rebuild, ref bool firstLine)
+    /// <summary>The core's page of an indicator (study_ui.rs) or of the moving averages ("ma", averages_ui.rs).
+    /// <paramref name="rebuild"/> draws it again.</summary>
+    private Border StudyCard(string id, JsonNode pg, Action rebuild)
+    {
+        var averages = pg["items"] is JsonArray;
+        var card = new StackPanel { Spacing = 4 };
+        var (keep, reset) = DefaultButtons(pg["defaults"], () => Cmd(new { cmd = "saveStudyDefault", id }), to => { Cmd(new { cmd = "resetStudy", id, to }); rebuild(); });
+        var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Children = { keep, reset } };
+        if (averages)
+        {
+            var add = new Button { Content = Text(pg, "add"), Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
+            add.Click += (_, _) => { Cmd(new { cmd = "averageAdd" }); rebuild(); };
+            actions.Children.Add(add);
+        }
+        else actions.Children.Add(Trash(pg["remove"], rebuild));
+        card.Children.Add(Ends(Strong(Text(pg, "title")), actions));
+        var opened = false;
+        foreach (var m in Arr(pg["items"])) card.Children.Add(Average(m!, rebuild, ref opened));
+        foreach (var sec in Arr(pg["sections"]))
+        {
+            card.Children.Add(new TextBlock { Text = Text(sec, "title").ToUpperInvariant(), FontSize = 11, FontWeight = FontWeights.SemiBold, Opacity = 0.7, Margin = new Thickness(0, 6, 0, 0) });
+            foreach (var r in Arr(sec?["rows"])) PageRow(card, id, r!, rebuild, ref opened);
+        }
+        // Something it tells is still loading (net volume's venues): drawn again when that is in.
+        if (On(pg, "waits")) Follow(card, "charts", () => { if (!On(Cmd(new { cmd = "studyPage", id }), "waits")) rebuild(); });
+        card.Children.Add(Caption(averages ? (string?)pg["empty"] ?? Text(pg, "help") : Text(pg, "footer")));
+        return Card(card);
+    }
+
+    /// <summary>The averages opened in the editor: they stay open when the page is drawn again.</summary>
+    private readonly HashSet<string> openAverages = new();
+
+    /// <summary>One moving average: shown or not, its color, and its rows folded under its title. (A capture shows the first
+    /// thing that unfolds <paramref name="opened"/>.)</summary>
+    private Expander Average(JsonNode m, Action rebuild, ref bool opened)
+    {
+        var id = Text(m, "id");
+        void Set(string field, JsonNode? value) => Cmd(new { cmd = "studyEdit", id = "ma", row = id, field, value });
+        var shown = new CheckBox { IsChecked = On(m, "shown"), MinWidth = 0, Padding = new Thickness(0) };
+        ToolTipService.SetToolTip(shown, W("averages.show"));
+        AutomationProperties.SetName(shown, W("averages.show"));
+        shown.Click += (_, _) => Set("shown", shown.IsChecked == true);
+        var head = new StackPanel
+        {
+            Orientation = Orientation.Horizontal, Spacing = 12,
+            Children = { shown, ColorButton((string?)m["color"], c => Set("color", c)), new TextBlock { Text = Text(m, "title"), VerticalAlignment = VerticalAlignment.Center } },
+        };
+        var body = new StackPanel { Spacing = 4 };
+        var none = true;
+        foreach (var r in Arr(m["rows"])) PageRow(body, "ma", r!, rebuild, ref none);
+        var card = new Expander
+        {
+            Header = Ends(head, Trash(m["remove"], rebuild)), Content = body, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            IsExpanded = openAverages.Contains(id) || !opened && Debug("POPUP") != null,
+        };
+        opened = true;
+        card.Expanding += (_, _) => openAverages.Add(id);
+        card.Collapsed += (_, _) => openAverages.Remove(id);
+        return card;
+    }
+
+    /// <summary>One row of the core's page with WinUI's controls; an edit goes back as the core's studyEdit. <paramref name="rebuild"/>
+    /// draws the page again, for a row others come and go with, or whose notes follow the data it loads.</summary>
+    private void PageRow(StackPanel card, string id, JsonNode r, Action rebuild, ref bool opened)
     {
         var row = (string?)r["id"] ?? "";
         var label = (string?)r["label"] ?? "";
         JsonNode? Send(JsonNode? value, string? field = null, string? item = null)
         {
             var page = Cmd(new JsonObject { ["cmd"] = "studyEdit", ["id"] = id, ["row"] = item ?? row, ["value"] = value, ["field"] = field });
-            Changed();
-            if ((bool?)r["redraw"] == true) DispatcherQueue.TryEnqueue(() => rebuild());
+            if (On(r, "redraw") || On(r, "loads")) DispatcherQueue.TryEnqueue(() => rebuild());
             return page;
         }
         double N(string k, double d = 0) => (double?)r[k] ?? d;
@@ -225,10 +224,10 @@ public sealed partial class MainWindow
                 var hint = new TextBlock { Text = (string?)r["hint"] ?? "", FontSize = 11, Opacity = 0.7, VerticalAlignment = VerticalAlignment.Center };
                 var nb = Number(label, N("value"), N("min"), N("max"), N("step", 1), v =>
                 {
-                    var now = Send(v)?["sections"]?.AsArray().SelectMany(s => s!["rows"]!.AsArray()).FirstOrDefault(x => (string?)x!["id"] == row);
-                    hint.Text = (string?)now?["hint"] ?? "";
+                    hint.Text = Text(Arr(Send(v)?["sections"]).SelectMany(s => Arr(s!["rows"])).FirstOrDefault(x => Text(x, "id") == row), "hint");
                 });
                 nb.Width = 150;
+                ToolTipService.SetToolTip(nb, (string?)r["help"]);
                 card.Children.Add(LabeledRow(label, new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { hint, nb } }));
                 break;
             }
@@ -256,18 +255,12 @@ public sealed partial class MainWindow
                 var visible = new ToggleSwitch { IsOn = (bool?)r["shown"] != false, OnContent = "", OffContent = "", MinWidth = 0 };
                 AutomationProperties.SetName(visible, label);
                 visible.Toggled += (_, _) => Send(visible.IsOn, "shown");
-                var head = new Grid();
-                head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-                head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-                head.Children.Add(new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center });
-                Grid.SetColumn(visible, 1);
-                head.Children.Add(visible);
                 card.Children.Add(new Expander
                 {
-                    Header = head, Content = body, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
-                    IsExpanded = firstLine && Debug("POPUP") != null,
+                    Header = Ends(new TextBlock { Text = label }, visible), Content = body, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                    IsExpanded = !opened && Debug("POPUP") != null,
                 });
-                firstLine = false;
+                opened = true;
                 break;
             }
             case "levels":
@@ -332,12 +325,8 @@ public sealed partial class MainWindow
             }
             case "date":
             {
-                // The day (and time, on intraday charts) on this device's clock.
-                DateTime Local(string k) => DateTimeOffset.FromUnixTimeSeconds((long)N(k)).LocalDateTime;
-                var field = DateField(null, Local("value"), (bool?)r["time"] == true,
-                    d => Send(new DateTimeOffset(DateTime.SpecifyKind(d, DateTimeKind.Local)).ToUnixTimeSeconds()), Local("min"), Local("max"));
+                var field = DateField(r, v => Send(v));
                 field.Width = 250;
-                AutomationProperties.SetName(field, label);
                 card.Children.Add(LabeledRow(label, field));
                 break;
             }
@@ -356,95 +345,11 @@ public sealed partial class MainWindow
     /// <summary>A combo box over the core's [{value, title}] options, showing the titles; changed gets the chosen value.</summary>
     private static ComboBox ChoiceBox(string? name, JsonNode? options, JsonNode? current, Action<JsonNode?> changed)
     {
-        var opts = options?.AsArray() ?? new JsonArray();
+        var opts = Arr(options);
         var values = opts.Select(o => o?["value"]?.ToJsonString()).ToList();
         var box = new ComboBox { ItemsSource = opts.Select(o => (string?)o?["title"] ?? "").ToList(), SelectedIndex = Math.Max(0, values.IndexOf(current?.ToJsonString())), Width = 190 };
         AutomationProperties.SetName(box, name);
         box.SelectionChanged += (_, _) => { if (box.SelectedIndex >= 0) changed(opts[box.SelectedIndex]?["value"]?.DeepClone()); };
         return box;
     }
-
-    /// <summary>The moving averages' editor from the core (averages_ui.rs): the Mac's rows, words and rules. Each change
-    /// goes back as a command; the page is drawn again when the list or a name changed, with the same cards open.</summary>
-    private StackPanel AveragesPanel(Action rebuild)
-    {
-        var panel = new StackPanel { Spacing = 8 };
-        var pg = Cmd(new { cmd = "averagesPage" }) ?? new JsonObject();
-        void Run(JsonObject c, bool structural)
-        {
-            Cmd(c);
-            Changed(structural);
-            if (structural) rebuild();
-        }
-        var top = new Grid();
-        top.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        top.Children.Add(new TextBlock { Text = (string?)pg["empty"] ?? (string?)pg["help"], Opacity = 0.7, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap });
-        var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
-        var (saveDefault, reset) = DefaultButtons(pg["defaults"], () => Run(new JsonObject { ["cmd"] = "saveAveragesDefault" }, false), to => Run(new JsonObject { ["cmd"] = "resetAverages", ["to"] = to }, true));
-        var add = new Button { Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { new FontIcon { Glyph = "\uE710", FontSize = 12 }, new TextBlock { Text = (string?)pg["add"] } } }, Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
-        add.Click += (_, _) => Run(new JsonObject { ["cmd"] = "averageAdd" }, true);
-        buttons.Children.Add(saveDefault);
-        buttons.Children.Add(reset);
-        buttons.Children.Add(add);
-        Grid.SetColumn(buttons, 1);
-        top.Children.Add(buttons);
-        panel.Children.Add(top);
-        var ranges = pg["ranges"];
-        double R(string k, int i) => (double?)ranges?[k]?[i] ?? 0;
-        var redraw = (pg["redraw"]?.AsArray() ?? new JsonArray()).Select(f => (string?)f).ToHashSet();
-        var rows = pg["rows"]?.AsArray() ?? new JsonArray();
-        for (var i = 0; i < rows.Count; i++)
-        {
-            var ma = rows[i]!;
-            var id = (string?)ma["id"] ?? "";
-            void Set(string field, JsonNode? v) => Run(new JsonObject { ["cmd"] = "averagesEdit", ["id"] = id, ["field"] = field, ["value"] = v }, redraw.Contains(field));
-            var head = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
-            var shown = new CheckBox { IsChecked = (bool?)ma["shown"] != false, MinWidth = 0, Padding = new Thickness(0) };
-            ToolTipService.SetToolTip(shown, W("averages.show"));
-            AutomationProperties.SetName(shown, W("averages.show"));
-            shown.Click += (_, _) => Set("shown", shown.IsChecked == true);
-            head.Children.Add(shown);
-            head.Children.Add(ColorButton((string?)ma["color"], c => Set("color", c)));
-            head.Children.Add(new TextBlock { Text = (string?)ma["title"], VerticalAlignment = VerticalAlignment.Center });
-            var del = new Button { Content = new FontIcon { Glyph = "\uE74D", FontSize = 14 } };
-            ToolTipService.SetToolTip(del, W("remove"));
-            AutomationProperties.SetName(del, W("remove"));
-            del.Click += (_, _) => Run(new JsonObject { ["cmd"] = "averageRemove", ["id"] = id }, true);
-            var header = new Grid();
-            header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            header.Children.Add(head);
-            Grid.SetColumn(del, 1);
-            header.Children.Add(del);
-            var body = new StackPanel { Spacing = 4 };
-            body.Children.Add(LabeledRow(W("type"), ChoiceBox(W("type"), pg["kinds"], ma["kind"], v => Set("kind", v))));
-            NumberBox Num(string k, string word, double step)
-            {
-                var n = Number(W(word), (double?)ma[k] ?? 0, R(k, 0), R(k, 1), step, v => Set(k, v));
-                n.Width = 190;
-                return n;
-            }
-            body.Children.Add(LabeledRow(W("averages.length"), Num("length", "averages.length", 1)));
-            body.Children.Add(LabeledRow(W("averages.source"), ChoiceBox(W("averages.source"), pg["sources"], ma["source"], v => Set("source", v))));
-            var off = Num("offset", "averages.offset", 1);
-            ToolTipService.SetToolTip(off, W("averages.offsetHelp"));
-            body.Children.Add(LabeledRow(W("averages.offset"), off));
-            body.Children.Add(LabeledRow(W("width"), Num("width", "width", R("width", 2))));
-            var dashed = new CheckBox { Content = W("dashed"), IsChecked = (bool?)ma["dashed"] == true };
-            dashed.Click += (_, _) => Set("dashed", dashed.IsChecked == true);
-            body.Children.Add(dashed);
-            var card = new Expander
-            {
-                Header = header, Content = body, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
-                IsExpanded = openAverages.Contains(id) || i == 0 && Debug("POPUP") != null,
-            };
-            card.Expanding += (_, _) => openAverages.Add(id);
-            card.Collapsed += (_, _) => openAverages.Remove(id);
-            panel.Children.Add(card);
-        }
-        return panel;
-    }
-
-    private readonly HashSet<string> openAverages = new();
 }

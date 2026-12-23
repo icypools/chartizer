@@ -34,7 +34,7 @@ import org.json.JSONObject
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ScreenerSheet(model: ChartModel, open: String? = null, onDismiss: () -> Unit) {
-    val desk = remember { Desk(model, "screenerDo", "screener", listOf("prefs", "watchlists"), "tableKey", "table").apply { act("open", "name" to open, "list" to true) } }
+    val desk = remember { Desk(model, "screenerDo", "screener", "tableKey", "table").apply { act("open", "name" to open, "list" to true) } }
     desk.Follow()
     // A picked screen shows its matches, or its editor.
     var editing by remember { mutableStateOf(false) }
@@ -110,7 +110,7 @@ private fun ColumnScope.Screens(p: JSONObject, run: (item: String, id: String?) 
             }
         }
     }
-    if (p.optBoolean("canReset")) OutlinedButton(onClick = { run("reset", null) }) { Text(w("resetToDefaultsMore")) }
+    p.optJSONArray("actions").objects().firstOrNull { it.optString("id") == "reset" }?.let { OutlinedButton(onClick = { run("reset", null) }) { Text(it.optString("label")) } }
 }
 
 /** One of `[{id, label}]`, as a button with a menu. */
@@ -118,7 +118,10 @@ private fun ColumnScope.Screens(p: JSONObject, run: (item: String, id: String?) 
 private fun Pick(title: String, items: List<JSONObject>, now: String, set: (String) -> Unit) {
     var menu by remember { mutableStateOf(false) }
     Box {
-        OutlinedButton(onClick = { menu = true }) { Text("$title: ${items.firstOrNull { it.optString("id") == now }?.optString("label") ?: now}") }
+        OutlinedButton(onClick = { menu = true }) {
+            Text(title, Modifier.padding(end = 6.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(items.firstOrNull { it.optString("id") == now }?.optString("label") ?: "")
+        }
         DropdownMenu(menu, { menu = false }) {
             for (u in items) DropdownMenuItem(text = { Text(u.optString("label")) }, leadingIcon = { CheckMark(u.optString("id") == now) }, onClick = { menu = false; set(u.optString("id")) })
         }
@@ -171,13 +174,9 @@ private fun Editor(p: JSONObject, ed: JSONObject, desk: Desk, item: (String, Str
         val desc = ed.optBoolean("desc")
         FilterChip(selected = desc, onClick = { desk.set("desc", !desc) }, label = { Text(w(if (desc) "screener.highest" else "screener.lowest")) })
     }
-    val saved = p.optBoolean("saved")
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Button(onClick = run) { Text(w("screener.runShort")) }
-        OutlinedButton(onClick = { desk.act("save") }, enabled = p.optBoolean("canSave")) { Text(w(if (saved) "save" else "screener.saveNew")) }
-        if (p.optBoolean("canRevert")) OutlinedButton(onClick = { desk.act("revert") }) { Text(w("revert")) }
-        OutlinedButton(onClick = { item("duplicate", null) }) { Text(w("screener.duplicate")) }
-        if (saved) OutlinedButton(onClick = { item("delete", null) }) { Text(w("deleteMore")) }
+        OpenItemActions(p.optJSONArray("actions")) { item(it, null) }
     }
 }
 
@@ -210,11 +209,11 @@ private fun ColumnScope.Matches(desk: Desk, onDismiss: () -> Unit) {
         }
     }
     var menu by remember { mutableStateOf<String?>(null) }
-    for (row in rows) Column(Modifier.fillMaxWidth().combinedClickable(onClickLabel = row.optString("chartHelp"), onLongClick = { menu = row.optString("symbol") }) { model.open(row.optString("symbol")); onDismiss() }.padding(vertical = 6.dp)) {
+    for (row in rows) Column(Modifier.fillMaxWidth().combinedClickable(onClickLabel = row.optString("chartHelp"), onLongClick = { menu = row.optString("symbol") }) { model.runList("open", "symbol" to row.optString("symbol"), open = onDismiss) }.padding(vertical = 6.dp)) {
         val sym = row.optString("symbol")
         DropdownMenu(menu == sym, { menu = null }) {
             CoreMenuItems(remember(sym, model.listView) { model.listMenu("match", "symbol" to sym) }, close = { menu = null },
-                run = { id -> if (model.runListItem(id, "symbol" to sym, open = { onDismiss() }).optBoolean("close")) onDismiss() })
+                run = { model.runList(it, "symbol" to sym, open = onDismiss) })
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.weight(1.6f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

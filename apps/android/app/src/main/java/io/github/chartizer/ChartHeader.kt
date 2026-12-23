@@ -24,8 +24,11 @@ fun ChartHeader(model: ChartModel, onSearch: () -> Unit) {
     ) {
         TickerLogo(model, model.symbol, 28.dp)
         Column {
-            Text(head.text("display"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1)
-            head.optJSONObject("quote")?.let { t ->
+            Row {
+                Text(head.text("display"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                DelayBadge(head)
+            }
+            if (head.has("price")) head.let { t ->
                 val quiet = MaterialTheme.colorScheme.onSurfaceVariant
                 val small = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum")
                 // One line: the extended-hours price is left out where it doesn't fit, then the change.

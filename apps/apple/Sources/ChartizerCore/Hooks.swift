@@ -7,9 +7,6 @@ import Foundation
     static func start() {
         if started { return }
         started = true
-        for (hook, key) in [("FIN_TAB", "fin.tab"), ("CURVE_OVERLAYS", "curve.overlays")] {
-            if let v = Platform.debug(hook) { Core.shared.setPrefs([key: v]) }
-        }
         let store = Core.shared.front
         if let acts = Platform.debug("DO") {
             Task {
@@ -36,7 +33,7 @@ import Foundation
                 while true {
                     var p = store.here("probe")
                     p["flash"] = store.head.flash.seq
-                    p["listFlashes"] = store.listPanel.rows.prefix(8).map { Core.shared.cell($0.symbol).flash.seq }.reduce(0, +)
+                    p["listFlashes"] = store.listPanel.list("rows").prefix(8).map { Core.shared.cell($0.symbol).flash.seq }.reduce(0, +)
                     if let t = RustCore.text(p), t != last { try? t.write(toFile: path, atomically: true, encoding: .utf8); last = t }
                     try? await Task.sleep(for: .milliseconds(250))
                 }
@@ -56,7 +53,8 @@ import Foundation
         switch act {
         case "type":
             let rows = store.chartAnswer(["cmd": "stylePage"]).list("rows")
-            if let t = first(rows.first { $0.id == "type" }?.list("options") ?? [], "value") { store.runMenu("type:\(t)") }
+            if let t = first(rows.first { $0.id == "type" }?.list("options") ?? [], "value") { store.run("type:\(t)") }
+        case "run": store.run(arg)
         case "log": store.edit(["cmd": "setScale", "log": true])
         case "pct": store.edit(["cmd": "setScale", "percent": true])
         case "invert": store.edit(["cmd": "setScale", "inverted": true])

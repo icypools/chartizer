@@ -316,14 +316,13 @@ impl Session {
 
     /// A click or tap: an indicator pane selects its indicator; on the price chart an event bubble opens its card
     /// (`card`, the `{"kind", "time"}` of the one open: a second click closes it, and so does a click elsewhere), a
-    /// picked tool places a point, else what is there is selected, the drawing before the series. `editable` false (a
-    /// grid's other charts on the Mac): no series is selected.
-    pub fn click(&mut self, x: f64, y: f64, touch: bool, card: &Value, editable: bool) -> Value {
+    /// picked tool places a point, else what is there is selected, the drawing before the series.
+    pub fn click(&mut self, x: f64, y: f64, touch: bool, card: &Value) -> Value {
         let (w, h) = self.size;
         let tool = self.chart.active_tool.is_some();
         if let Some(key) = self.pane_at(x, y).filter(|_| !tool) {
             self.chart.selected = None;
-            self.chart.selected_series = editable.then_some(key);
+            self.chart.selected_series = Some(key);
             return Self::done("pane", json!({"closeCard": card.is_object()}));
         }
         if !self.panes_now().0.contains(x, y) {
@@ -345,7 +344,7 @@ impl Session {
             return Self::done("point", Value::Null);
         }
         let hit = self.tap(x, y, touch);
-        self.chart.selected_series = if hit || !editable { None } else { self.chart.series_at(x, y, w, h) };
+        self.chart.selected_series = if hit { None } else { self.chart.series_at(x, y, w, h) };
         Self::done(if hit { "drawing" } else if self.chart.selected_series.is_some() { "series" } else { "none" }, Value::Null)
     }
 

@@ -1,7 +1,8 @@
 package io.github.chartizer
 
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -19,10 +20,9 @@ import androidx.compose.ui.unit.dp
 @Composable
 fun ZoneCorner(model: ChartModel, modifier: Modifier = Modifier, onZone: () -> Unit) {
     val z = remember(model.version) { model.ask("legendRows") } ?: return
-    val second = if (z.isNull("zone2")) "" else z.optString("zone2")
-    val text = z.optString("zone") + if (second.isNotEmpty()) " · $second" else ""
-    if (text.isEmpty()) return
-    Box(modifier.size(width = 76.dp, height = 24.dp).clickable(onClickLabel = z.optString("zoneTip"), onClick = onZone), contentAlignment = Alignment.Center) {
-        Text(text, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+    val zones = listOf(z.text("zone"), z.text("zone2")).filter { it.isNotEmpty() }
+    if (zones.isEmpty()) return
+    Row(modifier.size(width = 76.dp, height = 24.dp).clickable(onClickLabel = z.optString("zoneTip"), onClick = onZone), horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
+        for (zone in zones) Text(zone, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
     }
 }

@@ -62,10 +62,10 @@ fun OptionsSheet(model: ChartModel, startPreset: String?, columnsHook: Boolean =
     // The chart's symbol; the title switches it in place (the chart follows).
     val symbol = model.symbol
     val desk = remember {
-        Desk(model, "optionsDo", "options", listOf("prefs", "strategies"), "table", "chain").apply { act("open", "symbol" to symbol, "phone" to phone, "preset" to startPreset) }
+        Desk(model, "optionsDo", "options", "table", "chain").apply { act("open", "symbol" to symbol, "phone" to phone, "preset" to startPreset) }
     }
     LaunchedEffect(symbol) { if (!desk.page.optString("symbol").equals(symbol, ignoreCase = true)) desk.act("symbol", "symbol" to symbol) }
-    LaunchedEffect(model.dark, phone) { desk.act("", "dark" to model.dark, "phone" to phone) }
+    LaunchedEffect(phone) { desk.act("", "phone" to phone) }
     desk.Follow()
     // Debug hooks: save=<name> saves the strategy shown under that name and opens Saved; zoom=<factor> zooms the payoff once.
     var savedMenu by remember { mutableStateOf(false) }
@@ -93,7 +93,7 @@ private fun OptionsBody(desk: Desk, symbol: String, startTab: Int, columnsHook: 
     Column(Modifier.padding(horizontal = 12.dp).padding(bottom = 16.dp).fillMaxHeight(0.95f)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) {
-                PanelSymbolSwitcher(desk.model, symbol, onPick = desk.model::open) {
+                PanelSymbolSwitcher(desk.model) {
                     TickerLogo(desk.model, symbol, 28.dp)
                     Text(m.optString("title"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
                 }
@@ -128,11 +128,7 @@ private fun OptionsBody(desk: Desk, symbol: String, startTab: Int, columnsHook: 
                     var addMenu by remember { mutableStateOf(false) }
                     OutlinedButton(onClick = { addMenu = true }) { Text(w("options.addLeg")) }
                     DropdownMenu(addMenu, { addMenu = false }) {
-                        val items = strategy.optJSONArray("addLeg") ?: JSONArray()
-                        for (k in 0 until items.length()) {
-                            val it = items.getJSONArray(k)
-                            DropdownMenuItem(text = { Text(it.getString(1)) }, onClick = { addMenu = false; desk.act("add", "id" to it.getString(0)) })
-                        }
+                        CoreMenuItems(strategy.optJSONArray("addLeg") ?: JSONArray(), close = { addMenu = false }, run = { desk.act("add", "id" to it) })
                     }
                 }
             }
@@ -160,24 +156,27 @@ private fun Payoff(pay: JSONObject, desk: Desk) {
         .pointerInput(Unit) { detectTapGestures(onDoubleTap = { desk.act("payoffReset") }) }
     ) { drawIntoCanvas { ChartPainter.paint(it.nativeCanvas, pay.optString("ops"), density) } }
     if (!pay.isNull("zoomed")) Text(pay.text("zoomed"), fontSize = 11.sp, color = dim)
-    Text("${w("options.date")}  ${pay.optString("dateLabel")}", fontSize = 12.sp)
+    Labeled("options.date", pay.optString("dateLabel"))
     Slider(pay.optDouble("days").toFloat(), { desk.act("days", "v" to it.toDouble()) }, valueRange = 0f..pay.optDouble("maxDays", 1.0).toFloat())
-    Text("${w("options.ivChange")}  ${pay.optString("ivShiftText")}", fontSize = 12.sp)
+    Labeled("options.ivChange", pay.optString("ivShiftText"))
     Slider(pay.optDouble("ivPercent").toFloat(), { desk.act("ivShift", "v" to it.toDouble()) }, valueRange = pay.optDouble("ivRange").toFloat().let { -it..it })
-    val rows = pay.optJSONArray("rows") ?: JSONArray()
-    for (r in 0 until (rows.length() + 2) / 3) {
-        Row(Modifier.fillMaxWidth()) {
-            for (i in r * 3 until r * 3 + 3) {
-                Column(Modifier.weight(1f)) {
-                    val row = rows.optJSONArray(i) ?: return@Column
-                    Text(row.getString(0), fontSize = 11.sp, color = dim)
-                    Text(row.getString(1), fontWeight = FontWeight.SemiBold, color = if (row.isNull(2)) Color.Unspecified else hexColor(row.getString(2)))
-                }
+    // The core's groups of [title, value, color?]: a new line for each, three across.
+    val groups = pay.optJSONArray("groups") ?: JSONArray()
+    for (g in 0 until groups.length()) {
+        val group = groups.getJSONArray(g)
+        for (line in List(group.length()) { group.getJSONArray(it) }.chunked(3)) Row(Modifier.fillMaxWidth()) {
+            for (row in line) Column(Modifier.weight(1f)) {
+                Text(row.getString(0), fontSize = 11.sp, color = dim)
+                Text(row.getString(1), fontWeight = FontWeight.SemiBold, color = if (row.isNull(2)) Color.Unspecified else hexColor(row.getString(2)))
             }
+            repeat(3 - line.size) { Spacer(Modifier.weight(1f)) }
         }
     }
     Text(pay.optString("note"), fontSize = 11.sp, color = dim)
 }
+
+@Composable
+private fun Labeled(word: String, value: String) = Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Text(w(word), fontSize = 12.sp); Text(value, fontSize = 12.sp) }
 
 /** The ready-made strategies by group, each with what it is for. */
 @Composable
@@ -210,7 +209,6 @@ private fun PresetsMenu(openAtStart: Boolean, desk: Desk) {
 @Composable
 private fun Leg(i: Int, l: JSONObject, desk: Desk) {
     fun send(op: String, key: String, v: Any) { desk.act(op, "i" to i, key to v) }
-    val option = l.optBoolean("option")
     Column {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { send("bump", "d", -1) }) { Icon(Icons.Filled.Remove, w("options.fewer")) }
@@ -218,24 +216,22 @@ private fun Leg(i: Int, l: JSONObject, desk: Desk) {
             IconButton(onClick = { send("bump", "d", 1) }) { Icon(Icons.Filled.Add, w("options.more")) }
             Text(l.optString("kindName"))
             Spacer(Modifier.weight(1f))
-            if (option) {
-                LegMenu(l, "strikes", l.optString("strikeText"), w("options.strikeHint")) { send("strike", "v", it) }
-                LegMenu(l, "expiries", l.optString("expiryLabel"), w("options.expiryHint")) { send("expiryOf", "v", it) }
-            }
+            for (p in l.optJSONArray("picks").objects()) LegMenu(p) { send(p.optString("op"), "v", it) }
             IconButton(onClick = { desk.act("remove", "i" to i) }) { Icon(Icons.Filled.Delete, w("options.removeLeg")) }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            DraftField(w("options.price"), l.optString("priceText"), Modifier.weight(1f), KeyboardType.Decimal) { send("price", "v", it) }
-            if (option) DraftField(w("options.iv"), l.optString("ivText"), Modifier.weight(1f), KeyboardType.Decimal, "%") { send("iv", "v", it) }
-            else Spacer(Modifier.weight(1f))
+            val fields = l.optJSONArray("fields").objects()
+            for (f in fields) DraftField(f.text("label"), f.text("text"), Modifier.weight(1f), KeyboardType.Decimal, f.text("unit")) { send(f.text("op"), "v", it) }
+            if (fields.size == 1) Spacer(Modifier.weight(1f))
         }
     }
 }
 
 /** A leg's strike or expiry as a menu of the core's `[value, text]` choices; plain text without any. */
 @Composable
-private fun LegMenu(l: JSONObject, list: String, text: String, hint: String, pick: (Double) -> Unit) {
-    val items = l.optJSONArray(list) ?: JSONArray()
+private fun LegMenu(p: JSONObject, pick: (Double) -> Unit) {
+    val (text, hint) = p.text("text") to p.text("tip")
+    val items = p.optJSONArray("items") ?: JSONArray()
     if (items.length() == 0) { Text(text, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 6.dp)); return }
     var open by remember { mutableStateOf(false) }
     Box {
@@ -243,7 +239,7 @@ private fun LegMenu(l: JSONObject, list: String, text: String, hint: String, pic
         DropdownMenu(open, { open = false }) {
             for (k in 0 until items.length()) {
                 val it = items.getJSONArray(k)
-                DropdownMenuItem(text = { Text(it.getString(1)) }, onClick = { open = false; pick(it.getDouble(0)) })
+                DropdownMenuItem(text = { Text(it.getString(1)) }, leadingIcon = { CheckMark(it.opt(0) == p.opt("picked")) }, onClick = { open = false; pick(it.getDouble(0)) })
             }
         }
     }

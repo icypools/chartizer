@@ -167,24 +167,11 @@ fn wire(ui: &Rc<Ui>) {
 
 /// A new window with a copy of the active chart, or a tab beside this one.
 pub fn open(ui: &Ui, tab: bool, symbol: Option<&str>) {
-    chartizer_ffi::call(&json!({"fn": "windowOpen", "from": ui.id, "tab": tab, "symbol": symbol, "dark": adw::StyleManager::default().is_dark()}));
+    chartizer_ffi::call(&json!({"fn": "windowOpen", "from": ui.id, "tab": tab, "symbol": symbol}));
 }
 
 /// Shows a tab and brings its window to the front.
 pub fn select(ui: &Ui) {
     ui.tabs.set_selected_page(&ui.page());
     ui.window.present();
-}
-
-/// Takes back the last change, the person's or an agent's (or does it again), in the tab it was made in.
-pub fn undo(ui: &Ui, redo: bool) {
-    let r = ui.here(json!({"fn": "undo", "redo": redo}));
-    if let Some(of) = r["window"].as_str().filter(|id| *id != ui.id).and_then(find) {
-        select(&of);
-    }
-    if let Some(t) = r["text"].as_str() {
-        let t = crate::toast(t);
-        t.set_timeout(2);
-        ui.toast.add_toast(t);
-    }
 }

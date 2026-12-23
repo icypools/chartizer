@@ -101,8 +101,9 @@ fn an_app_only_asks_and_draws() {
     assert!(ask["ask"]["title"].is_string() && ask["edit"].is_null());
     run("listRun", json!({"window": win, "id": "newList", "name": "Mine"}));
     assert!(std::fs::read_to_string(dir.join("watchlists.json")).unwrap().contains("Mine"));
-    run("listApply", json!({"op": {"op": "add", "symbol": "MSFT"}}));
-    run("listApply", json!({"op": {"op": "addSection", "name": "Chips", "before": "MSFT"}}));
+    run("listRun", json!({"window": win, "id": "add:", "symbol": "MSFT"}));
+    run("listRun", json!({"window": win, "id": "addSectionAbove", "symbol": "MSFT", "name": " Chips "}));
+    assert_eq!(run("listRun", json!({"window": win, "id": "newList", "name": " "})), json!({}), "no name, no list");
     app.until("the row of the list picked", |a| a.rows.contains_key("MSFT"));
     let view = |p: &str| run("listView", json!({"platform": p}));
     let open = view("linux").to_string();
@@ -112,7 +113,8 @@ fn an_app_only_asks_and_draws() {
     assert_eq!(view("linux").to_string(), open);
     run("listRun", json!({"window": win, "id": "flag:red", "symbol": "MSFT"}));
     assert!(run("flags", json!({}))["flags"]["MSFT"].is_object());
-    run("listStep", json!({"window": win, "symbol": "INTC"}));
+    run("windowDo", json!({"window": win, "op": "symbol", "symbol": "INTC"}));
+    assert_eq!(run("listRun", json!({"window": win, "id": "nextSymbol"}))["row"], "MSFT");
     assert_eq!(symbol(&win), "MSFT", "the arrow keys go through the list");
     run("flush", json!({}));
     let undone = run("undo", json!({"window": win}));
@@ -131,22 +133,39 @@ fn an_app_only_asks_and_draws() {
     app.until("the price after the session", |a| a.rows["MSFT"].to_string().contains("102.5"));
     run("feedPick", json!({"symbol": "NAS100", "id": "addRow:NQ1!"}));
     run("fredSetKey", json!({"key": null}));
-    run("listApply", json!({"op": {"op": "add", "symbol": "FRED:UNRATE"}}));
-    app.until("the reason", |a| a.rows.contains_key("NQ1!") && a.rows.get("FRED:UNRATE").is_some_and(|r| r["missing"] == "FRED key needed"));
+    run("listRun", json!({"window": win, "id": "add:", "symbol": "FRED:UNRATE"}));
+    app.until("the reason", |a| a.rows.contains_key("NQ1!") && a.rows.get("FRED:UNRATE").is_some_and(|r| r["ext"] == "FRED key needed"));
 
     // A search shows what is known, then the rest; Enter opens its first row.
     let first = run("searchView", json!({"q": "msft", "platform": "linux"}));
-    assert!(first["status"].as_str().unwrap().starts_with("Search"), "{}", first["status"]);
+    assert!(first["note"].as_str().unwrap().starts_with("Search") && first["searching"] == true, "{}", first["note"]);
     app.page("search");
     let all = run("searchView", json!({"q": "msft", "platform": "linux"}));
-    assert_ne!(first["status"], all["status"]);
-    assert_eq!(run("searchChoice", json!({"q": "msft"}))["symbol"], all["hits"][0]["symbol"]);
+    assert_ne!(first["note"], all["note"]);
+    assert_eq!((&all["pick"], &run("searchChoice", json!({"q": "msft"}))["symbol"]), (&json!(0), &all["hits"][0]["symbol"]));
+    // The arrow keys move the pick, which Enter takes; another text starts from the top. A field without text has none.
+    let field = |more: Value| {
+        let mut v = json!({"desk": "f", "q": "", "field": "panel"});
+        v.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        run("searchView", v)
+    };
+    let listed = field(json!({}));
+    assert_eq!((&listed["pick"], &listed["note"]), (&json!(0), &json!("Mine")));
+    assert_eq!(field(json!({"step": 1}))["pick"], 1);
+    assert_eq!(run("searchChoice", json!({"desk": "f", "q": ""}))["symbol"], listed["hits"][1]["symbol"]);
+    assert_eq!(field(json!({"step": -1}))["pick"], 0);
+    assert_eq!(field(json!({"step": -1}))["pick"], 0);
+    assert_eq!(field(json!({"row": listed["hits"][1]["symbol"]}))["pick"], 1);
+    assert_eq!(field(json!({"q": "msft"}))["pick"], 0);
+    // A compare the chart refuses leaves the search open.
+    let r = run("listRun", json!({"window": win, "id": "compare", "symbol": symbol(&win)}));
+    assert!(r["problem"].is_string() && r["done"].is_null(), "{r}");
 
     // The desks load by themselves.
     let o = run("optionsDo", json!({"desk": win, "op": "open", "symbol": "SPY", "demo": true}));
     assert_eq!(o["load"], true);
-    app.page(&format!("options/{win}"));
-    assert_ne!(run("optionsDo", json!({"desk": win}))["load"], true);
+    // (A file it reads tells it too.)
+    app.until("the chain", |a| a.pages.contains(&format!("options/{win}")) && run("optionsDo", json!({"desk": win}))["load"] != true);
     let p = run("portfolioDo", json!({"desk": win, "op": "open", "symbol": ""}));
     assert!(p["file"].is_null());
     run("portfolioDo", json!({"desk": win, "op": "set", "name": "Sixty Forty"}));
@@ -158,10 +177,10 @@ fn an_app_only_asks_and_draws() {
     app.page(&format!("screener/{win}"));
 
     // Financials and the curve remember their choices.
-    run("finTabs", json!({"tab": "dividends"}));
-    // (Reading a chart of another tab doesn't open it.)
-    run("finView", json!({"symbol": "AAPL", "tab": "eps"}));
-    assert_eq!(run("finTabs", json!({"symbol": "AAPL"}))["tab"], "dividends");
+    run("finView", json!({"symbol": "AAPL", "tab": "dividends"}));
+    // (A card of another tab doesn't open it.)
+    run("finCard", json!({"symbol": "AAPL", "card": "eps"}));
+    assert_eq!(run("finView", json!({"symbol": "AAPL"}))["tab"], "dividends");
     let lit = |v: &Value| v["overlays"].to_string();
     let c = run("curveView", json!({"symbol": "CL=F", "w": 600.0, "h": 300.0}));
     run("curveToggle", json!({"id": "1W"}));
@@ -172,7 +191,7 @@ fn an_app_only_asks_and_draws() {
     // A chart's source and price by its id.
     run("windowDo", json!({"window": win, "op": "symbol", "symbol": "MSFT"}));
     let chart = run("windowView", json!({"window": win}))["charts"][0]["chart"].clone();
-    app.until("a price", |_| run("chartQuote", json!({"chart": chart}))["quote"].is_object());
+    app.until("a price", |_| run("chartQuote", json!({"chart": chart}))["price"].is_string());
     assert_eq!(run("chartSource", json!({"chart": chart}))["menu"], false);
 
     // A logo's image is the app's to decode, what is known of it the core's.
@@ -194,12 +213,12 @@ fn an_app_only_asks_and_draws() {
     app.until("no prompt", |a| a.brokers["prompt"].is_null());
     run("secretFailed", json!({"account": "broker.etrade", "reason": "locked"}));
     app.page("sources");
-    let row = |r: Value| r["sources"].as_array().unwrap().iter().find(|r| r["id"] == "etrade").unwrap()["message"].as_str().unwrap_or("").to_string();
+    let row = |r: Value| r["sources"].as_array().unwrap().iter().find(|r| r["id"] == "etrade").unwrap()["step"]["message"].as_str().unwrap_or("").to_string();
     assert!(row(run("brokerList", json!({}))).ends_with("locked"));
 
     // A folder is synced here, at once when it is picked.
     run("syncSet", json!({"enabled": true, "folder": shared}));
-    app.page("sync");
+    app.until("the folder's files", |_| shared.join("watchlists.json").exists() && run("syncStatus", json!({}))["state"] == "idle");
     let there = std::fs::read_to_string(shared.join("watchlists.json")).unwrap();
     assert!(there.contains("Mine"));
     assert_eq!(run("syncStatus", json!({}))["state"], "idle");
@@ -213,7 +232,7 @@ fn an_app_only_asks_and_draws() {
     run("syncSet", json!({"folder": "content://picked/tree"}));
     app.until("a read", |a| a.sync["read"] == "content://picked/tree" && a.sync["times"] == false);
     let r = run("syncNow", json!({"remote": {}}));
-    assert!(r["writeRemote"]["watchlists.json"].as_str().unwrap().contains("Ours"));
+    assert!(r["writeRemote"].as_array().unwrap().iter().any(|w| w[0] == "watchlists.json" && w[1].as_str().unwrap().contains("Ours")));
     run("syncCommit", json!({}));
     app.page("sync");
     assert_eq!(run("syncStatus", json!({}))["state"], "idle");

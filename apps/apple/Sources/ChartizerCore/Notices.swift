@@ -9,13 +9,8 @@ final class NoticeBoard {
     /// The core's `brokerPrompt`: which broker, what to say; and the mark on the chart's source label once it was closed.
     private(set) var broker: [String: Any]?
     private(set) var warning: String?
-    private(set) var steps = BrokerSteps()
 
-    func brokers(_ r: [String: Any]) {
-        let p = r["prompt"] as? [String: Any]
-        if p?.text("broker") != broker?.text("broker") { steps = BrokerSteps() }
-        (broker, warning) = (p, r["warning"] as? String)
-    }
+    func brokers(_ r: [String: Any]) { (broker, warning) = (r["prompt"] as? [String: Any], r["warning"] as? String) }
 }
 
 /// The notices, one under the other, each until it is closed. Banners rather than alerts: nothing is presented (the
@@ -33,7 +28,7 @@ struct Notices: View {
             if let p = n.problem {
                 NoticeBanner { n.problem = nil } content: { Text(p).font(.callout).fixedSize(horizontal: false, vertical: true) }
             }
-            if let p = n.broker { BrokerPrompt(prompt: p, steps: n.steps) }
+            if let p = n.broker { BrokerPrompt(prompt: p) }
         }
         .padding(.horizontal, 12)
         .padding(.top, 8)

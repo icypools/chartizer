@@ -82,8 +82,7 @@ fn the_end_comes_from_the_brokers_answer() {
     assert_eq!(sign_in_state(BrokerId::Etrade), SignIn::NeedsReconnect, "after a restart");
     let row = sources_json(false)["sources"].as_array().unwrap().iter().find(|r| r["id"] == "etrade").unwrap().clone();
     assert_eq!(row["signIn"], "needsReconnect");
-    assert_eq!(row["reconnectLabel"], "Reconnect E*TRADE");
-    assert_eq!(row["reconnect"], true);
+    assert_eq!(row["buttons"][0], serde_json::json!({"id": "reconnect", "label": "Reconnect E*TRADE", "look": "main"}));
     assert!(!row.to_string().contains("dummy-access"), "no token in the list");
 
     // Never connected and connected are told apart from "connected before".
@@ -191,7 +190,7 @@ fn one_prompt_per_end_and_dismissal() {
     assert_eq!(disconnected_warning(false), None, "the prompt says it until it is closed");
     assert_eq!(p["broker"], "etrade");
     assert_eq!(p["button"], "Reconnect E*TRADE");
-    assert_eq!(p["finish"], "paste");
+    assert!(p["code"].is_null(), "{p}");
     assert!(p["text"].as_str().unwrap().contains("Yahoo fills in"), "{p}");
     assert_eq!(reconnect_prompt(true).unwrap()["broker"], "etrade", "the phones too");
 
@@ -219,7 +218,10 @@ fn one_prompt_per_end_and_dismissal() {
     assert_eq!(r["finish"], "paste");
     assert!(r["authorizeUrl"].as_str().unwrap().starts_with("https://us.etrade.com/e/t/etws/authorize?key=dummy-ck&token=dummy-req"), "{r}");
     assert!(!r.to_string().contains("dummy-cs"), "never echoes the secret");
+    let code = || sources_json(false)["sources"].as_array().unwrap().iter().find(|r| r["id"] == "etrade").unwrap()["code"].clone();
+    assert_eq!(code(), "Code from E*TRADE");
     let done = finish_oauth(BrokerId::Etrade, "V3R1F").unwrap();
+    assert!(code().is_null());
     assert_eq!(done.creds.get(reconnect::ENDED), None);
     assert_eq!(done.creds.get(reconnect::DISMISSED), None);
     assert_eq!(sign_in_state(BrokerId::Etrade), SignIn::Connected);
@@ -239,7 +241,7 @@ fn one_prompt_per_end_and_dismissal() {
     assert!(reconnect_prompt(false).is_none());
     fresh_hub();
     set_credential(BrokerId::Ibkr, Some(Creds::default().with("gateway", "https://localhost:5000").with(reconnect::ENDED, "1")));
-    assert_eq!(reconnect_prompt(false).unwrap()["finish"], "auto");
+    assert_eq!(reconnect_prompt(false).unwrap()["broker"], "ibkr");
     assert!(reconnect_prompt(true).is_none());
     fresh_hub();
     broker::set_transport(None);
@@ -296,7 +298,8 @@ fn no_requests_while_ended_and_back_on_after_a_gateway_reconnect() {
     // IBKR: Reconnect opens the gateway's page; the keep-alive notices the sign-in there and switches it on again.
     let r = begin_reconnect(BrokerId::Ibkr).unwrap();
     assert_eq!((r["finish"].as_str(), r["authorizeUrl"].as_str()), (Some("auto"), Some("https://localhost:5000")));
-    assert_eq!(reconnect_prompt(false).unwrap()["waiting"], true);
+    let p = reconnect_prompt(false).unwrap();
+    assert_eq!((p["button"].as_str(), &p["code"]), (Some("Reconnect Interactive Brokers"), &serde_json::Value::Null), "nothing to paste");
     take_saves();
     assert_eq!(tick(), reconnect::TICK_WAITING, "checked every few seconds while it waits");
     assert_eq!(urls(&f), vec!["https://localhost:5000/v1/api/iserver/auth/status".to_string()]);

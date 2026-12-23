@@ -66,32 +66,26 @@ public sealed partial class MainWindow
         IntervalMore.Content = chip ? null : current;
     }
 
-    /// <summary>The header's buttons that move into the "More" menu when the window is too narrow, last first, with
-    /// the menu's text and what they open.</summary>
-    private (Button Button, string Text, string Glyph, Action Open)[] OverflowItems() => new (Button, string, string, Action)[]
-    {
-        (ChartSettingsButton, W("indicatorSettingsHelp"), "\uE9E9", () => OpenChartSettings(0)),
-        (FinancialsButton, W("financials"), "\uE9D2", () => _ = OpenFinancials()),
-        (OptionsButton, W("options"), "\uE8FD", () => _ = OpenOptions()),
-        (PortfoliosButton, W("portfolios"), "\uE821", () => _ = OpenPortfolios()),
-        (ScreenerButton, W("screener"), "\uE71C", () => _ = OpenScreener()),
-        (CurveButton, W("futuresCurve"), "\uE9D9", () => _ = OpenCurve()),
-        (PrefsButton, W("settings"), "\uE713", () => _ = OpenPrefs()),
-    }.Where(i => i.Item1 != CurveButton || hasCurve).ToArray();
+    private string shownPanels = "";
 
-    private bool hasCurve;
-
-    /// <summary>The symbol's panels, as on the Mac: Financials and Options greyed out where they don't apply, the
-    /// futures curve's button only for a future with a curve (the core's panelsFor).</summary>
+    /// <summary>The panels' buttons, those the core has for the chart's symbol (the view's "panels").</summary>
     private void SyncPanelButtons()
     {
-        var p = Call(new { fn = "panelsFor", symbol });
-        FinancialsButton.IsEnabled = (bool?)p?["financials"] == true;
-        OptionsButton.IsEnabled = (bool?)p?["options"] == true;
-        var curve = (bool?)p?["curve"] ?? false;
-        if (curve == hasCurve && (curve || CurveButton.Visibility == Visibility.Collapsed)) return;
-        hasCurve = curve;
-        CurveButton.Visibility = Visibility.Collapsed;
+        var panels = Arr(view["panels"]?["items"]);
+        var text = panels.ToJsonString();
+        if (text == shownPanels) return;
+        shownPanels = text;
+        PanelButtons.Children.Clear();
+        foreach (var p in panels.Where(p => On(p, "shown")))
+        {
+            var id = Text(p, "id");
+            var glyph = id switch { "financials" => "\uE9D2", "options" => "\uE8FD", "portfolios" => "\uE821", "screener" => "\uE71C", _ => "\uE9D9" };
+            var b = new Button { Tag = id, Content = new FontIcon { Glyph = glyph, FontSize = 14 }, IsEnabled = On(p, "enabled") };
+            b.Click += Run_Click;
+            ToolTipService.SetToolTip(b, Text(p, "tip"));
+            AutomationNameOf(b, Text(p, "title"));
+            PanelButtons.Children.Add(b);
+        }
         QueueFit();
     }
 
@@ -112,8 +106,9 @@ public sealed partial class MainWindow
     private void FitHeader(double width)
     {
         if (width <= 0) { UpdateIntervalLabel(); return; }
-        var items = OverflowItems();
-        foreach (var it in items) it.Button.Visibility = Visibility.Visible;
+        // The buttons that move into the More menu when the window is too narrow.
+        var items = PanelButtons.Children.OfType<Button>().Prepend(ChartSettingsButton).Append(PrefsButton).ToList();
+        foreach (var b in items) b.Visibility = Visibility.Visible;
         OverflowButton.Visibility = Visibility.Collapsed;
         var chips = IntervalChips.Children.OfType<ToggleButton>().ToList();
         foreach (var c in chips) c.Visibility = Visibility.Visible;
@@ -147,9 +142,9 @@ public sealed partial class MainWindow
         if (Needed() > room)
         {
             OverflowButton.Visibility = Visibility.Visible;
-            for (var k = items.Length - 1; k >= 0 && Needed() > room; k--)
+            for (var k = items.Count - 1; k >= 0 && Needed() > room; k--)
             {
-                items[k].Button.Visibility = Visibility.Collapsed;
+                items[k].Visibility = Visibility.Collapsed;
                 moved++;
             }
         }
@@ -164,11 +159,13 @@ public sealed partial class MainWindow
         // Still too wide (the narrowest windows): the chart type box goes (the chart style dialog has the same picker).
         if (Needed() > room) TypeBox.Visibility = Visibility.Collapsed;
         OverflowMenu.Items.Clear();
-        foreach (var it in items.Where(i => i.Button.Visibility == Visibility.Collapsed))
+        foreach (var b in items.Where(b => b.Visibility == Visibility.Collapsed))
         {
-            var mi = new MenuFlyoutItem { Text = it.Text, Icon = new FontIcon { Glyph = it.Glyph }, IsEnabled = it.Button.IsEnabled };
-            var open = it.Open;
-            mi.Click += (_, _) => open();
+            var mi = new MenuFlyoutItem
+            {
+                Tag = b.Tag, Text = Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(b), Icon = new FontIcon { Glyph = ((FontIcon)b.Content).Glyph }, IsEnabled = b.IsEnabled,
+            };
+            mi.Click += Run_Click;
             OverflowMenu.Items.Add(mi);
         }
         UpdateIntervalLabel();

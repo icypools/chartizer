@@ -55,7 +55,6 @@ private struct SourceMenu: View {
         Menu {
             CoreMenuItems(items: items) { id in
                 store.here("feedPick", ["symbol": symbol, "id": id])
-                Core.shared.changed(["prefs", "watchlists"])
             }
         } label: {
             #if os(iOS)
@@ -68,7 +67,7 @@ private struct SourceMenu: View {
             #else
             HStack(spacing: 4) {
                 Text(text)
-                if let line { Text("· " + line) }
+                if let line { Text(verbatim: "·"); Text(line) }
             }
             #endif
         }
@@ -102,74 +101,55 @@ struct ChartSourcePill: View {
 
 // MARK: - Search
 
-/// A symbol search as it is typed, for every search field: the core (pages.rs `searchView`) shows what it knows at once and
-/// what it finds online when it comes; the row the arrow keys are on stays only when the keys moved it.
+/// What a search field shows as it is typed (pages.rs `searchView`): what the core knows at once and what it finds online
+/// when it comes.
 @MainActor @Observable
 final class SymbolSearch {
-    /// A panel's field, which lists the shown watchlist before anything is typed.
-    private let panel: Bool
-    /// "hits" (symbol, display, name, exchange, kind, lists, delay), "pick", "status", "caption", "formula".
+    /// "panel": a panel's field, which lists the shown watchlist before anything is typed; "form": a form's; nil: the chart's.
+    private let field: String?
+    fileprivate let desk = UUID().uuidString
+    /// "hits" (symbol, display, name, exchange, kind, lists, delay, …), "pick", "note", "formula".
     private(set) var view: [String: Any] = [:]
-    private var moved: String?
-    @ObservationIgnored private weak var store: Store?
-    private var query = ""
+    private(set) var query = ""
+    @ObservationIgnored private var compare = false
 
-    init(panel: Bool = false) { self.panel = panel }
+    init(_ field: String? = nil) { self.field = field }
 
-    var hits: [Hit] { view.list("hits").map(Hit.init) }
-    var pick: Int { view["pick"] as? Int ?? 0 }
-    /// The line under the results (the keys, "Searching…", no matches), and the list's name before typing in a panel.
-    var status: String { view.text("status") }
-    var caption: String { view.text("caption") }
-    /// The typed formula: what it charts, the hint and the button that charts it.
-    var formula: (symbol: String, hint: String, label: String)? {
-        (view["formula"] as? [String: Any]).map { ($0.text("symbol"), $0.text("hint"), $0.text("label")) }
+    var hits: [[String: Any]] { view.list("hits") }
+    /// The row Return takes.
+    var pick: Int { view.int("pick") }
+    /// The line with the results: the keys, "Searching…", what a formula is, the list's name before typing in a panel.
+    var note: String { view.text("note") }
+
+    fileprivate func show(_ q: String, compare: Bool) {
+        (query, self.compare) = (q, compare)
+        ask()
     }
-
-    struct Hit {
-        let symbol, display, name, exchange, kind: String
-        /// "In your watchlists: Tech", empty when in none.
-        let lists: String
-        let delay: FeedDelay?
-        init(_ d: [String: Any]) {
-            symbol = d.text("symbol"); display = d.text("display"); name = d.text("name")
-            exchange = d.text("exchange"); kind = d.text("kind"); lists = d.text("lists")
-            delay = FeedDelay(d["delay"])
-        }
+    private func ask(_ more: [String: Any] = [:]) {
+        view = RustCore.answer("searchView", more.merging(["desk": desk, "q": query, "field": field ?? NSNull(), "compare": compare]) { a, _ in a })
     }
-
-    fileprivate static func desk(_ s: Store, _ panel: Bool) -> String { panel ? s.id + "/panel" : s.id }
-    fileprivate func show(_ q: String, _ s: Store) {
-        if q != query { moved = nil }
-        (query, store) = (q, s)
-        view = RustCore.answer("searchView", ["desk": Self.desk(s, panel), "q": q, "panel": panel, "compare": s.searchForCompare, "platform": Platform.name, "moved": moved ?? NSNull()])
-    }
-    fileprivate func page(_ s: Store) -> Int { Core.shared.turn("search/" + Self.desk(s, panel)) }
-
-    func move(_ step: Int) {
-        let h = hits
-        guard let store, !h.isEmpty else { return }
-        moved = h[min(max(pick + step, 0), h.count - 1)].symbol
-        show(query, store)
-    }
-
-    /// What Return takes for `q` (list_ui.rs `search_choice`): the row the keys are on, else the best match (of the shown
-    /// watchlist before anything is typed: its first).
-    func choice(_ q: String, _ s: Store) -> String? {
-        let picked = query == q ? moved ?? (q.isEmpty ? hits.first?.symbol : nil) : nil
-        return RustCore.answer("searchChoice", ["desk": Self.desk(s, panel), "q": q, "picked": picked ?? NSNull()])["symbol"] as? String
-    }
+    /// The arrow keys.
+    func move(_ step: Int) { ask(["step": step]) }
+    /// What Return takes for `q`.
+    func choice(_ q: String) -> String? { RustCore.answer("searchChoice", ["desk": desk, "q": q])["symbol"] as? String }
 }
 
 extension View {
     /// Shows in `search` what is typed, and again when the core has found more.
-    func searches(_ search: SymbolSearch, _ text: String) -> some View { modifier(Searches(search: search, text: text)) }
+    func searches(_ search: SymbolSearch, _ text: String, compare: Bool = false) -> some View {
+        onChange(of: text, initial: true) { search.show(text, compare: compare) }
+            .onChange(of: compare) { search.show(text, compare: compare) }
+            .onChange(of: Core.shared.turn("search/" + search.desk)) { search.show(text, compare: compare) }
+            .onDisappear { search.show("", compare: compare) }
+    }
 }
 
-private struct Searches: ViewModifier {
-    @Environment(Store.self) private var store
-    let search: SymbolSearch, text: String
-    func body(content: Content) -> some View {
-        content.onChange(of: [text, "\(search.page(store))", "\(store.searchForCompare)"], initial: true) { search.show(text, store) }
+/// A result in a narrow list: its symbol and name.
+struct SearchHitName: View {
+    let hit: [String: Any]
+    var body: some View {
+        HStack(spacing: 4) { Text(hit.text("display")).fontWeight(.semibold); DelayBadge(FeedDelay(hit["delay"])) }.lineLimit(1)
+        Text(hit.name).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
+        Spacer(minLength: 4)
     }
 }

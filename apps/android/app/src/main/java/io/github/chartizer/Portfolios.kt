@@ -11,7 +11,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.PushPin
@@ -66,14 +65,13 @@ private fun SwitchRow(title: String, note: String?, on: Boolean, onChange: (Bool
     }
 }
 
-/** `startNew`: opens on a new portfolio. `chartScope`: outlives the sheet, for the chart it loads as it closes. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
-fun PortfoliosSheet(model: ChartModel, startEditing: Boolean = false, startNew: Boolean = false, onDismiss: () -> Unit) {
-    // Debug hook popup=portfolio-edit: opens in the editor.
-    var editing by remember { mutableStateOf(startEditing || startNew) }
+fun PortfoliosSheet(model: ChartModel, startEditing: Boolean = false, onDismiss: () -> Unit) {
     // (Opened on a portfolio's chart: that one.)
-    val desk = remember { Desk(model, "portfolioDo", "portfolios", listOf("portfolios", "watchlists")).apply { act("open"); if (startNew) act("new") } }
+    val desk = remember { Desk(model, "portfolioDo", "portfolios").apply { act("open") } }
+    // A new one is asked for, or the debug hook popup=portfolio-edit: opens in the editor.
+    var editing by remember { mutableStateOf(startEditing || desk.page.optBoolean("editing")) }
     desk.Follow()
     // A portfolio was put on the chart.
     LaunchedEffect(desk.page) { if (desk.page.text("open").isNotEmpty()) onDismiss() }
@@ -100,20 +98,13 @@ fun PortfoliosSheet(model: ChartModel, startEditing: Boolean = false, startNew: 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (editing) IconButton(onClick = { editing = false }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, w("portfolios")) }
                 Text(if (editing && !making) p.text("title") else w("portfolios"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.weight(1f))
-                if (editing) {
-                    if (p.optBoolean("dirty") && !making) TextButton(onClick = { desk.act("save") }, enabled = p.optBoolean("canSave")) { Text(p.text("saveLabel")) }
-                } else {
+                if (!editing) {
                     // New from a watchlist (its symbols, equally weighted) or a sector basket (weighted by market cap).
                     var from by remember { mutableStateOf(false) }
                     Box {
                         IconButton(onClick = { from = true }) { Icon(Icons.AutoMirrored.Filled.List, w("newPortfolioHelp")) }
                         DropdownMenu(from, { from = false }) {
-                            for (l in p.optJSONObject("from")?.optJSONArray("lists").objects())
-                                DropdownMenuItem(text = { Text(l.text("label")) }, onClick = { from = false; desk.act("newFrom", "list" to l.text("id")); editing = true })
-                            HorizontalDivider()
-                            Text(w("sectorBaskets"), Modifier.padding(horizontal = 12.dp, vertical = 6.dp), fontSize = 12.sp, color = dim)
-                            for (b in p.optJSONObject("from")?.optJSONArray("baskets").objects())
-                                DropdownMenuItem(text = { Text(b.text("label")) }, onClick = { from = false; desk.act("newBasket", "id" to b.text("id")); editing = true })
+                            CoreMenuItems(p.optJSONArray("from") ?: JSONArray(), close = { from = false }, run = { runItem(it) })
                         }
                     }
                     IconButton(onClick = { desk.act("new"); editing = true }) { Icon(Icons.Filled.Add, w("newPortfolio")) }
@@ -142,16 +133,16 @@ fun PortfoliosSheet(model: ChartModel, startEditing: Boolean = false, startNew: 
                   )
                 }
                 p.text("draftName").takeIf { it.isNotEmpty() }?.let { d -> ListItem(headlineContent = { Text(d, color = dim) }, modifier = Modifier.clickable { editing = true }) }
-                Text(w("portfoliosNote"), fontSize = 12.sp, color = dim)
+                Text(p.text("note"), fontSize = 12.sp, color = dim)
                 return@Column
             }
             val e = p.optJSONObject("editor") ?: return@Column
             val form = p.opt("form")
-            listOf(p.text("badge"), e.text("chartsAs")).filter { it.isNotEmpty() }.joinToString("  ·  ").let { Text(it, fontSize = 12.sp, color = dim) }
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                for (t in listOf(p.text("badge"), e.text("chartsAs"))) if (t.isNotEmpty()) Text(t, fontSize = 12.sp, color = dim)
+            }
             Typed(form, e.text("name"), w("name"), Modifier.fillMaxWidth()) { desk.set("name", it) }
-            // The start is a calendar day (the core's startDay).
-            val start = runCatching { java.time.LocalDate.parse(e.text("startDay")) }.getOrNull() ?: java.time.LocalDate.now()
-            key(form) { DateField(w("startDate"), start, Modifier.fillMaxWidth(), live = true) { d, _ -> desk.set("start", d.toString()) } }
+            e.optJSONObject("startDate")?.let { key(form) { DateField(it, Modifier.fillMaxWidth(), live = true) { t -> desk.set("start", t) } } }
             Typed(form, e.text("startText"), w("startingValue"), Modifier.fillMaxWidth(), number = true) { desk.set("startValue", it) }
             Text(w("rebalance"), fontSize = 13.sp)
             val opts = e.optJSONArray("rebalanceOptions").objects()
@@ -166,25 +157,24 @@ fun PortfoliosSheet(model: ChartModel, startEditing: Boolean = false, startNew: 
                 Text(w("holdings"), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                 IconButton(onClick = { desk.act("addHolding") }) { Icon(Icons.Filled.Add, w("addHolding")) }
             }
-            e.optJSONArray("holdings").objects().forEachIndexed { i, h ->
+            e.optJSONArray("holdings").objects().forEachIndexed { i, h -> key(h.text("id")) {
                 // What is typed as a symbol, and its suggestions while it is; a picked one fills the field in again.
-                var typed by remember(form) { mutableStateOf("") }
+                val search = rememberSearch(model, "form")
                 var picks by remember(form) { mutableIntStateOf(0) }
-                val found = searchView(model, typed)
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Typed(form to picks, h.text("symbol"), w("symbol"), Modifier.weight(1.3f).onFocusChanged { if (!it.isFocused) typed = "" }) { typed = it; desk.act("holding", "i" to i, "symbol" to it) }
+                    Typed(form to picks, h.text("symbol"), w("symbol"), Modifier.weight(1.3f).onFocusChanged { if (!it.isFocused) search.text = "" }) { search.text = it; desk.act("holding", "i" to i, "symbol" to it) }
                     Typed(form, h.text("weightText"), "%", Modifier.weight(0.8f), number = true) { desk.act("holding", "i" to i, "weight" to it) }
                     FilterChip(selected = h.optBoolean("short"), onClick = { desk.act("holding", "i" to i, "short" to !h.optBoolean("short")) },
                         label = { Text(if (h.optBoolean("short")) w("sideShort") else w("sideLong")) })
                     IconButton(onClick = { desk.act("removeHolding", "i" to i) }) { Icon(Icons.Filled.Delete, w("removeHolding")) }
                 }
-                if (typed.isNotBlank()) SymbolSuggestions(model, found) { sym -> typed = ""; desk.act("holding", "i" to i, "symbol" to sym); picks++ }
+                if (search.text.isNotBlank()) SymbolSuggestions(model, search) { sym -> search.text = ""; desk.act("holding", "i" to i, "symbol" to sym); picks++ }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(h.text("display"), Modifier.weight(1f), fontSize = 12.sp, color = dim, maxLines = 1)
-                    PickMenu(h.text("shown").ifEmpty { "…" }, listOf<Pair<String?, String>>(null to h.text("automatic")) + currencies, h.text("currency").ifEmpty { null },
+                    PickMenu(h.text("shown"), listOf<Pair<String?, String>>(null to h.text("automatic")) + currencies, h.text("currency").ifEmpty { null },
                         pin = if (h.optBoolean("pinned")) h.text("currencyHelp") else null) { desk.act("holding", "i" to i, "currency" to it) }
                 }
-            }
+            } }
             Text(e.text("weightSummary"), fontSize = 12.sp, color = if (e.optBoolean("overLong")) warnColor else dim)
             val problems = e.optJSONArray("problems") ?: JSONArray()
             for (t in problems.strings()) Text(t, fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
@@ -214,11 +204,7 @@ fun PortfoliosSheet(model: ChartModel, startEditing: Boolean = false, startNew: 
             e.text("addToList").takeIf { it.isNotEmpty() }?.let { TextButton(onClick = { desk.act("addToList") }) { Text(it) } }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Button(onClick = { desk.act("chart") }, enabled = p.optBoolean("canChart")) { Text(w("openChart")) }
-                if (p.optBoolean("saved")) {
-                    if (p.optBoolean("canRevert")) OutlinedButton(onClick = { desk.act("revert") }) { Text(w("revert")) }
-                    IconButton(onClick = { runItem("duplicate") }) { Icon(Icons.Filled.ContentCopy, w("duplicate")) }
-                    IconButton(onClick = { runItem("delete") }) { Icon(Icons.Filled.Delete, w("delete")) }
-                }
+                OpenItemActions(p.optJSONArray("actions")) { runItem(it) }
             }
         }
     }

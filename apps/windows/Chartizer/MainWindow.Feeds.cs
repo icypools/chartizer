@@ -28,7 +28,7 @@ public sealed partial class MainWindow
     {
         ToolTipService.SetToolTip(feedButton, W("feedAbout"));
         feedButton.Click += async (_, _) => await ShowFeedMenu();
-        // Bottom left of the chart, above the time axis and right of the drawing strip (the scale capsule is bottom right).
+        // Its place: PlaceLegend.
         // The red mark once a broker's reconnect prompt was closed (ShowBrokers shows it): to Data sources.
         sourceWarning.Click += (_, _) => _ = OpenDataSources();
         ToolTipService.SetToolTip(sourceWarning, W("reconnectHelp"));
@@ -40,7 +40,7 @@ public sealed partial class MainWindow
         sourceBadge = new Border
         {
             Child = sourceRow, Padding = new Thickness(10, 2, 10, 3), CornerRadius = new CornerRadius(10), BorderThickness = new Thickness(1),
-            HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(56, 0, 0, 46), // the 24 px axis + events.rs LABEL_CLEARANCE (clear of the dividend / earnings bubbles)
+            HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom,
             Visibility = Visibility.Collapsed,
             Background = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["AcrylicInAppFillColorDefaultBrush"],
             BorderBrush = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["CardStrokeColorDefaultBrush"],

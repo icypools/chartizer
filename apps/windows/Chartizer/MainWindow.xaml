@@ -39,7 +39,7 @@
                         <TextBlock x:Name="QuoteExtChange" FontSize="12" />
                     </StackPanel>
                 </StackPanel>
-                <Button x:Name="ReloadButton" Click="Reload_Click" Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="{local:Word Key=reloadHelp}" AutomationProperties.Name="{local:Word Key=reload}">
+                <Button x:Name="ReloadButton" Tag="reload" Click="Run_Click" Background="Transparent" BorderThickness="0" AutomationProperties.Name="{local:Word Key=reload}">
                     <FontIcon Glyph="&#xE72C;" FontSize="14" />
                 </Button>
             </StackPanel>
@@ -63,7 +63,7 @@
                 <DropDownButton x:Name="IntervalMore" AutomationProperties.Name="{local:Word Key=allTimeframes}" ToolTipService.ToolTip="{local:Word Key=allTimeframes}" MinWidth="0" Padding="8,4" />
                 <ComboBox x:Name="TypeBox" Width="122" SelectionChanged="TypeBox_SelectionChanged" IsTextSearchEnabled="False" AutomationProperties.Name="{local:Word Key=chartType}" />
                 <TextBlock x:Name="TypeNote" FontSize="12" VerticalAlignment="Center" Visibility="Collapsed" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                <Button x:Name="StyleButton" AutomationProperties.Name="{local:Word Key=chartStyleSettings}" Click="StyleButton_Click" ToolTipService.ToolTip="{local:Word Key=chartStyleSettings}">
+                <Button x:Name="StyleButton" Tag="style" AutomationProperties.Name="{local:Word Key=chartStyleSettings}" Click="Run_Click" ToolTipService.ToolTip="{local:Word Key=chartStyleSettings}">
                     <FontIcon Glyph="&#xE790;" FontSize="14" />
                 </Button>
                 <Button x:Name="LayoutButton" AutomationProperties.Name="{local:Word Key=savedLayouts}" Content="{local:Word Key=layout}" Click="LayoutButton_Click" ToolTipService.ToolTip="{local:Word Key=savedLayouts}" />
@@ -78,25 +78,12 @@
                         <Flyout x:Name="StudiesFlyout" Placement="Bottom" />
                     </DropDownButton.Flyout>
                 </DropDownButton>
-                <Button x:Name="ChartSettingsButton" AutomationProperties.Name="{local:Word Key=indicatorSettingsHelp}" Click="ChartSettings_Click" ToolTipService.ToolTip="{local:Word Key=indicatorSettingsHelp}">
+                <Button x:Name="ChartSettingsButton" Tag="studies" AutomationProperties.Name="{local:Word Key=indicatorSettingsHelp}" Click="Run_Click" ToolTipService.ToolTip="{local:Word Key=indicatorSettingsHelp}">
                     <FontIcon Glyph="&#xE9E9;" FontSize="14" />
                 </Button>
-                <Button x:Name="FinancialsButton" AutomationProperties.Name="{local:Word Key=financials}" Click="Financials_Click" ToolTipService.ToolTip="{local:Word Key=financialsHelp}">
-                    <FontIcon Glyph="&#xE9D2;" FontSize="14" />
-                </Button>
-                <Button x:Name="OptionsButton" AutomationProperties.Name="{local:Word Key=options}" Click="Options_Click" ToolTipService.ToolTip="{local:Word Key=optionsHelp}">
-                    <FontIcon Glyph="&#xE8FD;" FontSize="14" />
-                </Button>
-                <Button x:Name="PortfoliosButton" AutomationProperties.Name="{local:Word Key=portfolios}" Click="Portfolios_Click" ToolTipService.ToolTip="{local:Word Key=portfoliosHelp}">
-                    <FontIcon Glyph="&#xE821;" FontSize="14" />
-                </Button>
-                <Button x:Name="ScreenerButton" AutomationProperties.Name="{local:Word Key=screener}" Click="Screener_Click" ToolTipService.ToolTip="{local:Word Key=screenerHelp}">
-                    <FontIcon Glyph="&#xE71C;" FontSize="14" />
-                </Button>
-                <Button x:Name="CurveButton" AutomationProperties.Name="{local:Word Key=futuresCurve}" Click="Curve_Click" ToolTipService.ToolTip="{local:Word Key=curveHelp}">
-                    <FontIcon Glyph="&#xE9D9;" FontSize="14" />
-                </Button>
-                <Button x:Name="PrefsButton" AutomationProperties.Name="{local:Word Key=settings}" Click="MoreSettings_Click" ToolTipService.ToolTip="{local:Word Key=settingsHelp}">
+                <!-- The panels, those of the chart's symbol (SyncPanelButtons). -->
+                <StackPanel x:Name="PanelButtons" Orientation="Horizontal" Spacing="5" />
+                <Button x:Name="PrefsButton" Tag="settings" AutomationProperties.Name="{local:Word Key=settings}" Click="Run_Click" ToolTipService.ToolTip="{local:Word Key=settings}">
                     <FontIcon Glyph="&#xE713;" FontSize="14" />
                 </Button>
                 <!-- Narrow windows: the buttons that don't fit move into this menu (FitHeader). -->
@@ -240,7 +227,8 @@
                 <win2d:CanvasControl x:Name="Canvas" Draw="Canvas_Draw"
                     PointerMoved="Canvas_PointerMoved" PointerExited="Canvas_PointerExited"
                     PointerPressed="Canvas_PointerPressed" PointerReleased="Canvas_PointerReleased"
-                    PointerWheelChanged="Canvas_PointerWheelChanged" DoubleTapped="Canvas_DoubleTapped" />
+                    PointerCanceled="Canvas_PointerLost" PointerCaptureLost="Canvas_PointerLost"
+                    PointerWheelChanged="Canvas_PointerWheelChanged" DoubleTapped="Canvas_DoubleTapped" RightTapped="Canvas_RightTapped" />
                 <StackPanel x:Name="LegendPanel" Margin="12,8,0,0" HorizontalAlignment="Left" VerticalAlignment="Top" Spacing="2">
                     <TextBlock x:Name="Legend" FontFamily="Segoe UI Variable Text" FontSize="13" IsHitTestVisible="False" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
                     <!-- The indicator rows and the chevron that folds them (MainWindow.Legend.cs). -->

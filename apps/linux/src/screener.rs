@@ -5,9 +5,9 @@
 //! Debug hooks: CHARTIZER_POPUP=screener opens it.
 
 use crate::widgets::{list, text};
-use crate::{app, w, Ui};
+use crate::{app, lists, menus, w, Ui};
 use adw::prelude::*;
-use gtk::{gio, glib, pango};
+use gtk::pango;
 use serde_json::{json, Value};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -22,7 +22,6 @@ struct Desk {
     form: gtk::Box,
     status: gtk::Box,
     results: gtk::Box,
-    actions: glib::WeakRef<gio::SimpleActionGroup>,
     last: RefCell<Value>,
     syncing: Cell<bool>,
 }
@@ -40,7 +39,7 @@ impl Desk {
         self.show(&r);
         self.syncing.set(false);
         let d = self.clone();
-        crate::lists::ask_step(&self.ui, &r, move |op, args| d.act(op, args));
+        menus::ask_step(&self.ui.window, &r, move |op, args| d.act(op, args));
     }
 
     /// Each part is drawn again only when it changed; never the form for a bound or a choice being set in it.
@@ -53,11 +52,6 @@ impl Desk {
         }
         if r["typing"] != true && old["editor"] != r["editor"] {
             fill_form(self, &r["editor"]);
-        }
-        for (name, on) in [("save", "canSave"), ("revert", "canRevert")] {
-            if let Some(a) = self.actions.upgrade().and_then(|g| g.lookup_action(name)).and_downcast::<gio::SimpleAction>() {
-                a.set_enabled(r[on] == true);
-            }
         }
         fill_status(self, r);
         if r["tableKey"].is_null() || r["table"].is_object() {
@@ -78,16 +72,6 @@ pub fn open(ui: &Rc<Ui>, screen: Option<&str>) {
     let run_btn = gtk::Button::builder().label(w("screener.runShort")).css_classes(["suggested-action"]).tooltip_text(w("screener.run")).build();
     header.pack_end(&run_btn);
     let more = gtk::MenuButton::builder().icon_name("view-more-symbolic").tooltip_text(w("screenerActions")).build();
-    let menu = gio::Menu::new();
-    menu.append(Some(w("save")), Some("sc.save"));
-    menu.append(Some(w("screener.saveAs")), Some("sc.save-as"));
-    menu.append(Some(w("revert")), Some("sc.revert"));
-    menu.append(Some(w("renameMore")), Some("sc.rename"));
-    menu.append(Some(w("deleteMore")), Some("sc.delete"));
-    let reset = gio::Menu::new();
-    reset.append(Some(w("resetToDefaultsMore")), Some("sc.reset"));
-    menu.append_section(None, &reset);
-    more.set_menu_model(Some(&menu));
     header.pack_end(&more);
     tb.add_top_bar(&header);
     let list = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::Single).css_classes(["navigation-sidebar"]).build();
@@ -104,7 +88,6 @@ pub fn open(ui: &Rc<Ui>, screen: Option<&str>) {
     tb.set_content(Some(&paned));
     win.set_child(Some(&tb));
 
-    let actions = gio::SimpleActionGroup::new();
     let desk = Rc::new(Desk {
         ui: ui.clone(),
         title,
@@ -112,7 +95,6 @@ pub fn open(ui: &Rc<Ui>, screen: Option<&str>) {
         form,
         status,
         results,
-        actions: actions.downgrade(),
         last: RefCell::new(Value::Null),
         syncing: Cell::new(false),
     });
@@ -124,34 +106,9 @@ pub fn open(ui: &Rc<Ui>, screen: Option<&str>) {
         let d = desk.clone();
         b.connect_clicked(move |_| d.act(op, json!({})));
     }
-    let add = |name: &str, f: fn(&Rc<Desk>)| {
-        let a = gio::SimpleAction::new(name, None);
-        let d = desk.clone();
-        a.connect_activate(move |_, _| f(&d));
-        actions.add_action(&a);
-    };
     // The core asks for a name or a yes first, or says why a built-in screen isn't renamed or deleted.
-    add("save", |d| d.act("menu", json!({"item": "save"})));
-    add("save-as", |d| d.act("menu", json!({"item": "saveAs"})));
-    add("revert", |d| d.act("revert", json!({})));
-    add("rename", |d| d.act("menu", json!({"item": "rename"})));
-    add("delete", |d| d.act("menu", json!({"item": "delete"})));
-    add("reset", |d| d.act("menu", json!({"item": "reset"})));
-    // A screen's own menu ("<action>|<id>").
-    {
-        let a = gio::SimpleAction::new("screen", Some(glib::VariantTy::STRING));
-        let d = desk.clone();
-        a.connect_activate(move |_, v| {
-            let t = v.and_then(|v| v.get::<String>()).unwrap_or_default();
-            if let Some((item, id)) = t.split_once('|') {
-                d.act("menu", json!({"item": item, "id": id}));
-            }
-        });
-        actions.add_action(&a);
-    }
-    win.insert_action_group("sc", Some(&actions));
-    // The matches' menus are the watchlist's.
-    win.insert_action_group("win", Some(&ui.actions));
+    let (d, r) = (desk.clone(), desk.clone());
+    menus::hang(&more, move || d.last.borrow()["actions"].clone(), move |it| r.act("menu", json!({"item": it["id"]})));
     {
         let ui = ui.clone();
         win.connect_closed(move |_| _ = ui.here(json!({"fn": "screenerDo", "op": "close"})));
@@ -173,8 +130,8 @@ fn fill_side(desk: &Rc<Desk>, r: &Value) {
             b.append(&gtk::Label::builder().label(text(s, "summary")).xalign(0.0).ellipsize(pango::EllipsizeMode::End).css_classes(["caption", "dim-label"]).build());
             let row = gtk::ListBoxRow::builder().child(&b).tooltip_text(text(s, "summary")).build();
             row.set_widget_name(text(s, "id"));
-            let menu = crate::lists::core_menu(&s["menu"], &|it| Some(("sc.screen".into(), format!("{}|{}", it["id"].as_str()?, text(s, "id")))));
-            crate::lists::menu_on(&row, move |row, x, y| crate::lists::popup_menu(row, &menu, x, y));
+            let (d, items, id) = (desk.clone(), s["menu"].clone(), s["id"].clone());
+            menus::on(&row, move || items.clone(), move |it| d.act("menu", json!({"item": it["id"], "id": id})));
             side.append(&row);
             if s["selected"] == true {
                 side.select_row(Some(&row));
@@ -365,14 +322,13 @@ fn fill_results(desk: &Rc<Desk>, r: &Value) {
     table.append(&head);
 
     let dark = adw::StyleManager::default().is_dark();
-    let (up, down) = (crate::lists::move_color(1, dark), crate::lists::move_color(-1, dark));
     let rows = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::None).build();
     for row_v in list(res, "rows") {
-        let sym = row_v["symbol"].as_str().unwrap_or("").to_string();
+        let (sym, about) = (text(row_v, "symbol"), json!({"symbol": row_v["symbol"]}));
         let row = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).margin_start(14).margin_end(14).margin_top(3).margin_bottom(3).build();
         let who = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).spacing(8).width_request(SYMBOL_W).build();
-        who.append(&crate::logos::widget(&sym, 18));
-        who.append(&gtk::Label::builder().label(&sym).xalign(0.0).css_classes(["heading"]).build());
+        who.append(&crate::logos::widget(sym, 18));
+        who.append(&gtk::Label::builder().label(sym).xalign(0.0).css_classes(["heading"]).build());
         who.append(&gtk::Label::builder().label(text(row_v, "name")).xalign(0.0).hexpand(true).ellipsize(pango::EllipsizeMode::End).css_classes(["caption", "dim-label"]).build());
         row.append(&who);
         for (i, c) in list(row_v, "cells").enumerate() {
@@ -380,38 +336,23 @@ fn fill_results(desk: &Rc<Desk>, r: &Value) {
             l.add_css_class("numeric");
             let text = crate::esc(c.as_str().unwrap_or(""));
             match row_v["tones"][i].as_i64().unwrap_or(0) {
-                t if t > 0 => l.set_markup(&format!("<span foreground=\"{up}\">{text}</span>")),
-                t if t < 0 => l.set_markup(&format!("<span foreground=\"{down}\">{text}</span>")),
-                _ => l.set_markup(&text),
+                0 => l.set_markup(&text),
+                t => l.set_markup(&format!("<span foreground=\"{}\">{text}</span>", lists::move_color(t, dark))),
             }
             row.append(&l);
         }
         let plus = gtk::Button::builder().icon_name("list-add-symbolic").css_classes(["flat"]).hexpand(true).halign(gtk::Align::End).tooltip_text(text(row_v, "addHelp")).build();
-        {
-            let sym = sym.clone();
-            plus.connect_clicked(move |_| _ = chartizer_ffi::call(&json!({"fn": "listApply", "op": {"op": "add", "symbol": sym}})));
-        }
+        let (u, of) = (desk.ui.clone(), about.clone());
+        plus.connect_clicked(move |_| _ = lists::run_item(&u, json!("add"), &of));
         row.append(&plus);
         let lr = gtk::ListBoxRow::builder().child(&row).tooltip_text(text(row_v, "chartHelp")).build();
-        lr.set_widget_name(&sym);
-        {
-            let ui = desk.ui.clone();
-            crate::lists::menu_on(&lr, move |row, x, y| {
-                let items = crate::lists::menu_items(&ui, json!({"menu": "match", "symbol": sym}));
-                crate::lists::popup_menu(row, &crate::lists::list_menu(&ui, "list-pick", &items, &json!({"symbol": sym})), x, y);
-            });
-        }
+        lr.set_widget_name(sym);
+        let (u, r, of) = (desk.ui.clone(), desk.ui.clone(), about.clone());
+        menus::on(&lr, move || lists::menu_items(&u, "match", &of), move |it| _ = lists::run_item(&r, it["id"].clone(), &about));
         rows.append(&lr);
     }
-    {
-        let ui = desk.ui.clone();
-        rows.connect_row_activated(move |_, row| {
-            ui.does(json!({"op": "symbol", "symbol": row.widget_name().as_str()}));
-            if let Some(d) = row.ancestor(adw::Dialog::static_type()).and_downcast::<adw::Dialog>() {
-                d.close();
-            }
-        });
-    }
+    let ui = desk.ui.clone();
+    rows.connect_row_activated(move |_, row| _ = lists::run_item(&ui, json!("open"), &json!({"symbol": row.widget_name().as_str()})));
     if r["canAdd"] != true {
         root.append(&adw::StatusPage::builder().icon_name("edit-find-symbolic").title(w("screener.empty")).description(w("screener.emptyBody")).vexpand(true).build());
     } else {

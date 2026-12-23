@@ -8,23 +8,22 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import org.json.JSONObject
 
 // Earnings and dividend markers: the core draws the E / D bubbles (and loads a new symbol's events with its bars);
 // a tap on one opens its card (ChartView eventCard) as a sheet.
 
-/** The bubble's card: the core's words and numbers (fin_view.rs event_card), what is known at once, then with the
- * company's financials loaded. */
+/** The open bubble's card (pages.rs `eventCard`): what is known at once, then with the company's financials loaded. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun EventCard(model: ChartModel, spot: JSONObject, onDismiss: () -> Unit) {
-    val symbol = remember(spot) { model.symbol }
-    val card = remember(spot, model.revision("event")) { core("eventDetail", "symbol" to symbol, "spot" to spot) }
+fun EventCard(model: ChartModel) {
+    val open = model.view.optJSONObject("card") ?: return
+    val card = remember(open.toString(), model.revision("event")) { model.here("eventCard") }
+    if (!card.has("title")) return
     val quiet = MaterialTheme.colorScheme.onSurfaceVariant
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    ModalBottomSheet(onDismissRequest = { model.place("cardClosed" to open) }) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(card.optString("title"), style = MaterialTheme.typography.titleLarge, color = hexColor(spot.optString("color")), fontWeight = FontWeight.SemiBold)
+                Text(card.optString("title"), style = MaterialTheme.typography.titleLarge, color = hexColor(card.optString("color")), fontWeight = FontWeight.SemiBold)
                 if (!card.isNull("side")) Text(card.optString("side"), style = MaterialTheme.typography.titleLarge, color = quiet)
             }
             if (!card.isNull("subtitle")) Text(card.optString("subtitle"), style = MaterialTheme.typography.bodyMedium, color = quiet)

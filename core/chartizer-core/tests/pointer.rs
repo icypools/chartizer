@@ -88,9 +88,6 @@ fn a_click_selects_a_pane_or_a_series() {
     let mut s = session();
     s.command(&json!({"cmd": "click", "x": 300, "y": 640}));
     assert!(s.chart.selected_series.as_ref().unwrap().starts_with("st:"));
-    // A grid's other chart on the Mac selects nothing.
-    s.command(&json!({"cmd": "click", "x": 300, "y": 640, "editable": false}));
-    assert!(s.chart.selected_series.is_none());
     let card = json!({"kind": "earnings", "time": 1.0});
     let r = s.command(&json!({"cmd": "click", "x": 300, "y": 300, "card": card}));
     assert_eq!((r["on"].as_str(), r["closeCard"].as_bool()), (Some("card"), Some(true)));

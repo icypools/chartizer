@@ -99,7 +99,7 @@ fn chip(ui: &Rc<Ui>, x: &Value) -> gtk::ToggleButton {
 
 /// The toggles and the zone corner from the active chart.
 pub fn refresh(ui: &Rc<Ui>) {
-    let (r, z) = (ui.cmd(json!({"cmd": "scale", "platform": "linux"})), ui.with(|s| s.zone_corner()).unwrap_or_default());
+    let (r, z) = (ui.cmd(json!({"cmd": "scale"})), ui.with(|s| s.zone_corner()).unwrap_or_default());
     let zone = [z["zone"].as_str(), z["zone2"].as_str()].into_iter().flatten().collect::<Vec<_>>().join("\n");
     let c = &ui.scale;
     if c.zone.label().as_deref() != Some(zone.as_str()) {

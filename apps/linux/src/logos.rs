@@ -43,19 +43,21 @@ pub fn widget(symbol: &str, size: i32) -> gtk::DrawingArea {
     area
 }
 
-/// An image the core fetched, scaled to 36 px on its long side and handed back to keep, with its pixels at 24 × 24 for the
-/// disc behind it; back without them when it doesn't decode (the core tries the next source).
-pub fn keep(key: &str, data: &str) {
+/// An image the core fetched ({"key","data","px","dots"}), scaled to "px" on its long side and handed back to keep, with its
+/// pixels at "dots" × "dots" for the disc behind it; back without them when it doesn't decode (the core tries the next source).
+pub fn keep(image: &Value) {
+    let side = |k: &str| image[k].as_i64().unwrap_or_default() as i32;
+    let (px, dots) = (side("px"), side("dots"));
     let small = |bytes: &[u8]| -> Option<(String, String)> {
         let stream = gio::MemoryInputStream::from_bytes(&glib::Bytes::from(bytes));
-        let logo = Pixbuf::from_stream_at_scale(&stream, 36, 36, true, gio::Cancellable::NONE).ok()?;
-        let ink = logo.add_alpha(false, 0, 0, 0).ok()?.scale_simple(24, 24, InterpType::Bilinear)?;
-        let (px, stride) = (ink.read_pixel_bytes(), ink.rowstride() as usize);
-        let rgba: Vec<u8> = (0..24).flat_map(|y| &px[y * stride..y * stride + 96]).copied().collect();
+        let logo = Pixbuf::from_stream_at_scale(&stream, px, px, true, gio::Cancellable::NONE).ok()?;
+        let ink = logo.add_alpha(false, 0, 0, 0).ok()?.scale_simple(dots, dots, InterpType::Bilinear)?;
+        let (from, stride, row) = (ink.read_pixel_bytes(), ink.rowstride() as usize, dots as usize * 4);
+        let rgba: Vec<u8> = (0..dots as usize).flat_map(|y| &from[y * stride..y * stride + row]).copied().collect();
         Some((glib::base64_encode(&logo.save_to_bufferv("png", &[]).ok()?).into(), glib::base64_encode(&rgba).into()))
     };
-    let (png, px) = small(&glib::base64_decode(data)).unzip();
-    chartizer_ffi::call(&json!({"fn": "logoKeep", "key": key, "png": png, "px": px}));
+    let (png, px) = small(&glib::base64_decode(text(image, "data"))).unzip();
+    chartizer_ffi::call(&json!({"fn": "logoKeep", "key": image["key"], "png": png, "px": px}));
 }
 
 fn circle(cr: &cairo::Context, x: f64, y: f64, s: f64) {

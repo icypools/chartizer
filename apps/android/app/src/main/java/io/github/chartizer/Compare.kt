@@ -31,23 +31,19 @@ fun hexColor(hex: String?): Color = runCatching { Color(android.graphics.Color.p
 /** The colors offered first where one is picked. */
 val swatches: List<String> by lazy { moveColors.optJSONArray("swatches").strings() }
 
-/** Adds a compare symbol or formula; the reason when the core refuses it. */
-fun ChartModel.addCompare(sym: String): String? = edit("addCompare", "symbol" to sym)?.text("problem")?.ifEmpty { null }
-
 /** The Compare dialog: a symbol or formula field with suggestions, and the compares with remove buttons. */
 @Composable
 fun CompareDialog(model: ChartModel, onDismiss: () -> Unit) {
-    var text by remember { mutableStateOf("") }
+    val search = rememberSearch(model, "form", compare = true)
     var why by remember { mutableStateOf<String?>(null) }
-    val view = searchView(model, text)
     val list = model.compares.optJSONArray("compares").objects()
-    fun add(sym: String) { why = model.addCompare(sym); if (why == null) text = "" }
+    fun add(symbol: String) { if (model.runList("compare", "symbol" to symbol, problem = { why = it })) search.text = "" }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(w("compare")) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SymbolField(model, text, { text = it; why = null }, view, w("comparePrompt"), wrong = why != null, pick = ::add)
+                SymbolField(model, search, w("comparePrompt"), wrong = why != null, typed = { why = null }, pick = ::add)
                 Text(why ?: w("compareAbout"), style = MaterialTheme.typography.bodySmall, color = if (why == null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error)
                 for (c in list) {
                     ListItem(
@@ -62,15 +58,15 @@ fun CompareDialog(model: ChartModel, onDismiss: () -> Unit) {
                             }
                         },
                         trailingContent = {
-                            IconButton(onClick = { model.runMenu("remove:cmp:" + c.getString("symbol")) }) { Icon(Icons.Filled.Close, w("remove")) }
+                            IconButton(onClick = { model.run("remove:cmp:" + c.getString("symbol")) }) { Icon(Icons.Filled.Close, w("remove")) }
                         },
                     )
                 }
             }
         },
-        confirmButton = { TextButton(enabled = text.isNotBlank(), onClick = { model.searchChoice(text)?.let(::add) }) { Text(w("add")) } },
+        confirmButton = { TextButton(enabled = search.text.isNotBlank(), onClick = { search.choice?.let(::add) }) { Text(w("add")) } },
         dismissButton = {
-            if (list.isNotEmpty()) TextButton(onClick = { model.runMenu("clearCompares") }) { Text(w("removeAll")) }
+            if (list.isNotEmpty()) TextButton(onClick = { model.run("clearCompares") }) { Text(w("removeAll")) }
         },
     )
 }

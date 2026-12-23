@@ -18,11 +18,6 @@ pub fn edit(op: Value) -> Option<String> {
     chartizer_ffi::call(&json!({"fn": "flagEdit", "op": op}))["error"].as_str().map(String::from)
 }
 
-/// Alt+Return: flags with the color used last, or removes the flag.
-pub fn toggle(symbol: &str) {
-    edit(json!({"op": "toggle", "symbol": symbol}));
-}
-
 /// The marker a flagged row starts with: a 3 px bar in the flag's color.
 pub fn marker(hex: &str) -> gtk::DrawingArea {
     let a = gtk::DrawingArea::builder().content_width(3).content_height(16).valign(gtk::Align::Center).tooltip_text(crate::w("flagged")).build();

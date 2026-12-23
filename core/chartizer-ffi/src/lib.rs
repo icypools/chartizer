@@ -6,11 +6,10 @@
 //! JSON shapes: the draw list is `session::ops_json`; quotes are `{"SPY":[price, previousClose], …}`.
 
 use chartizer_core::session::{self, Session};
-use chartizer_core::watchlist::{self, WatchlistFile};
 use charts::with;
 use std::ffi::{c_char, CStr, CString};
 
-mod agent;
+pub mod agent;
 pub mod broker_call;
 pub mod charts;
 mod checks;
@@ -19,9 +18,11 @@ pub mod fred_call;
 mod docs_call;
 mod effects;
 pub mod load;
+mod look;
 mod draw_list;
 mod options_call;
 mod pages;
+mod serve;
 mod sync_call;
 mod transport;
 mod watch;
@@ -69,17 +70,6 @@ pub extern "C" fn cz_free(p: *mut c_char) {
     if !p.is_null() {
         drop(unsafe { CString::from_raw(p) });
     }
-}
-
-#[no_mangle]
-pub extern "C" fn cz_chart_set_dark(h: usize, dark: i32) {
-    caught(|| with(h, |c| c.set_dark(dark != 0)));
-}
-
-/// The crosshair at (x, y); negative x hides it.
-#[no_mangle]
-pub extern "C" fn cz_chart_hover(h: usize, x: f64, y: f64) {
-    caught(|| with(h, |c| c.chart.hover = if x < 0.0 { None } else { Some((x, y)) }));
 }
 
 /// A JSON command for the chart (`windows::command`); returns the JSON answer.
@@ -216,11 +206,11 @@ fn screener_call(f: &str, v: &serde_json::Value) -> serde_json::Value {
 
 /// `cz_call` for the Linux app: the same functions on a parsed request.
 pub fn call(v: &serde_json::Value) -> serde_json::Value {
-    if let Some(r) = docs_call::call(v).or_else(|| windows::call(v)).or_else(|| agent::call(v)) {
+    if let Some(r) = docs_call::call(v).or_else(|| windows::call(v)).or_else(|| agent::call(v)).or_else(|| serve::call(v)) {
         return r;
     }
     let name = v["fn"].as_str().unwrap_or("");
-    let mut r = docs_call::with_files(v, |v| pages::call(name, v).or_else(|| checks::call(name, v)).unwrap_or_else(|| answer(v)));
+    let mut r = docs_call::with_files(v, |v| pages::call(name, v).or_else(|| look::call(name, v)).or_else(|| checks::call(name, v)).unwrap_or_else(|| answer(v)));
     pages::load(name, v, &r);
     effects::of(name, v, &mut r);
     // (A key or sign-in this step made: for the secure store, whoever asked.)
@@ -234,7 +224,7 @@ fn answer(v: &serde_json::Value) -> serde_json::Value {
     use chartizer_core::layouts::GridPreset;
     use serde_json::{json, Value};
     match v["fn"].as_str().unwrap_or("") {
-        f @ ("listApply" | "listView" | "listStep" | "listMenu" | "listRun") => list_call(f, v),
+        f @ ("listView" | "listMenu" | "listRun") => list_call(f, v),
         "gridFrames" => {
             let p = GridPreset::from_json(&v["preset"]).unwrap_or_else(GridPreset::single);
             let f = |k: &str| v[k].as_f64().unwrap_or(0.0);
@@ -251,12 +241,8 @@ fn answer(v: &serde_json::Value) -> serde_json::Value {
         // "listId", "inList"}`; the markets come from the exchanges (network on the first call).
         "feedMenu" => feed_menu(v),
         "feedPick" => feed_pick(v),
-        // The indicator picker's rows (menus.rs `indicator_picker`).
-        "indicatorPicker" => serde_json::json!({"items": chartizer_core::menus::indicator_picker(v), "footer": chartizer_core::menus::indicator_picker_footer(v)}),
         // A move's green and red, wherever a number is up or down outside the chart.
         "moveColors" => chartizer_core::format::move_colors(),
-        // A stepper row's label with its value: {row, value} ("Right Margin: 6 bars").
-        "stepperText" => json!({"text": chartizer_core::settings_ui::stepper_label(&v["row"], v["value"].as_i64().unwrap_or(0))}),
         // prefs.json's keys, read and written the same way by every app: `prefsEdit` {prefs: the file's text, set: {key:
         // value, null removes}} → {prefs: the new text} (the crypto and index feed picks follow it), `prefsValues`
         // {prefs, keys} → {key: the value as saved, else its default}.
@@ -268,15 +254,7 @@ fn answer(v: &serde_json::Value) -> serde_json::Value {
         "prefsValues" => chartizer_core::prefs::values(v["prefs"].as_str().unwrap_or(""), &chartizer_core::texts(&v["keys"]).iter().map(String::as_str).collect::<Vec<_>>()),
         // What the phone's or tablet's window has room for (screen.rs).
         "screenLayout" => chartizer_core::screen::layout(v["width"].as_f64().unwrap_or(0.0), v["height"].as_f64().unwrap_or(0.0)),
-        // Which of the toolbar's symbol panels apply to a symbol (the Mac's panelsGroup): Financials and Options are
-        // greyed out where they don't, the futures curve's button shows only for a future with a curve.
-        "panelsFor" => panels_for(v),
         "shortcuts" => chartizer_core::shortcuts::all(),
-        // AI control was switched off: an agent's undo steps are gone.
-        "controlStopped" => {
-            control::clear_undo();
-            json!({})
-        }
         // The cache folder (Settings): {"bytes","files","limit","text"}; "Clear cache" → {"files","bytes"} removed.
         "cacheStatus" => chartizer_data::cache::status().to_json(),
         "cacheClear" => {
@@ -288,34 +266,23 @@ fn answer(v: &serde_json::Value) -> serde_json::Value {
         // Settings sync through a picked folder: see `sync_call`.
         f if f.starts_with("sync") => sync_call::call(v),
         // Settings > Data sources (broker market data; secrets stay in the system's secure store): see `broker_call`.
-        f if f.starts_with("broker") || f == "sourceLabel" => broker_call::call(v),
+        f if f.starts_with("broker") => broker_call::call(v),
         // Settings > Data sources' FRED API key (kept in the system's secure store): see `fred_call`.
         f @ ("fredSetKey" | "fredStatus") => fred_call::call(f, v),
-        // Custom themes: see `themes_call`.
-        f if f.starts_with("theme") => themes_call(v),
         // Live quotes and tick flashes (chartizer_data::stream): see `stream_call`.
         f if f.starts_with("stream") => stream_call(v),
-        // A typed date: {"text", "dayFirst"} → {"y", "m", "d", "minutes"} or null.
-        "dateParse" => date_parse(v),
-        // The column of a financials chart under the pointer: {"x", "w", "axis", "n"} → {"i"} (null: none).
-        "finColumn" => {
-            let n = |k: &str| v[k].as_f64().unwrap_or(0.0);
-            json!({"i": chartizer_core::fin_view::column_at(n("x"), n("w"), n("axis"), n("n") as usize)})
-        }
+        // A date field's change (date_presets.rs `change`): {"row", "text"+"dayFirst" | "to" | "step"} → {"value","text"} or null.
+        "dateChange" => chartizer_core::date_presets::change(v, &chartizer_core::timezones::local_zone()),
         // A key typed outside a field: {"key"} → {"query"} the symbol search starts with (null: not one that starts it).
         "searchStart" => json!({"query": chartizer_core::search::starts(v["key"].as_str().unwrap_or(""))}),
         // The apps' words (words.rs): {platform} → {key: text}.
-        "words" => chartizer_core::words::all(v["platform"].as_str().unwrap_or("")),
-        // The date fields' quick dates (DateField.presetList) in the device's zone: {"zone"?: IANA id, "offset"?:
-        // seconds east of UTC, "now"?: Unix seconds} → [{"short", "date" (Unix seconds), "title"}].
+        "words" => chartizer_core::words::all(chartizer_core::platform(v)),
+        // The date fields' quick dates in the device's zone (or "zone", at "now"): [{"short","date" (Unix seconds),"title"}].
         "datePresets" => {
-            use chrono::TimeZone;
-            let now = v["now"].as_f64().map(|t| t as i64).unwrap_or_else(|| chartizer_core::unix_now() as i64);
-            let list = match v["zone"].as_str().and_then(|z| z.parse::<chrono_tz::Tz>().ok()) {
-                Some(tz) => tz.timestamp_opt(now, 0).single().map(|d| chartizer_core::date_presets::presets(&d)),
-                None => chrono::FixedOffset::east_opt(v["offset"].as_i64().unwrap_or(0) as i32).and_then(|o| o.timestamp_opt(now, 0).single()).map(|d| chartizer_core::date_presets::presets(&d)),
-            };
-            Value::Array(list.unwrap_or_default().into_iter().map(|(s, d, t)| json!({"short": s, "date": d, "title": t})).collect())
+            let tz = v["zone"].as_str().and_then(|z| z.parse().ok()).unwrap_or_else(chartizer_core::timezones::local_zone);
+            let now = chrono::DateTime::from_timestamp(v["now"].as_f64().unwrap_or_else(chartizer_core::unix_now) as i64, 0).unwrap_or_default();
+            let list = chartizer_core::date_presets::presets(&now.with_timezone::<chrono_tz::Tz>(&tz));
+            list.into_iter().map(|(s, d, t)| json!({"short": s, "date": d, "title": t})).collect()
         }
         // Symbol flags (chartizer_core::flags; prefs.json "watchlist.flags" / "watchlist.flagColors").
         // `{"fn":"flags","prefs"}` → `{"colors":[{id,name,hex,custom}],"flags":{SYM:{color,hex,name}},"count"}`;
@@ -374,35 +341,16 @@ fn stream_call(v: &serde_json::Value) -> serde_json::Value {
     }
 }
 
-/// The watchlist panel and symbol search (list_ui.rs), about the lists in `file` (watchlists.json's text): `listApply` {op}
-/// (`WatchlistFile::apply`) → {file} when it changed anything; `listView` {platform}, `listStep` {symbol, back} →
-/// {symbol} (the arrow keys), `listMenu` {menu, …}, `listRun` {id, …} and `searchChoice` {q, picked} → {symbol}.
-pub(crate) fn list_call(f: &str, v: &serde_json::Value) -> serde_json::Value {
+/// The watchlist panel (list_ui.rs), about the lists in `file` (watchlists.json's text): `listView`, `listMenu`, `listRun`.
+fn list_call(f: &str, v: &serde_json::Value) -> serde_json::Value {
     use chartizer_core::list_ui as ui;
-    if f == "listApply" {
-        let mut l = WatchlistFile::stored(v["file"].as_str().unwrap_or(""));
-        return if l.apply(&v["op"]) { serde_json::json!({"file": l.to_json()}) } else { serde_json::json!({}) };
-    }
     let file = ui::lists_of(v);
-    let q = v["q"].as_str().unwrap_or("");
-    let known = || -> Vec<String> { file.watchlists.iter().flat_map(|l| &l.symbols).filter(|s| !watchlist::is_header(s)).cloned().collect() };
     let prefs = v["prefs"].as_str().unwrap_or("");
     match f {
-        "listView" => ui::view(&file, prefs, v["platform"].as_str().unwrap_or("")),
-        "listStep" => serde_json::json!({"symbol": ui::step(&file, prefs, v["symbol"].as_str().unwrap_or(""), v["back"] == true)}),
+        "listView" => ui::view(&file, prefs, chartizer_core::platform(v)),
         "listMenu" => ui::menu(&file, v),
-        "listRun" => ui::run(&file, v),
-        _ => serde_json::json!({"symbol": ui::search_choice(q, v["picked"].as_str(), || chartizer_data::search(q, &known(), false).first().map(|h| h.symbol.clone()))}),
+        _ => ui::run(&file, v),
     }
-}
-
-/// What a search shows for `hits`, each with its delay badge.
-pub(crate) fn found(hits: &[chartizer_core::search::SearchHit], v: &serde_json::Value) -> serde_json::Value {
-    let mut s = chartizer_core::list_ui::search_view(hits, &chartizer_core::list_ui::lists_of(v), v);
-    for h in s["hits"].as_array_mut().into_iter().flatten() {
-        h["delay"] = chartizer_data::index::delay_json(h["symbol"].as_str().unwrap_or(""));
-    }
-    s
 }
 
 /// The draw list for a `width` × `height` chart (points), as JSON. The chart first takes its symbol's live quote
@@ -436,6 +384,8 @@ pub fn live_quote(c: &mut Session) {
     c.apply_live(now, chartizer_data::pace::live_rules(&sym, time, c.prefs.extended_hours, now), chartizer_data::stream::traded(&sym));
 }
 
+/// Which of the panels apply to a symbol ({"symbol"}), and their menu items: Financials and Options are greyed out where
+/// they don't, the futures curve's shows only for a future with a curve.
 pub(crate) fn panels_for(v: &serde_json::Value) -> serde_json::Value {
     let sym = v["symbol"].as_str().unwrap_or("").trim();
     let at = chartizer_core::unix_now();
@@ -468,151 +418,11 @@ pub(crate) fn curve_call(v: &serde_json::Value) -> serde_json::Value {
     let w = v["w"].as_f64().unwrap_or(860.0);
     let overlays = curve_view::parse_overlays(v["overlays"].as_str().unwrap_or(chartizer_core::prefs::defaults::CURVE_OVERLAYS));
     let hover = v["hover"].as_f64().and_then(|x| curve_view::index_at(cs.len(), w, x));
-    let mut r = curve_view::view(spec.as_ref(), &cs, &overlays, t, w, v["h"].as_f64().unwrap_or(300.0), v["dark"] == true, hover);
+    let mut r = curve_view::view(spec.as_ref(), &cs, &overlays, t, w, v["h"].as_f64().unwrap_or(300.0), look::dark(), hover);
     if spec.is_none() {
         r["empty"] = json!(chartizer_core::words::w("curveNone"));
     }
     r
-}
-
-/// What the Financials window shows, from `fin_data`.
-pub struct FinData {
-    pub fin: chartizer_core::financials::Financials,
-    pub dividends: Vec<chartizer_core::events::ChartEvent>,
-    pub splits: Vec<chartizer_core::financials::Split>,
-    /// The copy kept from the last time: asked for, or a refresh that failed.
-    pub stale: bool,
-}
-
-/// A company's financials, with its dividends when `divs` (their own request, in parallel). `cached`: the copy kept
-/// from the last time, at once and without the network; None without one. A failed refresh keeps that copy too.
-/// Blocks (network).
-pub fn fin_data(symbol: &str, demo: bool, cached: bool, divs: bool) -> Option<Result<FinData, String>> {
-    use chartizer_core::fin_view;
-    let now = chartizer_data::net::now();
-    if demo {
-        let (dividends, splits) = fin_view::demo_dividends(now);
-        return (!cached).then(|| Ok(FinData { fin: fin_view::demo(now), dividends, splits, stale: false }));
-    }
-    let kept = || {
-        let (fin, _) = chartizer_data::financials_cached(symbol)?;
-        let (dividends, splits) = if divs { chartizer_data::dividends_cached(symbol).unwrap_or_default() } else { Default::default() };
-        Some(FinData { fin, dividends, splits, stale: true })
-    };
-    if cached {
-        return kept().map(Ok);
-    }
-    let sym = symbol.to_string();
-    let paid = divs.then(|| std::thread::spawn(move || chartizer_data::dividends(&sym)));
-    Some(match chartizer_data::financials(symbol) {
-        Ok(fin) => {
-            let (dividends, splits) = paid.and_then(|h| h.join().ok()).unwrap_or_default();
-            Ok(FinData { fin, dividends, splits, stale: false })
-        }
-        Err(e) => kept().ok_or_else(|| e.to_string()),
-    })
-}
-
-/// The Financials window's content: `{"fn":"finView","symbol","demo","cached", …}` with fin_view::page's query. The
-/// window shows the "cached" page (`{"uncached": true}` without one) while the same call without it refreshes; "stale"
-/// in the answer: it is that copy (its tabs ask for "cached" then). A failure is `{"error", "heading"}`. Blocks (network).
-pub(crate) fn fin_view_call(v: &serde_json::Value) -> serde_json::Value {
-    use chartizer_core::fin_view;
-    let sym = v["symbol"].as_str().unwrap_or("").trim();
-    match fin_data(sym, v["demo"] == true, v["cached"] == true, v["tab"] == "dividends") {
-        None => serde_json::json!({"uncached": true}),
-        Some(Ok(d)) => {
-            let mut r = fin_view::page(&d.fin, &d.dividends, &d.splits, sym, v, chartizer_data::net::now());
-            r["stale"] = serde_json::json!(d.stale);
-            r
-        }
-        Some(Err(e)) => serde_json::json!({"error": e, "heading": fin_view::none_for(sym)}),
-    }
-}
-
-/// A theme's small sample chart (theme_preview.rs) at "w" × "h" points: `{"ops"}`, a draw list's text.
-pub(crate) fn theme_preview(theme: Option<chartizer_core::theme::ChartTheme>, v: &serde_json::Value) -> serde_json::Value {
-    let size = |k: &str| v[k].as_f64().unwrap_or(0.0);
-    serde_json::json!({"ops": theme.map_or("[]".into(), |t| chartizer_core::session::ops_json(&chartizer_core::theme_preview::ops(&t, size("w"), size("h"))))})
-}
-
-/// Custom themes (themes.json): every edit returns `{"file","themes","colorKeys","theme"?,"prefs"?}` (`file` for themes.json,
-/// `prefs` for the pick) or `{"error"}`. `themes` holds each theme's editor view
-/// (`CustomTheme::to_view`). Edits: `themeCreate {"name"?,"from"?}` (family id, Paper by default),
-/// `themeDuplicate {"id"}` (a custom theme, or a built-in family to change), `themeRename {"id","name"}`, `themeSetColor {"id","dark","key","color"}` (key as in
-/// `colorKeys`, "ma1"…"ma8", "series1"…"series15"), `themeSetMonospaced {"id","dark","on"}`, `themeReset {"id"}`
-/// (colors back to the family it came from), `themeDelete {"id"}`, `themeImport {"text"}`, and `themeDemo` (a sample
-/// theme for screenshots, not meant to be saved). `themesList` reads; `themePreview {"id","w","h"}` draws a
-/// variant's sample chart; `themeExport {"id"}` gives `{"text","name"}`; `themeNow {"systemDark"}` the one in use:
-/// `{"id","dark","background","text","hover","showsDark","appearance"}`.
-pub(crate) fn themes_call(v: &serde_json::Value) -> serde_json::Value {
-    use chartizer_core::theme;
-    use serde_json::json;
-    let id = v["id"].as_str().unwrap_or("");
-    let dark = v["dark"].as_bool().unwrap_or(false);
-    let view = |picked: Option<theme::CustomTheme>| {
-        let c = theme::custom();
-        let mut o = json!({
-            "file": c.to_json(),
-            "themes": c.themes.iter().map(|t| t.to_view()).collect::<Vec<_>>(),
-            "colorKeys": theme::color_keys_json(),
-        });
-        if let Some(t) = picked {
-            o["theme"] = t.to_view();
-        }
-        o
-    };
-    // A theme just made is picked at once: "prefs".
-    let made = |t: theme::CustomTheme| {
-        let prefs = json!({"lightTheme": t.light.id, "darkTheme": t.dark.id});
-        let mut o = view(Some(t));
-        o["prefs"] = prefs;
-        o
-    };
-    let missing = || json!({"error": "No such theme."});
-    match v["fn"].as_str().unwrap_or("") {
-        "themesList" => view(None),
-        "themeNow" => {
-            let mut p = chartizer_core::prefs::Prefs::default();
-            p.apply(&chartizer_core::prefs::whole(v["prefs"].as_str().unwrap_or("")));
-            let sys = v["systemDark"] == true;
-            let t = p.theme(sys);
-            json!({"id": t.id, "dark": t.dark, "background": t.background, "text": t.text, "hover": t.hover, "showsDark": p.is_dark(sys), "appearance": p.appearance})
-        }
-        "themePreview" => theme_preview(theme::lookup(id), v),
-        "themeCreate" => {
-            let t = theme::edit_custom(|c| c.create(v["name"].as_str().or(Some(chartizer_core::words::w("themes.defaultName"))).unwrap_or_default(), v["from"].as_str().unwrap_or("paper")));
-            made(t)
-        }
-        "themeDemo" => {
-            let t = theme::edit_custom(|c| c.theme("Sunset").cloned().unwrap_or_else(|| c.demo()));
-            made(t)
-        }
-        "themeDuplicate" => theme::edit_custom(|c| c.duplicate(id)).map(made).unwrap_or_else(missing),
-        "themeRename" => theme::edit_custom(|c| c.rename(id, v["name"].as_str().unwrap_or(""))).map(|t| view(Some(t))).unwrap_or_else(missing),
-        "themeSetColor" => {
-            let mut m = serde_json::Map::new();
-            m.insert(v["key"].as_str().unwrap_or("").to_string(), v["color"].clone());
-            match theme::edit_custom(|c| c.set_colors(id, dark, &m)) {
-                Ok(t) => view(Some(t)),
-                Err(e) => json!({"error": e}),
-            }
-        }
-        "themeSetMonospaced" => theme::edit_custom(|c| c.set_monospaced(id, dark, v["on"].as_bool().unwrap_or(false))).map(|t| view(Some(t))).unwrap_or_else(missing),
-        "themeReset" => theme::edit_custom(|c| c.reset(id)).map(|t| view(Some(t))).unwrap_or_else(missing),
-        "themeDelete" => {
-            if theme::edit_custom(|c| c.delete(id)) { view(None) } else { missing() }
-        }
-        "themeExport" => match theme::custom().theme(id) {
-            Some(t) => json!({"text": theme::custom().export(id), "name": t.name}),
-            None => missing(),
-        },
-        "themeImport" => match theme::edit_custom(|c| c.import(v["text"].as_str().unwrap_or(""))) {
-            Ok(t) => made(t),
-            Err(e) => json!({"error": e}),
-        },
-        other => json!({"error": format!("unknown fn {other}")}),
-    }
 }
 
 /// The unit tests that touch process-wide state (the portfolio book, the agent undo stack and edit history, AI
@@ -623,16 +433,6 @@ pub(crate) static TEST_STATE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(
 #[cfg(test)]
 pub(crate) fn test_state() -> std::sync::MutexGuard<'static, ()> {
     chartizer_core::lock(&TEST_STATE_LOCK)
-}
-
-/// A typed date ("text", "dayFirst") as `{"y","m","d","minutes"}`; null when it isn't one.
-pub(crate) fn date_parse(v: &serde_json::Value) -> serde_json::Value {
-    use chrono::Datelike;
-    use serde_json::{json, Value};
-    match chartizer_core::date_presets::parse(v["text"].as_str().unwrap_or(""), v["dayFirst"] == true) {
-        Some((d, m)) => json!({"y": d.year(), "m": d.month(), "d": d.day(), "minutes": m}),
-        None => Value::Null,
-    }
 }
 
 #[cfg(test)]
@@ -700,7 +500,7 @@ mod tests {
         call(serde_json::json!({"fn": "optionsLoad", "desk": "test"}));
         let v = call(serde_json::json!({"fn": "optionsDo", "desk": "test"}));
         assert_eq!((v["load"].as_bool(), v["chain"]["rows"].as_array().unwrap().len(), v["strategy"]["legs"].as_array().unwrap().len()), (Some(false), 31, 2));
-        assert_ne!(v["strategy"]["legs"][0]["expiryLabel"], v["strategy"]["legs"][1]["expiryLabel"]);
+        assert_ne!(v["strategy"]["legs"][0]["picks"][1]["text"], v["strategy"]["legs"][1]["picks"][1]["text"]);
         let v = call(serde_json::json!({"fn": "optionsDo", "desk": "test", "op": "days", "v": 5.2, "have": v["table"]}));
         assert!(v["chain"].is_null() && v["payoff"]["ops"].as_str().unwrap().starts_with('['));
         assert_eq!(v["payoff"]["days"], 5.0);

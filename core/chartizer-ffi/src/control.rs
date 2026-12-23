@@ -263,19 +263,6 @@ pub fn other_chart(name: &str, args: &Value, active: usize, count: usize) -> Opt
     (k != active && k < count).then_some(k)
 }
 
-/// Where the app listens and the bridge connects (Unix): `$CHARTIZER_SOCKET`, else
-/// `$XDG_RUNTIME_DIR/chartizer/control.sock`, else `<config dir>/chartizer/control.sock`. On Windows the app serves the
-/// named pipe `\\.\pipe\chartizer-control-<user name>` instead.
-pub fn socket_path() -> std::path::PathBuf {
-    use std::path::PathBuf;
-    let env = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from);
-    if let Some(p) = env("CHARTIZER_SOCKET") {
-        return p;
-    }
-    let base = env("XDG_RUNTIME_DIR").or_else(|| env("XDG_CONFIG_HOME")).or_else(|| env("HOME").map(|h| h.join(".config"))).unwrap_or_else(std::env::temp_dir);
-    base.join("chartizer").join("control.sock")
-}
-
 // MARK: - Undo
 
 /// The chart's state an agent can change, as JSON (restored by `restore`).
@@ -563,7 +550,7 @@ fn run_on(s: Option<&mut Session>, req: &Value) -> Value {
 
 /// Settings' own "Reset to Defaults" (hidden; the person confirmed it): what `reset_to_defaults` does for an agent, and
 /// sync and every broker off (the picked folder and the connections stay). One undo step for the chart and its files.
-/// The app turns AI control off and runs the window's `defaults`.
+/// What an agent can't do is agent.rs `reset`'s: AI control off, and the window's `defaults`.
 fn reset_settings(s: Option<&mut Session>, req: &Value) -> Value {
     let Some(s) = s else { return json!({"ok": false, "error": "reset_settings needs the chart"}) };
     let before = more::snap_now(&Ctx { s: Some(&mut *s), state: &req["state"], changes: Map::new(), demo: false });
@@ -890,7 +877,7 @@ fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
         "set_moving_averages" => {
             let s = with_defaults(ctx)?;
             if let Some(to) = reset_to(a) {
-                s.command(&json!({"cmd": "resetAverages", "to": to}));
+                s.command(&json!({"cmd": "resetStudy", "id": "ma", "to": to}));
             } else {
                 let list = a.0["averages"].as_array().ok_or("Give averages (a list) or reset")?;
                 let set = averages_ui::from_list(list, watchlist::new_id)?;
@@ -902,7 +889,7 @@ fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
                 s.set_averages(&json!(set.iter().map(|m| m.to_json()).collect::<Vec<_>>()));
             }
             if a.bool("save_as_default") == Some(true) {
-                s.command(&json!({"cmd": "saveAveragesDefault"}));
+                s.command(&json!({"cmd": "saveStudyDefault", "id": "ma"}));
             }
             let answer = averages_answer(s);
             keep_defaults(ctx)?;

@@ -53,9 +53,7 @@ pub(crate) fn brokers() {
         std::thread::spawn(|| loop {
             windows::until_seen();
             let next = broker::tick();
-            if !broker::take_switched_on().is_empty() {
-                broker_call::save();
-            }
+            broker_call::back_on(&broker::take_switched_on());
             // (A sign-in someone is at, and a prompt's own time, move without the hub changing.)
             tell(|n| n.brokers = true);
             windows::pause(Duration::from_secs_f64(next));
@@ -97,7 +95,7 @@ fn ask(times: bool) {
     if let Some(place) = sync_call::app_place() {
         tell(|n| {
             if n.sync.is_null() || n.sync["times"] == true {
-                n.sync = json!({"read": place, "names": sync_call::names(), "times": times});
+                n.sync = json!({"read": place, "names": sync_call::names(), "file": chartizer_core::sync::BUNDLE, "times": times});
             }
         });
     }

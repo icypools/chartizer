@@ -36,13 +36,14 @@ fn row(it: &Value, pop: &gtk::Popover, ui: &Rc<Ui>) -> gtk::Button {
     b.append(&gtk::Label::builder().label(it["label"].as_str().unwrap_or("")).xalign(0.0).hexpand(true).build());
     b.append(&gtk::Label::builder().label(it["detail"].as_str().unwrap_or("")).css_classes(["caption", "dim-label"]).build());
     let btn = gtk::Button::builder().child(&b).css_classes(["flat"]).build();
-    let id = it["id"].as_str().unwrap_or("").to_string();
+    let (id, key) = (crate::widgets::text(it, "id").to_string(), it["key"].clone());
     let (pop, ui) = (pop.clone(), ui.clone());
     btn.connect_clicked(move |_| {
-        if id == "editMAs" {
+        // (Its settings open over the window: the menu makes way.)
+        if key.is_string() {
             pop.popdown();
         }
-        crate::series::run(&ui, &id, "");
+        ui.run(&id, json!({"key": key}));
     });
     btn
 }

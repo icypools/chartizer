@@ -2,7 +2,6 @@ package io.github.chartizer
 
 import android.content.Context
 import android.system.Os
-import com.sun.jna.NativeLong
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -20,27 +19,30 @@ private val environment = mapOf(
     "ext_demo" to "CHARTIZER_DEMO_EXT", "demo_fallback" to "CHARTIZER_DEMO_FALLBACK",
     "symbol" to "CHARTIZER_SYMBOL", "interval" to "CHARTIZER_INTERVAL", "grid" to "CHARTIZER_GRID", "grid_sizes" to "CHARTIZER_GRID_SIZES",
     "studies" to "CHARTIZER_STUDIES", "settings" to "CHARTIZER_SETTINGS",
-    "prefs" to "CHARTIZER_PREFS", "watchlist_ops" to "CHARTIZER_WATCHLIST_OPS",
+    "prefs" to "CHARTIZER_PREFS", "watchlist_ops" to "CHARTIZER_WATCHLIST_OPS", "overlays" to "CHARTIZER_CURVE_OVERLAYS",
 )
 
 /** Opens the core on the app's folder, before anything else. */
 fun openCore(ctx: Context, extra: (String) -> String?, demo: Boolean) {
     for ((k, name) in environment) extra(k)?.let { Os.setenv(name, if (k == "net_log") File(ctx.filesDir, "net.log").path else it, true) }
     // popup=theme-demo or theme-edit: a sample theme of one's own, picked.
-    if (extra("popup")?.startsWith("theme-") == true) Os.setenv("CHARTIZER_THEME_DEMO", "1", true)
+    val popup = extra("popup") ?: ""
+    if (popup.startsWith("theme-")) Os.setenv("CHARTIZER_THEME_DEMO", "1", true)
+    // popup=financials-<tab>, or financials-annual: its cards by year.
+    popup.removePrefix("financials-").takeIf { it != popup }?.let { Os.setenv(if (it == "annual") "CHARTIZER_FIN_ANNUAL" else "CHARTIZER_FIN_TAB", it, true) }
     // sync_demo=1: the settings sync on, with a plain folder in the app's cache.
     val syncDemo = extra("sync_demo") != null
-    val r = core("open", "dir" to ctx.filesDir.path, "cacheDir" to ctx.cacheDir.path, "demo" to demo, "readsPlace" to true, "phone" to true, "syncDemo" to true.takeIf { syncDemo })
+    val r = core("open", "dir" to ctx.filesDir.path, "cacheDir" to ctx.cacheDir.path, "demo" to demo, "readsPlace" to true, "phone" to true,
+        "clock12" to !android.text.format.DateFormat.is24HourFormat(ctx), "syncDemo" to true.takeIf { syncDemo })
     r.optJSONObject("restore")?.let { restoreFiles(ctx, it) }
     if (syncDemo) core("syncSet", "enabled" to true, "folder" to File(ctx.cacheDir, "sync-demo").apply { mkdirs() }.path)
 }
 
 /** Extras that change the person's files first: `raw_prefs` {key: value} of prefs.json, `rail_folded` (the drawing
- *  tools), `overlays` (the futures curve's), settings_io (exports the settings, then imports a file with a watchlist "Imported" and a right margin of 20 bars). */
+ *  tools), settings_io (exports the settings, then imports a file with a watchlist "Imported" and a right margin of 20 bars). */
 fun startFiles(extra: (String) -> String?) {
     json(extra("raw_prefs"))?.let { core("prefsEdit", "set" to it) }
     if (extra("rail_folded") != null) core("prefsEdit", "set" to JSONObject().put("draw.railCollapsed", true))
-    extra("overlays")?.let { core("prefsEdit", "set" to JSONObject().put("curve.overlays", it)) }
     if (extra("settings_io") != null) {
         settingsFileStatus.value = w("sync.exported")
         val lists = json(core("syncExport").optString("text"))?.optJSONObject("files")?.optJSONObject("watchlists.json") ?: JSONObject()
@@ -58,9 +60,9 @@ fun startFiles(extra: (String) -> String?) {
 fun ChartModel.chartHooks(extra: (String) -> String?) {
     extra("collapse")?.split(",")?.forEach { here("listRun", "id" to "toggle", "section" to it.trim().uppercase()) }
     extra("hover")?.split(",")?.mapNotNull { it.trim().toDoubleOrNull() }?.takeIf { it.size == 2 }?.let {
-        Core.lib.cz_chart_hover(NativeLong(chart), it[0], it[1])
+        here("windowPointer", "phase" to "move", "cell" to active, "x" to it[0], "y" to it[1])
     }
-    extra("compare")?.split(",")?.forEach { cmd("addCompare", "symbol" to it) }
+    extra("compare")?.split(",")?.forEach { runList("compare", "symbol" to it) }
     runs {
         Ci.counted { loaded() }
         extra("cell_tf")?.split(":")?.takeIf { it.size == 2 }?.let { (k, iv) ->

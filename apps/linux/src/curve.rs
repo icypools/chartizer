@@ -2,7 +2,7 @@
 //! contract's numbers), and the contract table: the core's page (`curveView`).
 
 use crate::widgets::{list, text};
-use crate::{app, env, paint, Ui};
+use crate::{app, paint, Ui};
 use adw::prelude::*;
 use serde_json::{json, Value};
 use std::cell::Cell;
@@ -12,16 +12,10 @@ use std::rc::Rc;
 type Ask = Rc<dyn Fn(f64, Option<f64>) -> Value>;
 
 pub fn open(ui: &Rc<Ui>) {
-    if let Some(picked) = env("CHARTIZER_CURVE_OVERLAYS") {
-        app::set_prefs(json!({"curve.overlays": picked}));
-    }
     let symbol = ui.symbol();
     let ask: Ask = {
         let symbol = symbol.clone();
-        Rc::new(move |w, hover| {
-            let dark = adw::StyleManager::default().is_dark();
-            chartizer_ffi::call(&json!({"fn": "curveView", "symbol": symbol, "w": w, "h": 300.0, "dark": dark, "hover": hover}))
-        })
+        Rc::new(move |w, hover| chartizer_ffi::call(&json!({"fn": "curveView", "symbol": symbol, "w": w, "h": 300.0, "hover": hover})))
     };
     let win = crate::panel_dialog(ui, crate::w("futuresCurve"), 900, 760);
     let tb = adw::ToolbarView::new();
@@ -121,7 +115,7 @@ fn content(v: &Value, ask: &Ask) -> gtk::ScrolledWindow {
         grid.attach(&cell(text(row, "symbol"), 0.0, ["caption", "dim-label"]), 1, r, 1, 1);
         grid.attach(&cell(text(row, "last"), 1.0, ["caption", "numeric"]), 2, r, 1, 1);
         for (k, vs) in (3..).zip(list(row, "vs")) {
-            let l = cell(vs[0].as_str().unwrap_or("—"), 1.0, ["caption", "numeric"]);
+            let l = cell(vs[0].as_str().unwrap_or(""), 1.0, ["caption", "numeric"]);
             match vs[1].as_str() {
                 Some(c) => l.set_markup(&format!("<span foreground='{c}'>{}</span>", crate::esc(&l.label()))),
                 None => l.add_css_class("dim-label"),

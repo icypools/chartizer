@@ -9,7 +9,7 @@
 //!   watchlist's rows say in full what they are. The answer's "restore"
 //!   {"place","names"} are files here that didn't read and that place has: the app gives each back with `restore`
 //!   {"name","text"?}.
-//!   Debug hooks (CI's captures): CHARTIZER_PREFS (an object of prefs.json's keys) and CHARTIZER_THEME_DEMO (a sample
+//!   Debug hooks (CI's captures): CHARTIZER_PREFS (an object of prefs.json's keys), CHARTIZER_FIN_TAB, CHARTIZER_CURVE_OVERLAYS and CHARTIZER_THEME_DEMO (a sample
 //!   theme of one's own, picked) stand in the files for this run without being written; CHARTIZER_WATCHLIST_OPS ([edit, …]) is
 //!   saved.
 //! - `{"fn":"changed"}` → {"changed": [names]}: the files that changed since the last call, whoever changed them; the app
@@ -26,18 +26,22 @@ use std::path::Path;
 fn files_of(f: &str) -> &'static [(&'static str, Doc, bool)] {
     use Doc::*;
     match f {
-        "listView" | "listStep" | "listMenu" => &[("file", Watchlists, false), ("prefs", Prefs, false)],
-        "listRun" | "searchView" | "searchChoice" | "feedMenu" => &[("file", Watchlists, false)],
-        "listApply" => &[("file", Watchlists, true)],
+        "listView" | "listMenu" | "listRun" => &[("file", Watchlists, false), ("prefs", Prefs, false)],
+        "searchView" | "searchChoice" | "feedMenu" => &[("file", Watchlists, false)],
         "portfolioDo" => &[("file", Portfolios, true), ("lists", Watchlists, false)],
         "screenerDo" => &[("prefs", Prefs, true), ("lists", Watchlists, false)],
         "optionsDo" => &[("strategies", Strategies, true), ("prefs", Prefs, true)],
         "prefsEdit" | "flagEdit" => &[("prefs", Prefs, true)],
         "feedPick" => &[("prefs", Prefs, true)],
         "prefsValues" | "flags" => &[("prefs", Prefs, false)],
-        _ if f.starts_with("theme") => &[("file", Themes, true), ("prefs", Prefs, true)],
         _ => &[],
     }
+}
+
+/// The windows' desks that read one of these files.
+pub(crate) fn desks_of(files: &[&str]) -> Vec<&'static str> {
+    let reads = |f: &str| files_of(f).iter().any(|(_, d, _)| files.contains(&d.name()));
+    [("options", "optionsDo"), ("portfolios", "portfolioDo"), ("screener", "screenerDo")].into_iter().filter(|(_, f)| reads(f)).map(|(page, _)| page).collect()
 }
 
 /// Runs `answer` on `v` with the files it is about, and saves what it changed of them. A text the caller gave stands, and
@@ -148,6 +152,8 @@ fn follow(d: Doc, was: &str) {
     match d {
         Doc::Prefs => {
             let t = docs::text(d);
+            crate::look::follow(false);
+            crate::serve::follow();
             chartizer_data::crypto::load_feeds(&t);
             chartizer_data::broker::take_order(&t);
             crate::windows::streams();
@@ -158,7 +164,10 @@ fn follow(d: Doc, was: &str) {
         }
         Doc::Watchlists => crate::windows::streams(),
         Doc::Portfolios => crate::effects::portfolios(was, &docs::text(d)),
-        Doc::Themes => chartizer_core::theme::set_custom(chartizer_core::theme::CustomThemes::parse(&docs::text(d))),
+        Doc::Themes => {
+            chartizer_core::theme::set_custom(chartizer_core::theme::CustomThemes::parse(&docs::text(d)));
+            crate::look::follow(true);
+        }
         _ => {}
     }
 }
@@ -180,14 +189,17 @@ fn open(v: &Value) -> Value {
     if let Some(p) = parsed("CHARTIZER_PREFS") {
         prefs(&p);
     }
+    for (name, key) in [("CHARTIZER_FIN_TAB", "fin.tab"), ("CHARTIZER_CURVE_OVERLAYS", "curve.overlays")] {
+        if let Some(t) = hook(name) {
+            prefs(&json!({key: t}));
+        }
+    }
     [Doc::Prefs, Doc::Themes, Doc::Portfolios].into_iter().for_each(|d| follow(d, &docs::text(d)));
     if hook("CHARTIZER_THEME_DEMO").is_some() {
-        let r = crate::themes_call(&json!({"fn": "themeDemo"}));
-        docs::stand_in(Doc::Themes, r["file"].as_str().unwrap_or("").into());
-        prefs(&r["prefs"]);
+        crate::look::stand_in_demo();
     }
     for op in parsed("CHARTIZER_WATCHLIST_OPS").iter().filter_map(Value::as_array).flatten() {
-        with_files(&json!({"fn": "listApply", "op": op}), crate::answer);
+        crate::effects::lists(op);
     }
     let _ = docs::take_changed();
     if crate::demo() && v["syncDemo"].is_null() {

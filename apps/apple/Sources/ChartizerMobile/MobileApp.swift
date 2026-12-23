@@ -46,7 +46,7 @@ struct MobileRoot: View {
                     .tabItem { Label(W("watchlists"), systemImage: "list.bullet") }.tag(MobileTab.watchlists)
             }
             HStack(spacing: 0) {
-                ChartTab(openSearch: { tab = .search }, beside: beside)
+                ChartTab(beside: beside)
                 // The Mac's watchlist panel, on its side of the chart.
                 if beside, store.showsWatchlist {
                     Divider()
@@ -76,6 +76,8 @@ struct MobileRoot: View {
         .coreMenuConfirmations()
         // "Open Settings → Data Sources" from the Reconnect bar (a broker whose new token or keys go in Settings).
         .onChange(of: Core.shared.settingsRequests) { _, _ in tab = .settings }
+        // "Compare With…", or what a watchlist's + opens.
+        .onChange(of: store.showSearch) { _, on in if on { tab = .search; store.showSearch = false } }
     }
 }
 
@@ -95,11 +97,11 @@ struct WatchlistsTab: View {
     var body: some View {
         NavigationStack {
             let panel = store.listPanel
-            let visible = panel.rows
+            let visible = panel.list("rows")
             ScrollViewReader { rows in
             List {
-                ForEach(visible) { row($0) }
-                .onMove(perform: panel.readOnly ? nil : { store.moveShownRows($0, to: $1) })
+                ForEach(visible, id: \.symbol) { row($0) }
+                .onMove(perform: panel.on("readOnly") ? nil : { store.moveRows($0, to: $1) })
             }
             .listStyle(.plain)
             // Debug: CHARTIZER_DO=…,edit opens the list in edit mode (reorder handles, delete buttons).
@@ -107,18 +109,18 @@ struct WatchlistsTab: View {
             // The strip of lists above the rows, not a row of the List: a List row gives one context menu to the
             // whole row, so every tab would show the first tab's menu.
             .safeAreaInset(edge: .top, spacing: 0) {
-                if panel.lists.count > 1 { listStrip.background(.background) }
+                if panel.list("lists").count > 1 { listStrip.background(.background) }
             }
             // Back on the list after picking a symbol elsewhere (Search, a typed ticker): show it, scrolling only as
             // far as needed (nothing if it's on screen).
             .onAppear { if visible.contains(where: { $0.symbol == store.symbol }) { rows.scrollTo(store.symbol) } }
             }
-            .overlay { panel.emptyView }
-            .refreshable { store.does("reload") }
+            .overlay { panel.emptyList }
+            .refreshable { store.run("reload") }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { menuItems }
             .sheet(isPresented: Bindable(store).flagColorsShown) { FlagColorsView().environment(store).presentationDetents([.medium, .large]) }
-            .namePrompt(Bindable(store).listAsk)
+            .namePrompt(Bindable(store).nameAsk)
         }
     }
 
@@ -127,9 +129,8 @@ struct WatchlistsTab: View {
         ToolbarItem(placement: .topBarLeading) { EditButton() }
         ToolbarItem(placement: .topBarTrailing) {
             Menu {
-                UndoRedoItems()
                 // (The title's picker lists the watchlists.)
-                CoreMenuItems(items: store.listMenu("lists")) { store.runListItem($0) }
+                CoreMenuItems(items: store.listMenu("lists")) { store.runList($0) }
             } label: { Image(systemName: "ellipsis.circle").accessibilityLabel(W("listsAndSections")) }
         }
     }
@@ -140,9 +141,9 @@ struct WatchlistsTab: View {
         return ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 6) {
-                    ForEach(panel.lists, id: \.id) { l in
+                    ForEach(panel.list("lists"), id: \.id) { l in
                         let on = l.id == panel.id
-                        Button { store.editList("select", ["id": l.id]) } label: {
+                        Button { store.runList("list:" + l.id) } label: {
                             Text(l.name).font(.subheadline.weight(on ? .semibold : .regular))
                                 .foregroundStyle(on ? Color.accentColor : .primary)
                                 .padding(.horizontal, 12).padding(.vertical, 6)
@@ -150,7 +151,7 @@ struct WatchlistsTab: View {
                         }
                         .buttonStyle(.plain).id(l.id)
                         .contextMenu {
-                            CoreMenuItems(items: store.listMenu("tab", ["list": l.id])) { id in withAnimation { _ = store.runListItem(id, ["list": l.id]) } }
+                            CoreMenuItems(items: store.listMenu("tab", ["list": l.id])) { id in withAnimation { _ = store.runList(id, ["list": l.id]) } }
                         }
                     }
                 }
@@ -165,8 +166,8 @@ struct WatchlistsTab: View {
     private var listPicker: some View {
         let panel = store.listPanel
         return Menu {
-            ForEach(panel.lists, id: \.id) { l in
-                MenuChoice(l.name, selected: l.id == panel.id) { store.editList("select", ["id": l.id]) }
+            ForEach(panel.list("lists"), id: \.id) { l in
+                MenuChoice(l.name, selected: l.id == panel.id) { store.runList("list:" + l.id) }
             }
         } label: {
             HStack(spacing: 4) {
@@ -177,22 +178,23 @@ struct WatchlistsTab: View {
         }
     }
 
-    @ViewBuilder private func row(_ r: ListPanel.Row) -> some View {
-        if let s = r.section { sectionRow(s, collapsed: r.collapsed) } else { symbolRow(r.symbol, flag: r.flag) }
+    @ViewBuilder private func row(_ r: [String: Any]) -> some View {
+        if r["section"] is String { sectionRow(r) } else { symbolRow(r.symbol, flag: r["flag"] as? String) }
     }
 
     /// A section header: tap to fold it; long-press to rename or remove it.
-    private func sectionRow(_ sec: String, collapsed: Bool) -> some View {
-        Button { store.toggleSection(sec) } label: {
+    private func sectionRow(_ r: [String: Any]) -> some View {
+        let sec = r.section
+        return Button { withAnimation { _ = store.runList("toggle", ["section": sec]) } } label: {
             HStack {
-                Image(systemName: collapsed ? "chevron.right" : "chevron.down").font(.caption2.weight(.bold))
-                Text(sec).font(.caption.weight(.semibold))
+                Image(systemName: r.on("collapsed") ? "chevron.right" : "chevron.down").font(.caption2.weight(.bold))
+                Text(r.title).font(.caption.weight(.semibold))
                 Spacer()
             }
             .foregroundStyle(.secondary)
         }
         .listRowBackground(Color.secondary.opacity(0.06))
-        .contextMenu { CoreMenuItems(items: store.listMenu("section", ["section": sec])) { store.runListItem($0, ["section": sec]) } }
+        .contextMenu { CoreMenuItems(items: store.listMenu("section", ["section": sec])) { store.runList($0, ["section": sec]) } }
     }
 
     /// A symbol's row: opens its chart; swipe to remove; long-press for its menu.
@@ -204,12 +206,12 @@ struct WatchlistsTab: View {
             .listRowBackground(Capsule().fill(store.symbol == sym ? Color.accentColor.opacity(0.22) : .clear)
                 .padding(.horizontal, 6).padding(.vertical, 2))
             .swipeActions {
-                if !store.listPanel.readOnly {
-                    Button(role: .destructive) { store.runListItem("remove", ["symbol": sym]) } label: { Label(W("remove"), systemImage: "trash") }
+                if !store.listPanel.on("readOnly") {
+                    Button(role: .destructive) { store.runList("remove", ["symbol": sym]) } label: { Label(W("remove"), systemImage: "trash") }
                 }
             }
             .contextMenu {
-                CoreMenuItems(items: store.listMenu("row", ["symbol": sym, "drag": true, "open": true])) { store.runListItem($0, ["symbol": sym], openChart: openChart) }
+                CoreMenuItems(items: store.listMenu("row", ["symbol": sym])) { store.runList($0, ["symbol": sym], openChart: openChart) }
             }
     }
 }
@@ -248,15 +250,14 @@ struct MobileWatchRow: View {
 
 struct ChartTab: View {
     @Environment(Store.self) private var store
-    var openSearch: () -> Void = {}
     var beside = false
-    @StateVar private var sheet: MobileSheet?
+    /// The page over the chart, by the core's name.
+    @StateVar private var sheet: Page?
     @StateVar private var timeframesShown = false
-    @StateVar private var layoutName: NameAsk?
     // Debug hook: CHARTIZER_DO with tool:… or magnet opens the drawing tools (Hooks.swift applies the actions).
     @StateVar private var drawing = Platform.debug("DO").map { $0.contains("tool:") || $0.contains("magnet") } ?? false
 
-    enum MobileSheet: String, Identifiable { case financials, curve, options, indicators, style, portfolio, screener, ma, study; var id: String { rawValue } }
+    struct Page: Identifiable { let id: String }
 
     var body: some View {
         NavigationStack {
@@ -266,7 +267,7 @@ struct ChartTab: View {
                     timeframes
                     // Undo / redo, shown only while there is something to undo or redo.
                     if Core.shared.canUndo || Core.shared.canRedo {
-                        HStack(spacing: 0) { UndoButton(size: 34); UndoButton(redo: true, size: 34) }
+                        HStack(spacing: 0) { UndoButton(); UndoButton(redo: true) }
                         .font(.subheadline.weight(.semibold))
                         .buttonStyle(.plain)
                         .glassCapsule(interactive: true)
@@ -308,25 +309,17 @@ struct ChartTab: View {
                 NavigationStack {
                     Group {
                             let sym = store.symbol
-                            switch s {
-                            case .financials: FinancialsView(symbol: sym).id(sym)
-                            case .curve: FuturesCurveView(symbol: sym)
-                            case .options: OptionsView(symbol: sym)
-                            case .indicators: IndicatorPicker()
-                            case .style: ScrollView { ChartStyleSettings() }
+                            switch s.id {
+                            case "financials": FinancialsView(symbol: sym).id(sym)
+                            case "curve": FuturesCurveView(symbol: sym)
+                            case "options": OptionsView(symbol: sym)
+                            case "indicators": IndicatorPicker()
+                            case "style": ScrollView { ChartStyleSettings() }
                                     // Debug: CHARTIZER_SCROLL=bottom shows the end of the sheet.
                                     .defaultScrollAnchor(Platform.debug("SCROLL") == "bottom" ? .bottom : .top)
-                            case .portfolio: PortfolioView()
-                            case .screener: ScreenerView()
-                            // Debug-only entries (CHARTIZER_SHEET=ma|study): the Indicators sheet's pages, opened directly.
-                            case .ma:
-                                MovingAverageEditor()
-                                    .navigationTitle(W("movingAverages")).navigationBarTitleDisplayMode(.inline)
-                            case .study:
-                                if let st = store.chartAnswer(["cmd": "studies"]).list("studies").first {
-                                    StudySettings(id: st.id).frame(maxWidth: .infinity)
-                                        .navigationTitle(st.text("kind")).navigationBarTitleDisplayMode(.inline)
-                                }
+                            case "portfolio": PortfolioView()
+                            case "screener": ScreenerView()
+                            default: EmptyView()
                             }
                     }
                     .environment(store)
@@ -335,17 +328,22 @@ struct ChartTab: View {
                 // iPad: the chain, statements and curve need the room of a page sheet, not a narrow form.
                 .modifier(PageSheetSizing())
             }
-            .namePrompt($layoutName)
+            .namePrompt(Bindable(store).nameAsk)
             .onChange(of: store.panelRequest) { _, r in
-                if let r { sheet = MobileSheet(rawValue: r.name) }
+                if let r { sheet = r.name == "none" ? nil : Page(id: r.name) }
             }
             .task {
-                // Debug: CHARTIZER_SHEET=options|financials|curve opens that panel for screenshots.
+                // Debug: CHARTIZER_SHEET=options|financials|curve… opens that page for screenshots, ma or study an
+                // indicator's settings.
                 // Debug: CHARTIZER_COMPARE=MSFT,QQQ compares those with the chart.
-                for c in (Platform.debug("COMPARE") ?? "").split(separator: ",") { store.addCompare(String(c)) }
+                for c in (Platform.debug("COMPARE") ?? "").split(separator: ",") { store.runList("compare", ["symbol": String(c)]) }
                 if let name = Platform.debug("SHEET") {
                     try? await Task.sleep(for: .seconds(2))
-                    sheet = MobileSheet(rawValue: name)
+                    switch name {
+                    case "ma": store.lineSettings = name
+                    case "study": store.lineSettings = (store.chart.command(any: ["cmd": "studies"]) as? [[String: Any]])?.first.map { "st:" + $0.id }
+                    default: sheet = Page(id: name)
+                    }
                 }
             }
         }
@@ -371,20 +369,16 @@ struct ChartTab: View {
             Spacer()
             // The panels and the chart menu share one glass capsule, like a toolbar group.
             HStack(spacing: 16) {
-            ForEach(SymbolMap.panels(sym).filter { $0.on("onChart") }, id: \.id) { p in
-                Button { sheet = MobileSheet(rawValue: p.text("sheet")) } label: {
-                    if p.text("id") == "options" { OptionsChainIcon(size: 20) } else { Image(systemName: CoreMenuItems.icon(p.text("sheet")) ?? "") }
+            ForEach(store.view.object("panels").list("items").filter { $0.on("onChart") }, id: \.id) { p in
+                Button { sheet = Page(id: p.text("sheet")) } label: {
+                    if p.id == "options" { OptionsChainIcon(size: 20) } else { Image(systemName: CoreMenuItems.icon(p.text("icon")) ?? "") }
                 }
-                .accessibilityLabel(p.text("label"))
+                .accessibilityLabel(p.label)
             }
             Menu {
-                UndoRedoItems()
-                // The core's phone chart menu (menus.rs `phone_chart`), as on Android; the panels are the buttons
-                // beside it, the source is the chart's own label.
-                CoreMenuItems(items: chartMenuItems()) { runChartMenu($0) }
-                // Then the chart's own menu (menus.rs `chart`) at the crosshair: the Mac's right-click, touch-adapted.
-                Divider()
-                CoreMenuItems(items: store.chartAnswer(["cmd": "chartMenu"]).list("items")) { store.chartMenuRequest = ChartMenuRequest(item: $0) }
+                // Everything of the chart, the Mac's right click included; the panels are the buttons beside it, the
+                // source is the chart's own label.
+                CoreMenuItems(items: store.menu("phone", ["wide": beside])) { store.run($0) }
             } label: { Image(systemName: "slider.horizontal.3") }
             .accessibilityLabel(W("chartMenu"))
             if beside {
@@ -398,31 +392,6 @@ struct ChartTab: View {
         }
         .font(.title3)
         .padding(.horizontal, 14).padding(.vertical, 8)
-    }
-
-    /// The chart menu's items: charts stack on the phone (side by side too on an iPad); tap a chart to make it the one
-    /// the controls change.
-    private func chartMenuItems() -> [[String: Any]] {
-        store.reads("phoneMenu", ["view": [
-            "wide": beside, "note": store.chartAnswer(["cmd": "chartType"])["note"] ?? NSNull(), "platform": "iphone",
-        ] as [String: Any]]) as? [[String: Any]] ?? []
-    }
-
-    private func runChartMenu(_ id: String) {
-        switch id {
-        case "indicators": sheet = .indicators
-        case "style": sheet = .style
-        case "compare": store.searchForCompare = true; openSearch()
-        case "portfolios": sheet = .portfolio
-        case "screener": sheet = .screener
-        case "options": sheet = .options
-        case "curve": sheet = .curve
-        case "financials": sheet = .financials
-        case "reload": store.does("reload")
-        case "invert", "clearCompares": store.runMenu(id)
-        case _ where id.hasPrefix("type:"): store.runMenu(id)
-        default: layoutName = store.runWindowMenu(id)
-        }
     }
 
     private var timeframes: some View {
@@ -486,10 +455,10 @@ struct SearchTab: View {
                     }
                     .listRowBackground(Color.accentColor.opacity(0.1))
                 }
-                if let f = search.formula {
+                if let f = search.view["formula"] as? [String: Any] {
                     Button { open(f.symbol) } label: { Label(f.label, systemImage: "function") }
                 }
-                if search.hits.isEmpty, !search.status.isEmpty { Text(search.status).foregroundStyle(.secondary) }
+                if !search.note.isEmpty { Text(search.note).font(.callout).foregroundStyle(.secondary) }
                 ForEach(search.hits, id: \.symbol) { h in
                     HStack(spacing: 10) {
                         Button { open(h.symbol) } label: {
@@ -497,17 +466,17 @@ struct SearchTab: View {
                                 TickerLogo(symbol: h.symbol, size: 28)
                                 VStack(alignment: .leading, spacing: 1) {
                                     HStack(spacing: 4) {
-                                        Text(h.display).font(.body.weight(.semibold))
-                                        DelayBadge(h.delay)
+                                        Text(h.text("display")).font(.body.weight(.semibold))
+                                        DelayBadge(FeedDelay(h["delay"]))
                                     }
                                     Text(h.name).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                                    if !h.lists.isEmpty { Text(h.lists).font(.caption2).foregroundStyle(.secondary).lineLimit(1) }
+                                    if case let lists = h.text("lists"), !lists.isEmpty { Text(lists).font(.caption2).foregroundStyle(.secondary).lineLimit(1) }
                                 }
                                 Spacer()
                                 VStack(alignment: .trailing, spacing: 1) {
-                                    Text(h.exchange).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
-                                    if !h.kind.isEmpty {
-                                        Text(h.kind).font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+                                    Text(h.text("exchange")).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                                    if case let kind = h.text("kind"), !kind.isEmpty {
+                                        Text(kind).font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
                                             .padding(.horizontal, 6).padding(.vertical, 1)
                                             .background(Capsule().fill(Color.secondary.opacity(0.15)))
                                     }
@@ -517,15 +486,13 @@ struct SearchTab: View {
                         }
                         .buttonStyle(.plain)
                         .contextMenu {
-                            CoreMenuItems(items: store.listMenu("hit", ["symbol": h.symbol])) { id in
-                                if id == "compare" { compare(h.symbol) } else { store.searchForCompare = false; open(h.symbol) }
-                            }
+                            CoreMenuItems(items: store.listMenu("hit", ["symbol": h.symbol])) { run($0, h.symbol) }
                         }
                         .swipeActions(edge: .leading) {
-                            Button { compare(h.symbol) } label: { Label(W("compare"), systemImage: "plus.forwardslash.minus") }.tint(.accentColor)
+                            Button { run("compare", h.symbol) } label: { Label(W("compare"), systemImage: "plus.forwardslash.minus") }.tint(.accentColor)
                         }
                         // Same buttons as on the Mac: + (watchlist, section, other list) and compare (the chart's compare icon).
-                        SearchHitButtons(symbol: h.symbol, onCompare: { compare($0) })
+                        SearchHitButtons(hit: h, openChart: shown)
                             .font(.title3)
                     }
                 }
@@ -538,23 +505,15 @@ struct SearchTab: View {
                         placement: .navigationBarDrawer(displayMode: .always), prompt: W("searchPrompt"))
             .textInputAutocapitalization(.characters)
             .autocorrectionDisabled()
-            .onSubmit(of: .search) { if let s = search.choice(text, store) { open(s) } }
-            .searches(search, text)
+            .onSubmit(of: .search) { if let s = search.choice(text) { open(s) } }
+            .searches(search, text, compare: store.searchForCompare)
         }
     }
 
     /// Opens the symbol, or adds it as a compare when "Compare With…" sent the person here.
-    private func open(_ s: String) {
-        if store.searchForCompare { compare(s); return }
-        store.symbol = s
-        openChart()
-    }
-
-    private func compare(_ s: String) {
-        guard store.addCompare(s) else { return }
-        store.searchForCompare = false
-        openChart()
-    }
+    private func open(_ s: String) { run(store.searchForCompare ? "compare" : "open", s) }
+    private func run(_ item: String, _ s: String) { store.runList(item, ["symbol": s], openChart: shown) }
+    private func shown() { store.searchForCompare = false; openChart() }
 }
 
 // MARK: - Settings
@@ -565,66 +524,54 @@ struct MobileSettings: View {
     /// Bumped by Reset: the pages read their values again.
     @StateVar private var resets = 0
     /// Debug: CHARTIZER_SETTINGS_PAGE=general|appearance|chart|data|sync opens that page.
-    @StateVar private var path: [SettingsSection] = Platform.debug("SETTINGS_PAGE")
-        .flatMap(SettingsSection.init(rawValue:)).map { [$0] } ?? []
+    @StateVar private var path: [String] = Platform.debug("SETTINGS_PAGE").map { [$0] } ?? []
 
     var body: some View {
+        let now = CoreSettings.now, sections = now.list("sections")
         NavigationStack(path: $path) {
             List {
                 Section {
-                    ForEach(SettingsSection.available) { s in
-                        NavigationLink(value: s) {
+                    ForEach(sections, id: \.id) { s in
+                        NavigationLink(value: s.id) {
                             Label {
                                 Text(s.title)
                             } icon: {
-                                Image(systemName: s.icon).font(.system(size: 14, weight: .semibold)).foregroundStyle(.white)
-                                    .frame(width: 29, height: 29).background(s.tint.gradient, in: RoundedRectangle(cornerRadius: 7))
+                                let look = CoreSettings.look(s.id)
+                                Image(systemName: look.icon).font(.system(size: 14, weight: .semibold)).foregroundStyle(.white)
+                                    .frame(width: 29, height: 29).background(look.tint.gradient, in: RoundedRectangle(cornerRadius: 7))
                             }
                         }
                     }
                 }
                 Section {
-                    Button(W("resetToDefaultsMore"), role: .destructive) { question = Question(CoreSettings.reset) { store.reset(); resets += 1 } }
+                    Button(W("resetToDefaultsMore"), role: .destructive) { question = Question(now["reset"]) { store.reset(); resets += 1 } }
                 } footer: {
                     Text(W("phoneSettingsNote"))
                 }
             }
             .id(resets)
             .navigationTitle(W("settings"))
-            .navigationDestination(for: SettingsSection.self) { s in
-                Form { SettingsSectionContent(section: s) }
+            .navigationDestination(for: String.self) { id in
+                Form { SettingsSectionContent(id: id) }
                     .keyboardDoneButton()
-                    .navigationTitle(s.title)
+                    .navigationTitle(sections.first { $0.id == id }?.title ?? "")
                     .navigationBarTitleDisplayMode(.inline)
-                    .onAppear { Core.shared.setPrefs(["settings.section": s.rawValue]) }
+                    .onAppear { Core.shared.setPrefs(["settings.section": id]) }
             }
             .question($question)
         }
     }
 }
 
-/// Undo / Redo at the top of a menu (the iPhone's ⌘Z), shown only when there is something to undo or redo.
-struct UndoRedoItems: View {
-    var body: some View {
-        if Core.shared.canUndo || Core.shared.canRedo {
-            ControlGroup {
-                UndoButton()
-                UndoButton(redo: true)
-            }
-        }
-    }
-}
-
-/// Undo or redo: a menu's item, or with a `size` its icon alone.
+/// Undo or redo, beside the timeframes.
 private struct UndoButton: View {
     @Environment(Store.self) private var store
     var redo = false
-    var size: CGFloat?
     var body: some View {
         Button { store.undo(redo: redo) } label: {
-            let l = Label(W(redo ? "redo" : "undo"), systemImage: redo ? "arrow.uturn.forward" : "arrow.uturn.backward")
-            if let size { l.labelStyle(.iconOnly).frame(width: size, height: size).contentShape(Rectangle()) } else { l }
+            Image(systemName: redo ? "arrow.uturn.forward" : "arrow.uturn.backward").frame(width: 34, height: 34).contentShape(Rectangle())
         }
+        .accessibilityLabel(W(redo ? "redo" : "undo"))
         .disabled(redo ? !Core.shared.canRedo : !Core.shared.canUndo)
     }
 }
@@ -652,7 +599,7 @@ struct MobileDrawingBar: View {
                         MagnetGlyph().foregroundStyle(magnet ? Color.accentColor : Color.primary)
                             .frame(width: 36, height: 34).selectedHighlight(magnet)
                     }
-                    .accessibilityLabel(W("magnetHelp"))
+                    .accessibilityLabel(drawn.text("magnetTip"))
                     Button { store.edit(["cmd": "lock", "on": !locked]) } label: {
                         Image(systemName: locked ? "lock.fill" : "lock.open").frame(width: 36, height: 34)
                             .foregroundStyle(locked ? Color.accentColor : .primary)

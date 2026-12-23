@@ -1,38 +1,29 @@
 import SwiftUI
 
-/// The card of an E / D bubble.
-struct EventDetailView: View {
-    /// The bubble (events.rs Spot::to_json).
-    let spot: [String: Any]
-    let symbol: String
-    /// The card's words and numbers (pages.rs `eventDetail`): what is known at once, then with the financials loaded.
-    private var card: [String: Any] {
-        Core.shared.turn("event")
-        return RustCore.answer("eventDetail", ["spot": spot, "symbol": symbol])
-    }
+/// The card of an E / D bubble (pages.rs `eventCard`): what is known at once, then with the financials loaded.
+struct EventCard: View {
+    let card: [String: Any]
 
     var body: some View {
-        let card = card
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline) {
-                Text(card["title"] as? String ?? "").font(.headline).foregroundStyle(Color(hex: spot["color"] as? String ?? "#787B86"))
+                Text(card.text("title")).font(.headline).foregroundStyle(Color(hex: card.text("color")))
                 if let side = card["side"] as? String { Text(side).font(.headline).foregroundStyle(.secondary) }
             }
             if let sub = card["subtitle"] as? String { Text(sub).font(.caption).foregroundStyle(.secondary) }
             ForEach(Array(card.list("sections").enumerated()), id: \.offset) { _, s in
                 Divider()
                 if let h = s["heading"] as? String { Text(h).font(.subheadline.weight(.semibold)) }
-                ForEach(Array((s["rows"] as? [[Any]] ?? []).enumerated()), id: \.offset) { _, r in
+                ForEach(Array(s.rows("rows").enumerated()), id: \.offset) { _, r in
                     HStack {
-                        Text(r.first as? String ?? "").foregroundStyle(.secondary)
+                        Text(r.said(0)).foregroundStyle(.secondary)
                         Spacer()
-                        Text(r.count > 1 ? r[1] as? String ?? "" : "").monospacedDigit()
-                            .foregroundStyle((r.last as? String).flatMap { r.count > 2 ? Color(hex: $0) : nil } ?? .primary)
+                        Text(r.said(1)).monospacedDigit().foregroundStyle(r.color(2) ?? .primary)
                     }
                 }
             }
-            if card["loading"] as? Bool == true { ProgressView().controlSize(.small) }
-            ForEach(card["notes"] as? [String] ?? [], id: \.self) { Text($0).font(.caption2).foregroundStyle(.secondary) }
+            if card.on("loading") { ProgressView().controlSize(.small) }
+            ForEach(card.texts("notes"), id: \.self) { Text($0).font(.caption2).foregroundStyle(.secondary) }
         }
         .font(.system(size: 12))
         .padding(12)

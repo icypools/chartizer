@@ -2,34 +2,36 @@
 //! CHARTIZER_SEARCH, CHARTIZER_NEW_WINDOW, CHARTIZER_IMPORT) and what is done once its charts have their bars (`loaded`;
 //! the last is CHARTIZER_SCREENSHOT=<file>, which saves the window and quits). docs/dev.md has the list.
 
-use crate::{ci, env, prefs, settings, windows, Ui};
+use crate::{ci, env, pointer, prefs, settings, windows, Ui};
 use adw::prelude::*;
 use gtk::glib;
-use serde_json::json;
+use serde_json::{json, Value};
 use std::cell::Cell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 /// What opens a while after the start.
 pub fn install(ui: &Rc<Ui>) {
-    // The menus by the button they hang on, the panels by their action; "row:<n>" is that row's menu.
+    // The menus by the button they hang on, the panels by the core's name; "row:<n>" is that row's menu.
     if let Some(p) = env("CHARTIZER_POPUP") {
         let ui = ui.clone();
         ci::after(Duration::from_millis(1500), move || match p.as_str() {
             "studies" | "averages" => settings::open(&ui, &p),
             "add" => ui.add_button.emit_clicked(),
-            "prefs" => prefs::open(&ui),
-            "sync" => prefs::open_dialog(&ui).set_visible_page_name("sync"),
-            "prefs-appearance" => prefs::open_dialog(&ui).set_visible_page_name("appearance"),
-            "prefs-chart" => prefs::open_dialog(&ui).set_visible_page_name("chart"),
-            "data-sources" => prefs::open_dialog(&ui).set_visible_page_name("data"),
-            "theme-edit" => crate::themes::open_editor_hook(&ui),
-            "shortcuts" => crate::shortcuts::window(&ui.window).present(),
-            p => match (ui.popups.borrow().get(p), p.strip_prefix("row:").and_then(|n| n.parse().ok())) {
-                (Some(b), _) => b.popup(),
-                (_, Some(row)) => crate::lists::open_row_menu(&ui, row, 120.0, 20.0),
-                _ => ui.actions.activate_action(p, None),
-            },
+            "prefs" => _ = prefs::open(&ui),
+            "sync" => prefs::open(&ui).set_visible_page_name("sync"),
+            "prefs-appearance" => prefs::open(&ui).set_visible_page_name("appearance"),
+            "prefs-chart" => prefs::open(&ui).set_visible_page_name("chart"),
+            "data-sources" => prefs::open(&ui).set_visible_page_name("data"),
+            "theme-edit" => crate::themes::in_settings(&ui, "edit", json!({})),
+            p => {
+                let menu = ui.popups.borrow().get(p).cloned();
+                match (menu, p.strip_prefix("row:").and_then(|n| n.parse().ok())) {
+                    (Some(b), _) => b.popup(),
+                    (_, Some(row)) => crate::lists::open_row_menu(&ui, row, (120.0, 20.0)),
+                    _ => ui.run(p, Value::Null),
+                }
+            }
         });
     }
     if let Some(q) = env("CHARTIZER_SEARCH") {
@@ -60,30 +62,33 @@ pub fn loaded(ui: &Rc<Ui>) {
         ci::after(Duration::from_millis(ms), move || f(&ui));
     };
     crate::scale::debug_hook(ui);
-    crate::series::debug_hook(ui);
+    chart_menu(ui);
     for s in env("CHARTIZER_COMPARE").iter().flat_map(|c| c.split(',')) {
         ui.cmd(json!({"cmd": "addCompare", "symbol": s}));
     }
     if let Some((x, y)) = env("CHARTIZER_HOVER").and_then(|h| h.split_once(',').and_then(|(x, y)| Some((x.trim().parse().ok()?, y.trim().parse().ok()?)))) {
-        ui.with(|s| s.chart.hover = Some((x, y)));
+        pointer::act(ui, "move", (x, y));
     }
     if env("CHARTIZER_EVENTS").as_deref() == Some("card") {
         later(900, |ui| {
             let spot = ui.cmd(json!({"cmd": "eventSpots", "last": "earnings"}));
-            if spot.is_object() {
-                crate::events::card(ui, &spot);
+            if let Some(at) = spot["x"].as_f64().zip(spot["y"].as_f64()) {
+                pointer::act(ui, "tap", at);
             }
         });
     }
     // One of each favorite drawing tool.
     if env("CHARTIZER_DRAW_DEMO").is_some() {
-        later(800, |ui| crate::pointer::after(ui, &ui.cmd(json!({"cmd": "demoDrawings"}))));
+        later(800, |ui| {
+            ui.cmd(json!({"cmd": "demoDrawings"}));
+            pointer::after(ui);
+        });
     }
     // RSI added, then MACD two seconds later, then one undo (RSI stays).
     if env("CHARTIZER_UNDO_DEMO").is_some() {
         later(1500, |ui| _ = ui.cmd(json!({"cmd": "addStudy", "kind": "RSI"})));
         later(3500, |ui| _ = ui.cmd(json!({"cmd": "addStudy", "kind": "MACD"})));
-        later(4500, |ui| windows::undo(ui, false));
+        later(4500, |ui| ui.run("undo", Value::Null));
     }
     ci::loaded();
     // Once settled (ci.rs: what the hooks above started is done, then a second without any);
@@ -98,6 +103,30 @@ pub fn loaded(ui: &Rc<Ui>) {
             });
         });
     }
+}
+
+/// CHARTIZER_CHART_MENU=volume | pane | line: the chart's menu opened over the volume of a recent bar, in the bottom
+/// indicator pane, or on the first line (a moving average or an overlay indicator) found down a recent bar, which it
+/// selects as a click there would.
+fn chart_menu(ui: &Rc<Ui>) {
+    let Some(which) = env("CHARTIZER_CHART_MENU").filter(|w| w == "volume" || w == "pane" || w == "line") else { return };
+    let ui = ui.clone();
+    ci::after(Duration::from_millis(2500), move || {
+        let at = if which == "line" {
+            let at = ui.cmd(json!({"cmd": "seriesSpot"}));
+            at["x"].as_f64().zip(at["y"].as_f64())
+        } else {
+            ui.with(|s| {
+                let plot = s.chart.plot_rect(s.size.0, s.size.1);
+                // "pane": in the bottom indicator pane, just above the time axis.
+                let y = if which == "pane" { s.size.1 - s.chart.time_axis_height() - 25.0 } else { plot.max_y() - 2.0 };
+                s.chart.frame(plot).map(|f| (f.x((f.end.max(40) - 40) as f64), y))
+            }).flatten()
+        };
+        let Some(at) = at else { return };
+        let menu = pointer::menu(&ui, at);
+        ci::after(Duration::from_millis(500), move || eprintln!("chart menu shown: {}", menu.is_visible()));
+    });
 }
 
 /// Saves the window as a PNG and quits. A capture that comes back empty (the window not mapped or not sized yet, no

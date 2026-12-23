@@ -27,35 +27,36 @@ struct ChartGridView: View {
                         .frame(width: c.1.width, height: c.1.height).offset(x: c.1.minX, y: c.1.minY)
                 }
                 ForEach(Array(at.list("dividers").enumerated()), id: \.offset) { _, d in
-                    let f = rect(d["frame"]), one: [String: Any] = ["divider": d["divider"] ?? NSNull()]
-                    GridDivider(vertical: d.on("vertical")) { by in
-                        store.does("divider", one.merging(size) { a, _ in a }.merging(["delta": by]) { a, _ in a })
-                    } onEven: { store.does("even", one) }
-                    .frame(width: f.width, height: f.height).offset(x: f.minX, y: f.minY)
+                    GridDivider(vertical: d.on("vertical"), size: size).frame(width: rect(d["frame"]).width, height: rect(d["frame"]).height)
+                        .offset(x: rect(d["frame"]).minX, y: rect(d["frame"]).minY)
                 }
             }
+            .coordinateSpace(.named("grid"))
         }
     }
 }
 
 /// The line between two charts of a grid: dragged to resize them, double-clicked (or tapped twice) to make them even.
 private struct GridDivider: View {
-    let vertical: Bool
-    let onDrag: (CGFloat) -> Void
-    let onEven: () -> Void
-    @StateVar private var last: CGFloat = 0
+    @Environment(Store.self) private var store
+    let vertical: Bool, size: [String: Any]
+    @StateVar private var pressed = false
+
+    private func pointer(_ phase: String, _ p: CGPoint) { store.pointer(phase, size.merging(["x": p.x, "y": p.y, "touch": !Platform.isMac]) { a, _ in a }) }
+
     var body: some View {
         Rectangle().fill(Color.secondary.opacity(0.3))
             .frame(width: vertical ? 1 : nil, height: vertical ? nil : 1)
             .padding(vertical ? .horizontal : .vertical, 3).contentShape(Rectangle())
             .hoverCursor(true, vertical: vertical)
-            .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
+            .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .named("grid"))
                 .onChanged { g in
-                    let t = vertical ? g.translation.width : g.translation.height
-                    onDrag(t - last); last = t
+                    if !pressed { pointer("down", g.startLocation) }
+                    pressed = true
+                    pointer("move", g.location)
                 }
-                .onEnded { _ in last = 0 })
-            .onTapGesture(count: 2, perform: onEven)
+                .onEnded { g in pressed = false; pointer("up", g.location) })
+            .gesture(SpatialTapGesture(count: 2, coordinateSpace: .named("grid")).onEnded { pointer("double", $0.location) })
             .padding(vertical ? .horizontal : .vertical, -3)
             .zIndex(1)
     }
@@ -112,11 +113,10 @@ struct GridCellView: View {
         .clipped()
         .overlay {
             if multi && active {
-                Rectangle().strokeBorder(Color.accentColor.opacity(store.id == Core.shared.frontID ? 0.9 : 0.4), lineWidth: 1.5)
+                Rectangle().strokeBorder(Color.accentColor.opacity(Core.shared.front === store ? 0.9 : 0.4), lineWidth: 1.5)
                     .allowsHitTesting(false)
             }
         }
-        .simultaneousGesture(TapGesture().onEnded { if !active { store.does("activate", ["cell": index]) } })
     }
 
     /// Each chart of a grid has its own source label, where the single chart has it: bottom left of its price chart, above
@@ -162,14 +162,14 @@ struct GridPanel: View {
     var body: some View {
         let m = store.reads("panel") as? [String: Any] ?? [:]
         let custom = m.object("custom"), sync = m.object("sync")
-        let side = Swift.max(1, Int(custom.number("side")))
-        let r = rows ?? Int(custom.number("rows")), c = cols ?? Int(custom.number("cols"))
+        let side = Swift.max(1, custom.int("side"))
+        let r = rows ?? custom.int("rows"), c = cols ?? custom.int("cols")
         let own = RustCore.call("gridCustom", ["rows": r, "cols": c])?["preset"] as? [String: Any]
         VStack(alignment: .leading, spacing: 10) {
             Text(m.text("title")).font(.headline)
             ForEach(Array(m.list("presets").enumerated()), id: \.offset) { _, group in
                 HStack(spacing: 6) {
-                    Text("\(group["count"] as? Int ?? 0)").font(.callout.monospacedDigit()).foregroundStyle(.secondary).frame(width: 20, alignment: .trailing)
+                    Text("\(group.int("count"))").font(.callout.monospacedDigit()).foregroundStyle(.secondary).frame(width: 20, alignment: .trailing)
                     ForEach(Array(group.list("presets").enumerated()), id: \.offset) { _, p in
                         Button { store.does("preset", ["preset": p.object("preset")]) } label: {
                             GridIcon(preset: p.object("preset"), selected: p.on("selected")).frame(width: 30, height: 22)
@@ -180,8 +180,8 @@ struct GridPanel: View {
             }
             HStack(spacing: 6) {
                 Text(custom.text("label")).foregroundStyle(.secondary)
-                Stepper("\(custom.text("rowsLabel")): \(r)", value: Binding(get: { r }, set: { rows = $0 }), in: 1...side).fixedSize()
-                Stepper("\(custom.text("colsLabel")): \(c)", value: Binding(get: { c }, set: { cols = $0 }), in: 1...side).fixedSize()
+                Stepper(value: Binding(get: { r }, set: { rows = $0 }), in: 1...side) { Text(custom.text("rowsLabel")); Text("\(r)").monospacedDigit() }.fixedSize()
+                Stepper(value: Binding(get: { c }, set: { cols = $0 }), in: 1...side) { Text(custom.text("colsLabel")); Text("\(c)").monospacedDigit() }.fixedSize()
                 Button(custom.text("apply")) { store.does("preset", ["preset": own ?? NSNull()]) }
                     .disabled(own == nil)
             }
@@ -191,7 +191,7 @@ struct GridPanel: View {
             Text(sync.text("title")).font(.subheadline.weight(.semibold))
             HStack(spacing: 14) {
                 ForEach(Array(sync.list("items").enumerated()), id: \.offset) { _, it in
-                    Toggle(it.text("label"), isOn: Binding(get: { it.on("checked") }, set: { _ in store.does("menu", ["id": it.id]) }))
+                    Toggle(it.text("label"), isOn: Binding(get: { it.on("checked") }, set: { _ in store.run(it.id) }))
                     .help(it.text("help"))
                 }
             }
@@ -301,11 +301,11 @@ struct WindowTracker: NSViewRepresentable {
         guard Core.shared.windows.allSatisfy({ nsWindow($0.id) != nil }) else { return }
         for s in Core.shared.windows {
             guard let w = nsWindow(s.id) else { continue }
-            let tabs = (w.tabbedWindows ?? []).compactMap { id(of: $0) }, tab = tabs.count > 1
-            let shown = !tab || w.tabGroup?.selectedWindow === w, now = tabs + [shown ? "shown" : ""]
+            let tabs = (w.tabbedWindows ?? []).compactMap { id(of: $0) }
+            let shown = tabs.count < 2 || w.tabGroup?.selectedWindow === w, now = tabs + [shown ? "shown" : ""]
             guard told[s.id] != now else { continue }
             told[s.id] = now
-            s.place(["tabGroup": tab ? tabs.min()! : NSNull(), "tabShown": shown, "tabs": tab && shown ? tabs : []])
+            s.place(["tabs": tabs, "tabShown": shown])
         }
     }
 
@@ -355,11 +355,7 @@ struct WindowTracker: NSViewRepresentable {
             // The app opens its windows and tabs itself; AppKit's own restoration would double them.
             w.isRestorable = false
             w.tabbingIdentifier = "ChartizerChart"
-            if case let f = rect(store.view["frame"]), f != .zero {
-                w.setFrame(f, display: true)
-            } else if Core.shared.windows.count == 1 {
-                w.setFrameUsingName("ChartizerMain")     // where earlier versions kept the main window
-            }
+            if case let f = rect(store.view["frame"]), f != .zero { w.setFrame(f, display: true) }
             WindowTracker.join(w, store)
             DispatchQueue.main.async { WindowTracker.tellTabs(); WindowTracker.tellVisible() }
             let nc = NotificationCenter.default
@@ -377,7 +373,7 @@ struct WindowTracker: NSViewRepresentable {
                 // Quitting closes windows too; the app gets a moment, so those stay open in the core and come back.
                 DispatchQueue.main.asyncAfter(deadline: .now() + (core ? 0 : 0.4)) {
                     guard !WindowTracker.quitting else { return }
-                    if !core, let next = Core.shared.close(store) { WindowTracker.front(next) }
+                    if !core, let next = Core.shared.closed(store) { WindowTracker.front(next) }
                     WindowTracker.registry[id] = nil; WindowTracker.told[id] = nil; WindowTracker.closing.remove(id)
                     WindowTracker.tellTabs()
                 }
@@ -392,6 +388,7 @@ struct NewWindowButton: View {
         Button(W("newWindow")) { open(tab: false) }.keyboardShortcut(Shortcut.key("newWindow"))
         Button(W("newTab")) { open(tab: true) }.keyboardShortcut(Shortcut.key("newTab"))
     }
-    private func open(tab: Bool) { WindowTracker.show(Core.shared.open(from: Core.shared.front, tab: tab)) }
+    /// (The core tells of the new window, which shows it.)
+    private func open(tab: Bool) { RustCore.answer("windowOpen", ["from": Core.shared.front.id, "tab": tab]) }
 }
 #endif

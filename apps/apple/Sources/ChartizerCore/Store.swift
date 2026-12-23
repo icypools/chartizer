@@ -8,8 +8,8 @@ import SwiftUI
 
     /// The open windows, in the core's order.
     private(set) var windows: [Store] = []
-    /// The id of the one in front last: what the menus, Settings and AI control mean.
-    private(set) var frontID = ""
+    /// The one in front last: what the menus and Settings mean. (Closed, it stays until another is in front.)
+    private(set) var front = Store("", [:])
     private(set) var canUndo = false
     private(set) var canRedo = false
     /// What an agent did, with Undo.
@@ -32,11 +32,11 @@ import SwiftUI
         how["syncPlace"] = SharedPlace.shipped
         let restore = RustCore.answer("open", how).object("restore")
         if !restore.isEmpty { SharedPlace.restore(restore) }
-        ThemeState.shared.refresh()
         DispatchQueue.global(qos: .userInitiated).async { Secrets.load() }
         // Whichever is saved opens; the system may ask for its window before it shows.
-        for w in RustCore.answer("windowSaved").list("windows").prefix(Platform.isMac ? .max : 1) { store(w.id) }
-        frontID = windows.first?.id ?? ""
+        let saved = RustCore.answer("windowSaved")
+        for w in saved.list("windows") { store(w.id) }
+        front = stores[saved.text("front")] ?? front
         Task { await listen() }
         NotificationCenter.default.addObserver(forName: Platform.willTerminate, object: nil, queue: .main) { _ in RustCore.answer("flush") }
         Platform.wakeCenter.addObserver(forName: Platform.didWake, object: nil, queue: .main) { _ in RustCore.answer("woke") }
@@ -44,44 +44,27 @@ import SwiftUI
 
     // MARK: Windows
 
-    var front: Store { windows.first { $0.id == frontID } ?? windows.first ?? last! }
-    /// The last window closed, while none is open.
-    @ObservationIgnored private var last: Store?
-
     /// Window `id` when it is open.
     func known(_ id: String) -> Store? { stores[id] }
     /// Window `id`, opened in the core when it isn't.
-    @discardableResult func store(_ id: String) -> Store {
-        if let s = stores[id] { return s }
-        let s = Store(id, RustCore.answer("windowOpen", ["window": id, "dark": ThemeState.shared.systemDark]))
+    @discardableResult func store(_ id: String) -> Store { stores[id] ?? add(id, RustCore.answer("windowOpen", ["window": id])) }
+    private func add(_ id: String, _ view: [String: Any]) -> Store {
+        let s = Store(id, view)
         stores[id] = s
         windows.append(s)
         return s
     }
 
     /// A window for one the system opens by itself: the one in front, else the last one closed.
-    func nextID() -> String { windows.isEmpty ? RustCore.answer("windowSaved").list("windows").first?.id ?? "" : frontID }
+    func nextID() -> String { RustCore.answer("windowSaved").text("front") }
 
-    /// A new window beside `from`, or a tab in it, on a copy of its chart: its id.
-    func open(from: Store, tab: Bool = false) -> String {
-        let id = RustCore.answer("windowOpen", ["from": from.id, "tab": tab, "dark": ThemeState.shared.systemDark]).id
-        if stores[id] == nil { stores[id] = Store(id, RustCore.answer("windowView", ["window": id])) }
-        return id
+    /// The person closed it: the tab that comes to the front in its place.
+    func closed(_ s: Store) -> String? {
+        (stores[s.id], windows) = (nil, windows.filter { $0 !== s })
+        return RustCore.answer("windowClose", ["window": s.id])["show"] as? String
     }
 
-    /// The person closed it: the tab that takes its place, if any.
-    @discardableResult func close(_ s: Store) -> String? {
-        let r = RustCore.answer("windowClose", ["window": s.id])
-        stores[s.id] = nil
-        windows.removeAll { $0.id == s.id }
-        last = s
-        return r["show"] as? String
-    }
-
-    func came(front s: Store) {
-        frontID = s.id
-        s.place(["front": true])
-    }
+    func came(front s: Store) { front = stores[s.place(["front": true]).text("front")] ?? s }
 
     // MARK: What the views read
 
@@ -94,14 +77,9 @@ import SwiftUI
         turns[name] = t
         return t
     }
-    /// What a view of its own remembers in the core reads otherwise.
+    /// `name` reads otherwise. (The core says so by itself; here where the view the person did it in, a list whose row was
+    /// dropped or something that folds, has to show it at once.)
     func turned(_ name: String) { at(name).count &+= 1 }
-    /// These files read otherwise from now on (the core's own word on them comes a moment later).
-    func changed(_ files: [String]) {
-        for f in files { at(f).count &+= 1 }
-        if files.contains("themes") || files.contains("prefs") { ThemeState.shared.refresh() }
-        windows.forEach { $0.touch(); $0.redraw() }
-    }
 
     /// A symbol's row in the watchlist: a price moves its own cell alone, not the list around it.
     func cell(_ symbol: String) -> QuoteCell {
@@ -119,7 +97,7 @@ import SwiftUI
     }
     func setPrefs(_ set: [String: Any]) {
         RustCore.answer("prefsEdit", ["set": set])
-        changed(["prefs"])
+        turned("prefs")
     }
 
     func openSettings(_ section: String? = nil) {
@@ -142,10 +120,12 @@ import SwiftUI
     private func take(_ r: [String: Any]) {
         let rows = r["rows"] as? [String: [String: Any]] ?? [:], flash = r["flash"] as? [String: String] ?? [:]
         let told = Set(r.texts("windows")), charts = Set(r["charts"] as? [Int] ?? [])
-        if let l = r["open"] as? [[String: Any]] {
-            let ids = l.map(\.id)
-            for id in ids where stores[id] == nil { stores[id] = Store(id, RustCore.answer("windowView", ["window": id])) }
-            if ids != windows.map(\.id) { windows = ids.compactMap { stores[$0] } }
+        if let open = r["open"] as? [String: Any] {
+            let l = open.list("windows")
+            let now = l.compactMap { w in stores[w.id] ?? RustCore.call("windowView", ["window": w.id]).map { add(w.id, $0) } }
+            stores = Dictionary(uniqueKeysWithValues: now.map { ($0.id, $0) })
+            if now.map(\.id) != windows.map(\.id) { windows = now }
+            front = stores[open.text("front")] ?? front
             #if os(macOS)
             WindowTracker.arrange(l)
             #endif
@@ -160,9 +140,10 @@ import SwiftUI
             if moved.contains(where: { $0 === w.chart }) || rows[w.chart.symbol] != nil { w.readHead() }
             if let way = flash[w.chart.symbol] { w.head.tick(up: way == "up") }
         }
-        let files = r.texts("files")
-        if !files.isEmpty { changed(files) }
-        for p in r.texts("pages") + r.texts("logos").map({ "logo/" + $0 }) { at(p).count &+= 1 }
+        let files = r.texts("files"), pages = r.texts("pages")
+        if !files.isEmpty { windows.forEach { $0.touch() } }
+        for p in files + pages + r.texts("logos").map({ "logo/" + $0 }) { turned(p) }
+        if pages.contains("theme") { ThemeState.shared.refresh() }
         if let u = r["undo"] as? [String: Any] { (canUndo, canRedo) = (u.on("can_undo"), u.on("can_redo")) }
         if let n = r["notice"] as? [String: Any] { withAnimation { toast = AgentToast(text: n.text("text"), seconds: n.number("seconds")) } }
         notices.files += r.texts("notices")
@@ -172,6 +153,9 @@ import SwiftUI
         if !images.isEmpty { DispatchQueue.global(qos: .utility).async { images.forEach(Logo.keep) } }
         if !secrets.isEmpty { DispatchQueue.global(qos: .userInitiated).async { Secrets.keep(secrets) } }
         if !sync.value.isEmpty { DispatchQueue.global(qos: .utility).async { SharedPlace.look(sync.value) } }
+        #if os(macOS)
+        r.list("asks").forEach(AppCommands.run)
+        #endif
     }
 }
 
@@ -187,8 +171,6 @@ import SwiftUI
     private(set) var touched = 0
     /// The active chart's price and delayed mark, for the header.
     let head = QuoteCell()
-    /// When quotes last came (unix seconds; 0: not yet).
-    private(set) var updated = 0.0
 
     // What its own views ask of each other.
     var searchText = ""
@@ -196,15 +178,13 @@ import SwiftUI
     /// The symbol picked in the search joins the chart as a compare.
     var searchForCompare = false
     var panelRequest: PanelRequest?
-    /// An item of the chart's menu picked outside the chart, for the chart to run.
-    var chartMenuRequest: ChartMenuRequest?
-    /// The event bubble whose card is to open (nil in it: to close the open one).
-    var cardRequest: CardRequest?
-    /// The name a watchlist menu's item asks for (WatchlistEdit.swift).
-    var listAsk: NameAsk?
+    /// The legend line of the active chart whose settings are open: "ma" or "st:<id>".
+    var lineSettings: String?
+    /// The name a watchlist's or a layout's menu item asks for.
+    var nameAsk: NameAsk?
     var flagColorsShown = false
 
-    fileprivate init(_ id: String, _ view: [String: Any]) {
+    init(_ id: String, _ view: [String: Any]) {
         self.id = id
         take(view)
     }
@@ -239,9 +219,7 @@ import SwiftUI
         if r.on("again") { DispatchQueue.main.async { self.redraw(moved: c) } }
     }
     fileprivate func readHead() {
-        let r = RustCore.answer("chartQuote", ["chart": chart.number])
-        head.show(r.object("quote").merging(["delay": r["delay"] ?? NSNull()]) { a, _ in a })
-        if updated != r.number("updated") { updated = r.number("updated") }
+        head.show(RustCore.answer("chartQuote", ["chart": chart.number]))
     }
 
     /// A question or a step of a page of this window: its menu's symbol, its desk's options, its chart.
@@ -260,7 +238,13 @@ import SwiftUI
         return here("windowRead", args.merging(["op": op]) { a, _ in a })["result"]
     }
     /// What the app knows of it: where it is, whether it can be seen.
-    func place(_ what: [String: Any]) { here("windowPlace", what) }
+    @discardableResult func place(_ what: [String: Any]) -> [String: Any] { here("windowPlace", what) }
+    /// The mouse, a trackpad or fingers on its charts (windows/pointer.rs).
+    @discardableResult func pointer(_ phase: String, _ what: [String: Any] = [:]) -> [String: Any] {
+        let r = here("windowPointer", what.merging(["phase": phase]) { a, _ in a })
+        if r.on("moved") { redraw(moved: charts[safe: r["chart"] as? Int ?? active]) }
+        return r
+    }
 
     /// What the active chart says about itself (session.rs `command`).
     func chartAnswer(_ cmd: [String: Any]) -> [String: Any] {
@@ -274,28 +258,41 @@ import SwiftUI
         redraw()
         return r
     }
-    /// An item of the chart's menu, a legend line's (`key`) or the indicator picker by its id (menu_run.rs).
-    @discardableResult func runMenu(_ item: String, _ key: String = "", on c: CoreChart? = nil) -> [String: Any] {
-        edit(["cmd": "runMenu", "id": item, "key": key], on: c)
+    /// A menu of the window's (windows/menu.rs): "chart", "legend", "layouts", "phone".
+    func menu(_ menu: String, _ about: [String: Any] = [:]) -> [[String: Any]] {
+        _ = touched
+        return here("windowMenu", about.merging(["menu": menu]) { a, _ in a }).list("items")
     }
-    /// Another symbol beside the chart's; false when the core refused it (a notice says why).
-    @discardableResult func addCompare(_ symbol: String) -> Bool {
-        let problem = edit(["cmd": "addCompare", "symbol": symbol])["problem"] as? String
-        Core.shared.notices.problem = problem
-        return problem == nil
+    /// Runs an item of one of them, a legend line's (`key`) or its button, or of the indicator picker: a name it asks for
+    /// is asked for (`nameAsk`), a page it names is opened.
+    func run(_ item: String, _ about: [String: Any] = [:]) {
+        let r = here("windowRun", about.merging(["id": item]) { a, _ in a })
+        again()
+        redraw()
+        if let q = r["ask"] as? [String: Any] {
+            nameAsk = NameAsk(q) { [weak self] n in self?.run(item, about.merging(["name": n]) { $1 }) }
+        }
+        if let page = r["open"] as? String { open(page) }
+        #if os(macOS)
+        // Undone in another window: that one comes forward.
+        if let w = r["window"] as? String, w != id { WindowTracker.nsWindow(w)?.makeKeyAndOrderFront(nil) }
+        #endif
     }
+    /// A page by the core's name for it.
+    private func open(_ page: String) {
+        switch page {
+        case "compare": search(compare: true)
+        case "settings": Core.shared.openSettings()
+        case _ where page == "ma" || page.hasPrefix("st:"): lineSettings = page
+        default: openPanel(page)
+        }
+    }
+    /// The symbol search, with `text` typed; `compare`: what is picked joins the chart.
+    func search(compare: Bool = false, _ text: String = "") { (searchForCompare, searchText, showSearch) = (compare, text, true) }
 
-    func undo(redo: Bool = false) {
-        here("undo", ["redo": redo])
-        again()
-        redraw()
-    }
+    func undo(redo: Bool = false) { run(redo ? "redo" : "undo") }
     /// "Reset to Defaults" (agent.rs): watchlists, drawings and layouts are kept.
-    func reset() {
-        here("reset")
-        again()
-        redraw()
-    }
+    func reset() { here("reset") }
     /// `asks`: what the panel's first step is told ("name" of a screen to run, "builder": the strategy an agent built).
     func openPanel(_ name: String, _ asks: [String: Any] = [:]) { panelRequest = PanelRequest(name: name, asks: asks) }
 }
@@ -330,15 +327,6 @@ import SwiftUI
 struct PanelRequest: Equatable {
     let id = UUID()
     let name: String, asks: [String: Any]
-    static func == (a: Self, b: Self) -> Bool { a.id == b.id }
-}
-struct ChartMenuRequest: Equatable {
-    let id = UUID()
-    let item: String
-}
-struct CardRequest: Equatable {
-    let id = UUID()
-    let spot: [String: Any]?
     static func == (a: Self, b: Self) -> Bool { a.id == b.id }
 }
 struct AgentToast: Equatable {
