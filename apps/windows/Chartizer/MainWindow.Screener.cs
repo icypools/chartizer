@@ -10,7 +10,7 @@ namespace Chartizer;
 /// its matches. A match charts on a click, its menu adds it to a watchlist; the matches go to one too. Its state and every rule are the core's
 /// (screener_desk.rs): the dialog sends what was done and draws the answer; a run goes off the UI thread. The saved
 /// screens are prefs.json's "screener.screens", which AI control's screen tools write too.
-/// Debug hook: CHARTIZER_POPUP=screener, with CHARTIZER_SCREENER=&lt;screen name&gt; for the screen to open.</summary>
+/// Debug hook: CHARTIZER_POPUP=screener.</summary>
 public sealed partial class MainWindow
 {
     private void Screener_Click(object sender, RoutedEventArgs e) => _ = OpenScreener();
@@ -365,7 +365,7 @@ public sealed partial class MainWindow
         newBtn.Click += (_, _) => Act("new");
         table.ItemClick += (_, e) => { if (e.ClickedItem is Grid { Tag: string sym }) { charted = sym; dlg.Hide(); } };
 
-        Act("open", new JsonObject { ["name"] = open ?? Environment.GetEnvironmentVariable("CHARTIZER_SCREENER"), ["demo"] = demo });
+        Act("open", new JsonObject { ["name"] = open, ["demo"] = demo });
         await dlg.ShowAsync();
         syncing = true;
         Call(new { fn = "screenerDo", desk = windowId, op = "close" });

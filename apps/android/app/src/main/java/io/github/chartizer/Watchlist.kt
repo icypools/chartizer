@@ -37,11 +37,12 @@ private fun op(name: String, vararg kv: Pair<String, Any?>) = JSONObject().apply
     kv.forEach { (k, v) -> put(k, v ?: JSONObject.NULL) }
 }
 
-/** The objects of a JSON list; none without one. */
-
 /** A watchlist or search question to the core (list_ui.rs) about the saved lists. "searchView" with "online" blocks. */
 fun ChartModel.listCall(fn: String, about: JSONObject): JSONObject =
     callJson(about.put("fn", fn).put("file", watchlistJson)) ?: JSONObject()
+
+/** watchlists.json as stored, or the first-run lists. */
+fun lists(file: String): String = callJson(JSONObject().put("fn", "listFile").put("file", file))?.optString("file").orEmpty()
 
 /** A watchlist menu's items (list_ui.rs `menu`), the same on every platform. */
 fun ChartModel.listMenu(menu: String, about: JSONObject = JSONObject()): JSONArray = listCall("listMenu", about.put("menu", menu)).optJSONArray("items") ?: JSONArray()

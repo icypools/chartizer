@@ -979,13 +979,9 @@ struct DetailView: View {
             if r.name == "none" { store.showSearch = false }
         }
         .onAppear {
-            // Debug hooks (screenshots without clicking): CHARTIZER_FIN / _OPTIONS / _CURVE=SYMBOL open that panel.
+            // Debug hooks (screenshots without clicking): CHARTIZER_FIN=SYMBOL opens its financials.
             let env = ProcessInfo.processInfo.environment
-            for (k, name) in [("CHARTIZER_FIN", "financials"), ("CHARTIZER_OPTIONS", "options"), ("CHARTIZER_CURVE", "curve")] {
-                if let s = env[k] { store.selectedSymbol = s; DispatchQueue.main.asyncAfter(deadline: .now() + 1) { panel = name } }
-            }
-            // CHARTIZER_SCREENER=<screen name>: the Screener open on that screen, run.
-            if let n = env["CHARTIZER_SCREENER"] { store.screenerRequest = n; DispatchQueue.main.asyncAfter(deadline: .now() + 1) { panel = "screener" } }
+            if let s = env["CHARTIZER_FIN"] { store.selectedSymbol = s; DispatchQueue.main.asyncAfter(deadline: .now() + 1) { panel = "financials" } }
         }
     }
 
@@ -1423,15 +1419,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                   MainActor.assumeIsolated({ Self.hasModals }) else { return e }
             MainActor.assumeIsolated { Self.quitClosingPanels() }
             return nil
-        }
-        // Debug hook CHARTIZER_PRESS_QUIT=<seconds>: a ⌘Q key press that long after launch (checks the above in a test copy).
-        if let t = ProcessInfo.processInfo.environment["CHARTIZER_PRESS_QUIT"].flatMap(Double.init) {
-            DispatchQueue.main.asyncAfter(deadline: .now() + t) {
-                if let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: ProcessInfo.processInfo.systemUptime,
-                                            windowNumber: NSApp.keyWindow?.windowNumber ?? 0, context: nil, characters: "q", charactersIgnoringModifiers: "q", isARepeat: false, keyCode: 12) {
-                    NSApp.postEvent(e, atStart: false)
-                }
-            }
         }
         // A toolbar item that holds several controls gets the first control's tooltip for all of them; each control
         // carries its own (`tip`), so the item's is cleared.

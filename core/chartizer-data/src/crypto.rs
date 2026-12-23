@@ -7,12 +7,13 @@
 
 use super::{coinbase, DataError, Quote};
 use crate::day_list::DayList;
+use crate::memo::Memo;
 use crate::net::{arrays, objects, swift_bool, swift_num as num, swift_split};
 use chartizer_core::bars::{clean, resample};
 use chartizer_core::crypto::{feed_for, Directory, Pair, Venue};
 use chartizer_core::{Bar, Interval};
 use serde_json::{json, Value};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
@@ -39,22 +40,10 @@ pub(crate) const NEW_PAGE: f64 = 5.0;
 pub(crate) const OLD_PAGE: f64 = 12.0 * 3600.0;
 
 /// One page of an exchange's candles by its address: the one kept when younger than `secs`, else fetched, so a chart
-/// drawn again asks for its newest page only. In memory, the last 120.
+/// drawn again asks for its newest page only.
 pub(crate) fn page(url: &str, secs: f64, fetch: impl FnOnce() -> Result<Vec<Bar>, DataError>) -> Result<Vec<Bar>, DataError> {
-    static PAGES: Mutex<BTreeMap<String, (f64, Vec<Bar>)>> = Mutex::new(BTreeMap::new());
-    let now = crate::net::now();
-    if let Some((_, b)) = PAGES.lock().ok().and_then(|m| m.get(url).filter(|(t, _)| now - t < secs).cloned()) {
-        return Ok(b);
-    }
-    let b = fetch()?;
-    if let Ok(mut m) = PAGES.lock() {
-        m.insert(url.to_string(), (now, b.clone()));
-        while m.len() > 120 {
-            let Some(old) = m.iter().min_by(|a, b| a.1 .0.total_cmp(&b.1 .0)).map(|e| e.0.clone()) else { break };
-            m.remove(&old);
-        }
-    }
-    Ok(b)
+    static PAGES: Memo<String, Vec<Bar>> = Memo::new(120);
+    PAGES.get(url.to_string(), secs, fetch)
 }
 
 /// The largest of `bases` (minutes) that divides the timeframe; 1440 (daily candles) for daily and longer.
@@ -453,32 +442,21 @@ fn joins(p: &Pair, interval: Interval, picked: bool) -> bool {
 /// The exchange with the oldest daily history of `raw`, other than `p`'s own, and that history: asked once in 12 hours.
 /// Only dollar markets join (a EUR or BTC price isn't the same series).
 fn older_history(raw: &str, p: &Pair) -> Option<(Pair, Vec<Bar>)> {
-    type Kept = BTreeMap<String, (f64, Option<(Pair, Vec<Bar>)>)>;
-    static KEPT: Mutex<Kept> = Mutex::new(BTreeMap::new());
-    let now = crate::net::now();
-    if let Some((_, h)) = KEPT.lock().ok().and_then(|m| m.get(raw).filter(|(t, _)| now - t < OLD_PAGE).cloned()) {
-        return h;
-    }
-    let jobs: Vec<_> = directory_soon()
-        .feeds(raw)
-        .into_iter()
-        .filter(|o| !o.perp && o != p && o.venue != p.venue && chartizer_core::symbols::USD_LIKE.contains(&o.quote.as_str()))
-        .map(|o| std::thread::spawn(move || (market_bars(&o, Interval::D1), o)))
-        .collect();
-    let got: Vec<_> = jobs.into_iter().filter_map(|h| h.join().ok()).collect();
-    let all_answered = got.iter().all(|(b, _)| b.is_ok());
-    let start = |b: &[Bar]| b.first().map_or(f64::INFINITY, |f| f.time);
-    let oldest = got.into_iter().filter_map(|(b, o)| Some((o, b.ok()?))).filter(|(_, b)| !b.is_empty()).min_by(|a, b| start(&a.1).total_cmp(&start(&b.1)));
-    if all_answered {
-        if let Ok(mut m) = KEPT.lock() {
-            m.insert(raw.to_string(), (now, oldest.clone()));
-            while m.len() > 24 {
-                let Some(old) = m.iter().min_by(|a, b| a.1 .0.total_cmp(&b.1 .0)).map(|e| e.0.clone()) else { break };
-                m.remove(&old);
-            }
-        }
-    }
-    oldest
+    static KEPT: Memo<String, Option<(Pair, Vec<Bar>)>> = Memo::new(24);
+    KEPT.get_if(raw.to_string(), |_, age| age < OLD_PAGE, || {
+        let jobs: Vec<_> = directory_soon()
+            .feeds(raw)
+            .into_iter()
+            .filter(|o| !o.perp && o != p && o.venue != p.venue && chartizer_core::symbols::USD_LIKE.contains(&o.quote.as_str()))
+            .map(|o| std::thread::spawn(move || (market_bars(&o, Interval::D1), o)))
+            .collect();
+        let got: Vec<_> = jobs.into_iter().filter_map(|h| h.join().ok()).collect();
+        let all_answered = got.iter().all(|(b, _)| b.is_ok());
+        let start = |b: &[Bar]| b.first().map_or(f64::INFINITY, |f| f.time);
+        let oldest = got.into_iter().filter_map(|(b, o)| Some((o, b.ok()?))).filter(|(_, b)| !b.is_empty()).min_by(|a, b| start(&a.1).total_cmp(&start(&b.1)));
+        Ok((oldest, all_answered.then(crate::net::now)))
+    })
+    .ok()?
 }
 
 /// A crypto symbol's bars and where they came from (`{"sources": [labels], "seams": [{at, from, to, gap_pct}],

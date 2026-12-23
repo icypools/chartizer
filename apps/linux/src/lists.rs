@@ -331,7 +331,6 @@ pub fn menu_on<R>(on: &impl IsA<gtk::Widget>, open: impl Fn(&gtk::Widget, f64, f
 // MARK: - Collapsed sections
 
 thread_local! {
-    static TAB_STYLE: Cell<bool> = const { Cell::new(false) };
     /// CHARTIZER_COLLAPSE=SECTION,…: collapsed for this run only (CI screenshots).
     static HOOK_COLLAPSED: RefCell<HashSet<String>> = RefCell::new(HashSet::new());
 }

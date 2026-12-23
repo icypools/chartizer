@@ -2,14 +2,13 @@
 //! Yahoo keeps too little of (`symbols::CNBC_INDICES`: KOSPI 200), free, no key. Bars kept a minute per symbol and
 //! resolution.
 
-use crate::{net, DataError, Quote};
+use crate::{memo::Memo, net, DataError, Quote};
 use chartizer_core::bars::resample;
 use chartizer_core::ta::{max2, min2};
 use chartizer_core::{symbols, Bar, Interval};
 use serde_json::Value;
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, OnceLock};
-
+use std::sync::Arc;
 
 /// A bars answer's rows (`barData.priceBars`); each candle made to hold its open and close.
 pub fn parse_bars(body: &[u8]) -> Vec<Bar> {
@@ -53,20 +52,12 @@ pub fn parse_quotes(body: &[u8], pairs: &[(String, String)]) -> HashMap<String, 
     out
 }
 
-type Cache = Mutex<HashMap<String, (f64, Arc<Vec<Bar>>)>>;
-
-fn cache() -> &'static Cache {
-    static C: OnceLock<Cache> = OnceLock::new();
-    C.get_or_init(|| Mutex::new(HashMap::new()))
+fn fetch(sym: &str, tf: &str, start: f64) -> Result<Arc<Vec<Bar>>, DataError> {
+    static KEPT: Memo<String, Arc<Vec<Bar>>> = Memo::new(64);
+    KEPT.get(format!("{sym}|{tf}"), 60.0, || load(sym, tf, start).map(Arc::new))
 }
 
-fn fetch(sym: &str, tf: &str, start: f64) -> Result<Arc<Vec<Bar>>, DataError> {
-    let key = format!("{sym}|{tf}");
-    if let Some((t, b)) = cache().lock().ok().and_then(|c| c.get(&key).cloned()) {
-        if net::now() - t < 60.0 {
-            return Ok(b);
-        }
-    }
+fn load(sym: &str, tf: &str, start: f64) -> Result<Vec<Bar>, DataError> {
     let f = "%Y%m%d%H%M%S";
     let url = format!(
         "https://ts-api.cnbc.com/harmony/app/bars/{sym}/{tf}/{}/{}/adjusted/EST5EDT.json",
@@ -80,10 +71,6 @@ fn fetch(sym: &str, tf: &str, start: f64) -> Result<Arc<Vec<Bar>>, DataError> {
     let b = parse_bars(&body);
     if b.is_empty() {
         return Err(DataError::BadResponse(format!("No CNBC data for {sym}")));
-    }
-    let b = Arc::new(b);
-    if let Ok(mut c) = cache().lock() {
-        c.insert(key, (net::now(), b.clone()));
     }
     Ok(b)
 }

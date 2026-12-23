@@ -369,7 +369,7 @@ pub fn call(v: &serde_json::Value) -> serde_json::Value {
     use serde_json::{json, Value};
     let r = match v["fn"].as_str().unwrap_or("") {
         "loadFetch" => load::fetch(v),
-        "listView" | "listStep" | "searchPick" | "listMenu" | "listRun" | "searchView" | "searchChoice" => list_call(v["fn"].as_str().unwrap_or(""), v),
+        "listFile" | "listApply" | "listView" | "listStep" | "searchPick" | "listMenu" | "listRun" | "searchView" | "searchChoice" => list_call(v["fn"].as_str().unwrap_or(""), v),
         // What quotes show (format.rs `quote_text`), for every watchlist row and the quote at the top:
         // {quotes: {symbol: [price, previousClose, ext?, extLabel?]}} → {symbol: {price, change, dir, move, ext?, …}}.
         "quoteText" => Value::Object(
@@ -616,11 +616,21 @@ fn stream_call(v: &serde_json::Value) -> serde_json::Value {
 }
 
 /// The watchlist panel and symbol search (list_ui.rs), about the lists in `file` (watchlists.json's text) or `lists` and
-/// `selected`: `listView` {collapsed, platform}, `listStep` {collapsed, symbol, back} → {symbol} (the arrow keys),
+/// `selected`: `listFile` → {file}: the file as stored, or the first-run lists; `listApply` {op} (`WatchlistFile::apply`)
+/// → {file} when it changed anything; `listView` {collapsed, platform}, `listStep` {collapsed, symbol, back} → {symbol} (the arrow keys),
 /// `searchPick` {moved, symbols} → {pick}: the row picked after the list changed, `listMenu` {menu, …}, `listRun` {id, …}, `searchView` {q, online, moved,
 /// panel, compare, platform} (blocks when `online`) and `searchChoice` {q, picked} → {symbol}: what Enter opens.
 pub(crate) fn list_call(f: &str, v: &serde_json::Value) -> serde_json::Value {
     use chartizer_core::list_ui as ui;
+    let text = |f: &WatchlistFile| serde_json::json!({"file": f.to_json()});
+    match f {
+        "listFile" => return text(&WatchlistFile::stored(v["file"].as_str().unwrap_or(""))),
+        "listApply" => {
+            let l = WatchlistFile::parse(v["file"].as_str().unwrap_or(""));
+            return l.and_then(|mut l| l.apply(&v["op"]).then(|| text(&l))).unwrap_or(serde_json::json!({}));
+        }
+        _ => {}
+    }
     let file = ui::lists_of(v);
     let q = v["q"].as_str().unwrap_or("");
     let known = || -> Vec<String> { file.watchlists.iter().flat_map(|l| &l.symbols).filter(|s| !watchlist::is_header(s)).cloned().collect() };
@@ -672,36 +682,6 @@ pub fn live_quote(c: &mut Session) {
     let now = chartizer_data::net::now();
     c.apply_live(now, chartizer_data::pace::live_rules(&sym, time, c.prefs.extended_hours, now), chartizer_data::stream::traded(&sym));
 }
-
-/// watchlists.json as stored (`json`, may be empty or invalid), or the first-run lists. `seed`: 16 random bytes
-/// for a new list's id, as 32 hex digits.
-#[no_mangle]
-pub extern "C" fn cz_watchlists(json: *const c_char, seed: *const c_char) -> *mut c_char {
-    if let Some(f) = WatchlistFile::parse(&s(json)) {
-        return out(f.to_json());
-    }
-    let hex = s(seed);
-    let mut b = [0u8; 16];
-    for (i, x) in b.iter_mut().enumerate() {
-        *x = hex.get(i * 2..i * 2 + 2).and_then(|h| u8::from_str_radix(h, 16).ok()).unwrap_or((i * 37) as u8);
-    }
-    let id = watchlist::uuid_from(b);
-    out(WatchlistFile { version: 1, watchlists: watchlist::defaults(id.clone()), selected_list_id: Some(id) }.to_json())
-}
-
-/// Applies one watchlist edit (`op`, JSON; see `WatchlistFile::apply`) to watchlists.json (`json`) and returns the new
-/// file, or null when nothing changed.
-#[no_mangle]
-pub extern "C" fn cz_watchlist_apply(json: *const c_char, op: *const c_char) -> *mut c_char {
-    let Some(mut f) = WatchlistFile::parse(&s(json)) else { return std::ptr::null_mut() };
-    let Ok(op) = serde_json::from_str::<serde_json::Value>(&s(op)) else { return std::ptr::null_mut() };
-    if f.apply(&op) {
-        out(f.to_json())
-    } else {
-        std::ptr::null_mut()
-    }
-}
-
 
 /// A bubble's card (fin_view::event_card): `{"fn":"eventDetail","spot","symbol","load","demo"}`. Without "load" what is
 /// known at once (the bubble's own numbers, else the financials kept from last time); with it the financials are
@@ -845,15 +825,12 @@ mod tests {
         let ops = unsafe { CStr::from_ptr(r) }.to_str().unwrap().to_string();
         cz_free(r);
         assert!(ops.starts_with("[{\"k\":\"f\""));
-        let w = cz_watchlists(std::ptr::null(), std::ptr::null());
-        assert!(unsafe { CStr::from_ptr(w) }.to_str().unwrap().contains("###INDICES"));
-        let op = CString::new(r#"{"op":"add","symbol":"intc"}"#).unwrap();
-        let wj = unsafe { CStr::from_ptr(w) }.to_owned();
-        let w2 = cz_watchlist_apply(wj.as_ptr(), op.as_ptr());
-        assert!(unsafe { CStr::from_ptr(w2) }.to_str().unwrap().contains("\"INTC\""));
-        assert!(cz_watchlist_apply(unsafe { CStr::from_ptr(w2) }.as_ptr(), op.as_ptr()).is_null(), "unchanged");
-        cz_free(w2);
-        cz_free(w);
+        let first = call(&json!({"fn": "listFile", "file": ""}));
+        assert!(first["file"].as_str().unwrap().contains("###INDICES"));
+        let add = |file: &Value| call(&json!({"fn": "listApply", "file": file, "op": {"op": "add", "symbol": "intc"}}));
+        let added = add(&first["file"]);
+        assert!(added["file"].as_str().unwrap().contains("\"INTC\""));
+        assert!(add(&added["file"])["file"].is_null(), "unchanged");
         cz_chart_free(h);
     }
 

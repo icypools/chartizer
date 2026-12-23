@@ -417,10 +417,7 @@ impl<'a> Ctx<'a> {
     fn lists(&self) -> WatchlistFile {
         // Changes made earlier in the same command win over the state passed in.
         let text = self.changes.get("watchlists").and_then(Value::as_str).or_else(|| self.state["watchlists"].as_str()).unwrap_or("");
-        WatchlistFile::parse(text).unwrap_or_else(|| {
-            let id = watchlist::new_id();
-            WatchlistFile { version: 1, watchlists: watchlist::defaults(id.clone()), selected_list_id: Some(id) }
-        })
+        WatchlistFile::stored(text)
     }
     fn layouts(&self) -> LayoutFile {
         LayoutFile::parse(self.changes.get("layouts").and_then(Value::as_str).or_else(|| self.state["layouts"].as_str()).unwrap_or(""))

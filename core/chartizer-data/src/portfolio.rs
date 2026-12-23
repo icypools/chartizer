@@ -5,16 +5,15 @@
 //! The daily series is the reference: weekly and longer are built from it, and an intraday one starts from where the
 //! daily one stood the day before its first bar, so every timeframe shows the same value. Each holding's daily bars
 //! are fetched from the start, with the FX series to the base currency for a holding priced in another currency and
-//! its dividends when they're on. Series are cached for a minute per portfolio and timeframe; the latest daily series
-//! is kept for quotes and the editor (its share counts).
+//! its dividends when they're on. Series are kept for a minute; quotes and the editor read the latest daily one, however
+//! old (its share counts).
 
-use super::DataError;
+use super::{memo::Memo, DataError};
 use chartizer_core::portfolio::{self as pf, Dividend, Input, Portfolio, PortfolioResult};
 use chartizer_core::portfolios::{PortfoliosFile, SavedPortfolio};
 use chartizer_core::{Bar, Interval};
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
-use std::time::{Duration, Instant};
 
 /// What building a portfolio reads per holding; the network in the apps, generated bars in tests.
 pub trait Leaf: Sync {
@@ -67,8 +66,8 @@ fn book() -> &'static Mutex<HashMap<String, SavedPortfolio>> {
     B.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-/// Replaces the portfolios that "PF:" symbols chart (the shells call it at launch and after every edit). Series cached
-/// for portfolios that changed are dropped (a series is only ever used for the exact portfolio it was built for).
+/// Replaces the portfolios that "PF:" symbols chart (the shells call it at launch and after every edit). Series
+/// built for a portfolio as it was before an edit are dropped.
 pub fn set_portfolios(f: &PortfoliosFile) {
     let mut m = HashMap::new();
     for p in &f.portfolios {
@@ -80,12 +79,7 @@ pub fn set_portfolios(f: &PortfoliosFile) {
     crate::shelf::sources_changed();
     chartizer_core::portfolio::set_names(f.portfolios.iter().map(|p| p.name.as_str()));
     let live: HashMap<String, String> = f.portfolios.iter().map(|p| (p.id.clone(), p.fingerprint())).collect();
-    if let Ok(mut c) = cache().lock() {
-        c.retain(|k, v| live.get(&k.0).map_or(true, |fp| *fp == v.fp));
-    }
-    if let Ok(mut d) = latest().lock() {
-        d.retain(|id, v| live.get(id).map_or(true, |fp| *fp == v.0));
-    }
+    SERIES.retain(|k, _| live.get(&k.0).map_or(true, |fp| *fp == k.1));
 }
 
 /// The portfolio behind "PF:NAME" or "PFGEO:NAME".
@@ -101,32 +95,13 @@ pub fn is_geo(symbol: &str) -> bool {
 
 // MARK: - Series
 
-struct Cached {
-    fp: String,
-    at: Instant,
-    r: PortfolioResult,
-}
-
-type Key = (String, &'static str, bool);
-
-fn cache() -> &'static Mutex<HashMap<Key, Cached>> {
-    static C: OnceLock<Mutex<HashMap<Key, Cached>>> = OnceLock::new();
-    C.get_or_init(|| Mutex::new(HashMap::new()))
-}
-
-/// The latest daily series per portfolio id, with the fingerprint of the portfolio it was built for.
-fn latest() -> &'static Mutex<HashMap<String, (String, PortfolioResult)>> {
-    static D: OnceLock<Mutex<HashMap<String, (String, PortfolioResult)>>> = OnceLock::new();
-    D.get_or_init(|| Mutex::new(HashMap::new()))
-}
-
-const FRESH: Duration = Duration::from_secs(60);
+/// The series built: by portfolio (its id and fingerprint: a series is only ever used for the exact portfolio it was
+/// built for), timeframe and extended hours.
+static SERIES: Memo<(String, String, &'static str, bool), PortfolioResult> = Memo::new(64);
 
 /// The latest daily series computed for `p` as it is now (no network): the editor's "now" and quotes.
 pub fn result(p: &SavedPortfolio) -> Option<PortfolioResult> {
-    let g = latest().lock().ok()?;
-    let (fp, r) = g.get(&p.id)?;
-    (*fp == p.fingerprint()).then(|| r.clone())
+    SERIES.peek(&(p.id.clone(), p.fingerprint(), Interval::D1.name(), false)).map(|k| k.0)
 }
 
 /// The bars of "PF:NAME" (value) or "PFGEO:NAME" (geometric-mean index) at `interval`.
@@ -141,22 +116,8 @@ pub fn series(p: &SavedPortfolio, interval: Interval, leaf: &dyn Leaf) -> Result
     if let Some(why) = p.engine().problems().first() {
         return Err(DataError::BadResponse(why.to_string()));
     }
-    let fp = p.fingerprint();
     let extended = interval.is_intraday() && leaf.extended();
-    let key: Key = (p.id.clone(), interval.name(), extended);
-    if let Some(c) = cache().lock().ok().and_then(|c| c.get(&key).filter(|c| c.fp == fp && c.at.elapsed() < FRESH).map(|c| c.r.clone())) {
-        return Ok(c);
-    }
-    let r = run(p, interval, leaf)?;
-    if let Ok(mut c) = cache().lock() {
-        c.insert(key, Cached { fp: fp.clone(), at: Instant::now(), r: r.clone() });
-    }
-    if interval == Interval::D1 {
-        if let Ok(mut d) = latest().lock() {
-            d.insert(p.id.clone(), (fp, r.clone()));
-        }
-    }
-    Ok(r)
+    SERIES.get((p.id.clone(), p.fingerprint(), interval.name(), extended), 60.0, || run(p, interval, leaf))
 }
 
 fn run(p: &SavedPortfolio, interval: Interval, leaf: &dyn Leaf) -> Result<PortfolioResult, DataError> {

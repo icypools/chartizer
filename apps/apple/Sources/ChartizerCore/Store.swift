@@ -181,10 +181,9 @@ final class Store {
         NotificationCenter.default.addObserver(forName: Platform.willTerminate, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.terminating = true; self?.saveGridNow(); self?.saveUIStateNow() }
         }
-        // Debug hooks for window captures of a separate test copy: pick symbol / list / timeframe.
+        // Debug hooks for window captures of a separate test copy: pick symbol / timeframe.
         let env = ProcessInfo.processInfo.environment
         if let v = env["CHARTIZER_SYMBOL"] { selectedSymbol = v }
-        if let v = env["CHARTIZER_LIST"], let l = watchlists.first(where: { $0.name == v }) { selectedListID = l.id }
         if let v = env["CHARTIZER_INTERVAL"], let i = Interval(rawValue: v) { interval = i }
         // CHARTIZER_SEARCH=text opens symbol search with that query.
         if let q = env["CHARTIZER_SEARCH"] {
@@ -225,12 +224,6 @@ final class Store {
                     default: break
                     }
                 }
-            }
-        }
-        // CHARTIZER_SYMBOL_SEQ=A,B,C switches symbol every 5s (captures of symbol switching).
-        if let seq = env["CHARTIZER_SYMBOL_SEQ"]?.split(separator: ",").map(String.init), !seq.isEmpty {
-            Task { @MainActor [weak self] in
-                for s in seq { self?.selectedSymbol = s; try? await Task.sleep(for: .seconds(5)) }
             }
         }
         options.store = self
@@ -471,7 +464,6 @@ final class Store {
             if p.bars != nil || p.events != nil {
                 show(p.bars ?? barStore, sym, iv, nextEarnings: p.events == nil ? nextEarnings : p.nextEarnings, events: p.events)
             }
-            if p.settled { Self.drawTestRanges(self, sym, barStore) }
             for (s, b) in p.compares where compareSymbols.contains(s) && compareBars[s] != b { compareBars[s] = b }
             // Tried again when the core says, not at the refresh planned before it failed.
             if p.settled, p.error != nil { wakeRefresh() }
@@ -480,18 +472,6 @@ final class Store {
         return Task {
             await load.value
             if loading, sym == selectedSymbol, iv == interval { loading = false }
-        }
-    }
-
-    /// Debug: CHARTIZER_DRAW_RANGES=n draws n overlapping date & price ranges on the latest bars (label placement).
-    private static func drawTestRanges(_ s: Store, _ sym: String, _ b: [Bar]) {
-        guard let n = ProcessInfo.processInfo.environment["CHARTIZER_DRAW_RANGES"].flatMap(Int.init), s.drawings[sym]?.isEmpty ?? true, b.count > 60 else { return }
-        for k in 0..<n {
-            let i0 = b.count - 50 + k * 4, i1 = min(b.count - 1, i0 + 30)
-            func point(_ i: Int, _ up: Double) -> [String: Any] { ["time": b[i].time.timeIntervalSinceReferenceDate, "price": b[i].close * up] }
-            let d: [String: Any] = ["id": UUID().uuidString, "tool": "Date & price range", "colorHex": "#2962FF",
-                                    "a": point(i0, 1 - 0.01 * Double(k)), "b": point(i1, 1.05 + 0.005 * Double(k))]
-            if let d = CoreRecord(d) { s.keepDrawing(d) }
         }
     }
 

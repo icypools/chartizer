@@ -2,7 +2,7 @@
 //! matches of its last run on the right. A click on a match charts it and closes the window; the matches can go to a
 //! watchlist. Its state and every rule are the core's (screener_desk.rs): the window sends what was done and draws the
 //! answer. Saved screens live in prefs.json ("screener.screens"), which AI control's screen tools write too.
-//! Debug hooks: CHARTIZER_POPUP=screener opens it; CHARTIZER_SCREENER=<screen name> opens it on that screen.
+//! Debug hooks: CHARTIZER_POPUP=screener opens it.
 
 use crate::widgets::{list, text};
 use crate::{env, load, Shared, Ui};
@@ -89,7 +89,7 @@ impl Desk {
 }
 
 pub fn open(state: &Shared, ui: &Rc<Ui>) {
-    open_on(state, ui, env("CHARTIZER_SCREENER"));
+    open_on(state, ui, None);
 }
 
 /// Opens the window on a screen by name (an agent's open_panel query), else on the first one, and runs it.

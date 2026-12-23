@@ -23,8 +23,6 @@ internal static partial class Native
     [LibraryImport(Lib)] private static partial IntPtr cz_chart_interval(IntPtr h);
     [LibraryImport(Lib)] private static partial IntPtr cz_chart_render(IntPtr h, double width, double height);
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] private static partial IntPtr cz_symbol_name(string symbol);
-    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] private static partial IntPtr cz_watchlists(string json, string seed);
-    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] private static partial IntPtr cz_watchlist_apply(string json, string op);
 
     [LibraryImport(Lib)] private static unsafe partial void cz_set_text_measure(delegate* unmanaged[Cdecl]<byte*, nuint, double, int, int, double*, void> measure);
 
@@ -96,11 +94,8 @@ internal static partial class Native
     /// <summary>Seconds a timer waits when the core didn't say (a call that failed): it must not spin. No setting.</summary>
     internal const double Pause = 60;
     internal static string Display(string symbol) => Take(cz_symbol_name(symbol)) ?? symbol;
-    internal static string Watchlists(string json, string seed) => Take(cz_watchlists(json, seed)) ?? "";
     /// <summary>Stateless core helpers, JSON in and out (grid presets and frames, layouts.json edits).</summary>
     internal static string Call(string json) => Take(cz_call(json)) ?? "null";
     /// <summary>AI control (core control module): a command on the chart h, or IntPtr.Zero for data commands run off the UI thread.</summary>
     internal static string Control(IntPtr h, string json) => Take(cz_control(h, json)) ?? "{\"ok\":false}";
-    /// <summary>The edited watchlists.json, or null when the edit changed nothing.</summary>
-    internal static string? WatchlistApply(string json, string op) => Take(cz_watchlist_apply(json, op));
 }

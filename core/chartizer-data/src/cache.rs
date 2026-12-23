@@ -146,6 +146,27 @@ pub fn write(path: &Path, bytes: &[u8]) -> bool {
     ok
 }
 
+/// A source's answer kept in a file, and since when it stands: the file while it is younger than `secs`, else `fetch`'s,
+/// written; with no answer the old file beats nothing (None: ask again next time).
+pub fn fetched(path: Option<PathBuf>, secs: f64, fetch: impl FnOnce() -> Result<Vec<u8>, crate::DataError>) -> Result<(Vec<u8>, Option<f64>), crate::DataError> {
+    let now = crate::net::now();
+    let read = || std::fs::read(path.as_ref()?).ok();
+    if let Some(a) = path.as_deref().and_then(age).filter(|a| *a < secs) {
+        if let Some(b) = read() {
+            return Ok((b, Some(now - a)));
+        }
+    }
+    match fetch() {
+        Ok(b) => {
+            if let Some(p) = &path {
+                write(p, &b);
+            }
+            Ok((b, Some(crate::net::now())))
+        }
+        Err(e) => read().map(|b| (b, None)).ok_or(e),
+    }
+}
+
 /// Marks a cache file as just used (eviction removes the least recently used first).
 pub fn touch(path: &Path) {
     if let Ok(f) = std::fs::File::options().append(true).open(path) {

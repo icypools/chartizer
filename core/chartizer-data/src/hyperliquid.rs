@@ -2,13 +2,13 @@
 //! perpetuals IndexCFD uses), candles, and the market contexts (price, the price 24 hours ago, funding, open interest)
 //! behind quotes and perpetual stats. Everything is a POST to https://api.hyperliquid.xyz/info.
 
-use crate::{net, DataError, Quote};
+use crate::{memo::Memo, net, DataError, Quote};
 use chartizer_core::crypto::Pair;
 use chartizer_core::symbols::HIP3_PERPS;
 use chartizer_core::{Bar, Interval};
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
-use std::sync::{Mutex, OnceLock};
+use std::sync::Arc;
 
 const INFO: &str = "https://api.hyperliquid.xyz/info";
 
@@ -153,13 +153,6 @@ pub fn parse_contexts(v: &Value) -> HashMap<String, Map<String, Value>> {
     out
 }
 
-type Contexts = Mutex<HashMap<bool, (f64, HashMap<String, Map<String, Value>>)>>;
-
-fn contexts() -> &'static Contexts {
-    static C: OnceLock<Contexts> = OnceLock::new();
-    C.get_or_init(|| Mutex::new(HashMap::new()))
-}
-
 fn load(kind: &str, dex: Option<&str>) -> HashMap<String, Map<String, Value>> {
     let mut body = json!({"type": kind});
     if let Some(d) = dex {
@@ -171,22 +164,11 @@ fn load(kind: &str, dex: Option<&str>) -> HashMap<String, Map<String, Value>> {
 /// A market's context, every market's fetched in one request and kept 5 seconds (perpetuals: the main list and each
 /// HIP-3 deployer's).
 pub fn context(p: &Pair) -> Option<Map<String, Value>> {
-    let held = |now: f64| -> Option<Option<Map<String, Value>>> {
-        let g = contexts().lock().ok()?;
-        g.get(&p.perp).filter(|(t, _)| now - t <= 5.0).map(|(_, m)| m.get(&p.rest).cloned())
-    };
-    if let Some(c) = held(net::now()) {
-        return c;
-    }
-    // One download at a time per list: a poll asks for its markets side by side, and each of them found the list
-    // stale and downloaded it again. Whoever waited finds the fresh one.
-    static FETCH: [Mutex<()>; 2] = [Mutex::new(()), Mutex::new(())];
-    let _g = FETCH[p.perp as usize].lock().unwrap_or_else(|e| e.into_inner());
-    let now = net::now();
-    if let Some(c) = held(now) {
-        return c;
-    }
-    let all = if p.perp {
+    static KEPT: Memo<bool, Arc<HashMap<String, Map<String, Value>>>> = Memo::new(2);
+    let all = KEPT.get(p.perp, 5.0, || {
+        if !p.perp {
+            return Ok(Arc::new(load("spotMetaAndAssetCtxs", None)));
+        }
         let mut all = load("metaAndAssetCtxs", None);
         let mut dexes: Vec<&str> = HIP3_PERPS.iter().map(|(c, _)| c.split(':').next().unwrap_or(c)).collect();
         dexes.sort();
@@ -196,13 +178,9 @@ pub fn context(p: &Pair) -> Option<Map<String, Value>> {
                 all.entry(k).or_insert(v);
             }
         }
-        all
-    } else {
-        load("spotMetaAndAssetCtxs", None)
-    };
-    let got = all.get(&p.rest).cloned();
-    contexts().lock().ok()?.insert(p.perp, (now, all));
-    got
+        Ok(Arc::new(all))
+    });
+    all.ok()?.get(&p.rest).cloned()
 }
 
 /// The quote from a context: the mid price (else the mark) and the price 24 hours ago (Hyperliquid's daily change).

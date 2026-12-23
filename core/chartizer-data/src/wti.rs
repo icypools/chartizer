@@ -4,13 +4,13 @@
 //! settlement is used (EIA's "Cushing, OK Crude Oil Future Contract 2", free, daily since 1985), downloaded at most
 //! once a day and kept in the cache folder (eia-rclc2.json).
 
-use crate::net;
+use crate::{cache, memo::Memo, net, DataError};
 use chartizer_core::futures::Now;
 use chartizer_core::ta::{max2, min2};
 use chartizer_core::{symbols, Bar};
 use chrono::{Datelike, NaiveDate, TimeZone, Weekday};
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::Arc;
 
 const NY: chrono_tz::Tz = chrono_tz::America::New_York;
 
@@ -162,61 +162,18 @@ fn monday(label: &str) -> Option<NaiveDate> {
     NaiveDate::from_ymd_opt(y.parse().ok()?, month, d.parse().ok()?)
 }
 
-struct State {
-    c2: Option<Arc<HashMap<String, f64>>>,
-    fetched: f64,
-}
-
-fn state() -> &'static Mutex<State> {
-    static S: OnceLock<Mutex<State>> = OnceLock::new();
-    S.get_or_init(|| Mutex::new(State { c2: None, fetched: f64::NEG_INFINITY }))
-}
-
-fn cache_file() -> Option<std::path::PathBuf> {
-    net::cache_dir().map(|d| d.join("eia-rclc2.json"))
-}
-
 /// The second month's settlements: memory or the cache file if under a day old, else EIA (falling back on what's kept).
 fn contract2() -> Arc<HashMap<String, f64>> {
-    let mut g = state().lock().unwrap_or_else(|e| e.into_inner());
-    let now = net::now();
-    if let Some(c) = &g.c2 {
-        if now - g.fetched < 86_400.0 {
-            return c.clone();
-        }
-    }
-    if g.c2.is_none() {
-        if let Some(f) = cache_file() {
-            if let Some(m) = std::fs::read(&f).ok().and_then(|b| serde_json::from_slice::<HashMap<String, f64>>(&b).ok()) {
-                g.c2 = Some(Arc::new(m));
-                if let Some(t) = std::fs::metadata(&f).and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()) {
-                    g.fetched = t.as_secs_f64();
-                }
-                if now - g.fetched < 86_400.0 {
-                    return g.c2.clone().unwrap();
-                }
-            }
-        }
-    }
-    let kept = g.c2.clone().unwrap_or_default();
-    let Ok(body) = net::get("https://www.eia.gov/dnav/pet/hist/RCLC2D.htm", &[("User-Agent", "Mozilla/5.0 (Macintosh)")], 20) else { return kept };
-    let m = parse_page(&body);
-    if m.len() <= 1000 {
-        return kept;
-    }
-    if let Some(f) = cache_file() {
-        let _ = std::fs::create_dir_all(f.parent().unwrap());
-        if let Ok(text) = serde_json::to_vec(&m) {
-            let tmp = f.with_extension("tmp");
-            if std::fs::write(&tmp, text).is_ok() {
-                let _ = std::fs::rename(&tmp, &f);
-            }
-        }
-    }
-    let m = Arc::new(m);
-    g.c2 = Some(m.clone());
-    g.fetched = now;
-    m
+    static KEPT: Memo<(), Arc<HashMap<String, f64>>> = Memo::new(1);
+    let bad = || DataError::BadResponse("No settlements from EIA".into());
+    KEPT.get_if((), |_, age| age < 86_400.0, || {
+        let (b, at) = cache::fetched(net::cache_dir().map(|d| d.join("eia-rclc2.json")), 86_400.0, || {
+            let m = parse_page(&net::get("https://www.eia.gov/dnav/pet/hist/RCLC2D.htm", &[("User-Agent", "Mozilla/5.0 (Macintosh)")], 20)?);
+            serde_json::to_vec(&m).ok().filter(|_| m.len() > 1000).ok_or_else(bad)
+        })?;
+        Ok((Arc::new(serde_json::from_slice(&b).map_err(|_| bad())?), at))
+    })
+    .unwrap_or_else(|_| KEPT.peek(&()).map(|k| k.0).unwrap_or_default())
 }
 
 /// CL=F's daily bars with the dislocated expiry days replaced.

@@ -100,12 +100,6 @@ public sealed partial class MainWindow : Window
         var atStart = Main == null;
         OpenWindows.Add(this);
         screenshot = IsMainWindow ? Environment.GetEnvironmentVariable("CHARTIZER_SCREENSHOT") : null;
-        // Debug hook CHARTIZER_DISMISS_LOG=<file>: a line per dialog that a click outside will close (LightDismiss.cs).
-        if (Environment.GetEnvironmentVariable("CHARTIZER_DISMISS_LOG") is { Length: > 0 } dismissLog)
-        {
-            LightDismiss.Hooked = d => File.AppendAllText(dismissLog, $"hooked {(d.Title as string) ?? d.GetType().Name}\n");
-            LightDismiss.Missed = d => File.AppendAllText(dismissLog, $"missed {(d.Title as string) ?? d.GetType().Name}\n");
-        }
         InitializeComponent();
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(TitleBar);
@@ -195,10 +189,13 @@ public sealed partial class MainWindow : Window
     private string watchlistJson = "";
     private static string WatchlistPath => Path.Combine(ConfigDir, "watchlists.json");
 
+    /// <summary>The file as stored, or the first-run lists.</summary>
+    private static string Lists(string file) => (string?)Call(new { fn = "listFile", file })?["file"] ?? "";
+
     private void LoadWatchlist()
     {
         var stored = ReadUser(WatchlistPath) ?? "";
-        watchlistJson = Native.Watchlists(stored, Convert.ToHexString(Guid.NewGuid().ToByteArray()));
+        watchlistJson = Lists(stored);
         if (stored.Length == 0) SaveWatchlist();
         ShowWatchlist();
     }

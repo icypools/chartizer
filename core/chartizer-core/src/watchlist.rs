@@ -118,6 +118,13 @@ pub fn from_version_1(symbol: String) -> String {
 }
 
 impl WatchlistFile {
+    /// watchlists.json as stored (`json`), or the first-run lists when it is empty or doesn't read.
+    pub fn stored(json: &str) -> WatchlistFile {
+        WatchlistFile::parse(json).unwrap_or_else(|| {
+            let id = new_id();
+            WatchlistFile { version: FILE_VERSION, watchlists: defaults(id.clone()), selected_list_id: Some(id) }
+        })
+    }
     pub fn parse(json: &str) -> Option<WatchlistFile> {
         let mut f: WatchlistFile = serde_json::from_str(json).ok()?;
         for w in &mut f.watchlists {

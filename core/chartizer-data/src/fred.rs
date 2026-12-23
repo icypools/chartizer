@@ -17,12 +17,11 @@
 //! fails and a key is set; elsewhere the API serves whenever a key is set, and without one a FRED series answers
 //! `NEED_KEY`. Which of the two served each series is recorded for the source label ("End of day (FRED API)").
 
-use crate::{net, DataError, Quote};
+use crate::{memo::Memo, net, DataError, Quote};
 use chartizer_core::bars::resample;
 use chartizer_core::{symbols, Bar, Interval};
-use std::collections::HashMap;
 use std::sync::atomic::{AtomicU8, Ordering};
-use std::sync::{Arc, Mutex, OnceLock, RwLock};
+use std::sync::{Arc, OnceLock, RwLock};
 
 /// FRED's page where a free API key is requested.
 pub const KEY_PAGE: &str = "https://fredaccount.stlouisfed.org/apikeys";
@@ -54,9 +53,7 @@ pub fn set_key(k: Option<&str>) {
     if let Ok(mut g) = key_slot().write() {
         *g = k;
     }
-    if let Ok(mut c) = cache().lock() {
-        c.clear();
-    }
+    KEPT.clear();
 }
 
 /// Whether a key is set (Settings shows it as set; the key itself is never handed back).
@@ -96,9 +93,7 @@ pub fn set_bases(api: &str, download: &str) {
     if let Ok(mut b) = bases().write() {
         *b = (pick(api, API), pick(download, DOWNLOAD));
     }
-    if let Ok(mut c) = cache().lock() {
-        c.clear();
-    }
+    KEPT.clear();
 }
 
 /// Which of FRED's two ways served a series.
@@ -121,7 +116,7 @@ impl Served {
 /// How a FRED symbol's series was last served, when it has been loaded.
 pub fn served(symbol: &str) -> Option<Served> {
     let id = symbols::fred_series(symbol)?;
-    cache().lock().ok()?.get(&id).map(|c| c.2)
+    KEPT.peek(&id).map(|k| k.0 .1)
 }
 
 /// The source to name in a FRED symbol's label: "FRED API" when the API served it, else "FRED".
@@ -203,38 +198,28 @@ pub fn parse(csv: &[u8]) -> Vec<Bar> {
     out
 }
 
-type Cache = Mutex<HashMap<String, (f64, Arc<Vec<Bar>>, Served)>>;
-
-fn cache() -> &'static Cache {
-    static C: OnceLock<Cache> = OnceLock::new();
-    C.get_or_init(|| Mutex::new(HashMap::new()))
-}
+/// Each series' bars and how they were served.
+static KEPT: Memo<String, (Arc<Vec<Bar>>, Served)> = Memo::new(64);
 
 fn series(id: &str) -> Result<Arc<Vec<Bar>>, DataError> {
-    if let Some((t, b, _)) = cache().lock().ok().and_then(|c| c.get(id).cloned()) {
-        if net::now() - t < 15.0 * 60.0 {
-            return Ok(b);
-        }
-    }
+    KEPT.get(id.to_string(), 15.0 * 60.0, || load(id).map(|(b, how)| (Arc::new(b), how))).map(|k| k.0)
+}
+
+fn load(id: &str) -> Result<(Vec<Bar>, Served), DataError> {
     let key = key();
-    let (bars, how) = if public_download() {
+    if public_download() {
         // The public download first; FRED's API when it fails (blocked, timed out, an error) and a key is set.
         match (download(id), key) {
-            (Ok(b), _) => (b, Served::Download),
-            (Err(_), Some(k)) => (api(id, &k)?, Served::Api),
-            (Err(e), None) => return Err(e),
+            (Ok(b), _) => Ok((b, Served::Download)),
+            (Err(_), Some(k)) => Ok((api(id, &k)?, Served::Api)),
+            (Err(e), None) => Err(e),
         }
     } else {
         match key {
-            Some(k) => (api(id, &k)?, Served::Api),
-            None => return Err(DataError::BadResponse(NEED_KEY.into())),
+            Some(k) => Ok((api(id, &k)?, Served::Api)),
+            None => Err(DataError::BadResponse(NEED_KEY.into())),
         }
-    };
-    let b = Arc::new(bars);
-    if let Ok(mut c) = cache().lock() {
-        c.insert(id.to_string(), (net::now(), b.clone(), how));
     }
-    Ok(b)
 }
 
 /// A FRED symbol's bars (FRED:DGS10, US10Y's fallback …): daily and longer resampled in New York days, intraday as is.

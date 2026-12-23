@@ -7,8 +7,8 @@ the manual test pass in [qa.md](qa.md); open technical work in [follow-ups.md](f
 
 ## Debug hooks and measuring
 
-- Debug hooks for window captures: `CHARTIZER_SYMBOL`, `CHARTIZER_INTERVAL`, `CHARTIZER_LIST`, `CHARTIZER_SYMBOL_SEQ`, `CHARTIZER_POPOVER` (style, timezone, grid, ma or an indicator short name: those settings in a window of their own),
-  `CHARTIZER_CURVE`, `CHARTIZER_DRAW_RANGES=n` (n overlapping date & price ranges on the latest bars), `CHARTIZER_THEME_EDIT=<custom theme id>` (the theme editor open in the style settings), `CHARTIZER_HOVER=x,y` (the chart's crosshair at that point), `CHARTIZER_DO=a,b` (iOS checks without touch: lists, collapse:SECTION, type:<chart type>, log, pct, invert, noauto, zoom:<points a bar>, undo, redo, reset, magnet, tool:<drawing tool>, cell:<k>, tf:<interval>, sync, layout:<name>, strategy:<preset>), `CHARTIZER_SELECT=line|volume` (selects what a click would: Mac and iPhone; Linux `CHARTIZER_CHART_MENU=line`, Windows `CHARTIZER_SELECT_SERIES`, Android extra `select_series`), `CHARTIZER_LEGEND_MENU=<n>` (Linux and Windows: the menu of the legend's n-th line), `CHARTIZER_WINDOW_SIZE=WxH` (Linux: the window's size at start, for narrow-window checks), `CHARTIZER_DISMISS_LOG=<file>` (Windows: a line per dialog opened, "hooked" when a click on its dimmed background will close it, "missed" when not), `CHARTIZER_CARD=earnings|dividend|upcoming` (the latest such bubble's card; Android extra `events=card` / `card-dividend`), `CHARTIZER_FAKE_FRESH=<broker id>[:stale]` (core: a made-up broker quote newer, or older, than Yahoo's for the freshest-quote rule; Android extra `fake_fresh`), `CHARTIZER_OFFLINE=1` (core: every request fails as with no network, the cache's last copy shows; Android extra `offline`), `CHARTIZER_FAKE_APPEARANCE=<file holding dark or light>` (stands in for the system's mode; post
+- Debug hooks for window captures: `CHARTIZER_SYMBOL`, `CHARTIZER_INTERVAL`, `CHARTIZER_POPOVER` (style, timezone, grid, ma or an indicator short name: those settings in a window of their own),
+  `CHARTIZER_THEME_EDIT=<custom theme id>` (the theme editor open in the style settings), `CHARTIZER_HOVER=x,y` (the chart's crosshair at that point), `CHARTIZER_DO=a,b` (iOS checks without touch: lists, collapse:SECTION, type:<chart type>, log, pct, invert, noauto, zoom:<points a bar>, undo, redo, reset, magnet, tool:<drawing tool>, cell:<k>, tf:<interval>, sync, layout:<name>, strategy:<preset>), `CHARTIZER_SELECT=line|volume` (selects what a click would: Mac and iPhone; Linux `CHARTIZER_CHART_MENU=line`, Windows `CHARTIZER_SELECT_SERIES`, Android extra `select_series`), `CHARTIZER_LEGEND_MENU=<n>` (Linux and Windows: the menu of the legend's n-th line), `CHARTIZER_WINDOW_SIZE=WxH` (Linux: the window's size at start, for narrow-window checks), `CHARTIZER_CARD=earnings|dividend|upcoming` (the latest such bubble's card; Android extra `events=card` / `card-dividend`), `CHARTIZER_FAKE_FRESH=<broker id>[:stale]` (core: a made-up broker quote newer, or older, than Yahoo's for the freshest-quote rule; Android extra `fake_fresh`), `CHARTIZER_OFFLINE=1` (core: every request fails as with no network, the cache's last copy shows; Android extra `offline`), `CHARTIZER_FAKE_APPEARANCE=<file holding dark or light>` (stands in for the system's mode; post
   AppleInterfaceThemeChangedNotification to apply a change), `CHARTIZER_FAKE_EXT=<percent>` (an after-hours quote that
   far above the last close: the extended-hours price line on daily and longer charts; `CHARTIZER_EXT_LINE=1` on Linux and
   Windows, extra `ext_line` on Android), `CHARTIZER_WINDOW_STATE=shown|minimized|hidden` (a test copy shows itself, minimises its windows or
@@ -57,12 +57,15 @@ the manual test pass in [qa.md](qa.md); open technical work in [follow-ups.md](f
   `.<name>.tmp` files cleaned at start (the first read in a folder); Settings → Data Sources → Cache shows "N damaged
   files kept aside" with Remove (confirmed) on every platform (`userFilesAside`, `userFilesAsideRemove`); not in AI
   control (removing is destructive), not touched by Clear cache, never synced.
+- One way for each kind of thing in the data feeds (what is used now; a better one replaces it everywhere at once): what
+  is kept in memory for a while goes in a `Memo` (memo.rs: its age, its limit, one shared fetch at a time), a feed's file
+  through `cache::fetched` / `cache::write`, a request through net.rs (`send`: open connections are used again for 30 s,
+  a dropped one is opened once more), the brokers' too.
 - Options: the window's whole state is the core's `OptionsDesk` (options_desk.rs), one per app window ("desk"): the
   chain (a connected broker's first, else Yahoo v7 with crumb or Deribit's book summary, option_chain.rs), its columns
   and strikes, the strategy builder, the saved strategies, the payoff chart and its gestures. A shell sends each step
   with `optionsDo`, draws the answer, saves the files it names, and runs `optionsLoad` in the background when it says
-  `load`; `optionsWords` has the words and the ready-made strategies. The math is options.rs and options_view.rs. Debug
-  hook `CHARTIZER_OPTIONS=SYMBOL`.
+  `load`; `optionsWords` has the words and the ready-made strategies. The math is options.rs and options_view.rs.
 - Screener (core/chartizer-core/src/screener.rs: fields, filters, screens, the built-in ones, the saved ones in
   prefs.json "screener.screens"; core/chartizer-data/src/screener.rs: the run). A market screen posts the filters
   Yahoo's screener knows to it (250 rows a page, up to 2,000), then checks the rest on the quote rows and, for the
@@ -73,13 +76,11 @@ the manual test pass in [qa.md](qa.md); open technical work in [follow-ups.md](f
   weeks, or quarters and years from every month of history instead of the year of days, which performance always uses. The window itself is screener_desk.rs, one desk per app window: the apps send each step
   (`screenerDo`), save the files the answer names, draw the answer, and when it says `load` run `screenerRun` in the
   background and ask again. `screenerWords` has the labels.
-  Debug hooks: `CHARTIZER_SCREENER=<screen name>` (Mac: the Screener open on that screen; Linux and Windows with
-  `CHARTIZER_POPUP=screener`; iPhone `CHARTIZER_SHEET=screener`; Android extras `popup=screener`, `screener=<name>`);
-  with `CHARTIZER_DEMO` the run answers twelve made-up rows. Linux `CHARTIZER_POPUP=portfolios CHARTIZER_SCROLL=bottom`: the
+  Debug hooks: Linux and Windows `CHARTIZER_POPUP=screener`, iPhone `CHARTIZER_SHEET=screener`, Android extras
+  `popup=screener`, `screener=<name>`; with `CHARTIZER_DEMO` the run answers twelve made-up rows. Linux `CHARTIZER_POPUP=portfolios CHARTIZER_SCROLL=bottom`: the
   portfolio editor scrolled to its Now table (Android extra `popup=portfolio-edit`). `CHARTIZER_TYPE=<text>:<ms a key>:<seconds>` (Mac test copy) types
   the text over the chart that long after launch and writes what the search field holds to `<data dir>/typed.txt`
-  (fast typing must lose no letter). `CHARTIZER_PRESS_QUIT=<seconds>` (Mac) presses ⌘Q that
-  long after launch: with a sheet open the app must still quit (the key monitor in AppDelegate). The live check is
+  (fast typing must lose no letter). The live check is
   `cargo test -p chartizer-data --test screener_live -- --ignored --nocapture`.
 
 ## CI

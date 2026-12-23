@@ -27,7 +27,7 @@ public static class LightDismiss
             // The dimmed background is a popup of its own, next to the dialog's (only one dialog shows at a time).
             foreach (var popup in VisualTreeHelper.GetOpenPopupsForXamlRoot(dlg.XamlRoot).Reverse())
                 if (popup.Child is FrameworkElement { Name: "SmokeLayerBackground" } s2) { smoke = s2; break; }
-        if (smoke == null) { Missed?.Invoke(dlg); return; }
+        if (smoke == null) return;
         smoke.PointerPressed -= Close;
         smoke.PointerPressed += Close;
         void Close(object s, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
@@ -35,14 +35,7 @@ public static class LightDismiss
             smoke.PointerPressed -= Close;
             dlg.Hide();
         }
-        Hooked?.Invoke(dlg);
     }
-
-    /// <summary>Called when a dialog's background was found and hooked (the CHARTIZER_DISMISS_LOG check).</summary>
-    public static System.Action<ContentDialog>? Hooked;
-
-    /// <summary>Called when a dialog's background wasn't found (the same check).</summary>
-    public static System.Action<ContentDialog>? Missed;
 
     private static DependencyObject? Find(DependencyObject root, string name)
     {

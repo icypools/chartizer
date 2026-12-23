@@ -9,13 +9,13 @@
 //! OTHERS has no free history: every value seen is recorded (cryptocap/others-recorded.json), so its chart grows from
 //! first use.
 
-use crate::{net, DataError, Quote};
+use crate::{cache, memo::Memo, net, DataError, Quote};
 use chartizer_core::bars::{candles_from_samples, resample};
 use chartizer_core::{symbols, Bar, Interval};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 
 /// One sample of the global data: total market cap and BTC / ETH dominance (percent).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -247,69 +247,17 @@ fn dir() -> Option<PathBuf> {
     net::cache_dir().map(|d| d.join("cryptocap"))
 }
 
-type Mem = Mutex<HashMap<String, (f64, Arc<Vec<u8>>)>>;
-
-fn mem() -> &'static Mem {
-    static M: OnceLock<Mem> = OnceLock::new();
-    M.get_or_init(|| Mutex::new(HashMap::new()))
-}
-
-fn key_lock(key: &str) -> Arc<Mutex<()>> {
-    static L: OnceLock<Mutex<HashMap<String, Arc<Mutex<()>>>>> = OnceLock::new();
-    let mut m = L.get_or_init(|| Mutex::new(HashMap::new())).lock().unwrap_or_else(|e| e.into_inner());
-    m.entry(key.to_string()).or_default().clone()
-}
-
-fn modified(p: &PathBuf) -> Option<f64> {
-    std::fs::metadata(p).ok()?.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok().map(|d| d.as_secs_f64())
-}
-
 /// Cached GET: memory, then the cache file if younger than `ttl`, else the network (one request per key at a time),
 /// falling back on a stale file when it fails.
 fn get(key: &str, url: &str, ttl: f64) -> Result<Arc<Vec<u8>>, DataError> {
-    let lock = key_lock(key);
-    let _g = lock.lock().unwrap_or_else(|e| e.into_inner());
-    let now = net::now();
-    if let Some((t, d)) = mem().lock().ok().and_then(|m| m.get(key).cloned()) {
-        if now - t < ttl {
-            return Ok(d);
-        }
-    }
-    let file = dir().map(|d| d.join(format!("{key}.json")));
-    if let Some(f) = &file {
-        if let Some(m) = modified(f).filter(|m| now - m < ttl) {
-            if let Ok(d) = std::fs::read(f) {
-                let d = Arc::new(d);
-                if let Ok(mut mm) = mem().lock() {
-                    mm.insert(key.to_string(), (m, d.clone()));
-                }
-                return Ok(d);
-            }
-        }
-    }
-    match net::get(url, &[("User-Agent", net::UA), ("Accept", "application/json")], 20) {
-        Ok(d) => {
-            if let Some(f) = &file {
-                let _ = std::fs::create_dir_all(f.parent().unwrap());
-                let tmp = f.with_extension("tmp");
-                if std::fs::write(&tmp, &d).is_ok() {
-                    let _ = std::fs::rename(&tmp, f);
-                }
-            }
-            let d = Arc::new(d);
-            if let Ok(mut mm) = mem().lock() {
-                mm.insert(key.to_string(), (net::now(), d.clone()));
-            }
-            Ok(d)
-        }
-        Err(e) => match file.and_then(|f| std::fs::read(f).ok()) {
-            Some(d) => Ok(Arc::new(d)),
-            None => Err(match e {
-                DataError::BadResponse(_) => DataError::BadResponse(format!("HTTP error from {}", url.split('/').nth(2).unwrap_or(""))),
-                e => e,
-            }),
-        },
-    }
+    static KEPT: Memo<String, Arc<Vec<u8>>> = Memo::new(64);
+    KEPT.get_if(key.to_string(), |_, age| age < ttl, || {
+        let (d, at) = cache::fetched(dir().map(|d| d.join(format!("{key}.json"))), ttl, || net::get(url, &[("User-Agent", net::UA), ("Accept", "application/json")], 20)).map_err(|e| match e {
+            DataError::BadResponse(_) => DataError::BadResponse(format!("HTTP error from {}", url.split('/').nth(2).unwrap_or(""))),
+            e => e,
+        })?;
+        Ok((Arc::new(d), at))
+    })
 }
 
 fn cmc(interval: &str, from: f64, to: f64, key: &str, ttl: f64) -> Result<Vec<G>, DataError> {
@@ -369,11 +317,6 @@ fn gecko() -> Result<Gecko, DataError> {
     parse_gecko(&m, &g).ok_or_else(|| DataError::BadResponse("No CoinGecko market data".into()))
 }
 
-fn others_lock() -> &'static Mutex<()> {
-    static L: OnceLock<Mutex<()>> = OnceLock::new();
-    L.get_or_init(|| Mutex::new(()))
-}
-
 /// The recorded OTHERS file ([{"t":…,"v":…}], as JSONEncoder wrote it); unreadable as a whole when one entry is.
 pub fn parse_recorded(v: &Value) -> Vec<P> {
     let Some(a) = v.as_array() else { return vec![] };
@@ -383,7 +326,8 @@ pub fn parse_recorded(v: &Value) -> Vec<P> {
 
 /// The recorded OTHERS values, with `v` added (and saved) when given and the last is over 4 minutes old.
 fn others_history(v: Option<f64>) -> Vec<P> {
-    let _g = others_lock().lock().unwrap_or_else(|e| e.into_inner());
+    static ONE: Mutex<()> = Mutex::new(());
+    let _g = ONE.lock().unwrap_or_else(|e| e.into_inner());
     let Some(file) = dir().map(|d| d.join("others-recorded.json")) else { return vec![] };
     let pts: Vec<P> = std::fs::read(&file)
         .ok()
@@ -393,14 +337,8 @@ fn others_history(v: Option<f64>) -> Vec<P> {
     let n = pts.len();
     let out = others_with(pts, v, net::now());
     if out.len() > n {
-        let _ = std::fs::create_dir_all(file.parent().unwrap());
         let r: Vec<Value> = out.iter().map(|p| serde_json::json!({"t": p.t, "v": p.v})).collect();
-        if let Ok(text) = serde_json::to_vec(&r) {
-            let tmp = file.with_extension("tmp");
-            if std::fs::write(&tmp, text).is_ok() {
-                let _ = std::fs::rename(&tmp, &file);
-            }
-        }
+        cache::write(&file, Value::Array(r).to_string().as_bytes());
     }
     out
 }

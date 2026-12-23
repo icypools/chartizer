@@ -161,7 +161,7 @@ fun ChartModel.reloadSynced(names: Set<String>) {
     if (names.isEmpty()) return
     if ("watchlists.json" in names) {
         val f = File(filesDir, "watchlists.json")
-        readUser(f)?.let { t -> Core.take(Core.lib.cz_watchlists(t, java.util.UUID.randomUUID().toString().replace("-", "")))?.let { replaceWatchlists(it) } }
+        readUser(f)?.let { replaceWatchlists(lists(it)) }
     }
     if ("portfolios.json" in names) initPortfolios()
     if ("themes.json" in names) { loadCustomThemes(); customThemesRevision.intValue++ }
@@ -235,7 +235,7 @@ val settingsFileStatus = mutableStateOf("")
 fun ChartModel.settingsFileDemo(cacheDir: File) {
     val text = syncCall(JSONObject().put("fn", "syncExport")).optString("text")
     File(cacheDir, "Chartizer settings.json").writeText(text)
-    val wl = Core.take(Core.lib.cz_watchlist_apply(watchlistJson, JSONObject().put("op", "newList").put("name", "Imported").put("id", "B0000000-0000-4000-8000-0000000000AA").toString())) ?: watchlistJson
+    val wl = applied(JSONObject().put("op", "newList").put("name", "Imported").put("id", "B0000000-0000-4000-8000-0000000000AA")) ?: watchlistJson
     val doc = JSONObject().put("chartizer", 1).put("files", JSONObject().put("watchlists.json", JSONObject(wl)).put("prefs.json", JSONObject().put("chart.rightMargin", 20)))
     val r = syncCall(JSONObject().put("fn", "syncImport").put("text", doc.toString()))
     val reload = r.optJSONArray("reload")

@@ -68,7 +68,7 @@ public sealed partial class MainWindow
         if (names.Count == 0 || Main is not { } main) return;
         if (names.Contains("watchlists.json") && File.Exists(WatchlistPath))
         {
-            var lists = Native.Watchlists((ReadUser(WatchlistPath) ?? ""), Convert.ToHexString(Guid.NewGuid().ToByteArray()));
+            var lists = Lists(ReadUser(WatchlistPath) ?? "");
             // Every window has its own copy of the lists: one left behind would write the old ones back at its next edit.
             foreach (var w in OpenWindows) { w.watchlistJson = lists; w.ShowWatchlist(); }
         }

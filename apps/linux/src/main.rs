@@ -152,11 +152,7 @@ pub(crate) fn user_write(p: impl AsRef<std::path::Path>, text: impl AsRef<str>) 
 }
 
 fn load_lists() -> WatchlistFile {
-    let p = config_dir().join("watchlists.json");
-    crate::user_read(&p).and_then(|s| WatchlistFile::parse(&s)).unwrap_or_else(|| {
-        let id = watchlist::new_id();
-        WatchlistFile { version: 1, watchlists: watchlist::defaults(id.clone()), selected_list_id: Some(id) }
-    })
+    WatchlistFile::stored(&crate::user_read(config_dir().join("watchlists.json")).unwrap_or_default())
 }
 
 pub(crate) fn save_lists(f: &WatchlistFile) {

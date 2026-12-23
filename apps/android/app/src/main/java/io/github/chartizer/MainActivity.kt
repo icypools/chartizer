@@ -51,7 +51,6 @@ import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
-import java.util.UUID
 
 /** A watchlist row that shows: a ticker, or a section's header (`folded`: its tickers are hidden). */
 data class Row(val symbol: String, val name: String, val section: Boolean, val index: Int, val folded: Boolean)
@@ -121,7 +120,7 @@ class ChartModel(dark: Boolean, val filesDir: File) {
 
     init {
         val stored = readUser(watchlistFile) ?: ""
-        watchlistJson = Core.take(Core.lib.cz_watchlists(stored, UUID.randomUUID().toString().replace("-", ""))) ?: ""
+        watchlistJson = lists(stored)
         if (stored.isEmpty()) writeUser(watchlistFile, watchlistJson)
     }
 
@@ -142,9 +141,13 @@ class ChartModel(dark: Boolean, val filesDir: File) {
     var canUndo by mutableStateOf(false)
     var canRedo by mutableStateOf(false)
 
-    /** One watchlist edit, applied by the core (WatchlistFile::apply) and saved. Returns whether it changed. */
+    /** The watchlists after one edit, applied by the core (WatchlistFile::apply), or null when it changed nothing. */
+    fun applied(op: JSONObject): String? =
+        callJson(JSONObject().put("fn", "listApply").put("file", watchlistJson).put("op", op))?.optString("file")?.ifEmpty { null }
+
+    /** One watchlist edit, saved. Returns whether it changed anything. */
     fun editList(op: JSONObject): Boolean {
-        val next = Core.take(Core.lib.cz_watchlist_apply(watchlistJson, op.toString())) ?: return false
+        val next = applied(op) ?: return false
         watchlistJson = next
         writeUser(watchlistFile, next)
         noteEdit()

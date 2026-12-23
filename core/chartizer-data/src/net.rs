@@ -40,38 +40,61 @@ fn host(url: &str) -> &str {
     url.split("://").nth(1).and_then(|r| r.split('/').next()).unwrap_or("")
 }
 
+/// One request through `agent`: its status and body, whatever the status, or why no answer came.
 #[cfg(feature = "native-http")]
-fn ureq_send(r: &Request) -> Result<(u16, Vec<u8>), String> {
-    let agent = ureq::AgentBuilder::new().timeout(Duration::from_secs(r.timeout)).build();
-    let mut req = agent.request(r.method, r.url);
+pub(crate) fn exchange(agent: &ureq::Agent, r: &Request) -> Result<(u16, Vec<u8>), ureq::Error> {
+    let mut req = agent.request(r.method, r.url).timeout(Duration::from_secs(r.timeout));
     for (k, v) in r.headers {
         req = req.set(k, v);
     }
-    let resp = match &r.body {
-        Some(b) => req.send_bytes(b),
-        None => req.call(),
+    let resp = match r.body.as_ref().map_or_else(|| req.clone().call(), |b| req.clone().send_bytes(b)) {
+        Ok(x) | Err(ureq::Error::Status(_, x)) => x,
+        Err(e) => return Err(e),
     };
-    let resp = match resp {
-        Ok(x) => x,
-        Err(ureq::Error::Status(_, x)) => x,
-        Err(e) => return Err(e.to_string()),
-    };
-    let code = resp.status();
-    let mut out = Vec::new();
-    std::io::Read::read_to_end(&mut resp.into_reader(), &mut out).map_err(|e| e.to_string())?;
+    let (code, mut out) = (resp.status(), Vec::new());
+    std::io::Read::read_to_end(&mut resp.into_reader(), &mut out)?;
     Ok((code, out))
 }
 
-#[cfg(not(feature = "native-http"))]
-fn ureq_send(_: &Request) -> Result<(u16, Vec<u8>), String> {
-    Err("no HTTP transport set".into())
+/// A session's connections and cookies ("": every request without a session), and when it was last used.
+#[cfg(feature = "native-http")]
+static AGENTS: Mutex<std::collections::BTreeMap<String, (ureq::Agent, f64)>> = Mutex::new(std::collections::BTreeMap::new());
+
+/// A connection unused for longer isn't trusted: after a sleep or a change of network it would hang until the timeout.
+#[cfg(feature = "native-http")]
+const IDLE: f64 = 30.0;
+
+/// `exchange` over the session's open connections, as URLSession does it: a new one costs three round trips. One the
+/// server closed meanwhile is opened again, once.
+#[cfg(feature = "native-http")]
+fn own_send(session: &str, reset: bool, r: &Request) -> Result<(u16, Vec<u8>), String> {
+    let agent = |fresh: bool| {
+        let mut g = AGENTS.lock().unwrap_or_else(|e| e.into_inner());
+        let new = || ureq::AgentBuilder::new().max_idle_connections_per_host(6).build();
+        let e = g.entry(session.to_string()).or_insert_with(|| (new(), now()));
+        let old = now() - e.1 > IDLE;
+        if fresh || old {
+            // (A named session keeps its cookies.)
+            let jar = (!reset && !session.is_empty()).then(|| e.0.cookie_store().clone());
+            e.0 = match jar {
+                Some(c) => ureq::AgentBuilder::new().max_idle_connections_per_host(6).cookie_store(c).build(),
+                None => new(),
+            };
+        }
+        e.1 = now();
+        e.0.clone()
+    };
+    let begun = now();
+    match exchange(&agent(reset), r) {
+        Err(ureq::Error::Transport(t)) if t.kind() == ureq::ErrorKind::Io && now() - begun < 1.0 => exchange(&agent(true), r),
+        x => x,
+    }
+    .map_err(|e| e.to_string())
 }
 
-/// Cookie-keeping agents per named session (the ureq path; the shells keep their own, see `send_in`).
-#[cfg(feature = "native-http")]
-fn session_agents() -> &'static std::sync::Mutex<std::collections::HashMap<String, ureq::Agent>> {
-    static A: OnceLock<std::sync::Mutex<std::collections::HashMap<String, ureq::Agent>>> = OnceLock::new();
-    A.get_or_init(Default::default)
+#[cfg(not(feature = "native-http"))]
+fn own_send(_: &str, _: bool, _: &Request) -> Result<(u16, Vec<u8>), String> {
+    Err("no HTTP transport set".into())
 }
 
 /// The header that names a request's session for the shell's transport, and the one that asks for a fresh session
@@ -80,86 +103,49 @@ pub const SESSION_HEADER: &str = "X-Chartizer-Session";
 pub const SESSION_RESET_HEADER: &str = "X-Chartizer-Session-Reset";
 
 /// A request in a named session that keeps its cookies (Yahoo's anonymous crumb session): `reset` starts a new one
-/// (fresh cookies) first. Through the shell's transport the session travels as `SESSION_HEADER`; on the ureq path
-/// each session is an agent with its own cookie store.
+/// (fresh cookies) first. Through the shell's transport the session travels as `SESSION_HEADER`.
 pub fn send_in(session: &str, reset: bool, r: &Request) -> Result<(u16, Vec<u8>), DataError> {
-    let has_transport = transport().read().map(|g| g.is_some()).unwrap_or(false);
-    if has_transport {
+    logged(r, || {
+        let g = transport().read().unwrap_or_else(|e| e.into_inner());
+        let Some(t) = g.as_ref() else {
+            drop(g);
+            return own_send(session, reset, r);
+        };
+        if session.is_empty() {
+            return t(r);
+        }
         let mut headers: Vec<(&str, &str)> = r.headers.to_vec();
         headers.push((SESSION_HEADER, session));
         if reset {
             headers.push((SESSION_RESET_HEADER, "1"));
         }
-        return send(&Request { method: r.method, url: r.url, headers: &headers, body: r.body.clone(), timeout: r.timeout });
-    }
-    #[cfg(not(feature = "native-http"))]
-    {
-        let _ = reset;
-        Err(DataError::Network("no HTTP transport set".into()))
-    }
-    #[cfg(feature = "native-http")]
-    send_in_ureq(session, reset, r)
-}
-
-#[cfg(feature = "native-http")]
-fn send_in_ureq(session: &str, reset: bool, r: &Request) -> Result<(u16, Vec<u8>), DataError> {
-    if let Some(e) = offline(r) {
-        return e;
-    }
-    let agent = {
-        let mut g = session_agents().lock().unwrap_or_else(|e| e.into_inner());
-        if reset {
-            g.remove(session);
-        }
-        g.entry(session.to_string()).or_insert_with(|| ureq::AgentBuilder::new().build()).clone()
-    };
-    let mut req = agent.request(r.method, r.url).timeout(Duration::from_secs(r.timeout));
-    for (k, v) in r.headers {
-        req = req.set(k, v);
-    }
-    let resp = match &r.body {
-        Some(b) => req.send_bytes(b),
-        None => req.call(),
-    };
-    let resp = match resp {
-        Ok(x) => x,
-        Err(ureq::Error::Status(_, x)) => x,
-        Err(e) => return Err(DataError::Network(e.to_string())),
-    };
-    let code = resp.status();
-    let mut out = Vec::new();
-    std::io::Read::read_to_end(&mut resp.into_reader(), &mut out).map_err(|e| DataError::Network(e.to_string()))?;
-    let out = Ok((code, out));
-    log_request(r, &out);
-    out
+        t(&Request { headers: &headers, body: r.body.clone(), ..*r })
+    })
+    .map_err(DataError::Network)
 }
 
 /// Sends a request (through the shell's transport when one is set) and answers its status and body.
 pub fn send(r: &Request) -> Result<(u16, Vec<u8>), DataError> {
-    if let Some(e) = offline(r) {
-        return e;
-    }
-    let via = transport().read().ok().and_then(|g| g.as_ref().map(|t| t(r)));
-    let out = via.unwrap_or_else(|| ureq_send(r)).map_err(DataError::Network);
+    send_in("", false, r)
+}
+
+/// What `send` answers to `r`, with the debug hooks every request of the core goes through (the brokers' too).
+pub(crate) fn logged(r: &Request, send: impl FnOnce() -> Result<(u16, Vec<u8>), String>) -> Result<(u16, Vec<u8>), String> {
+    let out = if offline() { Err("offline (CHARTIZER_OFFLINE)".into()) } else { send() };
     log_request(r, &out);
     out
 }
 
 /// Debug hook `CHARTIZER_OFFLINE=1` (CI captures of the cache: a copy kept from an earlier run shown with no network):
 /// every request the core would send fails at once as a network error, logged like one. Read once.
-fn offline(r: &Request) -> Option<Result<(u16, Vec<u8>), DataError>> {
+fn offline() -> bool {
     static OFF: OnceLock<bool> = OnceLock::new();
-    if !*OFF.get_or_init(|| std::env::var("CHARTIZER_OFFLINE").is_ok_and(|v| !v.is_empty() && v != "0")) {
-        return None;
-    }
-    let out = Err(DataError::Network("offline (CHARTIZER_OFFLINE)".into()));
-    log_request(r, &out);
-    Some(out)
+    *OFF.get_or_init(|| std::env::var("CHARTIZER_OFFLINE").is_ok_and(|v| !v.is_empty() && v != "0"))
 }
 
 /// Debug hook `CHARTIZER_NET_LOG=<file>`: one line per request the core sends (seconds since 1970, method, host and
 /// path without the query, status, body bytes), for counting requests (scripts/resource-check.sh). Off when unset.
-fn log_request(r: &Request, out: &Result<(u16, Vec<u8>), DataError>) {
+fn log_request(r: &Request, out: &Result<(u16, Vec<u8>), String>) {
     static LOG: OnceLock<Option<Mutex<std::fs::File>>> = OnceLock::new();
     let log = LOG.get_or_init(|| {
         let p = std::env::var_os("CHARTIZER_NET_LOG").filter(|p| !p.is_empty())?;

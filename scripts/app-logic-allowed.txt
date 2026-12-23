@@ -24,7 +24,6 @@ math apple/Sources/ChartizerCore/ChartView.swift ext: (last.close * (1 + pct / 1
 price apple/Sources/ChartizerCore/ChartView.swift last.open, ext: (last.close * (1
 math apple/Sources/ChartizerCore/ChartView.swift time: t, extTime: t + 3600
 text apple/Sources/ChartizerCore/ChartView.swift w.title = "Settings preview"
-price apple/Sources/ChartizerCore/Store.swift "price": b[i].close * u
 text linux/src/grid.rs let long = "SPY · State Street SPDR S&P 500 ETF Trust · NYSEArca · D O 736.05 H 742.45 L 734.59 C 741.69 +12.23 (+1.68%)"
 list linux/src/main.rs for t in ["8 EMAs & MAs", "P&L on <date>", "a > b"
 list android/app/src/main/java/io/github/chartizer/MainActivity.kt { it in listOf("overview", "estimates", "dividends"

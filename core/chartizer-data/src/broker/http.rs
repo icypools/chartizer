@@ -4,9 +4,9 @@
 use super::BrokerError;
 use serde_json::Value;
 #[cfg(feature = "native-http")]
-use std::sync::Arc;
+use crate::net;
 #[cfg(feature = "native-http")]
-use std::time::Duration;
+use std::sync::Arc;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Req {
@@ -66,10 +66,9 @@ impl Transport for Net {
 }
 
 #[cfg(feature = "native-http")]
-
 impl Net {
     pub fn new() -> Net {
-        Net { agent: ureq::AgentBuilder::new().timeout(Duration::from_secs(15)).user_agent("Chartizer").build() }
+        Net { agent: ureq::AgentBuilder::new().user_agent("Chartizer").build() }
     }
     fn with_agent(agent: ureq::Agent) -> Net {
         Net { agent }
@@ -85,22 +84,11 @@ impl Default for Net {
 #[cfg(feature = "native-http")]
 impl Transport for Net {
     fn send(&self, r: &Req) -> Result<Resp, String> {
-        let mut q = self.agent.request(r.method, &r.url);
-        for (k, v) in &r.headers {
-            q = q.set(k, v);
-        }
-        let res = match &r.body {
-            Some(b) => q.send_string(b),
-            None => q.call(),
-        };
-        match res {
-            Ok(resp) => {
-                let status = resp.status();
-                Ok(Resp { status, body: resp.into_string().map_err(|e| e.to_string())? })
-            }
-            Err(ureq::Error::Status(code, resp)) => Ok(Resp { status: code, body: resp.into_string().unwrap_or_default() }),
-            Err(ureq::Error::Transport(t)) => Err(t.kind().to_string()),
-        }
+        let headers: Vec<(&str, &str)> = r.headers.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+        let req = net::Request { method: r.method, url: &r.url, headers: &headers, body: r.body.as_ref().map(|b| b.clone().into_bytes()), timeout: 15 };
+        // (The kind of failure only: an address never reaches a message.)
+        let (status, body) = net::logged(&req, || net::exchange(&self.agent, &req).map_err(|e| e.kind().to_string()))?;
+        Ok(Resp { status, body: String::from_utf8_lossy(&body).into_owned() })
     }
 }
 
@@ -137,7 +125,7 @@ impl LocalGateway {
             .dangerous()
             .with_custom_certificate_verifier(Arc::new(LoopbackOnly(provider)))
             .with_no_client_auth();
-        let agent = ureq::AgentBuilder::new().timeout(Duration::from_secs(15)).user_agent("Chartizer").tls_config(Arc::new(cfg)).build();
+        let agent = ureq::AgentBuilder::new().user_agent("Chartizer").tls_config(Arc::new(cfg)).build();
         LocalGateway { inner: Net::with_agent(agent) }
     }
     /// Without `native-http` the shell's transport sends (and checks) everything.

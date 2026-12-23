@@ -22,10 +22,12 @@ public sealed partial class MainWindow
     private JsonNode? listView;
     private bool reorderPending;
 
+    /// <summary>The lists after one edit, or null when it changed nothing.</summary>
+    private string? Applied(JsonNode op) => (string?)Call(new { fn = "listApply", file = watchlistJson, op })?["file"];
+
     private void Edit(JsonObject op)
     {
-        var next = Native.WatchlistApply(watchlistJson, op.ToJsonString());
-        if (next == null) return;
+        if (Applied(op) is not { } next) return;
         watchlistJson = next;
         SaveWatchlist();
         ShowWatchlist();
@@ -460,7 +462,7 @@ public sealed partial class MainWindow
     {
         if (Environment.GetEnvironmentVariable("CHARTIZER_WATCHLIST_OPS") is not { Length: > 0 } ops) return;
         foreach (var op in JsonNode.Parse(ops)?.AsArray() ?? new JsonArray())
-            if (op != null && Native.WatchlistApply(watchlistJson, op.ToJsonString()) is { } next) watchlistJson = next;
+            if (op != null && Applied(op) is { } next) watchlistJson = next;
         SaveWatchlist();
         ShowWatchlist();
     }

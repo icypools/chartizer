@@ -3,13 +3,12 @@
 //! filters are checked here on the rows, and the technical ones on a year of daily bars per candidate.
 
 use chartizer_core::format::thousands;
-use crate::{net, DataError};
+use crate::{memo::Memo, net, DataError};
 use chartizer_core::screener::{bar_metrics, Row, Screen};
 use chartizer_core::symbols;
 use chartizer_core::{bars::resample, Interval};
 use serde_json::{json, Value};
 use std::collections::HashMap;
-use std::sync::{Mutex, OnceLock};
 
 const SCREENER: &str = "https://query1.finance.yahoo.com/v1/finance/screener?lang=en-US&region=US&formatted=false&corsDomain=finance.yahoo.com";
 const PAGE: usize = 250;
@@ -23,11 +22,6 @@ pub const MAX_LIMIT: usize = 500;
 const BARS_TTL: f64 = 600.0;
 
 type Metrics = Vec<(&'static str, f64)>;
-
-fn bars_mem() -> &'static Mutex<HashMap<String, (f64, Metrics)>> {
-    static M: OnceLock<Mutex<HashMap<String, (f64, Metrics)>>> = OnceLock::new();
-    M.get_or_init(Default::default)
-}
 
 fn page(screen: &Screen, offset: usize) -> Result<(Vec<Row>, usize), DataError> {
     let q = screen.server_query(offset, PAGE).ok_or_else(|| DataError::BadResponse("Not a market screen".into()))?;
@@ -124,20 +118,18 @@ fn list_rows(symbols_in: &[String]) -> Result<Vec<Row>, DataError> {
 /// average needs that many bars: on yearly bars few stocks have a 50-year one and none a 200-year one, and a stock
 /// without the number doesn't pass a filter on it.
 fn metrics_for(symbol: &str, timeframe: &'static str) -> Option<Metrics> {
-    let now = net::now();
-    let key = format!("{symbol}|{timeframe}");
-    if let Some((t, m)) = bars_mem().lock().ok().and_then(|g| g.get(&key).cloned()) {
-        if now - t < BARS_TTL {
-            return Some(m);
-        }
-    }
+    static KEPT: Memo<(String, &str), Metrics> = Memo::new(4000);
+    KEPT.get((symbol.to_string(), timeframe), BARS_TTL, || load_metrics(symbol, timeframe)).ok()
+}
+
+fn load_metrics(symbol: &str, timeframe: &str) -> Result<Metrics, DataError> {
     let (range, interval) = match timeframe {
         "1h" => ("3mo", "60m"),
         "1w" => ("5y", "1wk"),
         "1q" | "1y" => ("max", "1mo"),
         _ => ("1y", "1d"),
     };
-    let r = crate::chart(symbol, range, interval, false).ok()?;
+    let r = crate::chart(symbol, range, interval, false)?;
     let mut bars = crate::parse_yahoo_bars(&r);
     if let Some(iv) = match timeframe {
         "1q" => Some(Interval::Mo3),
@@ -147,16 +139,7 @@ fn metrics_for(symbol: &str, timeframe: &'static str) -> Option<Metrics> {
         bars = resample(&bars, iv, chrono_tz::America::New_York);
     }
     let m = bar_metrics(&bars, timeframe);
-    if m.is_empty() {
-        return None;
-    }
-    if let Ok(mut g) = bars_mem().lock() {
-        if g.len() > 4000 {
-            g.retain(|_, v| now - v.0 < BARS_TTL);
-        }
-        g.insert(key, (now, m.clone()));
-    }
-    Some(m)
+    (!m.is_empty()).then_some(m).ok_or_else(|| DataError::BadResponse(format!("No data for {symbol}")))
 }
 
 /// Adds the numbers from bars to each row, twelve symbols at a time: the screen's timeframe for the technical ones

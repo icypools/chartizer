@@ -1,5 +1,4 @@
-//! Market data for the non-Apple apps (DataProvider.swift): Yahoo Finance charts and quotes, routed by symbol, with
-//! every series passed through the core's cleaning. Blocking calls: run them off the UI thread.
+//! Market data for every app: Yahoo Finance charts and quotes, routed by symbol, with every series passed through the core's cleaning. Blocking calls: run them off the UI thread.
 //!
 //! Market data only: no accounts, keys or broker connections here.
 
@@ -9,6 +8,7 @@ use chartizer_core::symbols;
 use chartizer_core::ta::{max2, min2};
 use chartizer_core::{Bar, Interval};
 use serde_json::Value;
+use memo::Memo;
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
@@ -27,6 +27,7 @@ pub mod hyperliquid;
 pub mod index;
 pub mod listings;
 pub mod logos;
+mod memo;
 pub mod net;
 pub mod overnight;
 pub mod pace;
@@ -39,7 +40,7 @@ pub mod stream;
 pub mod wti;
 pub use portfolio::set_portfolios;
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub enum DataError {
     Network(String),
     BadResponse(String),
@@ -294,25 +295,9 @@ pub fn yahoo_raw(symbol: &str, interval: Interval, extended: bool) -> Result<(Ve
 /// for a market that opens on the half hour run 09:30-10:30 and are shown at the clock hour they start in. The older
 /// part doesn't change, so it is kept for six hours per symbol.
 fn with_older_hours(symbol: &str, extended: bool, recent: Vec<Bar>) -> Vec<Bar> {
-    type Memo = HashMap<(String, bool), (f64, std::sync::Arc<Vec<Bar>>)>;
-    static OLD: OnceLock<Mutex<Memo>> = OnceLock::new();
-    let memo = OLD.get_or_init(|| Mutex::new(HashMap::new()));
-    let key = (symbol.to_string(), extended);
-    let held = memo.lock().ok().and_then(|m| m.get(&key).filter(|(t, _)| net::now() - t < 6.0 * 3600.0).map(|(_, b)| b.clone()));
-    let old = match held {
-        Some(b) => b,
-        None => {
-            let Ok(r) = chart(symbol, "730d", "60m", extended) else { return recent };
-            let b = std::sync::Arc::new(parse_yahoo_bars(&r));
-            if let Ok(mut m) = memo.lock() {
-                if m.len() > 64 {
-                    m.clear();
-                }
-                m.insert(key, (net::now(), b.clone()));
-            }
-            b
-        }
-    };
+    static OLD: Memo<(String, bool), std::sync::Arc<Vec<Bar>>> = Memo::new(64);
+    let load = || chart(symbol, "730d", "60m", extended).map(|r| std::sync::Arc::new(parse_yahoo_bars(&r)));
+    let Ok(old) = OLD.get((symbol.to_string(), extended), 6.0 * 3600.0, load) else { return recent };
     let Some(first) = recent.first().map(|b| b.time) else { return old.to_vec() };
     // Whole hours only: an old hour that reaches into the first recent one stays out.
     let mut out: Vec<Bar> = old.iter().filter(|b| b.time + 3600.0 <= first).copied().collect();
@@ -651,16 +636,20 @@ pub fn events(symbol: &str) -> Vec<chartizer_core::events::ChartEvent> {
     if other_source || chartizer_core::expr::Expr::parse(symbol).is_some() || chartizer_core::portfolio::Portfolio::is_portfolio(symbol) {
         return vec![];
     }
-    let mem = events_mem();
-    if let Some((t, e)) = mem.lock().ok().and_then(|g| g.get(symbol).cloned()) {
-        if now().t - t < 30.0 * 60.0 {
-            return e;
-        }
-    }
+    EVENTS.get(symbol.to_string(), 30.0 * 60.0, || Ok(load_events(symbol))).unwrap_or_default()
+}
+
+/// What `events`, `dividends`, SEC's series and `financials` answered lately ("Clear cache" forgets them: `forget_cached`).
+static EVENTS: Memo<String, Vec<chartizer_core::events::ChartEvent>> = Memo::new(64);
+static DIVIDENDS: Memo<String, (Vec<chartizer_core::events::ChartEvent>, Vec<chartizer_core::financials::Split>)> = Memo::new(64);
+static SEC: Memo<u64, chartizer_core::financials::Series> = Memo::new(64);
+static FINANCIALS: Memo<String, chartizer_core::financials::Financials> = Memo::new(64);
+
+fn load_events(symbol: &str) -> Vec<chartizer_core::events::ChartEvent> {
     // The compact history on disk (a few KB a symbol): fresh for 12 hours, and a stale copy beats an empty answer.
     let file = net::cache_dir().map(|d| d.join("events").join(format!("{}.json", safe_name(&symbols::yahoo(symbol, now())))));
     let disk = file.as_ref().and_then(|f| std::fs::read(f).ok()).and_then(|b| serde_json::from_slice::<Value>(&b).ok()).and_then(|v| events_read(&v));
-    let out = match disk {
+    match disk {
         Some((e, t)) if now().t - t < 12.0 * 3600.0 => {
             if let Some(f) = &file {
                 cache::touch(f);
@@ -691,17 +680,7 @@ pub fn events(symbol: &str) -> Vec<chartizer_core::events::ChartEvent> {
                 }
             }
         }
-    };
-    if let Ok(mut g) = mem.lock() {
-        g.insert(symbol.to_string(), (now().t, out.clone()));
     }
-    out
-}
-
-type EventsMem = Mutex<HashMap<String, (f64, Vec<chartizer_core::events::ChartEvent>)>>;
-fn events_mem() -> &'static EventsMem {
-    static M: OnceLock<EventsMem> = OnceLock::new();
-    M.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
 /// The events' disk copy: `{"fetched": t, "e": [[kind, time, value, estimate]]}`.
@@ -763,38 +742,25 @@ pub fn splits(symbol: &str) -> Vec<chartizer_core::financials::Split> {
     dividends(symbol).1
 }
 
-type DividendsMem = Mutex<HashMap<String, (f64, Vec<chartizer_core::events::ChartEvent>, Vec<chartizer_core::financials::Split>)>>;
-fn dividends_mem() -> &'static DividendsMem {
-    static M: OnceLock<DividendsMem> = OnceLock::new();
-    M.get_or_init(|| Mutex::new(HashMap::new()))
-}
-
 /// Dividends (amount > 0) and splits for the Financials window's Dividends tab, oldest first: one weekly Yahoo chart
 /// over the full history (3-month bars keep only one dividend each). Empty for symbols Yahoo doesn't chart; cached in
 /// memory for 30 minutes.
 pub fn dividends(symbol: &str) -> (Vec<chartizer_core::events::ChartEvent>, Vec<chartizer_core::financials::Split>) {
-    use chartizer_core::financials::parse_dividends_splits;
     if chartizer_core::expr::Expr::parse(symbol).is_some() || symbols::crypto_product(symbol).is_some() || chartizer_core::portfolio::Portfolio::is_portfolio(symbol) {
         return (vec![], vec![]);
     }
-    let cache = dividends_mem();
-    if let Some((t, d, s)) = cache.lock().ok().and_then(|g| g.get(symbol).cloned()) {
-        if now().t - t < 30.0 * 60.0 {
-            return (d, s);
-        }
-    }
-    let Ok(r) = chart_with(symbol, "max", "1wk", false, "&events=div%7Csplit") else { return dividends_cached(symbol).unwrap_or_default() };
-    let (d, s) = parse_dividends_splits(&r);
+    DIVIDENDS.get(symbol.to_string(), 30.0 * 60.0, || load_dividends(symbol)).ok().or_else(|| dividends_cached(symbol)).unwrap_or_default()
+}
+
+fn load_dividends(symbol: &str) -> Result<(Vec<chartizer_core::events::ChartEvent>, Vec<chartizer_core::financials::Split>), DataError> {
+    let (d, s) = chartizer_core::financials::parse_dividends_splits(&chart_with(symbol, "max", "1wk", false, "&events=div%7Csplit")?);
     if let Some(f) = dividends_file(symbol) {
         let splits: Vec<Value> = s.iter().map(|x| serde_json::json!([x.date, x.factor, x.ratio])).collect();
         let mut j = events_json(&d, now().t);
         j["splits"] = Value::Array(splits);
         cache::write(&f, j.to_string().as_bytes());
     }
-    if let Ok(mut g) = cache.lock() {
-        g.insert(symbol.to_string(), (now().t, d.clone(), s.clone()));
-    }
-    (d, s)
+    Ok((d, s))
 }
 
 fn dividends_file(symbol: &str) -> Option<std::path::PathBuf> {
@@ -804,8 +770,8 @@ fn dividends_file(symbol: &str) -> Option<std::path::PathBuf> {
 /// The dividends and splits last loaded (the Financials window's Dividends tab, shown at once while `dividends`
 /// refreshes): the compact disk copy, no network.
 pub fn dividends_cached(symbol: &str) -> Option<(Vec<chartizer_core::events::ChartEvent>, Vec<chartizer_core::financials::Split>)> {
-    if let Some((_, d, s)) = dividends_mem().lock().ok().and_then(|g| g.get(symbol).cloned()) {
-        return Some((d, s));
+    if let Some((k, _)) = DIVIDENDS.peek(&symbol.to_string()) {
+        return Some(k);
     }
     let f = dividends_file(symbol)?;
     let v: Value = serde_json::from_slice(&std::fs::read(&f).ok()?).ok()?;
@@ -915,10 +881,7 @@ fn kept_estimates(symbol: &str, nasdaq: Vec<chartizer_core::events::ChartEvent>)
     let old = std::fs::read(&file).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()).and_then(|v| events_read(&v)).map(|(e, _)| e).unwrap_or_default();
     let (keep, all) = keep_estimates(old.clone(), nasdaq);
     if keep != old {
-        if let Some(d) = file.parent() {
-            let _ = std::fs::create_dir_all(d);
-        }
-        let _ = std::fs::write(&file, events_json(&keep, now().t).to_string());
+        cache::write(&file, events_json(&keep, now().t).to_string().as_bytes());
     }
     all
 }
@@ -959,19 +922,22 @@ fn sec_cik(ticker: &str) -> Option<u64> {
 
 /// A symbol's earnings releases from SEC, kept for the session once read.
 fn sec_earnings(symbol: &str) -> Vec<chartizer_core::events::ChartEvent> {
-    use chartizer_core::events::ChartEvent;
-    static CACHE: OnceLock<Mutex<HashMap<String, Vec<ChartEvent>>>> = OnceLock::new();
     let ticker = symbols::yahoo(symbol, now()).to_uppercase();
     // Indices, FX and foreign listings have no SEC filings (BRK.B and the like do).
     if ticker.contains('=') || ticker.contains('^') || ticker.contains('.') && !ticker.ends_with(".B") && !ticker.ends_with(".A") {
         return vec![];
     }
-    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
-    if let Some(c) = cache.lock().ok().and_then(|g| g.get(&ticker).cloned()) {
-        return c;
-    }
-    let Some(id) = sec_cik(&ticker) else { return vec![] };
-    let Some(v) = sec_get(&format!("https://data.sec.gov/submissions/CIK{id:010}.json"), 20) else { return vec![] };
+    static KEPT: Memo<String, Vec<chartizer_core::events::ChartEvent>> = Memo::new(64);
+    KEPT.get(ticker.clone(), f64::INFINITY, || load_sec_earnings(symbol, &ticker).ok_or_else(no_sec)).unwrap_or_default()
+}
+
+fn no_sec() -> DataError {
+    DataError::BadResponse("No answer from SEC".into())
+}
+
+fn load_sec_earnings(symbol: &str, ticker: &str) -> Option<Vec<chartizer_core::events::ChartEvent>> {
+    let id = sec_cik(ticker)?;
+    let v = sec_get(&format!("https://data.sec.gov/submissions/CIK{id:010}.json"), 20)?;
     let mut out = parse_sec_earnings(&v);
     // The filing list has the days only: the EPS each release reported is in the company's filed facts.
     if !out.is_empty() {
@@ -979,10 +945,7 @@ fn sec_earnings(symbol: &str) -> Vec<chartizer_core::events::ChartEvent> {
             fill_reported_eps(&mut out, eps);
         }
     }
-    if let Ok(mut g) = cache.lock() {
-        g.insert(ticker, out.clone());
-    }
-    out
+    Some(out)
 }
 
 /// Gives each earnings release the diluted EPS of the quarter it reported: the latest quarter in `eps` (quarter end,
@@ -1128,12 +1091,6 @@ fn nasdaq_forecasts(sym: &str) -> Vec<chartizer_core::financials::Forecast> {
     }
 }
 
-type SecMem = Mutex<HashMap<u64, chartizer_core::financials::Series>>;
-fn sec_mem() -> &'static SecMem {
-    static MEM: OnceLock<SecMem> = OnceLock::new();
-    MEM.get_or_init(|| Mutex::new(HashMap::new()))
-}
-
 /// The compact SEC file: the parsed series only (the ~12 years of revenue, EPS and income lines the Financials window
 /// shows), a few KB instead of SEC's multi-MB raw companyfacts answer. `{"fetched": t, "series": {name: [[t, v]]}}`.
 pub fn sec_compact_json(series: &chartizer_core::financials::Series, fetched: f64) -> Value {
@@ -1162,10 +1119,10 @@ fn sec_series(symbol: &str) -> chartizer_core::financials::Series {
     }
     let ticker = symbols::yahoo(symbol, now()).to_uppercase();
     let Some(cik) = sec_cik(&ticker) else { return Default::default() };
-    let mem = sec_mem();
-    if let Some(m) = mem.lock().ok().and_then(|g| g.get(&cik).cloned()) {
-        return m;
-    }
+    SEC.get(cik, f64::INFINITY, || load_sec_series(cik).ok_or_else(no_sec)).unwrap_or_default()
+}
+
+fn load_sec_series(cik: u64) -> Option<chartizer_core::financials::Series> {
     let dir = net::cache_dir().map(|d| d.join("sec"));
     let file = dir.as_ref().map(|d| d.join(format!("CIK{cik:010}.series.json")));
     let raw = dir.as_ref().map(|d| d.join(format!("CIK{cik:010}.json")));
@@ -1185,7 +1142,7 @@ fn sec_series(symbol: &str) -> chartizer_core::financials::Series {
         let out = chartizer_core::financials::parse_sec_facts(&v?, now().t);
         Some((keep(out, fetched), fetched))
     });
-    let out = match disk {
+    Some(match disk {
         Some((s, fetched)) if now().t - fetched < 86_400.0 => {
             if let Some(f) = &file {
                 cache::touch(f);
@@ -1196,23 +1153,10 @@ fn sec_series(symbol: &str) -> chartizer_core::financials::Series {
             let url = format!("https://data.sec.gov/api/xbrl/companyfacts/CIK{cik:010}.json");
             match sec_get(&url, 30) {
                 Some(v) => keep(chartizer_core::financials::parse_sec_facts(&v, now().t), now().t),
-                None => match stale {
-                    Some((s, _)) => s,
-                    None => return Default::default(),
-                },
+                None => stale?.0,
             }
         }
-    };
-    if let Ok(mut g) = mem.lock() {
-        g.insert(cik, out.clone());
-    }
-    out
-}
-
-type FinMem = Mutex<HashMap<String, (f64, chartizer_core::financials::Financials)>>;
-fn fin_mem() -> &'static FinMem {
-    static CACHE: OnceLock<FinMem> = OnceLock::new();
-    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+    })
 }
 
 fn safe_name(s: &str) -> String {
@@ -1227,8 +1171,8 @@ fn fin_file(sym: &str) -> Option<std::path::PathBuf> {
 /// `financials` refreshes): (financials, seconds since they were fetched). Instant; no network.
 pub fn financials_cached(symbol: &str) -> Option<(chartizer_core::financials::Financials, f64)> {
     let sym = symbols::yahoo(symbol, now());
-    if let Some((t, f)) = fin_mem().lock().ok().and_then(|g| g.get(&sym).cloned()) {
-        return Some((f, now().t - t));
+    if let Some(k) = FINANCIALS.peek(&sym) {
+        return Some(k);
     }
     let file = fin_file(&sym)?;
     let v: Value = serde_json::from_slice(&std::fs::read(&file).ok()?).ok()?;
@@ -1242,19 +1186,12 @@ pub fn financials_cached(symbol: &str) -> Option<(chartizer_core::financials::Fi
 /// `to_json` (net::cache_dir()/fin, what the window shows, for `financials_cached`). With Yahoo out of reach the copy
 /// kept is better than the rest alone: an error then, and what little came is never kept.
 pub fn financials(symbol: &str) -> Result<chartizer_core::financials::Financials, DataError> {
-    use chartizer_core::financials::assemble;
-    let cache = fin_mem();
     let sym = symbols::yahoo(symbol, now());
-    // A chart and its Financials window asking at once share one fetch.
-    type Turns = std::collections::BTreeMap<String, std::sync::Arc<Mutex<()>>>;
-    static BUSY: Mutex<Turns> = Mutex::new(Turns::new());
-    let turn = BUSY.lock().map(|mut m| m.entry(sym.clone()).or_default().clone()).unwrap_or_default();
-    let _turn = turn.lock();
-    if let Some((t, f)) = cache.lock().ok().and_then(|g| g.get(&sym).cloned()) {
-        if now().t - t < 30.0 * 60.0 {
-            return Ok(f);
-        }
-    }
+    FINANCIALS.get_if(sym.clone(), |_, age| age < 30.0 * 60.0, || load_financials(symbol, sym))
+}
+
+/// The financials and, when nothing was lost on the way (else they aren't kept), since when they stand.
+fn load_financials(symbol: &str, sym: String) -> Result<(chartizer_core::financials::Financials, Option<f64>), DataError> {
     let (s1, s2, s3) = (sym.clone(), sym.clone(), sym.clone());
     let raw = symbol.to_string();
     let series = std::thread::spawn(move || fin_timeseries(&s1));
@@ -1269,38 +1206,27 @@ pub fn financials(symbol: &str) -> Result<chartizer_core::financials::Financials
     if let Some(e) = lost.as_ref().filter(|_| financials_cached(symbol).is_some()) {
         return Err(DataError::Network(e.clone()));
     }
-    let mut f = assemble(summary, ts, sec, &forecasts)
+    let mut f = chartizer_core::financials::assemble(summary, ts, sec, &forecasts)
         .ok_or_else(|| DataError::BadResponse(format!("No financial data for {}", symbols::display(symbol))))?;
     // A forward rate several times what was paid (a one-off payment annualized): what was paid.
     if f.dividend_rate.is_some() {
         chartizer_core::financials::settle_dividend_rate(&mut f, &dividends(symbol).0, now().t);
     }
     if lost.is_some() {
-        return Ok(f);
+        return Ok((f, None));
     }
     if let Some(file) = fin_file(&sym) {
         cache::write(&file, serde_json::json!({"fetched": now().t, "f": f.to_json()}).to_string().as_bytes());
     }
-    if let Ok(mut g) = cache.lock() {
-        g.insert(sym, (now().t, f.clone()));
-    }
-    Ok(f)
+    Ok((f, Some(now().t)))
 }
 
 /// Forgets the in-memory copies of what the cache folder holds ("Clear cache").
 pub fn forget_cached() {
-    if let Ok(mut g) = fin_mem().lock() {
-        g.clear();
-    }
-    if let Ok(mut g) = sec_mem().lock() {
-        g.clear();
-    }
-    if let Ok(mut g) = events_mem().lock() {
-        g.clear();
-    }
-    if let Ok(mut g) = dividends_mem().lock() {
-        g.clear();
-    }
+    FINANCIALS.clear();
+    SEC.clear();
+    EVENTS.clear();
+    DIVIDENDS.clear();
     logos::forget();
 }
 
@@ -1308,21 +1234,14 @@ pub fn forget_cached() {
 
 /// Annual risk-free rate: the 13-week T-bill (^IRX), else 4%. Kept for an hour.
 pub fn risk_free_rate() -> f64 {
-    use std::sync::Mutex;
-    static MEM: Mutex<Option<(f64, f64)>> = Mutex::new(None);
-    if let Some((t, r)) = MEM.lock().ok().and_then(|g| *g) {
-        if now().t - t < 3600.0 {
-            return r;
-        }
-    }
-    let r = match quote("^IRX") {
-        Ok(q) if q.price > 0.0 && q.price < 20.0 => q.price / 100.0,
-        _ => chartizer_core::options::DEFAULT_RATE,
+    static KEPT: Memo<(), f64> = Memo::new(1);
+    let load = || {
+        Ok(match quote("^IRX") {
+            Ok(q) if q.price > 0.0 && q.price < 20.0 => q.price / 100.0,
+            _ => chartizer_core::options::DEFAULT_RATE,
+        })
     };
-    if let Ok(mut g) = MEM.lock() {
-        *g = Some((now().t, r));
-    }
-    r
+    KEPT.get((), 3600.0, load).unwrap_or(chartizer_core::options::DEFAULT_RATE)
 }
 
 fn yahoo_options(symbol: &str, ticker: &str, expiry: Option<f64>, rate: f64) -> Result<chartizer_core::option_chain::OptionChain, DataError> {
@@ -1335,22 +1254,12 @@ fn yahoo_options(symbol: &str, ticker: &str, expiry: Option<f64>, rate: f64) -> 
 }
 
 pub fn deribit_rows(cur: &str) -> Result<Vec<Value>, DataError> {
-    use std::collections::HashMap;
-    use std::sync::{Mutex, OnceLock};
-    static MEM: OnceLock<Mutex<HashMap<String, (f64, Vec<Value>)>>> = OnceLock::new();
-    let mem = MEM.get_or_init(|| Mutex::new(HashMap::new()));
-    if let Some((t, r)) = mem.lock().ok().and_then(|g| g.get(cur).cloned()) {
-        if now().t - t < 30.0 {
-            return Ok(r);
-        }
-    }
-    let v = get_json(&format!("https://www.deribit.com/api/v2/public/get_book_summary_by_currency?currency={cur}&kind=option"))
-        .map_err(|_| DataError::BadResponse("Deribit options didn't load".into()))?;
-    let rows = v["result"].as_array().cloned().ok_or_else(|| DataError::BadResponse("Deribit options didn't load".into()))?;
-    if let Ok(mut g) = mem.lock() {
-        g.insert(cur.to_string(), (now().t, rows.clone()));
-    }
-    Ok(rows)
+    static KEPT: Memo<String, Vec<Value>> = Memo::new(4);
+    let bad = || DataError::BadResponse("Deribit options didn't load".into());
+    KEPT.get(cur.to_string(), 30.0, || {
+        let v = get_json(&format!("https://www.deribit.com/api/v2/public/get_book_summary_by_currency?currency={cur}&kind=option")).map_err(|_| bad())?;
+        v["result"].as_array().cloned().ok_or_else(bad)
+    })
 }
 
 /// Which venue serves options for a chart symbol: the crypto directory's coin first (every exchange's own spelling),
@@ -1364,18 +1273,12 @@ pub fn option_venue(symbol: &str) -> chartizer_core::option_chain::OptionVenue {
     }
 }
 
-type OptionCache = std::sync::Mutex<std::collections::HashMap<String, (f64, chartizer_core::option_chain::OptionChain)>>;
-
-fn option_cache() -> &'static OptionCache {
-    static CACHE: std::sync::OnceLock<OptionCache> = std::sync::OnceLock::new();
-    CACHE.get_or_init(Default::default)
-}
+/// The chains asked for lately: by symbol and expiry (0: the one the window opens on).
+static CHAINS: Memo<(String, i64), chartizer_core::option_chain::OptionChain> = Memo::new(12);
 
 /// Forgets `symbol`'s chains, so the next `options` asks the source again (the window's Reload).
 pub fn forget_options(symbol: &str) {
-    if let Ok(mut g) = option_cache().lock() {
-        g.retain(|k, _| k.split('|').next() != Some(symbol));
-    }
+    CHAINS.retain(|k, _| k.0 != symbol);
 }
 
 /// What a future's strategies are priced from, having no free chain (Store.loadOptionChain): an empty Black-76
@@ -1395,14 +1298,11 @@ pub fn futures_options_base(symbol: &str) -> Result<(chartizer_core::options::Op
 /// value from the mids). Without an expiry: the one nearest a month out, as the Options window opens. Stocks, ETFs and
 /// indices from Yahoo (crumb session; ^GSPC as ^SPX), BTC and ETH from Deribit. Cached for 60 seconds. Blocks.
 pub fn options(symbol: &str, expiry: Option<f64>) -> Result<chartizer_core::option_chain::OptionChain, DataError> {
+    CHAINS.get((symbol.to_string(), expiry.map_or(0, |e| e as i64)), 60.0, || load_options(symbol, expiry))
+}
+
+fn load_options(symbol: &str, expiry: Option<f64>) -> Result<chartizer_core::option_chain::OptionChain, DataError> {
     use chartizer_core::option_chain::{nearest_expiry, parse_deribit, OptionVenue};
-    let cache = option_cache();
-    let key = format!("{symbol}|{}", expiry.map(|e| e as i64).unwrap_or(0));
-    if let Some((t, c)) = cache.lock().ok().and_then(|g| g.get(&key).cloned()) {
-        if now().t - t < 60.0 {
-            return Ok(c);
-        }
-    }
     let n = now().t;
     let mut c = match option_venue(symbol) {
         OptionVenue::Yahoo(y) => {
@@ -1415,10 +1315,6 @@ pub fn options(symbol: &str, expiry: Option<f64>) -> Result<chartizer_core::opti
                     if let Some(c) = target.and_then(|t| broker::route_option_chain(symbol, Some(t), rate)) {
                         b = c;
                     }
-                }
-                if let Ok(mut g) = cache.lock() {
-                    keep_fresh(&mut g, n, 60.0);
-                    g.insert(key, (n, b.clone()));
                 }
                 return Ok(b);
             }
@@ -1447,17 +1343,7 @@ pub fn options(symbol: &str, expiry: Option<f64>) -> Result<chartizer_core::opti
         OptionVenue::None => return Err(DataError::BadResponse(format!("{} has no listed options", symbols::display(symbol)))),
     };
     c.price(n);
-    if let Ok(mut g) = cache.lock() {
-        keep_fresh(&mut g, n, 60.0);
-        g.insert(key, (n, c.clone()));
-    }
     Ok(c)
-}
-
-/// Drops the entries older than `ttl` seconds (they would be fetched again anyway), so a cache keyed by symbol and
-/// expiry doesn't keep every chain looked at in the session.
-fn keep_fresh<V>(m: &mut std::collections::HashMap<String, (f64, V)>, now: f64, ttl: f64) {
-    m.retain(|_, (t, _)| now - *t < ttl);
 }
 
 // MARK: - Futures curves
@@ -1494,15 +1380,17 @@ pub fn curve_contract(symbol: &str, month: f64, now: f64) -> Option<chartizer_co
 
 /// A curve's contracts, kept five minutes; `again` takes what is loaded, however old (a redraw never waits for the network).
 pub fn curve(spec: &chartizer_core::futures::CurveSpec, again: bool) -> Vec<chartizer_core::curve_view::CurveContract> {
+    static KEPT: Memo<&'static str, Vec<chartizer_core::curve_view::CurveContract>> = Memo::new(16);
+    KEPT.get_if(spec.root, |_, age| again || age < 300.0, || {
+        let c = load_curve(spec);
+        let at = (!c.is_empty()).then(net::now);
+        Ok((c, at))
+    })
+    .unwrap_or_default()
+}
+
+fn load_curve(spec: &chartizer_core::futures::CurveSpec) -> Vec<chartizer_core::curve_view::CurveContract> {
     use chartizer_core::curve_view::CurveContract;
-    type Cache = Mutex<HashMap<&'static str, (std::time::Instant, Vec<CurveContract>)>>;
-    static CACHE: OnceLock<Cache> = OnceLock::new();
-    let cache = CACHE.get_or_init(Default::default);
-    if let Some((t, c)) = cache.lock().ok().and_then(|m| m.get(spec.root).cloned()) {
-        if again || t.elapsed() < Duration::from_secs(300) {
-            return c;
-        }
-    }
     let t = now().t;
     let list = spec.contracts(t);
     let mut out: Vec<CurveContract> = vec![];
@@ -1515,19 +1403,9 @@ pub fn curve(spec: &chartizer_core::futures::CurveSpec, again: bool) -> Vec<char
     }
     out.sort_by(|a, b| a.month.total_cmp(&b.month));
     out.truncate(spec.count);
-    if let Ok(mut m) = cache.lock() {
-        m.insert(spec.root, (std::time::Instant::now(), out.clone()));
-    }
     out
 }
 
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn keep_fresh_drops_only_stale_entries() {
-        let mut m: std::collections::HashMap<String, (f64, u8)> = [("old".to_string(), (0.0, 1)), ("new".to_string(), (50.0, 2))].into();
-        super::keep_fresh(&mut m, 70.0, 60.0);
-        assert_eq!(m.len(), 1);
-        assert!(m.contains_key("new"));
-    }
 }

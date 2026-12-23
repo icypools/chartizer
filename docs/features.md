@@ -1,11 +1,10 @@
 # Chartizer features in detail
 
-The README lists the features in short; this page has the details. Names in `code` are the matching AI-control tools.
-Where each platform stands: [parity.md](parity.md).
+The README lists the features in short; this page has the details, for all five apps unless it says otherwise (where each
+stands: [parity.md](parity.md)). Names in `code` are the matching AI-control tools.
 
 ## Charts
 
-- Candles, bars, line, area, baseline and more, black and white by default (`set_chart_style` `monoBars`), 1m to 12M timeframes (starred favorites), log / % / inverted / auto scale
 - Picking a symbol or timeframe shows its name at once over an empty chart that says "loading…", its price blank until
   its own is in; a chart opened before shows its last candles meanwhile, without a last price
 - Zoom is remembered per chart as candle width, so switching D / W / M keeps the candles the same size; double-click
@@ -14,51 +13,39 @@ Where each platform stands: [parity.md](parity.md).
   under the price axis or Settings → Chart. Daily and longer bars keep their session's date (`get_time_zone`, `set_time_zone`)
 - "Also show my time zone" (on by default): intraday charts get a second, smaller row of times in your own zone under the
   exchange's, and the crosshair label shows both ("Fri 12 Dec 14:30 ET" / "11:30 PT"). Hidden when the zones match
-  (`set_time_zone` `show_local`)
-- Right margin: empty bars between the last candle and the price axis when a chart opens or goes back to the latest
-  bar (6 by default; Settings, `set_zoom` `right_margin`). Scrolling sets it: the space you leave is kept for every chart
+- Right margin: empty bars between the last candle and the price axis (6 by default; Settings, `set_zoom`
+  `right_margin`). Scrolling sets it: the space you leave is kept for every chart
 - The price axis names its currency or unit at the top (USD, KRW, GBp, US¢, pts, %), as the data source says. A price is
   written by its size alone, for every symbol: two decimals from 1, none from 100,000 (1,201,000), and shortened
   without losing digits (1.188M) only where a label or a price tag doesn't fit the axis
-- Click a line on the chart (a moving average, an indicator, a compare), a volume bar, a volume profile or an
-  indicator pane, or its legend line, to select it: it's drawn bolder and its legend line is outlined. Delete removes it
-  (the volume and the moving averages too: they are indicators, added back from the indicator picker), Esc deselects, ⌘Z brings it back. On iPhone tap it, then Remove
+- Click a line, a volume bar, a volume profile or an indicator pane, or its legend line, to select it: it's drawn bolder
+  and its legend line is outlined. Delete removes it (the volume and the moving averages too: they are indicators), Esc
+  deselects. On the phones tap it, then Remove
+- Legend: every indicator, the volume and each compared symbol has a line. Under the pointer it shows its buttons (hide,
+  move its pane, settings, remove) and a right-click its menu; on the phones a tap opens its settings and a long press
+  the menu. The chevron under the legend folds its rows to a count, for every chart
 - Visual order: right-click what you want to move (a line, the volume, a profile, a legend line; on the phones the chart
-  menu while the crosshair shows) → Visual Order: <it> → Bring to Front / Bring Forward / Send
-  Backward / Send to Back. Nothing under the pointer means the price. "Arrange All (Front to Back)" lists everything on the price chart front to back, grouped like the legend
-  (the moving averages as one row, each indicator its own row), each with the same moves. Saved with the chart and its layouts (`get_visual_order`, `set_visual_order`)
-- The price chart is a pane like the indicator panes: move any pane up or down (legend arrows or right-click), RSI
-  can sit above the chart; drag the edge between two panes to resize, or a pane's axis to stretch it
-- The phones' chart menu (the iPhone's chart menu button, Android's overflow) is the core's (menus.rs `phone_chart`):
-  Indicators, Chart Type, Charts (1, 2 or 3 stacked, 2 × 2, and on an iPad 2 side by side and 3 × 2; with several
-  charts what they follow), Layout, Compare With…, Portfolios, Screener, Options, Futures Curve,
-  Financials, Invert, Remove All Compares; each phone leaves out what its toolbar shows as buttons or chips
+  menu while the crosshair shows) → Bring to Front / Forward, Send Backward / to Back. Nothing under the pointer means the
+  price. "Arrange All (Front to Back)" lists everything on the price chart with the same moves. Saved with the chart and
+  its layouts (`get_visual_order`, `set_visual_order`)
+- The price chart is a pane like the indicator panes: move any pane up or down (legend arrows or right-click), drag the
+  edge between two panes to resize, or a pane's axis to stretch it
+- The chart's menu (right-click; on the phones the chart menu while a long press shows the crosshair) also has Reset
+  Chart View, Anchor VWAP Here and Remove All Compares, each only where it applies
 - Timeframes of your own: Add Timeframe in the picker takes a count and a unit (minutes to 1439, hours to 23, days to
-  365, weeks to 52, months to 12); a group's heading folds it. The chevron under the legend folds its rows to a count, for every chart
+  365, weeks to 52, months to 12); a group's heading folds it
 - Undo and redo cover the chart, watchlists, layouts, portfolios, option strategies and preferences, and show the
-  chart or window the step was made in. Reload asks for every chart's prices again (the desktops' toolbar and key, the phones'
-  chart menu or a pull on the watchlist)
-- The chart type menu is the core's (menus.rs `chart_type`): the types by their Title Case names ("Hollow Candles",
-  "Line with Markers"; `ChartType::label`, the saved names unchanged), then Style Settings…; Linux and Windows show
-  the same names in their type pickers
-- The Layouts menu is the core's (menus.rs `layouts`) on every platform: the layouts, Save Layout (on the built-in
-  Default it names a new one), Save As…, Rename…, Revert Changes, Delete (asks first), Include Symbol and Compares
-- On the phones, press and hold the chart for the crosshair (a tap ends it); while it shows, the chart menu has what a
-  right-click has on the desktops, Anchor VWAP Here included
-- A legend line under the pointer shows its buttons: hide, move its pane, settings, remove. On the phones a tap opens
-  its settings and a long press its menu. Every indicator, the volume and each compared symbol has a line
-- A legend line's menu (right-click on the desktops, long-press on the phones, also ⋮ on Android's selection bar) is the
-  core's (menus.rs `legend`): Move Pane Up / Down, Settings…, Hide / Show, Visual Order, Arrange All, Remove
-- The chart's menu is the core's (menus.rs `chart`) on every platform: Delete Drawing, Visual Order, Arrange All
-  (Front to Back), Remove <what's under the pointer>, then Reset Chart View, Anchor VWAP Here, Move Price Chart Up /
-  Down and Remove All Compares, each only where it applies
-- Several charts per window (presets up to 16, custom rows × columns up to 32; on the phones up to 4, on a tablet or open foldable 6; draggable dividers, a double-click makes the charts beside one even) and several windows (⌘N) or tabs (⌘T), each tab its own charts, titled by its symbol and timeframe, reopened at launch.
-  Charts share one timeframe by default; changing the timeframe of the active chart changes only that chart
-  (marked with a pin, click it to go back). Sync Between Charts (the core's toggles, menus.rs `grid_sync`, on all five): Same Symbol, Same Timeframe, Crosshair, Time Range (scrolling or zooming the active chart shows the same dates on the others; viewport.rs `view_times` / `view_for_times`).
-  The grid is saved with the window and in saved layouts.
+  chart or window the step was made in. Reload asks for every chart's prices again (the phones: the chart menu or a pull
+  on the watchlist)
+- Layouts: Save Layout (on the built-in Default it names a new one), Save As…, Rename…, Revert Changes, Delete (asks
+  first), Include Symbol and Compares
+- Several charts per window: presets up to 16, custom rows × columns up to 32 (the phones up to 4, a tablet or open
+  foldable 6), with draggable dividers; a double-click makes the charts beside one even. On the desktops also several
+  windows and tabs, titled by symbol and timeframe, reopened at launch. Charts share one timeframe by default; changing
+  the active chart's changes only that chart (marked with a pin, click it to go back). Sync Between Charts: Same Symbol,
+  Same Timeframe, Crosshair, Time Range. The grid is saved with the window and in layouts
 - Dates are typed (1/15/2024, 2024-01-15, Jan 15 2024, 15 Jan 24, in your locale or ISO; ↑ / ↓ step a day), picked
-  from a calendar that opens on the field's month, or set from presets (start of the year, 1 / 3 / 5 / 10 years ago):
-  the portfolio start and the VWAP anchor.
+  from a calendar, or set from presets: the portfolio start and the VWAP anchor
 
 ## Keyboard shortcuts
 
@@ -83,11 +70,8 @@ On the Mac, Linux and Windows (⌘ is Ctrl off the Mac, ⌥ is Alt); ⌘? lists 
 
 ## Look and themes
 
-- Liquid Glass design (macOS 26 / iOS 26): a native glass toolbar in groups, the watchlist as a floating glass panel
-  over the chart, drawing tools in a floating glass capsule, glass scale switches, and symbol search as a floating
-  glass panel like Spotlight. The plot, the watchlist text and the options chain stay opaque for readability.
-  Reduce Transparency and Increase Contrast are handled by the system; on macOS 14 and 15 the same pieces use
-  materials.
+- Each app has its system's own look: Liquid Glass on macOS 26 and iOS 26 (materials before), libadwaita, Fluent with
+  Mica, Material 3. The plot, the watchlist text and the options chain stay opaque for readability
 - Chart themes, each in a light and a dark version: Paper (black and white, the default), Classic, Midnight, Terminal,
   Solar, Ocean and High contrast (both colorblind-friendly) and Synthwave. A theme colors the whole chart: background,
   axes, candles, volume, moving averages, every indicator, drawings, volume profiles. Colors you pick yourself stay;
@@ -95,31 +79,26 @@ On the Mac, Linux and Windows (⌘ is Ctrl off the Mac, ⌥ is Alt); ⌘? lists 
 - Custom themes: "New Theme" in the theme grid (or right-click a theme → Customize a Copy) starts one from the current
   theme; the editor sets every color of its light and dark variants (chart, candles, volume, volume profile, the 8
   moving averages, the 15 indicator and compare colors) with the chart updating as you go; Reset Colors… puts back
-  the colors of the theme it was made from. Export… / Import Theme… share a theme as a JSON file. The words and the
-  color groups are the core's (theme.rs `ui_words`, `color_keys_json`) on all five. Saved in themes.json, which syncs like the watchlists; Reset to defaults keeps them.
+  the colors of the theme it was made from. Export… / Import Theme… share a theme as a JSON file. Saved in themes.json, which syncs like the watchlists; Reset to defaults keeps them.
   (`create_theme`, `get_theme`, `update_theme`, `delete_theme`, `export_theme`, `import_theme`)
 - Light and dark mode: by default the app matches the system's light / dark mode (including Auto at sunset), showing
   the theme's light or dark version, window included; or keep it always light or always dark (Settings → Appearance:
   Match System, Always Light, Always Dark). It can also mix themes (one's light version with another's dark)
-  (`get_appearance`, `set_appearance`). Settings' General, Appearance and Chart pages are the core's rows
-  (settings_ui.rs) on all five, with the Mac's labels and help, and Reset to Defaults asks first everywhere
+  (`get_appearance`, `set_appearance`)
 
 ## Indicators
 
-- The indicator picker (Indicators, ⌘/ on the Mac) is the core's list on all five (menus.rs `indicator_picker`): a
-  search, Moving Averages, Volume and Events (each switched on or off), On the Price Chart and Below the Chart (each
-  click adds one more: "Added", "2 Added"); on the iPhone "On the Chart" first, to edit or swipe away.
-- A new chart has candles and volume only. "Moving Averages" in the indicator picker adds one 50 SMA (in the theme's
-  orange; add more lines from its settings), or the set you saved with "Save as My Default".
-- Moving averages: SMA, EMA, WMA, Hull, volume-weighted, smoothed (RMA), DEMA and TEMA, each with its own length,
-  price source, offset, color, width, dash and a switch to hide it; add as many as you like (each new one an EMA at
-  twice the longest length, in the next unused color), save the set as your default or go back to it (the editor and
-  its rules are the core's, averages_ui.rs, on all five). Every indicator's settings cover its inputs,
-  price source and moving-average type where it has them, each line's color / width / dash / visibility, guide levels
-  and their fill, and decimals (the page, its words and its edit rules are the core's, study_ui.rs, on all five).
-  "Save as My Default" makes new charts and new copies start that way; "Reset" goes back to your default or the
-  shipped one. See [docs/indicators.md](indicators.md) (`set_moving_averages`,
-  `update_indicator` with `source`, `ma_type`, `offset`, `lines`, `levels`, `precision`, `save_as_default`, `reset`)
+- The indicator picker has a search, Moving Averages, Volume and Events (each switched on or off), On the Price Chart and
+  Below the Chart (each click adds one more: "Added", "2 Added")
+- A new chart has candles and volume only. "Moving Averages" in the picker adds one 50 SMA, or the set you saved
+- Moving averages: SMA, EMA, WMA, Hull, volume-weighted, smoothed (RMA), DEMA and TEMA, each with its own length (1 to
+  2000), source (close, open, high, low, HL/2, HLC/3, OHLC/4), offset (−500 to 500 bars, positive to the right), color,
+  width, dash and a switch to hide it; each new one is an EMA at twice the longest length (`set_moving_averages`)
+- Every indicator's settings (the gear on its legend line): its inputs, price source and moving-average type where it has
+  them, each line's color, width, dash and visibility, guide levels and their fill, decimals (`update_indicator` with
+  `source`, `ma_type`, `offset`, `lines`, `levels`, `precision`; `get_state` lists them)
+- "Save as My Default" makes new charts and new copies start that way; "Reset" goes back to your default or the shipped
+  one, and Settings → Reset to Defaults clears yours (`save_as_default`, `reset`: `mine` or `shipped`)
 - Volume profiles, two indicators: Visible Range (one profile for the bars in view) and Fixed Period (one per
   15m / 1h / 4h / day / week / month / quarter / half / year on any timeframe; by default the next timeframe up, so a
   daily profile spans that day's hourly candles). Up / down split, value area (70 %), POC and VAH / VAL lines, POCs
@@ -149,18 +128,13 @@ On the Mac, Linux and Windows (⌘ is Ctrl off the Mac, ⌥ is Alt); ⌘? lists 
 ## Watchlists and search
 
 - Beside the chart where the screen has room (a tablet, a foldable opened), as on the desktops, with a button that hides
-  it; folding or turning the device keeps the chart as it was (screen.rs `layout`, one rule for Android, iPhone and iPad)
+  it; folding or turning the device keeps the chart as it was
 - Watchlists with sections, drag-to-reorder lists and rows, resizable columns, ticker logos, delayed-feed badges
-- A row's menu (right-click, long-press on the phones) and a section header's are the core's (menus.rs), the same
-  items in the same order everywhere: Compare with Current Chart, Flag, Contract (futures), Move to Section, Add
-  Section Above…, Remove; a header's Collapse, Rename…, Add Section…, Remove Section (Keep Tickers), Delete Section
-  and Its Tickers. The phones add Open Chart; Android, where rows aren't dragged, Move Up / Move Down. A Portfolios
-  row has Compare, Flag and Edit Portfolio…
-- The watchlists menu (the Mac's ⋯ beside the list's name, the phones' ⋯, the Linux and Windows title button) and a
-  list tab's menu (right-click, long-press) are the core's too: Add Section…, the lists to pick from, New Watchlist…,
-  Rename Watchlist…, Delete This Watchlist; a tab's Move Left, Move Right, Rename…, Delete. Deleting a list asks
-  first everywhere. Right-click below the rows on the desktops: Add Symbol…, Add Section…, New Watchlist…, Rename
-  Watchlist…. A new symbol goes to the section picked or the end, and an empty list says how to fill it
+- A row's menu (right-click, long-press on the phones): Compare with Current Chart, Flag, Contract (futures), Move to
+  Section, Add Section Above…, Remove; a section header's: Collapse, Rename…, Add Section…, Remove Section (Keep Tickers),
+  Delete Section and Its Tickers. The phones add Open Chart; Android, where rows aren't dragged, Move Up / Move Down
+- The watchlists menu (⋯, or the title button on Linux and Windows) and a list tab's menu add, pick, rename, move and
+  delete lists; deleting one asks first. A new symbol goes to the section picked or the end
 - Flags: Flag in a row's menu marks a symbol in every list with a bar in one of seven colors, or up to 12 of your own
   (Flag Colors…); ⌥Return / Alt+Enter flags with the last color; Unflag All clears them (`flag_symbol`, `list_flags`)
 - A future is one row under its contract symbol: USOIL, UKOIL, SILVER or WHEAT, typed or in a saved list, shows as
@@ -170,7 +144,7 @@ On the Mac, Linux and Windows (⌘ is Ctrl off the Mac, ⌥ is Alt); ⌘? lists 
 - Watchlist: the chart's symbol has the app's soft capsule highlight; clicking a row never scrolls the list, and a
   symbol picked elsewhere (typed, searched, from MCP) is scrolled into view only when it's off-screen; ↑ / ↓ step
   through the symbols. Removing a row from the keyboard takes ⌘⌫ (a plain Delete doesn't).
-- Symbol search (its rows, menus, texts and what Return opens are the core's, list_ui.rs): each result has + (a section
+- Symbol search: each result has + (a section
   or the end of the shown list, which opens it too, or another list; a check when it's already there) and the compare
   button (the toolbar's ⊕). A typed formula is charted as it is. Return opens the top result (or the row you moved to with ↑↓), ⌘Return compares, ⌥Return adds. Symbols
   already in a watchlist say which ones. The symbol typed is on top, then stocks and ETFs, then futures and indices, then
@@ -191,7 +165,7 @@ On the Mac, Linux and Windows (⌘ is Ctrl off the Mac, ⌥ is Alt); ⌘? lists 
   menu under the chart. The default joins older daily history from the
   exchange that goes back furthest, only where the two agree within 1%. Every source menu, a coin's or an index name's,
   also adds one source as its own watchlist row ("Add One Source as Its Own Watchlist Row", whenever the symbol has more
-  than one source). The menus are the core's (menus.rs `crypto_feed`, `index_feed`) on all five.
+  than one source).
 - CFD-style index names (NAS100 / US100 / USTEC, US500 / SPX500, US30, US2000, with or without a broker prefix such as
   `CAPITALCOM:`) pick their source like a crypto coin, from the label at the chart's bottom left: the Hyperliquid
   perpetual (trade.xyz XYZ100 and SP500: free, live around the clock, history from late 2025), the CME front-month
