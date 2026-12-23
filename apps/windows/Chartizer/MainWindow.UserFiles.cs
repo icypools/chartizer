@@ -4,10 +4,8 @@ using Microsoft.UI.Xaml.Controls;
 
 namespace Chartizer;
 
-/// <summary>The user's own files (watchlists, layouts, chart.json, prefs.json, portfolios, strategies, themes, the
-/// grid) go through the core's one rule (chartizer_core::userfile): a file that doesn't read is moved aside next to
-/// itself (<c>&lt;name&gt;-damaged-&lt;date and time&gt;.json</c>), never written over, and the user is told; saves
-/// are whole (a temporary file renamed over the old one). The same rule runs on the Mac, iPhone, Linux and Android.</summary>
+/// <summary>The window's notices: why something wasn't done, and what the core says of the person's files (a damaged one
+/// moved aside, a save that failed).</summary>
 public sealed partial class MainWindow
 {
     private InfoBar? fileBar, notice;
@@ -40,18 +38,7 @@ public sealed partial class MainWindow
         noticeEnd.Start();
     }
 
-    /// <summary>The file's text; null when it is missing, or didn't read and was moved aside.</summary>
-    private static string? ReadUser(string path) =>
-        (string?)Call(new { fn = "swift.userFileRead", path })?["text"];
-
-    /// <summary>Saves the file whole; a failure is told through the notices.</summary>
-    private static void WriteUser(string path, string text)
-    {
-        Call(new { fn = "swift.userFileSave", path, text });
-        UserFileSaved();
-    }
-
-    /// <summary>Shows the notices (a damaged file moved aside, a save that failed; syncWait brings them) in a bar that
+    /// <summary>Shows the notices (a damaged file moved aside, a save that failed) in a bar that
     /// stays until closed.</summary>
     private void ShowFileNotices(List<string> texts)
     {

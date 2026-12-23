@@ -8,8 +8,7 @@ namespace Chartizer;
 
 /// <summary>The stock screener: saved and built-in screens on the left, the open screen's universe, filters and sort, and
 /// its matches. A match charts on a click, its menu adds it to a watchlist; the matches go to one too. Its state and every rule are the core's
-/// (screener_desk.rs): the dialog sends what was done and draws the answer; a run goes off the UI thread. The saved
-/// screens are prefs.json's "screener.screens", which AI control's screen tools write too.
+/// (screener_desk.rs): the dialog sends what was done and draws the answer; the core saves and runs.
 /// Debug hook: CHARTIZER_POPUP=screener.</summary>
 public sealed partial class MainWindow
 {
@@ -69,35 +68,23 @@ public sealed partial class MainWindow
         dlg.Resources["ContentDialogMaxWidth"] = 1180.0;
         dlg.Resources["ContentDialogMaxHeight"] = 860.0;
 
-        // A step (screener_desk.rs `act`) and its answer drawn; a run follows in the background.
+        // A step (screener_desk.rs `act`) and its answer drawn, and again when a run ends.
         FrameworkElement? asking = null;
+        Button? save = null, revert = null;
         void Act(string op, JsonObject? args = null)
         {
             if (syncing) return;
             var req = args ?? new JsonObject();
             req["fn"] = "screenerDo";
-            req["desk"] = windowId;
             req["op"] = op;
             req["have"] = (string?)last["tableKey"];
-            req["prefs"] = PrefsText();
-            req["lists"] = watchlistJson;
-            if (Call(req) is not JsonObject r) return;
-            if (r["prefs"] is JsonObject prefs) WriteKeys(prefs);
-            if (r["listEdit"] is JsonObject edit) Edit((JsonObject)edit.DeepClone());
+            if (Here(req) is not JsonObject r) return;
             syncing = true;
             Show(r);
             syncing = false;
             if (asking != null) AskStep(asking, r, Act);
-            if ((bool?)r["load"] == true) _ = Run();
         }
-        async Task Run()
-        {
-            var text = new JsonObject { ["fn"] = "screenerRun", ["desk"] = windowId }.ToJsonString();
-            await Ci.Run(() => Native.Call(text));
-            Act("");
-        }
-
-        Button? save = null, revert = null;
+        Follow(host, "screener/" + windowId, () => Act(""));
 
         // A menu's item, for the screen it is for or the open one; what the core asks first is asked beside `at`.
         void RunItem(string item, FrameworkElement at, string? id = null)
@@ -210,7 +197,7 @@ public sealed partial class MainWindow
                 }
                 var item = new ListViewItem { Content = g, HorizontalContentAlignment = HorizontalAlignment.Stretch };
                 ToolTipService.SetToolTip(item, Text(r, "chartHelp"));
-                MenuOn(item, () => CoreMenu(ListCall("listMenu", new JsonObject { ["menu"] = "match", ["symbol"] = sym })?["items"], id =>
+                MenuOn(item, () => CoreMenu(Here(new { fn = "listMenu", menu = "match", symbol = sym })?["items"], id =>
                 {
                     if (id == "open") { charted = sym; dlg.Hide(); }
                     else _ = Run(id);
@@ -365,10 +352,10 @@ public sealed partial class MainWindow
         newBtn.Click += (_, _) => Act("new");
         table.ItemClick += (_, e) => { if (e.ClickedItem is Grid { Tag: string sym }) { charted = sym; dlg.Hide(); } };
 
-        Act("open", new JsonObject { ["name"] = open, ["demo"] = demo });
+        Act("open", new JsonObject { ["name"] = open });
         await dlg.ShowAsync();
         syncing = true;
-        Call(new { fn = "screenerDo", desk = windowId, op = "close" });
-        if (charted != null) Load(charted, null);
+        Here(new { fn = "screenerDo", op = "close" });
+        if (charted != null) Does(new { op = "symbol", symbol = charted });
     }
 }

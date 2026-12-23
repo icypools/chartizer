@@ -23,18 +23,13 @@ public sealed partial class MainWindow
     /// <summary>The "More drawing tools" button and its tools (CI: the menu with the tool in use checked).</summary>
     private (Button Button, List<string> Names)? moreTools;
 
-    /// <summary>Folds the drawing-tools strip to one button in every window, or shows it in full, and remembers it
-    /// (prefs.json "draw.railCollapsed", the Mac's).</summary>
-    private static void SetToolRailFolded(bool folded)
-    {
-        SetFilePref("draw.railCollapsed", folded);
-        foreach (var w in OpenWindows) w.ShowToolRail();
-    }
+    /// <summary>Folds the drawing-tools strip to one button in every window, or shows it in full.</summary>
+    private static void SetToolRailFolded(bool folded) => SetPref("draw.railCollapsed", folded);
 
     private void ShowToolRail()
     {
         if (toolRailHost == null || toolRail == null) return;
-        if ((bool?)FilePref("draw.railCollapsed") == true)
+        if ((bool?)Pref("draw.railCollapsed") == true)
         {
             var open = new Button
             {
@@ -120,15 +115,11 @@ public sealed partial class MainWindow
         bar.Children.Add(new MenuFlyoutSeparator());
         magnetButton = new ToggleButton { Content = Glyph((string?)icons?["magnet"] ?? ""), Width = 36, Height = 34, Padding = new Thickness(0), BorderThickness = new Thickness(0) };
         ToolTipService.SetToolTip(magnetButton, W("magnetHelp"));
-        magnetButton.Click += (_, _) =>
-        {
-            if (Cmd(new { cmd = "magnet", on = magnetButton.IsChecked == true })?["prefs"] is JsonObject saved) SetFilePrefs(saved);
-            foreach (var w in OpenWindows) w.RefreshDrawTools();
-        };
+        magnetButton.Click += (_, _) => Cmd(new { cmd = "magnet", on = magnetButton.IsChecked == true });
         bar.Children.Add(magnetButton);
         // Lock chart in place: no moving, zooming or drawing by hand until unlocked (the core refuses the gestures).
         lockButton = new ToggleButton { Content = new FontIcon { Glyph = "\uE785", FontSize = 14 }, Width = 36, Height = 34, Padding = new Thickness(0), BorderThickness = new Thickness(0) };
-        lockButton.Click += (_, _) => { Cmd(new { cmd = "lock", on = lockButton.IsChecked == true }); SaveChartSettings(); RefreshDrawTools(); Canvas.Invalidate(); };
+        lockButton.Click += (_, _) => { Cmd(new { cmd = "lock", on = lockButton.IsChecked == true }); RefreshDrawTools(); Canvas.Invalidate(); };
         bar.Children.Add(lockButton);
         drawColorButton = Plain(new Border(), W("drawingColor"));
         bar.Children.Add(drawColorButton);
@@ -136,7 +127,7 @@ public sealed partial class MainWindow
         deleteDrawingButton.Click += (_, _) => RunMenu("deleteDrawing");
         bar.Children.Add(deleteDrawingButton);
         clearDrawingsButton = Plain(new FontIcon { Glyph = "\uE74D", FontSize = 14 }, W("removeDrawings"));
-        clearDrawingsButton.Click += (_, _) => { Cmd(new { cmd = "clearDrawings" }); SaveChartSettings(); RefreshDrawTools(); Canvas.Invalidate(); };
+        clearDrawingsButton.Click += (_, _) => { Cmd(new { cmd = "clearDrawings" }); RefreshDrawTools(); Canvas.Invalidate(); };
         bar.Children.Add(clearDrawingsButton);
         var host = new Border
         {
@@ -188,7 +179,7 @@ public sealed partial class MainWindow
         drawColorButton!.Visibility = deleteDrawingButton!.Visibility = selected ? Visibility.Visible : Visibility.Collapsed;
         if (selected)
         {
-            var swatch = ColorButton((string?)ds["color"], c => { Cmd(new { cmd = "setDrawingColor", color = c }); SaveChartSettings(); Canvas.Invalidate(); });
+            var swatch = ColorButton((string?)ds["color"], c => { Cmd(new { cmd = "setDrawingColor", color = c }); Canvas.Invalidate(); });
             // Move the swatch and its picker onto the toolbar's button (detached first: an element has one parent).
             var (content, flyout) = (swatch.Content, swatch.Flyout);
             swatch.Content = null;
@@ -202,8 +193,8 @@ public sealed partial class MainWindow
     // Debug hook: CHARTIZER_DRAW_DEMO places one of each favorite tool once the chart has loaded (CI screenshots).
     private void DrawDemoIfAsked()
     {
-        if (Environment.GetEnvironmentVariable("CHARTIZER_DRAW_DEMO") is not { Length: > 0 }) return;
-        lock (chartLock) Native.Render(chart, Canvas.ActualWidth, Canvas.ActualHeight);
+        if (Debug("DRAW_DEMO") == null) return;
+        Native.Render(chart, Canvas.ActualWidth, Canvas.ActualHeight);
         Cmd(new { cmd = "demoDrawings" });
         RefreshDrawTools();
         Canvas.Invalidate();

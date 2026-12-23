@@ -106,7 +106,7 @@ impl Session {
 
     /// "legendLines": the whole legend as lines of text, for a chart that isn't the live one (a grid's others; a click
     /// makes it live, with the rows' buttons): `x`, `y` the chart's place, `tools` the floating drawing tools' box there
-    /// (or null), `folded` the rows folded → {"lines":[{"x","y" (the line's middle, in the chart),"width","runs"}]}.
+    /// (or null) → {"lines":[{"x","y" (the line's middle, in the chart),"width","runs"}]}.
     pub fn legend_lines(&mut self, v: &Value) -> Value {
         let n = |v: &Value| v.as_f64().unwrap_or(0.0);
         let tools = crate::chart::Rect::from_json(&v["tools"]);
@@ -131,7 +131,7 @@ impl Session {
         };
         let mut main: Vec<Vec<Value>> = vec![self.legend_head(i, true)["runs"].as_array().cloned().unwrap_or_default()];
         let rows = l["rows"].as_array().cloned().unwrap_or_default();
-        if v["folded"] == true && !rows.is_empty() {
+        if v["folded"].as_bool().unwrap_or(l["fold"]["folded"] == true) && !rows.is_empty() {
             main.push(vec![json!([l["fold"]["count"], null, true])]);
         } else {
             main.extend(rows.iter().map(runs));
@@ -157,12 +157,12 @@ impl Session {
     }
 
     /// `{"head": `legend_head`, "rows":[{"key","title","hidden","values":[{"text","color","dim"}],"buttons"}], "panes":[the same with "y",
-    /// "note","noteDetail"], "compares":[the same with "dot", its line's color], "events":[text], "fold":{"count","show","hide"}}`: `key` is the row's
+    /// "note","noteDetail"], "compares":[the same with "dot", its line's color], "events":[text], "fold":{"folded","count","show","hide"}}`: `key` is the row's
     /// series ("ma", "st:<id>", "volume": what `prefs.hidden` and the visual order call it), `hidden` whether it is
     /// hidden from the chart (the row stays, greyed), `color` a value's "#RRGGBB" in the chart's theme (absent: the
     /// text color), `dim` an average hidden on its own. `buttons` are menus::legend_buttons' (their ids are the legend
     /// menu's, so the same code runs both), `tip` what its numbers are and why there are none (null: nothing to say), `selected` whether it is the selected
-    /// line, `y` a pane's top in the chart, `fold` the folded rows' words.
+    /// line, `y` a pane's top in the chart, `fold` whether the rows are folded to their count, and the words.
     ///
     /// With them the axis corner's texts (TimeZoneCornerButton): `zone` the chart zone's short name ("ET", "UTC+9"),
     /// `zone2` your own zone's when the time axis shows it too, `zoneTitle` the setting spelled out,
@@ -321,9 +321,10 @@ impl Session {
 /// A plot narrower than this has the short legend.
 const NARROW: f64 = 520.0;
 
-/// The chevron's words: the rows' count while folded, and its tooltip each way.
+/// The chevron: whether the rows are folded (one setting for every chart), their count while they are, and its tooltip.
 fn fold_words(n: usize) -> Value {
-    json!({"count": if n == 1 { "1 indicator".to_string() } else { format!("{n} indicators") },
+    let folded = n > 0 && crate::prefs::values(&crate::docs::text(crate::docs::Doc::Prefs), &["chart.legendFolded"])["chart.legendFolded"] == true;
+    json!({"folded": folded, "count": if n == 1 { "1 indicator".to_string() } else { format!("{n} indicators") },
            "show": "Show the indicator rows", "hide": "Hide the indicator rows"})
 }
 

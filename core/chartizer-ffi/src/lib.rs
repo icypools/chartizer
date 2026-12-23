@@ -904,7 +904,7 @@ pub(crate) fn themes_call(v: &serde_json::Value) -> serde_json::Value {
         }
         o
     };
-    // A theme just made is picked at once: "prefs" for the shell to apply.
+    // A theme just made is picked at once: "prefs".
     let made = |t: theme::CustomTheme| {
         let prefs = json!({"lightTheme": t.light.id, "darkTheme": t.dark.id});
         let mut o = view(Some(t));

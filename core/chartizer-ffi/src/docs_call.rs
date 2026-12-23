@@ -33,7 +33,7 @@ fn files_of(f: &str) -> &'static [(&'static str, Doc, bool)] {
         "prefsEdit" | "flagEdit" => &[("prefs", Prefs, true)],
         "feedPick" => &[("prefs", Prefs, true)],
         "prefsValues" | "flags" => &[("prefs", Prefs, false)],
-        _ if f.starts_with("theme") => &[("file", Themes, true)],
+        _ if f.starts_with("theme") => &[("file", Themes, true), ("prefs", Prefs, true)],
         _ => &[],
     }
 }

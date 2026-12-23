@@ -38,8 +38,7 @@ private fun themesList(): JSONObject = core("themesList")
 /** An edit (a theme just made is picked, a deleted one in use falls back to Paper); the reply may hold "error". */
 private fun ChartModel.themeEdit(fn: String, vararg kv: Pair<String, Any?>): JSONObject {
     val r = core(fn, *kv)
-    r.optJSONObject("prefs")?.let(::setPrefs)
-    filesChanged(listOf("themes"))
+    filesChanged(listOf("themes", "prefs"))
     return r
 }
 

@@ -9,45 +9,11 @@ using Microsoft.UI.Xaml.Media;
 namespace Chartizer;
 
 /// <summary>The Settings dialog (SettingsView): appearance and chart themes, time zone, right margin, extended hours,
-/// with Reset to defaults. Values live in the core (Session prefs), saved to prefs.json.</summary>
+/// with Reset to defaults. Values live in the core, which saves them.</summary>
 public sealed partial class MainWindow
 {
-    private static string PrefsPath => System.IO.Path.Combine(ConfigDir, "prefs.json");
-
-    /// <summary>prefs.json's text now.</summary>
-    private static string PrefsText() => ReadUser(PrefsPath) ?? "";
-
-    /// <summary>Runs a prefs command on every chart of the window.</summary>
-    private void EachChart(JsonObject cmd)
+    private void InitKeys()
     {
-        var text = cmd.ToJsonString();
-        lock (chartLock)
-            foreach (var h in cells) Native.Command(h, text);
-    }
-
-    /// <summary>Every chart of every window takes the same prefs (there is one prefs.json).</summary>
-    private static void ApplyPrefsAll(JsonNode prefs)
-    {
-        foreach (var w in OpenWindows)
-        {
-            w.EachChart(new JsonObject { ["cmd"] = "applyPrefs", ["prefs"] = prefs.DeepClone() });
-            w.RefreshDrawTools();     // the magnet's button
-            w.SyncScaleButtons();     // extended hours
-            w.Canvas.Invalidate();
-        }
-    }
-
-    private void LoadPrefs()
-    {
-        // Custom themes first, so prefs naming one of them keep it.
-        LoadThemes();
-        EachChart(new JsonObject { ["cmd"] = "readPrefs", ["text"] = PrefsText() });
-        // Debug hook: CHARTIZER_PREFS, a prefs object applied at start (CI screenshots; not saved).
-        if (Environment.GetEnvironmentVariable("CHARTIZER_PREFS") is { Length: > 0 } j && JsonNode.Parse(j) is JsonObject d) EachChart(new JsonObject { ["cmd"] = "applyPrefs", ["prefs"] = d });
-        ThemeDemoHook();
-        ApplyAppearance();
-        WatchlistPrefsChanged();
-        InitPortfolios();
         Root.PreviewKeyDown += (_, e) => { if (HandleShortcut(e)) e.Handled = true; };
         Root.CharacterReceived += TypeToSearch;
         Activated += (_, _) => TakeKeys();
@@ -64,94 +30,17 @@ public sealed partial class MainWindow
         SymbolChip.Focus(FocusState.Programmatic);
     });
 
-    /// <summary>Saves the prefs the charts hold.</summary>
-    private void SavePrefs() => WriteKeys(Cmd(new { cmd = "prefs" })!.AsObject());
-
-    /// <summary>The saved default per indicator kind ("Save as My Default") and the saved averages into every chart, after
-    /// AI control changed the file.</summary>
-    private void LoadStudyDefaults() => ApplyPrefsAll(Call(new { fn = "prefsValues", prefs = PrefsText(), keys = new[] { "indicator.defaults", "indicator.movingAverages" } })!);
-
-    /// <summary>prefs.json was written by something else (a sync, a reset, AI control): every window takes it as it is now.</summary>
-    private static void RereadPrefs()
-    {
-        var text = PrefsText();
-        foreach (var w in OpenWindows)
-        {
-            w.EachChart(new JsonObject { ["cmd"] = "readPrefs", ["text"] = text });
-            w.ShowWatchlist();
-            w.ShowToolRail();
-            w.RefreshDrawTools();
-        }
-        ShowLegendFold();
-        ShowPrefs();
-    }
-
-    /// <summary>Every window drawn again with the prefs its charts hold.</summary>
-    private static void ShowPrefs()
-    {
-        foreach (var w in OpenWindows)
-        {
-            w.ApplyAppearance();
-            lock (w.chartLock) foreach (var h in w.cells) Native.cz_chart_set_dark(h, w.IsDark ? 1 : 0);
-            w.WatchlistPrefsChanged();
-            w.BuildIntervalChips();
-            w.SyncScaleButtons();
-            w.Canvas.Invalidate();
-        }
-    }
-
-    /// <summary>Writes the saved defaults a saveStudyDefault / resetStudy answer gives (null removes the key, as the Mac
-    /// does) and gives them to every chart, so new indicators there start from them too.</summary>
-    private void SetStudyDefaults(JsonNode? defaults) =>
-        SetFilePrefs(new JsonObject { ["indicator.defaults"] = defaults is JsonObject ? defaults.DeepClone() : null });
-
-    /// <summary>Writes the prefs.json keys a command's answer gives ("prefs": key → value, null removes the key) and gives
-    /// them to every chart: the saved moving-average set of saveAveragesDefault / resetAverages.</summary>
-    private void SetFilePrefs(JsonObject prefs)
-    {
-        WriteKeys(prefs);
-        ApplyPrefsAll(prefs);
-    }
-
-    /// <summary>A prefs.json key as the core reads it: the saved value, else the default.</summary>
-    private static JsonNode? FilePref(string key) => Call(new { fn = "prefsValues", prefs = PrefsText(), keys = new[] { key } })?[key]?.DeepClone();
-
-    /// <summary>Writes (or with null removes) one prefs.json key.</summary>
-    private static void SetFilePref(string key, JsonNode? value) => WriteKeys(new JsonObject { [key] = value });
-
-    /// <summary>Writes these keys over prefs.json (the core's prefsEdit; null removes one).</summary>
-    private static void WriteKeys(JsonObject set)
-    {
-        if ((string?)Call(new JsonObject { ["fn"] = "prefsEdit", ["prefs"] = PrefsText(), ["set"] = set.DeepClone() })?["prefs"] is { } text) WritePrefs(text);
-    }
-
-    private static void WritePrefs(string text)
-    {
-        WriteUser(PrefsPath, text);
-    }
-
     private void ApplyAppearance()
     {
-        if (Environment.GetEnvironmentVariable("CHARTIZER_DARK") is { Length: > 0 }) { ApplyWindowTheme(); return; }
-        Root.RequestedTheme = (string?)Cmd(new { cmd = "prefs" })?["appearance"] switch
-        {
-            "light" => ElementTheme.Light,
-            "dark" => ElementTheme.Dark,
-            _ => ElementTheme.Default,
-        };
+        if (Debug("DARK") == null)
+            Root.RequestedTheme = (string?)Pref("appearance") switch { "light" => ElementTheme.Light, "dark" => ElementTheme.Dark, _ => ElementTheme.Default };
         ApplyWindowTheme();
     }
 
-    /// <summary>The app's theme at start (App.xaml.cs), from prefs.json's "appearance" (and the CHARTIZER_PREFS debug
-    /// hook): the backdrop, the window frame and every brush read from the app's resources follow the app's theme,
-    /// which can only be set before the first window, not the element theme set above.</summary>
-    internal static ApplicationTheme? SavedAppTheme()
-    {
-        string? appearance = null;
-        try { if (File.Exists(PrefsPath) && JsonNode.Parse(File.ReadAllText(PrefsPath)) is JsonObject p) appearance = (string?)p["appearance"]; } catch (Exception) { }
-        try { if (Environment.GetEnvironmentVariable("CHARTIZER_PREFS") is { Length: > 0 } j && JsonNode.Parse(j) is JsonObject d && d["appearance"] is JsonNode a) appearance = (string?)a; } catch (Exception) { }
-        return appearance switch { "dark" => ApplicationTheme.Dark, "light" => ApplicationTheme.Light, _ => null };
-    }
+    /// <summary>The app's theme at start (App.xaml.cs): the backdrop, the window frame and every brush read from the app's
+    /// resources follow the app's theme, which can only be set before the first window, not the element theme set above.</summary>
+    internal static ApplicationTheme? SavedAppTheme() =>
+        (string?)Pref("appearance") switch { "dark" => ApplicationTheme.Dark, "light" => ApplicationTheme.Light, _ => null };
 
     [LibraryImport("dwmapi.dll")]
     private static partial int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
@@ -167,7 +56,7 @@ public sealed partial class MainWindow
         try
         {
             var on = dark ? 1 : 0;
-            DwmSetWindowAttribute(WinRT.Interop.WindowNative.GetWindowHandle(this), 20, ref on, sizeof(int)); // DWMWA_USE_IMMERSIVE_DARK_MODE
+            DwmSetWindowAttribute(WindowHandle, 20, ref on, sizeof(int)); // DWMWA_USE_IMMERSIVE_DARK_MODE
         }
         catch (Exception) { }
         var tb = AppWindow.TitleBar;
@@ -180,13 +69,6 @@ public sealed partial class MainWindow
         tb.ButtonHoverBackgroundColor = dark ? Windows.UI.Color.FromArgb(24, 255, 255, 255) : Windows.UI.Color.FromArgb(16, 0, 0, 0);
         tb.ButtonPressedForegroundColor = fg;
         tb.ButtonPressedBackgroundColor = dark ? Windows.UI.Color.FromArgb(14, 255, 255, 255) : Windows.UI.Color.FromArgb(10, 0, 0, 0);
-    }
-
-    private void SetPref(JsonObject change)
-    {
-        ApplyPrefsAll(change);
-        SavePrefs();
-        ShowPrefs();
     }
 
     private void MoreSettings_Click(object sender, RoutedEventArgs e) => _ = OpenPrefs();
@@ -221,7 +103,7 @@ public sealed partial class MainWindow
         zone.QuerySubmitted += (s, a) =>
         {
             if (a.ChosenSuggestion is not TextBlock { Tag: string id }) return;
-            SetPref(new JsonObject { [key] = id });
+            SetPref(key, id);
             s.Text = "";
             s.ItemsSource = Zones("");
             s.PlaceholderText = (string?)Cmd(new { cmd = "prefs" })?["timeZoneTitle"];
@@ -237,8 +119,8 @@ public sealed partial class MainWindow
         TextBlock Header(string t) => new() { Text = t, Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"], Margin = new Thickness(0, 8, 0, 0) };
 
         // The Mac's General, Appearance and Chart pages, from the core (settings_ui.rs), as headed groups.
-        JsonNode Rows(string? appearance) => Call(new JsonObject { ["fn"] = "settingsUi", ["platform"] = "windows", ["prefs"] = new JsonObject { ["appearance"] = appearance } })!;
-        var ui = Rows((string?)prefs["appearance"]);
+        JsonNode Rows() => Call(new { fn = "settingsUi", platform = "windows" })!;
+        var ui = Rows();
         // A label with the core's help under it, as Windows' Settings rows read.
         object Label(JsonNode r)
         {
@@ -279,26 +161,26 @@ public sealed partial class MainWindow
                     case "toggle":
                         var t = new ToggleSwitch { Header = Label(r), IsOn = (bool?)prefs[key] == true };
                         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(t, (string?)r["label"]);
-                        t.Toggled += (_, _) => { SetPref(new JsonObject { [key] = t.IsOn }); Canvas.Invalidate(); };
+                        t.Toggled += (_, _) => SetPref(key, t.IsOn);
                         panel.Children.Add(t);
                         break;
                     case "choice":
                         var opts = r["choices"]!.AsArray().Select(a => ((string)a![0]!, (string)a[1]!)).ToList();
                         combos[key] = Combo(r, opts, (string?)prefs[key] ?? "", v =>
                         {
-                            SetPref(new JsonObject { [key] = v });
+                            SetPref(key, v);
                             // The appearance rules out one theme row or the other.
                             if ((bool?)r["refills"] == true)
-                                foreach (var x in Rows(v)["pages"]![id]!["rows"]!.AsArray())
+                                foreach (var x in Rows()["pages"]![id]!["rows"]!.AsArray())
                                     if (combos.TryGetValue((string)x!["key"]!, out var box)) box.IsEnabled = (bool?)x["enabled"] != false;
                         });
                         panel.Children.Add(combos[key]);
                         break;
                     case "stepper":
                         // "Right Margin: 6 bars", the core's text, as on the Mac.
-                        object StepperText(double v) => (string?)Call(new JsonObject { ["fn"] = "stepperText", ["row"] = r!.DeepClone(), ["value"] = (int)v })?["text"] ?? Label(r);
+                        object StepperText(double v) => Text(Call(new { fn = "stepperText", row = r, value = (int)v }), "text");
                         NumberBox margin = null!;
-                        margin = Number(Text(r, "label"), (double?)prefs[key] ?? 0, (double?)r["min"] ?? 0, (double?)r["max"] ?? 0, 1, v => { margin.Header = StepperText(v); SetPref(new JsonObject { [key] = v }); });
+                        margin = Number(Text(r, "label"), (double?)prefs[key] ?? 0, (double?)r["min"] ?? 0, (double?)r["max"] ?? 0, 1, v => { margin.Header = StepperText(v); SetPref(key, v); });
                         margin.Header = StepperText(margin.Value);
                         panel.Children.Add(margin);
                         break;
@@ -337,15 +219,11 @@ public sealed partial class MainWindow
             var ask = new ContentDialog
             {
                 Title = (string?)confirm["title"], Content = new TextBlock { Text = (string?)confirm["message"], TextWrapping = TextWrapping.Wrap },
-                PrimaryButtonText = (string?)confirm["button"] ?? "", CloseButtonText = W("cancel"), DefaultButton = ContentDialogButton.Close, XamlRoot = Root.XamlRoot,
+                PrimaryButtonText = (string?)confirm["button"] ?? "", CloseButtonText = W("cancel"), Tag = LightDismiss.Asks, DefaultButton = ContentDialogButton.Close, XamlRoot = Root.XamlRoot,
             };
             if (await ask.ShowAsync() != ContentDialogResult.Primary) return;
-            RunSession("reset_settings", new JsonObject(), false);
-            zoomWidths = zoomNoted = new JsonObject();
-            SaveChartSettings();
-            zoomNoted = null;
+            Here(new { fn = "reset" });
             SetAIControl(false);
-            EditWindow(new JsonObject { ["op"] = "defaults" });
         }
     }
 }

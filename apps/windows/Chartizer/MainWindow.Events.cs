@@ -13,24 +13,17 @@ namespace Chartizer;
 public sealed partial class MainWindow
 {
     /// <summary>The event's card over its bubble: the core's words and numbers (fin_view.rs event_card), what is known
-    /// at once, then with the company's financials loaded.</summary>
-    private Flyout EventCard(JsonObject spot)
+    /// at once, then with the company's financials ("event").</summary>
+    private void EventCard(JsonObject spot)
     {
         var off = cells.Count > 1 && active < frames.Count ? frames[active] : new Windows.Foundation.Rect();
         double x = (double)spot["x"]! + off.X, y = (double)spot["y"]! + off.Y;
-        string sym;
-        lock (chartLock) sym = Native.Symbol(chart);
-        JsonObject Ask(bool load) => new() { ["fn"] = "eventDetail", ["symbol"] = sym, ["spot"] = spot.DeepClone(), ["demo"] = demo, ["load"] = load };
-        var fly = new Flyout { Content = EventCardBody(Call(Ask(false)) as JsonObject ?? new()) };
-        fly.ShowAt(Canvas, new FlyoutShowOptions { Position = new Windows.Foundation.Point(x, y - 10), Placement = FlyoutPlacementMode.Top });
-        _ = Load();
-        return fly;
-
-        async Task Load()
-        {
-            var ask = Ask(true);
-            if (await Ci.Run(() => Call(ask)) is JsonObject v) fly.Content = EventCardBody(v);
-        }
+        var card = new ContentControl();
+        void Fill() => card.Content = EventCardBody(Call(new { fn = "eventDetail", symbol, spot }) as JsonObject ?? new());
+        Fill();
+        Follow(card, "event", Fill);
+        eventFly = new Flyout { Content = card };
+        eventFly.ShowAt(Canvas, new FlyoutShowOptions { Position = new Windows.Foundation.Point(x, y - 10), Placement = FlyoutPlacementMode.Top });
     }
 
     private static StackPanel EventCardBody(JsonObject v)
@@ -74,14 +67,9 @@ public sealed partial class MainWindow
     private void EventsDebug()
     {
         // CHARTIZER_EXT_LINE=1: an after-hours quote on the chart (the extended-hours price line).
-        if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("CHARTIZER_EXT_LINE")))
-        {
-            Cmd(new { cmd = "demoExtended" });
-            Canvas.Invalidate();
-        }
-        var hook = Environment.GetEnvironmentVariable("CHARTIZER_EVENTS");
-        if (string.IsNullOrEmpty(hook)) return;
-        lock (chartLock) Native.Render(chart, Canvas.ActualWidth, Canvas.ActualHeight);
+        if (Debug("EXT_LINE") != null) Cmd(new { cmd = "demoExtended" });
+        if (Debug("EVENTS") is not { } hook) return;
+        Native.Render(chart, Canvas.ActualWidth, Canvas.ActualHeight);
         Cmd(new { cmd = "demoEvents" });
         Canvas.Invalidate();
         if (hook != "card") return;

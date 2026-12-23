@@ -8,28 +8,23 @@ using Microsoft.UI.Xaml.Media;
 namespace Chartizer;
 
 /// <summary>The futures curve dialog (FuturesCurveView): summary tiles, the curve with 1W / 1M / 3M / 1Y ago overlays
-/// drawn by the core (cz_call curveView; hover shows a contract's numbers), and the contract table.</summary>
+/// drawn by the core (`curveView`; hover shows a contract's numbers), and the contract table.</summary>
 public sealed partial class MainWindow
 {
     private void Curve_Click(object sender, RoutedEventArgs e) => _ = OpenCurve();
 
     private async Task OpenCurve(string? forSymbol = null)
     {
-        var symbol = forSymbol ?? Native.Symbol(chart);
-        var demo = Environment.GetEnvironmentVariable("CHARTIZER_DEMO") is { Length: > 0 };
-        var overlays = Environment.GetEnvironmentVariable("CHARTIZER_CURVE_OVERLAYS")
-            ?? (string?)FilePref("curve.overlays") ?? "";
+        var symbol = forSymbol ?? this.symbol;
+        if (Debug("CURVE_OVERLAYS") is { } picked) SetPref("curve.overlays", picked);
         double? hoverX = null;
-        var again = false;
         double width = 820;
         var dark = IsDark;
-        JsonObject? Fetch() => Call(new JsonObject
-        {
-            ["fn"] = "curveView", ["symbol"] = symbol, ["demo"] = demo, ["overlays"] = overlays, ["w"] = width, ["h"] = 300.0,
-            ["dark"] = dark, ["hover"] = hoverX, ["again"] = again,
-        }) as JsonObject;
+        // Null while the contracts are on their way: "curve" tells when they are in.
+        JsonNode? Ask() => Call(new { fn = "curveView", symbol, w = width, h = 300.0, dark, hover = hoverX }) is { } v && !On(v, "loading") ? v : null;
 
-        var host = new Grid { Width = Math.Min(860, Root.ActualWidth - 120), Height = Math.Min(640, Root.ActualHeight - 200) };
+        var height = Math.Min(640, Root.ActualHeight - 200);
+        var host = new Grid { Width = Math.Min(860, Root.ActualWidth - 120), Height = height };
         host.Children.Add(new ProgressRing { IsActive = true, Width = 40, Height = 40 });
         ContentDialog? dlgRef = null;
         var titleBar = SwitcherTitle(symbol, W("futuresCurve"), out var titleText, s => SwitchPanel(dlgRef!, s, x => OpenCurve(x)));
@@ -37,19 +32,29 @@ public sealed partial class MainWindow
         dlgRef = dlg;
         dlg.Resources["ContentDialogMaxWidth"] = 940.0;
         dlg.Resources["ContentDialogMaxHeight"] = 820.0;
-        var shown = dlg.ShowAsync();
-        var v = await Ci.Run(Fetch);
-        again = true;
-        host.Children.Clear();
-        if (v == null || v["empty"] is JsonNode empty)
+        void Read()
         {
-            host.Height = 160;
-            host.Children.Add(new TextBlock { Text = (string?)v?["empty"] ?? W("curveNone"), Foreground = Secondary, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center });
-            await shown;
-            return;
+            if (Ask() is not { } v) return;
+            host.Children.Clear();
+            var none = (string?)v["empty"];
+            host.Height = none != null ? 160 : height;
+            if (none == null) titleText.Text = $"{Text(v, "title")}  ·  {Text(v, "subtitle")}";
+            host.Children.Add(none != null
+                ? new TextBlock { Text = none, Foreground = Secondary, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center }
+                : new ScrollViewer { Content = CurvePage(v, x => { hoverX = x; return Ask(); }, w => { width = w; return Ask(); }) });
         }
-        titleText.Text = $"{(string?)v["title"]}  ·  {(string?)v["subtitle"]}";
+        Follow(host, "curve", Read);
+        Follow(host, "prefs", Read);
+        Read();
+        void Themed(FrameworkElement s, object e) { dark = IsDark; Read(); }
+        Root.ActualThemeChanged += Themed;
+        await dlg.ShowAsync();
+        Root.ActualThemeChanged -= Themed;
+    }
 
+    /// <summary>What the dialog shows once the contracts are in; `hovered` and `sized` answer the curve drawn again.</summary>
+    private StackPanel CurvePage(JsonNode v, Func<double?, JsonNode?> hovered, Func<double, JsonNode?> sized)
+    {
         var stack = new StackPanel { Spacing = 14, Padding = new Thickness(0, 0, 16, 8) };
         var tiles = new Grid { ColumnSpacing = 28 };
         var summary = v["summary"]!.AsArray();
@@ -70,17 +75,15 @@ public sealed partial class MainWindow
 
         var canvas = new OpsChart(300);
         canvas.Show((string?)v["ops"] ?? "[]");
-        void Redraw()
+        void Redraw(JsonNode? n)
         {
-            var n = Fetch();
             if (n == null) return;
-            v = n;
             canvas.Show((string?)n["ops"] ?? "[]");
             ToolTipService.SetToolTip(canvas, (string?)n["tip"]?["text"]);
         }
-        canvas.SizeChanged += (_, _) => { width = canvas.ActualWidth; Redraw(); };
-        canvas.PointerMoved += (_, e) => { hoverX = e.GetCurrentPoint(canvas).Position.X; Redraw(); };
-        canvas.PointerExited += (_, _) => { hoverX = null; Redraw(); };
+        canvas.SizeChanged += (_, _) => Redraw(sized(canvas.ActualWidth));
+        canvas.PointerMoved += (_, e) => Redraw(hovered(e.GetCurrentPoint(canvas).Position.X));
+        canvas.PointerExited += (_, _) => Redraw(hovered(null));
 
         var toggles = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 14 };
         var today = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
@@ -94,12 +97,7 @@ public sealed partial class MainWindow
             label.Children.Add(Ellipse8(HexBrush((string)o["color"]!)));
             label.Children.Add(new TextBlock { Text = (string)o["title"]! });
             var cb = new CheckBox { Content = label, IsChecked = (bool)o["on"]!, MinWidth = 0 };
-            cb.Click += (_, _) =>
-            {
-                overlays = (string?)Call(new { fn = "curveToggle", overlays, id })?["overlays"] ?? overlays;
-                SetFilePref("curve.overlays", overlays);
-                Redraw();
-            };
+            cb.Click += (_, _) => Call(new { fn = "curveToggle", id });
             toggles.Children.Add(cb);
         }
         stack.Children.Add(toggles);
@@ -138,11 +136,7 @@ public sealed partial class MainWindow
         }
         stack.Children.Add(table);
         stack.Children.Add(new TextBlock { Text = (string?)v["source"] ?? "", FontSize = 12, Foreground = Secondary, TextWrapping = TextWrapping.Wrap });
-        host.Children.Add(new ScrollViewer { Content = stack });
-        void Themed(FrameworkElement s, object e) { dark = IsDark; Redraw(); }
-        Root.ActualThemeChanged += Themed;
-        await shown;
-        Root.ActualThemeChanged -= Themed;
+        return stack;
     }
 
     /// <summary>An 8 px colored dot (legend keys).</summary>

@@ -58,6 +58,8 @@ fn windows_are_the_cores() {
     until("the first chart loads", || loaded(a));
     let news = call(&json!({"fn": "wait", "ms": 2000}));
     assert!(news["charts"].as_array().unwrap().contains(&json!(a)), "{news}");
+    // (Its window's "loading" reads otherwise too.)
+    assert!(news["windows"].as_array().unwrap().contains(&json!(main)), "{news}");
     assert!(bars(a) > 100);
 
     // Another symbol: asked for, told, saved, and one step to undo.

@@ -7,11 +7,11 @@ namespace Chartizer;
 /// own marked (list_ui.rs `menu`, "contract").</summary>
 public sealed partial class MainWindow
 {
-    private void ShowContractButton(string symbol)
+    private void ShowContractButton()
     {
-        var items = ListCall("listMenu", new JsonObject { ["menu"] = "contract", ["symbol"] = symbol })?["items"] as JsonArray;
+        var items = Here(new { fn = "listMenu", menu = "contract", symbol })?["items"] as JsonArray;
         var any = items is { Count: > 0 };
         ContractButton.Visibility = any ? Visibility.Visible : Visibility.Collapsed;
-        ContractButton.Flyout = any ? CoreMenu(items, id => Load(id, null)) : null;
+        ContractButton.Flyout = any ? CoreMenu(items, id => Does(new { op = "symbol", symbol = id })) : null;
     }
 }

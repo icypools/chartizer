@@ -71,7 +71,7 @@ public sealed partial class MainWindow
         {
             case "settings": _ = OpenPrefs(); return true;
             case "shortcuts": _ = OpenShortcuts(); return true;
-            case "undo" or "redo": UndoRedo(id); return true;
+            case "undo" or "redo": Undo(redo: id == "redo"); return true;
             case "compare": CompareButton.Flyout?.ShowAt(CompareButton); return true;
             case "search": SymbolBox.Text = ""; SymbolBox.Focus(Microsoft.UI.Xaml.FocusState.Keyboard); return true;
             case "reload": Reload(); return true;
@@ -79,19 +79,19 @@ public sealed partial class MainWindow
             case "options": if (OptionsButton.IsEnabled) _ = OpenOptions(); return true;
             case "screener": _ = OpenScreener(); return true;
             case "indicators": StudiesButton.Flyout?.ShowAt(StudiesButton); return true;
-            case "saveLayout": SaveLayoutShortcut(); return true;
-            case "newWindow": OpenNewWindow(); return true;
-            case "newTab": OpenNewTab(); return true;
+            case "saveLayout": LayoutAction("save"); return true;
+            case "newWindow": OpenNew(tab: false); return true;
+            case "newTab": OpenNew(tab: true); return true;
         }
         // The rest are the watchlist's, while the keys go to it.
         if (e.OriginalSource is not Microsoft.UI.Xaml.DependencyObject at || !IsInside(at, Watchlist)) return false;
         var picked = Watchlist.SelectedItem is Row { IsSection: false } row ? row.Symbol : null;
-        var fixedList = (bool?)listView?["readOnly"] == true;
+        var fixedList = On(listView, "readOnly");
         switch (id)
         {
             case "previousSymbol" or "nextSymbol": StepSymbol(picked, id == "previousSymbol"); return true;
-            case "flag" when picked != null: FlagEdit(new JsonObject { ["op"] = "toggle", ["symbol"] = picked }); return true;
-            case "removeRow" when picked != null && !fixedList: _ = RunWatchItem("remove", new JsonObject { ["symbol"] = picked }); return true;
+            case "flag" when picked != null: FlagEdit(new { op = "toggle", symbol = picked }); return true;
+            case "removeRow" when picked != null && !fixedList: _ = RunWatchItem("remove", new { symbol = picked }); return true;
         }
         return false;
     }
@@ -99,13 +99,13 @@ public sealed partial class MainWindow
     /// <summary>The arrow keys on the watchlist: the next or previous symbol on the chart (list_ui.rs `step`).</summary>
     private void StepSymbol(string? from, bool back)
     {
-        var to = (string?)ListCall("listStep", new JsonObject { ["collapsed"] = CollapsedSections().DeepClone(), ["symbol"] = from ?? Native.Symbol(chart), ["back"] = back })?["symbol"];
+        var to = (string?)Here(new { fn = "listStep", symbol = from ?? symbol, back })?["symbol"];
         if (to == null || to == from || rows.FirstOrDefault(r => !r.IsSection && r.Symbol == to) is not { } row) return;
         Watchlist.SelectedItem = row;
         Watchlist.ScrollIntoView(row);
         Watchlist.UpdateLayout();
         (Watchlist.ContainerFromItem(row) as Control)?.Focus(Microsoft.UI.Xaml.FocusState.Keyboard);
-        Load(to, null);
+        Does(new { op = "symbol", symbol = to });
     }
 
     /// <summary>A letter or digit, of any script, typed with nothing open over the window: the symbol search, starting with it.</summary>
@@ -146,19 +146,16 @@ public sealed partial class MainWindow
         return null;
     }
 
-    /// <summary>Ctrl+S: saves the current layout, or asks a name when it is the built-in one (Save layout on the Mac).</summary>
-    private void SaveLayoutShortcut() => LayoutAction("save");
-
     /// <summary>Debug hook: CHARTIZER_KEYS=search types "N" over the chart (the search starts with it); =indicators
     /// presses Ctrl+/; =newwindow opens a second window (Ctrl+N) (CI).</summary>
     private void KeysDebug()
     {
-        switch (Environment.GetEnvironmentVariable("CHARTIZER_KEYS"))
+        switch (Debug("KEYS"))
         {
             case "search": SearchFor("N"); break;
             case "indicators": StudiesButton.Flyout?.ShowAt(StudiesButton); break;
-            case "newwindow": OpenNewWindow(); break;
-            case "newtab": OpenNewTab("NVDA"); break;
+            case "newwindow": OpenNew(tab: false); break;
+            case "newtab": OpenNew(tab: true, "NVDA"); break;
             case "drawmenu" when moreTools is { } mt && mt.Names.Count > 0:
                 SetTool(mt.Names[0]);
                 mt.Button.Flyout?.ShowAt(mt.Button);

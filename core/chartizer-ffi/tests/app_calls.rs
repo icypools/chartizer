@@ -41,6 +41,7 @@ fn the_core_has_what_the_apps_ask_for() {
     let functions = [
         r#" ask(""#, r#""fn": ""#, r#"fn = ""#, r#"["fn"] = ""#, r#""fn", ""#, r#"RustCore.call(""#, r#"RustCore.answer(""#, r#"RustData.call(""#,
         r#"core(""#, r#"coreList(""#, r#"here(""#, r#"themeEdit(""#, r#"does(""#, r#"reads(""#,
+        r#"Does(new { op = ""#, r#"Reads(new { op = ""#,
     ];
     let mut n = 0;
     let mut missing: Vec<String> = vec![];

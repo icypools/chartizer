@@ -17,7 +17,6 @@ public sealed partial class MainWindow
     private static readonly Lazy<JsonObject> finWords = new(() => Call(new { fn = "finWords" }) as JsonObject ?? new());
     private static string Fw(string key) => (string?)finWords.Value[key] ?? key;
 
-
     private static readonly Lazy<JsonNode?> moveColors = new(() => Call(new { fn = "moveColors" }));
     /// <summary>A move's green or red, the core's (format.rs `move_colors`).</summary>
     private static Brush MoveBrush(int dir) => dir >= 0 ? upBrush ??= Of("up") : downBrush ??= Of("down");
@@ -30,17 +29,16 @@ public sealed partial class MainWindow
 
     private async Task OpenFinancials(string? startTab = null, bool startAnnual = false, string? forSymbol = null)
     {
-        var symbol = forSymbol ?? Native.Symbol(chart);
-        var demo = Environment.GetEnvironmentVariable("CHARTIZER_DEMO") is { Length: > 0 };
+        var symbol = forSymbol ?? this.symbol;
         var dark = IsDark;
-        // The kept copy is showing (the core's "stale"): every tab asks for it.
-        var fromCache = false;
-        JsonObject Base(string tab, double w) => new() { ["fn"] = "finView", ["symbol"] = symbol, ["demo"] = demo, ["dark"] = dark, ["tab"] = tab, ["w"] = w, ["cached"] = fromCache };
-        async Task<JsonObject?> View(JsonObject o) => await Ci.Run(() => Call(o) as JsonObject);
+        JsonObject Base(string tab, double w) => new() { ["fn"] = "finView", ["symbol"] = symbol, ["dark"] = dark, ["tab"] = tab, ["w"] = w };
+        // Null while it is on its way: "financials" tells when it is in.
+        async Task<JsonObject?> View(JsonObject o) => await Ci.Run(() => Call(o)) is JsonObject v && !On(v, "loading") ? v : null;
 
-        // The tabs, and the one asked for, else the one last used ("fin.tab").
-        var words = Call(new { fn = "finWords", tab = startTab ?? (string?)FilePref("fin.tab"), symbol })!;
-        var host = new Grid { Width = Math.Min(860, Root.ActualWidth - 120), Height = Math.Min(640, Root.ActualHeight - 200) };
+        // The tabs, and the one asked for, else the one last used.
+        var words = Call(new { fn = "finWords", tab = startTab, symbol })!;
+        var height = Math.Min(640, Root.ActualHeight - 200);
+        var host = new Grid { Width = Math.Min(860, Root.ActualWidth - 120), Height = height };
         host.Children.Add(new ProgressRing { IsActive = true, Width = 40, Height = 40 });
         ContentDialog? dlgRef = null;
         var titleBar = SwitcherTitle(symbol, (string?)words["windowTitle"] ?? "", out var titleText, s => SwitchPanel(dlgRef!, s, x => OpenFinancials(startTab, startAnnual, x)));
@@ -48,39 +46,32 @@ public sealed partial class MainWindow
         dlgRef = dlg;
         dlg.Resources["ContentDialogMaxWidth"] = 940.0;
         dlg.Resources["ContentDialogMaxHeight"] = 820.0;
-        var shown = dlg.ShowAsync();
 
         var tabNames = words["tabs"]!.AsArray().Select(t => ((string)t![0]!, (string)t![1]!)).ToArray();
         var tabIndex = Math.Max(0, Array.FindIndex(tabNames, t => t.Item1 == (string?)words["tab"]));
-        // The copy kept from the last time shows at once, with a small ring while the fresh one loads.
-        var fresh = Base("overview", 400);
-        fromCache = true;
-        if (await View(Base("overview", 400)) is { } kept && kept["uncached"] == null) Show(kept, true);
-        var ov = await View(fresh);
-        fromCache = (bool?)ov?["stale"] == true;
-        host.Children.Clear();
-        if (ov == null || ov["error"] != null)
-        {
-            var err = new StackPanel { Spacing = 8, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-            err.Children.Add(new TextBlock { Text = (string?)ov?["heading"] ?? "", Style = (Style)Application.Current.Resources["SubtitleTextBlockStyle"] });
-            err.Children.Add(new TextBlock { Text = (string?)ov?["error"] ?? "", Foreground = Secondary, TextWrapping = TextWrapping.Wrap });
-            host.Children.Add(err);
-            host.Height = 220;
-            await shown;
-            return;
-        }
-        Show(ov, false);
-        async void Themed(FrameworkElement s, object e)
-        {
-            dark = IsDark;
-            if (await View(Base("overview", 400)) is { } now && now["error"] == null) Show(now, false);
-        }
+        Follow(host, "financials", Read);
+        Read();
+        void Themed(FrameworkElement s, object e) { dark = IsDark; Read(); }
         Root.ActualThemeChanged += Themed;
-        await shown;
+        await dlg.ShowAsync();
         Root.ActualThemeChanged -= Themed;
 
-        // The tabs for these financials (again after a refresh, on the tab in view); answers that tab's index.
-        int Show(JsonObject data, bool refreshing)
+        // The copy kept from the last time shows at once, with a small ring while the fresh one loads.
+        async void Read()
+        {
+            if (await View(Base("overview", 400)) is not { } ov) return;
+            var failed = ov["error"] != null;
+            host.Height = failed ? 220 : height;
+            if (!failed) { Show(ov); return; }
+            var err = new StackPanel { Spacing = 8, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            err.Children.Add(new TextBlock { Text = Text(ov, "heading"), Style = (Style)Application.Current.Resources["SubtitleTextBlockStyle"] });
+            err.Children.Add(new TextBlock { Text = Text(ov, "error"), Foreground = Secondary, TextWrapping = TextWrapping.Wrap });
+            host.Children.Clear();
+            host.Children.Add(err);
+        }
+
+        // The tabs for these financials (again after a refresh, on the tab in view).
+        void Show(JsonObject data)
         {
             titleText.Text = (string?)data["windowTitle"] ?? "";
             var content = new ContentControl { HorizontalContentAlignment = HorizontalAlignment.Stretch };
@@ -108,14 +99,14 @@ public sealed partial class MainWindow
             {
                 var i = tabs.SelectedItem is SelectorBarItem it ? tabs.Items.IndexOf(it) : 1;
                 tabIndex = Math.Max(0, i);
-                if ((string?)FilePref("fin.tab") != tabNames[tabIndex].Item1) SetFilePref("fin.tab", tabNames[tabIndex].Item1);
+                Call(new { fn = "finWords", tab = tabNames[tabIndex].Item1 });
                 content.Content = Page(tabNames[tabIndex].Item1);
             };
             var bar = new Grid();
             bar.ColumnDefinitions.Add(new ColumnDefinition());
             bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             bar.Children.Add(tabs);
-            if (refreshing)
+            if (On(data, "refreshing"))
             {
                 var ring = new ProgressRing { IsActive = true, Width = 18, Height = 18, VerticalAlignment = VerticalAlignment.Center };
                 ToolTipService.SetToolTip(ring, Fw("refreshing"));
@@ -131,7 +122,6 @@ public sealed partial class MainWindow
             host.Children.Clear();
             host.Children.Add(root);
             tabs.SelectedItem = tabs.Items[tabIndex];
-            return tabIndex;
         }
     }
 
@@ -424,11 +414,11 @@ public sealed partial class MainWindow
         stack.Children.Add(new ProgressRing { IsActive = true, Width = 32, Height = 32 });
         async Task Fill()
         {
-            var v = await view(baseFor("dividends", 820));
+            if (await view(baseFor("dividends", 820)) is not { } v) return;
             stack.Children.Clear();
-            if (v == null || v["error"] != null)
+            if ((string?)v["error"] is { } failed)
             {
-                stack.Children.Add(new TextBlock { Text = (string?)v?["error"] ?? "", Foreground = Secondary, TextWrapping = TextWrapping.Wrap });
+                stack.Children.Add(new TextBlock { Text = failed, Foreground = Secondary, TextWrapping = TextWrapping.Wrap });
                 return;
             }
             if ((string?)v["empty"] is string none)

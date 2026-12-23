@@ -6,6 +6,7 @@
 //! - `searchView` {"desk"?,"q",…} → list_ui.rs `search_view`: the matches here at once, those online ("search") after a pause
 //!   in typing. `searchChoice` {"desk"?,"q","picked"?} → {"symbol"}: what Enter opens.
 //! - `finView` {"symbol","tab",…} ("financials"): the copy kept from last time with "refreshing", or {"loading"}.
+//!   `finWords` {"symbol"?,"tab"?}: its words, tabs and the "tab" to show, which is remembered when given.
 //! - `curveView` {"symbol","w","h","dark","hover"?} ("curve"), or its titles with "loading". `curveToggle` {"id"}.
 //! - `eventDetail` {"spot","symbol"} ("event").
 //! - `chartSource` {"chart"} → {"label","line","menu"}: a chart's source label, the funding and open interest under it for
@@ -152,7 +153,6 @@ fn fetched(page: &str, what: String, work: impl FnOnce() -> Result<(), String> +
 }
 
 fn financials(v: &Value) -> Value {
-    chosen("fin.tab", v["tab"].as_str());
     if v["demo"] == true {
         return crate::fin_view_call(v);
     }
@@ -460,6 +460,9 @@ pub(crate) fn call(name: &str, v: &Value) -> Option<Value> {
         }
         "finWords" => {
             let mut w = chartizer_core::fin_view::words(v["phone"] == true, Some(v["tab"].as_str().unwrap_or(&chosen("fin.tab", None))));
+            if v["tab"].is_string() {
+                chosen("fin.tab", w["tab"].as_str());
+            }
             w["windowTitle"] = json!(chartizer_core::fin_view::window_title(None, st(&v["symbol"])));
             w
         }

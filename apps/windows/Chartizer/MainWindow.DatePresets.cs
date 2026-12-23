@@ -92,7 +92,7 @@ public sealed partial class MainWindow
         }
         Add("\uE787", W("pickDate"), calendar);
         Add("\uE81C", W("quickDates"), menu);
-        if (Environment.GetEnvironmentVariable("CHARTIZER_DATE_PRESETS") is { Length: > 0 })
+        if (Debug("DATE_PRESETS") != null)
             g.Loaded += async (_, _) => { await Ci.Delay(600); menu.ShowAt(g); };
         return g;
     }

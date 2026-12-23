@@ -16,7 +16,7 @@ public sealed partial class MainWindow
         Canvas.RightTapped += (_, e) =>
         {
             var raw = e.GetPosition(Canvas);
-            Activate(CellAt(raw));
+            Activate((int)Pointer("move", raw)["chart"]!);
             Canvas.Invalidate();
             ChartMenu(Local(raw)).ShowAt(Canvas, raw);
             e.Handled = true;
@@ -36,21 +36,18 @@ public sealed partial class MainWindow
     {
         return CoreMenu(Cmd(new { cmd = "chartMenu", x = p.X, y = p.Y, undo = canUndo, redo = canRedo })?["items"], id =>
         {
-            if (id is "undo" or "redo") UndoRedo(id); else RunMenu(id);
+            if (id is "undo" or "redo") Undo(redo: id == "redo"); else RunMenu(id);
         });
     }
 
     /// <summary>Runs an item of the chart's menu, a legend line's (`key`) or the indicator picker by its id (the core's
-    /// menu_run.rs), and saves, loads and shows what it changed.</summary>
+    /// menu_run.rs).</summary>
     private void RunMenu(string id, string key = "")
     {
         var r = Cmd(new { cmd = "runMenu", id, key });
         if ((string?)r?["open"] is { } page) { OpenChartSettings(page == "ma" ? 1 : 0, page); return; }
         if (r?["view"] is JsonObject view) { AfterPointer(view); return; }
-        if (r?["prefs"] is JsonObject prefs) SetFilePrefs((JsonObject)prefs.DeepClone());
-        if ((bool?)r?["save"] == true) SaveChartSettings();
-        if ((bool?)r?["extras"] == true) LoadExtras();
-        SyncHeader();
+        Canvas.Invalidate();
     }
 
     /// <summary>Debug hook: CHARTIZER_SELECT_SERIES=x,y (or a key: volume, cmp:MSFT) selects that once the chart shows;
@@ -59,28 +56,28 @@ public sealed partial class MainWindow
     {
         static Windows.Foundation.Point? At(string name)
         {
-            if (Environment.GetEnvironmentVariable(name) is not { Length: > 0 } v) return null;
+            if (Debug(name) is not { } v) return null;
             var p = v.Split(',');
             return p.Length == 2 && double.TryParse(p[0], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var x)
                 && double.TryParse(p[1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var y) ? new(x, y) : null;
         }
-        if (At("CHARTIZER_SELECT_SERIES") is { } s)
+        if (At("SELECT_SERIES") is { } s)
         {
-            lock (chartLock) Native.Render(chart, Canvas.ActualWidth, Canvas.ActualHeight);
+            Native.Render(chart, Canvas.ActualWidth, Canvas.ActualHeight);
             Cmd(new { cmd = "click", x = s.X, y = s.Y });
             Canvas.Invalidate();
         }
-        else if (Environment.GetEnvironmentVariable("CHARTIZER_SELECT_SERIES") is { Length: > 0 } key) SelectSeries(key);
+        else if (Debug("SELECT_SERIES") is { } key) SelectSeries(key);
         // =scanpane: the menu over the first indicator pane found up from the bottom of the chart.
         // CHARTIZER_LEGEND_MENU=<n>: the menu of the legend's n-th line (from 1: the rows, the compares, the panes);
         // CHARTIZER_LEGEND_HOVER=<n>: that line as under the pointer.
         var legendLines = LegendRows.Children.Concat(CompareChips.Children).Concat(paneLines).OfType<LegendLine>().Where(l => l.Key != "").ToList();
-        if (int.TryParse(Environment.GetEnvironmentVariable("CHARTIZER_LEGEND_MENU"), out var line) && legendLines.ElementAtOrDefault(line - 1) is { } row)
+        if (int.TryParse(Debug("LEGEND_MENU"), out var line) && legendLines.ElementAtOrDefault(line - 1) is { } row)
             row.OpenMenu(new Windows.Foundation.Point(20, 8));
-        if (int.TryParse(Environment.GetEnvironmentVariable("CHARTIZER_LEGEND_HOVER"), out var over)) legendLines.ElementAtOrDefault(over - 1)?.Hover(true);
-        if (Environment.GetEnvironmentVariable("CHARTIZER_CHART_MENU") == "scanpane")
+        if (int.TryParse(Debug("LEGEND_HOVER"), out var over)) legendLines.ElementAtOrDefault(over - 1)?.Hover(true);
+        if (Debug("CHART_MENU") == "scanpane")
         {
-            lock (chartLock) Native.Render(chart, Canvas.ActualWidth, Canvas.ActualHeight);
+            Native.Render(chart, Canvas.ActualWidth, Canvas.ActualHeight);
             var x = Canvas.ActualWidth * 0.4;
             for (var y = Canvas.ActualHeight - 40; y > 40; y -= 2)
             {
@@ -93,9 +90,9 @@ public sealed partial class MainWindow
             }
         }
         // =scan: the menu over the first series (not volume) found down the middle of the chart.
-        if (Environment.GetEnvironmentVariable("CHARTIZER_CHART_MENU") == "scan")
+        if (Debug("CHART_MENU") == "scan")
         {
-            lock (chartLock) Native.Render(chart, Canvas.ActualWidth, Canvas.ActualHeight);
+            Native.Render(chart, Canvas.ActualWidth, Canvas.ActualHeight);
             if (Cmd(new { cmd = "seriesSpot" }) is { } spot)
             {
                 var at = new Windows.Foundation.Point((double)spot["x"]!, (double)spot["y"]!);
@@ -103,9 +100,9 @@ public sealed partial class MainWindow
                 ChartMenu(at).ShowAt(Canvas, at);
             }
         }
-        if (At("CHARTIZER_CHART_MENU") is { } m)
+        if (At("CHART_MENU") is { } m)
         {
-            lock (chartLock) Native.Render(chart, Canvas.ActualWidth, Canvas.ActualHeight);
+            Native.Render(chart, Canvas.ActualWidth, Canvas.ActualHeight);
             ChartMenu(m).ShowAt(Canvas, m);
         }
     }

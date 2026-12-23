@@ -11,11 +11,10 @@ namespace Chartizer;
 /// current one selected, beside a drop-down with every timeframe grouped (Minutes, Hours, Days, Weeks, Months), each
 /// with a star. A group's heading folds it, "Add Timeframe" under the groups adds one of the person's own (any whole
 /// number of minutes, hours, days, weeks or months) and those have a remove button. Stars, added timeframes and
-/// folded groups are prefs ("tf.favorites", "tf.custom", "tf.collapsed" in prefs.json; Reset to defaults restores them). Chips that don't fit
+/// folded groups are the core's (Reset to defaults restores them). Chips that don't fit
 /// the header hide, and the drop-down then shows the current timeframe. Debug hook: CHARTIZER_POPUP=timeframes.</summary>
 public sealed partial class MainWindow
 {
-
     private void InitTimeframes()
     {
         var fly = new Flyout { Placement = FlyoutPlacementMode.Bottom };
@@ -26,14 +25,18 @@ public sealed partial class MainWindow
         fly.Content = TimeframePanel(fly);
         fly.Opening += (_, _) => fly.Content = TimeframePanel(fly);
         IntervalMore.Flyout = fly;
-        BuildIntervalChips();
     }
 
-    /// <summary>Rebuilds the chips from the active chart's timeframes (after a load, a star, a prefs change).</summary>
+    private string shownTimeframes = "";
+
+    /// <summary>The chips of the active chart's timeframes.</summary>
     private void BuildIntervalChips()
     {
         var tf = Cmd(new { cmd = "timeframes" });
-        var current = (string?)tf?["current"] ?? Native.Interval(chart);
+        var text = tf?.ToJsonString() ?? "";
+        if (text == shownTimeframes) return;
+        shownTimeframes = text;
+        var current = Text(tf, "current");
         var longNames = new Dictionary<string, string>();
         foreach (var g in tf?["groups"]?.AsArray() ?? new JsonArray())
             foreach (var iv in g?["intervals"]?.AsArray() ?? new JsonArray())
@@ -58,7 +61,7 @@ public sealed partial class MainWindow
     /// <summary>The drop-down's label: the current timeframe when no chip shows it.</summary>
     private void UpdateIntervalLabel()
     {
-        var current = Native.Interval(chart);
+        var current = interval;
         var chip = IntervalChips.Children.OfType<ToggleButton>().Any(b => b.Tag as string == current && b.Visibility == Visibility.Visible);
         IntervalMore.Content = chip ? null : current;
     }
@@ -82,7 +85,7 @@ public sealed partial class MainWindow
     /// futures curve's button only for a future with a curve (the core's panelsFor).</summary>
     private void SyncPanelButtons()
     {
-        var p = Call(new { fn = "panelsFor", symbol = Native.Symbol(chart) });
+        var p = Call(new { fn = "panelsFor", symbol });
         FinancialsButton.IsEnabled = (bool?)p?["financials"] == true;
         OptionsButton.IsEnabled = (bool?)p?["options"] == true;
         var curve = (bool?)p?["curve"] ?? false;
@@ -153,8 +156,7 @@ public sealed partial class MainWindow
         if (moved == 0) OverflowButton.Visibility = Visibility.Collapsed;
         // Then as many timeframe chips as fit, the last first; the chart's own timeframe goes last of all (the drop-down
         // names it then).
-        var current = Native.Interval(chart);
-        foreach (var c in chips.AsEnumerable().Reverse().OrderBy(c => c.Tag as string == current ? 1 : 0))
+        foreach (var c in chips.AsEnumerable().Reverse().OrderBy(c => c.Tag as string == interval ? 1 : 0))
         {
             if (Needed() <= room) break;
             c.Visibility = Visibility.Collapsed;
@@ -175,23 +177,7 @@ public sealed partial class MainWindow
     private void PickInterval(string name)
     {
         foreach (var b in IntervalChips.Children.OfType<ToggleButton>()) b.IsChecked = b.Tag as string == name;
-        if (name == Native.Interval(chart)) return;
-        Load(null, name);
-    }
-
-    /// <summary>Stars or unstars a timeframe: every chart takes the new favorites, saved to prefs.json.</summary>
-    private void ToggleFavorite(string name)
-    {
-        TookTimeframes(Cmd(new { cmd = "toggleFavorite", interval = name }));
-    }
-
-    /// <summary>A picker edit's answer: every chart takes the new lists, saved to prefs.json.</summary>
-    private void TookTimeframes(JsonNode? r)
-    {
-        if (r?["prefs"] is not { } prefs) return;
-        ApplyPrefsAll(prefs);
-        SavePrefs();
-        foreach (var w in OpenWindows) w.BuildIntervalChips();
+        if (name != interval) Does(new { op = "interval", interval = name });
     }
 
     /// <summary>Every timeframe in its group: a click picks it, the star adds or removes its chip.</summary>
@@ -221,7 +207,7 @@ public sealed partial class MainWindow
             ToolTipService.SetToolTip(head, (string?)g?["tip"]);
             head.Click += (_, _) =>
             {
-                TookTimeframes(Cmd(new { cmd = "toggleTimeframeGroup", title }));
+                Cmd(new { cmd = "toggleTimeframeGroup", title });
                 fly.Content = TimeframePanel(fly);
             };
             col.Children.Add(head);
@@ -250,7 +236,7 @@ public sealed partial class MainWindow
                 };
                 if (starred) star.Foreground = (Brush)Application.Current.Resources["AccentTextFillColorPrimaryBrush"];
                 ToolTipService.SetToolTip(star, starred ? W("removeFromFavorites") : W("addToFavorites"));
-                star.Click += (_, _) => { ToggleFavorite(name); fly.Content = TimeframePanel(fly); };
+                star.Click += (_, _) => { Cmd(new { cmd = "toggleFavorite", interval = name }); fly.Content = TimeframePanel(fly); };
                 Grid.SetColumn(star, 2);
                 row.Children.Add(pick);
                 if ((bool?)iv?["custom"] == true)
@@ -264,7 +250,7 @@ public sealed partial class MainWindow
                     Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(remove, W("removeNamed", name));
                     remove.Click += (_, _) =>
                     {
-                        TookTimeframes(Cmd(new { cmd = "removeTimeframe", interval = name }));
+                        Cmd(new { cmd = "removeTimeframe", interval = name });
                         fly.Content = TimeframePanel(fly);
                     };
                     Grid.SetColumn(remove, 1);
@@ -292,7 +278,6 @@ public sealed partial class MainWindow
         {
             var r = Cmd(new { cmd = "addTimeframe", count = count.Text, unit = units[unit.SelectedIndex].Suffix });
             if ((string?)r?["error"] is { } e) { error.Text = e; error.Visibility = Visibility.Visible; return; }
-            TookTimeframes(r);
             fly.Content = TimeframePanel(fly);
         }
         add.Click += (_, _) => Add();

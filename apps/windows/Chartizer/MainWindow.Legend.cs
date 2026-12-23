@@ -15,39 +15,18 @@ namespace Chartizer;
 /// each value in its color, one for each overlay indicator and one for the volume (the core's legendRows, read at the
 /// bar under the crosshair), then that bar's earnings and dividends; an indicator in a
 /// pane of its own has its line at the top of that pane. Under the pointer a line shows its buttons. A chevron under the rows folds them to a count
-/// ("3 indicators"), one setting for every chart (prefs.json "chart.legendFolded", the Mac's; AI control's
-/// set_preferences legend_folded). With it the chart zone's short name in the corner under the price axis
+/// ("3 indicators"), one setting for every chart. With it the chart zone's short name in the corner under the price axis
 /// (TimeZoneCornerButton); a click opens Settings, where the zone is picked.</summary>
 public sealed partial class MainWindow
 {
-    private bool? legendFolded;
     private string? shownLegendRows;
+    private bool legendFolded;
     private Button? zoneCorner;
-
-    private bool LegendFolded => legendFolded ??= (bool?)FilePref("chart.legendFolded") == true;
-
-    /// <summary>Folds or unfolds the rows and remembers it; every window's legend follows.</summary>
-    private void SetLegendFolded(bool on)
-    {
-        SetFilePref("chart.legendFolded", on);
-        ShowLegendFold();
-    }
-
-    private static void ShowLegendFold()
-    {
-        foreach (var w in OpenWindows)
-        {
-            w.legendFolded = null;
-            w.shownLegendRows = null;
-            w.ShowLegend();
-        }
-    }
 
     /// <summary>Puts the active chart's legend on screen (call it wherever the legend can have changed).</summary>
     private void ShowLegend()
     {
-        string json;
-        lock (chartLock) json = Native.Command(chart, "{\"cmd\":\"legendRows\"}");
+        var json = Native.Command(chart, """{"cmd":"legendRows"}""");
         // The crosshair moves this many times a second: the rows are rebuilt only when they read differently.
         if (json == shownLegendRows) return;
         shownLegendRows = json;
@@ -61,7 +40,8 @@ public sealed partial class MainWindow
             Legend.Inlines.Add(run);
         }
         var rows = v?["rows"] as JsonArray ?? new JsonArray();
-        var folded = LegendFolded && rows.Count > 0;
+        var fold = v?["fold"];
+        var folded = legendFolded = On(fold, "folded");
         var lines = folded ? new List<JsonNode?>() : rows.ToList();
         FillLines(LegendRows.Children, lines);
         // The compared symbols are never folded away (they aren't indicators).
@@ -82,7 +62,6 @@ public sealed partial class MainWindow
         for (var i = 0; i < panes.Count; i++) paneLines[i].Fill(panes[i]);
         PlacePaneLines();
         LegendFold.Visibility = rows.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-        var fold = v?["fold"];
         var label = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
         label.Children.Add(new FontIcon { Glyph = folded ? "\uE70D" : "\uE70E", FontSize = 9 });
         if (folded) label.Children.Add(new TextBlock { Text = (string?)fold?["count"] ?? "", FontSize = 11 });
@@ -244,7 +223,7 @@ public sealed partial class MainWindow
         };
     }
 
-    private void LegendFold_Click(object sender, RoutedEventArgs e) => SetLegendFolded(!LegendFolded);
+    private void LegendFold_Click(object sender, RoutedEventArgs e) => SetPref("chart.legendFolded", !legendFolded);
 
     /// <summary>A legend line's menu (menus.rs `legend`).</summary>
     private MenuFlyout LegendMenu(string key)

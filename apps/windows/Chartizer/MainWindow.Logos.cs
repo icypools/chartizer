@@ -10,39 +10,38 @@ using Windows.Storage.Streams;
 
 namespace Chartizer;
 
-/// <summary>Ticker logos (Logos.swift): which one a symbol gets is the core's (logoKind: a company or coin image, a
-/// country flag (bundled images, `Flag`), an icon on a tinted circle, a metal's symbol, the first letter; formulas show two legs). Images come
-/// through the core's disk cache (logoLookup / logoFetch / logoStore / logoMiss: it fetches and re-checks them weekly);
-/// this downsamples them to 36 px. At most four downloads at a time; a symbol with no logo shows its letter.</summary>
+/// <summary>Ticker logos. Which one a symbol gets, its image and the disc behind it are the core's (pages.rs `logo`: a
+/// company or coin image, a country flag (bundled images, `Flag`), an icon on a tinted circle, a metal's symbol, the first
+/// letter; a formula shows two legs); this draws them, and decodes and scales the images the core fetched (`KeepLogo`).</summary>
 public sealed partial class MainWindow
 {
-    private static readonly Dictionary<string, JsonObject> logoKinds = new();
-    /// <summary>Key → the 36 px PNG's bytes (null: no source has one).</summary>
-    private static readonly Dictionary<string, byte[]?> logoBytes = new();
-    private static readonly Dictionary<string, Task<byte[]?>> logoLoads = new();
-    private static readonly SemaphoreSlim logoGate = new(4);
-
-    private static JsonObject LogoKind(string symbol)
+    /// <summary>The logo of a symbol, size × size device-independent pixels; an image that comes later replaces the letter.</summary>
+    private FrameworkElement Logo(string symbol, double size = 18)
     {
-        if (logoKinds.TryGetValue(symbol, out var k)) return k;
-        k = Call(new { fn = "logoKind", symbol }) as JsonObject ?? new JsonObject { ["kind"] = "letter", ["text"] = "?" };
-        logoKinds[symbol] = k;
-        return k;
+        var host = new Grid { Width = size, Height = size };
+        void Fill()
+        {
+            var k = Call(new { fn = "logo", symbol })!;
+            var images = new[] { k, k["a"], k["b"] }.Where(part => Text(part, "kind") == "remote").ToList();
+            if (host.Children.Count == 0) foreach (var i in images) Follow(host, "logo/" + Text(i, "key"), Fill);
+            host.Children.Clear();
+            host.Children.Add(LogoOf(k, size));
+        }
+        Fill();
+        host.ActualThemeChanged += (_, _) => Fill();
+        return host;
     }
 
-    /// <summary>The logo of a symbol, size × size device-independent pixels.</summary>
-    private FrameworkElement Logo(string symbol, double size = 18) => LogoOf(LogoKind(symbol), size);
-
-    private FrameworkElement LogoOf(JsonObject k, double size)
+    private FrameworkElement LogoOf(JsonNode k, double size)
     {
-        switch ((string?)k["kind"])
+        switch (Text(k, "kind"))
         {
             case "pair":
             {
                 // Two smaller logos overlapping diagonally in the space of one, so spreads line up with other rows.
                 var g = new Grid { Width = size, Height = size };
-                var a = LogoOf(k["a"] as JsonObject ?? new JsonObject(), size * 0.68);
-                var b = LogoOf(k["b"] as JsonObject ?? new JsonObject(), size * 0.68);
+                var a = LogoOf(k["a"]!, size * 0.68);
+                var b = LogoOf(k["b"]!, size * 0.68);
                 a.HorizontalAlignment = HorizontalAlignment.Left; a.VerticalAlignment = VerticalAlignment.Top;
                 b.HorizontalAlignment = HorizontalAlignment.Left; b.VerticalAlignment = VerticalAlignment.Top;
                 b.Margin = new Thickness(size * 0.32, size * 0.32, 0, 0);
@@ -50,8 +49,8 @@ public sealed partial class MainWindow
                 g.Children.Add(b);
                 return g;
             }
-            case "remote":
-                return RemoteLogo((string?)k["key"] ?? "", (string?)k["text"] ?? "", k["urls"]?.AsArray().Select(u => (string?)u ?? "").ToList() ?? new(), size);
+            case "remote" when k["png"] != null:
+                return RemoteLogo(k, size);
             case "flag":
                 return Flag((string?)k["code"] ?? "", size);
             case "symbol":
@@ -99,32 +98,21 @@ public sealed partial class MainWindow
     private Grid Letter(string letter, double size) =>
         Disc(size, new SolidColorBrush(Windows.UI.Color.FromArgb(77, 128, 128, 128)), Text(letter.ToUpperInvariant(), size * 0.5, new SolidColorBrush(Microsoft.UI.Colors.White)));
 
-    private FrameworkElement RemoteLogo(string key, string letter, List<string> urls, double size)
+    private FrameworkElement RemoteLogo(JsonNode k, double size)
     {
         var host = new Grid { Width = size, Height = size };
-        host.Children.Add(Letter(letter, size));
+        host.Children.Add(Letter(Text(k, "text"), size));
+        Windows.UI.Color disc = k[IsDark ? "dark" : "light"] is JsonArray { Count: 4 } c ? Windows.UI.Color.FromArgb((byte)(int)c[3]!, (byte)(int)c[0]!, (byte)(int)c[1]!, (byte)(int)c[2]!) : Microsoft.UI.Colors.White;
         async void Show()
         {
-            BitmapImage bmp;
-            (Windows.UI.Color Light, Windows.UI.Color Dark) discs;
-            try
-            {
-                byte[]? png;
-                if (!logoBytes.TryGetValue(key, out png))
-                {
-                    if (!logoLoads.TryGetValue(key, out var t)) logoLoads[key] = t = Ci.Run(() => LoadLogo(key, urls));
-                    try { png = await t; }
-                    finally { logoLoads.Remove(key); }
-                    logoBytes[key] = png;
-                }
-                if (png == null) return;
-                bmp = await Decoded(key, png);
-                discs = await Discs(key, png);
-            }
-            catch (Exception) { return; } // (the letter stays: a cache file gone mid-read, a logo that doesn't decode)
+            var key = Text(k, "key");
+            if (!logoImages.TryGetValue(key, out var bmp))
+                // (The letter stays when the cached file is gone, or doesn't decode.)
+                try { logoImages[key] = bmp = await Bitmap(await File.ReadAllBytesAsync(Text(k, "png"))); }
+                catch (Exception) { return; }
             host.Children.Clear();
             // A disc the logo's ink shows on; clipped round like the Mac's.
-            host.Children.Add(new Ellipse { Fill = new SolidColorBrush(IsDark ? discs.Dark : discs.Light) });
+            host.Children.Add(new Ellipse { Fill = new SolidColorBrush(disc) });
             host.Children.Add(new Ellipse { Fill = new ImageBrush { ImageSource = bmp, Stretch = Stretch.Uniform } });
         }
         Show();
@@ -134,36 +122,37 @@ public sealed partial class MainWindow
     /// <summary>Key → its logo decoded once, shared by every row and window that shows it (all on the UI thread).</summary>
     private static readonly Dictionary<string, BitmapImage> logoImages = new();
 
-    private static async Task<BitmapImage> Decoded(string key, byte[] png)
+    /// <summary>An image the core fetched, scaled to fit 36 px and handed back to keep, with its pixels at 24 × 24 for the
+    /// disc behind it; back without them when it doesn't decode (the core tries the next source).</summary>
+    private static async void KeepLogo(string key, string data)
     {
-        if (logoImages.TryGetValue(key, out var bmp)) return bmp;
-        bmp = await Bitmap(png);
-        logoImages[key] = bmp;
-        return bmp;
-    }
-
-    /// <summary>Key → the discs behind its logo on light and dark themes, from its pixels on a 24 × 24 copy (the core's
-    /// logo.rs `discs`; all on the UI thread).</summary>
-    private static readonly Dictionary<string, (Windows.UI.Color, Windows.UI.Color)> logoDiscs = new();
-
-    private static async Task<(Windows.UI.Color Light, Windows.UI.Color Dark)> Discs(string key, byte[] png)
-    {
-        if (logoDiscs.TryGetValue(key, out var known)) return known;
-        var px = Array.Empty<byte>();
+        var raw = Convert.FromBase64String(data);
+        string? png = null, px = null;
         try
         {
             using var input = new InMemoryRandomAccessStream();
-            await input.WriteAsync(png.AsBuffer());
+            await input.WriteAsync(raw.AsBuffer());
             input.Seek(0);
             var dec = await BitmapDecoder.CreateAsync(input);
-            var t = new BitmapTransform { ScaledWidth = 24, ScaledHeight = 24, InterpolationMode = BitmapInterpolationMode.Fant };
-            var data = await dec.GetPixelDataAsync(BitmapPixelFormat.Rgba8, BitmapAlphaMode.Premultiplied, t, ExifOrientationMode.IgnoreExifOrientation, ColorManagementMode.DoNotColorManage);
-            px = data.DetachPixelData();
+            var scale = Math.Min(1.0, 36.0 / Math.Max(dec.PixelWidth, dec.PixelHeight));
+            Task<SoftwareBitmap> At(double w, double h) => dec.GetSoftwareBitmapAsync(BitmapPixelFormat.Rgba8, BitmapAlphaMode.Premultiplied,
+                new BitmapTransform { ScaledWidth = (uint)Math.Max(1, Math.Round(w)), ScaledHeight = (uint)Math.Max(1, Math.Round(h)), InterpolationMode = BitmapInterpolationMode.Fant },
+                ExifOrientationMode.IgnoreExifOrientation, ColorManagementMode.DoNotColorManage).AsTask();
+            using var bmp = await At(dec.PixelWidth * scale, dec.PixelHeight * scale);
+            using var output = new InMemoryRandomAccessStream();
+            var enc = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, output);
+            enc.SetSoftwareBitmap(bmp);
+            await enc.FlushAsync();
+            var bytes = new byte[output.Size];
+            output.Seek(0);
+            using (var read = output.AsStreamForRead()) await read.ReadExactlyAsync(bytes);
+            using var small = await At(24, 24);
+            var pixels = new byte[24 * 24 * 4];
+            small.CopyToBuffer(pixels.AsBuffer());
+            (png, px) = (Convert.ToBase64String(bytes), Convert.ToBase64String(pixels));
         }
-        catch (Exception) { } // (unreadable: the core's disc for an opaque logo)
-        var r = Call(new JsonObject { ["fn"] = "logoDiscs", ["px"] = Convert.ToBase64String(px), ["premultiplied"] = true });
-        Windows.UI.Color Of(string k) => r?[k]?.AsArray().Select(x => (byte)(int)x!).ToArray() is { Length: 4 } c ? Windows.UI.Color.FromArgb(c[3], c[0], c[1], c[2]) : Microsoft.UI.Colors.White;
-        return logoDiscs[key] = (Of("light"), Of("dark"));
+        catch (Exception) { }
+        Call(new { fn = "logoKeep", key, png, px, premultiplied = true });
     }
 
     private static async Task<BitmapImage> Bitmap(byte[] png)
@@ -202,75 +191,6 @@ public sealed partial class MainWindow
         }
         Show();
         return host;
-    }
-
-    /// <summary>Off the UI thread: the cached PNG (a due one re-checked in the background), else a fetch.</summary>
-    private static async Task<byte[]?> LoadLogo(string key, List<string> urls)
-    {
-        if (key.Length == 0) return null;
-        var l = Call(new JsonObject { ["fn"] = "logoLookup", ["key"] = key });
-        if ((string?)l?["png"] is { Length: > 0 } path && File.Exists(path))
-        {
-            if ((bool?)l!["due"] == true) _ = Ci.Run(() => FetchLogo(key, urls, true));
-            return await File.ReadAllBytesAsync(path);
-        }
-        if ((bool?)l?["miss"] == true) return null;
-        return await FetchLogo(key, urls, false);
-    }
-
-    /// <summary>The core fetches (from `start`, the next source when an image doesn't decode) and decides; this
-    /// downsamples and hands the image back to keep.</summary>
-    private static async Task<byte[]?> FetchLogo(string key, List<string> urls, bool check)
-    {
-        await logoGate.WaitAsync();
-        try
-        {
-            var start = 0;
-            while (start < urls.Count)
-            {
-                var r = Call(new JsonObject { ["fn"] = "logoFetch", ["key"] = key, ["urls"] = new JsonArray(urls.Select(u => (JsonNode?)u).ToArray()), ["start"] = start, ["check"] = check });
-                if (r == null || r["unchanged"] != null) return null;
-                if ((string?)r["new"] is not { } b64 || (int?)r["index"] is not { } i || i >= urls.Count) break;
-                if (await Downsample(Convert.FromBase64String(b64), 36) is { } small)
-                {
-                    Call(new JsonObject { ["fn"] = "logoStore", ["key"] = key, ["png"] = Convert.ToBase64String(small), ["hash"] = (string?)r["hash"] ?? "", ["url"] = urls[i] });
-                    return small;
-                }
-                start = i + 1;
-            }
-            if (!check) Call(new JsonObject { ["fn"] = "logoMiss", ["key"] = key });
-            return null;
-        }
-        catch { return null; }
-        finally { logoGate.Release(); }
-    }
-
-    /// <summary>The image scaled to fit px × px, as PNG; null when it doesn't decode.</summary>
-    private static async Task<byte[]?> Downsample(byte[] raw, uint px)
-    {
-        try
-        {
-            using var input = new InMemoryRandomAccessStream();
-            await input.WriteAsync(raw.AsBuffer());
-            input.Seek(0);
-            var dec = await BitmapDecoder.CreateAsync(input);
-            var scale = Math.Min(1.0, (double)px / Math.Max(dec.PixelWidth, dec.PixelHeight));
-            var t = new BitmapTransform
-            {
-                ScaledWidth = (uint)Math.Max(1, Math.Round(dec.PixelWidth * scale)), ScaledHeight = (uint)Math.Max(1, Math.Round(dec.PixelHeight * scale)),
-                InterpolationMode = BitmapInterpolationMode.Fant,
-            };
-            using var bmp = await dec.GetSoftwareBitmapAsync(BitmapPixelFormat.Rgba8, BitmapAlphaMode.Premultiplied, t, ExifOrientationMode.IgnoreExifOrientation, ColorManagementMode.DoNotColorManage);
-            using var output = new InMemoryRandomAccessStream();
-            var enc = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, output);
-            enc.SetSoftwareBitmap(bmp);
-            await enc.FlushAsync();
-            var bytes = new byte[output.Size];
-            output.Seek(0);
-            using (var read = output.AsStreamForRead()) await read.ReadExactlyAsync(bytes);
-            return bytes;
-        }
-        catch { return null; }
     }
 
     /// <summary>A panel title with the symbol's logo before it (Financials, Options, futures curve).</summary>

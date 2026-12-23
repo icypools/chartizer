@@ -8,43 +8,9 @@ namespace Chartizer;
 
 /// <summary>Portfolios: the saved ones (a click charts one, the pencil edits it) and the editor: name, start, holdings,
 /// rules, the weights check and what it's worth now. Its state and every rule are the core's (portfolio_desk.rs): the
-/// dialog sends what was done and draws the answer. portfolios.json is in the shape every platform shares.</summary>
+/// dialog sends what was done and draws the answer; the core saves, charts and loads.</summary>
 public sealed partial class MainWindow
 {
-    private static string PortfoliosPath => Path.Combine(ConfigDir, "portfolios.json");
-    private static string ReadPortfolios() => ReadUser(PortfoliosPath) ?? "";
-
-    /// <summary>At start: the data layer learns the saved portfolios, so "PF:NAME" charts and quotes.</summary>
-    private static void InitPortfolios() => Call(new JsonObject { ["fn"] = "portfoliosChanged", ["new"] = ReadPortfolios() });
-
-    /// <summary>The portfolios' new text, saved; the watchlists, the layouts and the chart follow (portfolios.rs `follow`).</summary>
-    private void SavePortfolios(string text)
-    {
-        var r = Call(new JsonObject { ["fn"] = "portfoliosChanged", ["old"] = ReadPortfolios(), ["new"] = text, ["layouts"] = layoutsFile });
-        WriteUser(PortfoliosPath, text);
-        if ((string?)r?["layouts"] is string layouts)
-        {
-            ShareLayouts(layouts);
-            WriteUser(LayoutsPath, layouts);
-        }
-        if (r?["listEdit"] is JsonObject edit) Edit((JsonObject)edit.DeepClone());
-        if (r?["chart"] is JsonObject follow) PortfolioOnChart((JsonObject)follow.DeepClone());
-        NoteEdit();
-    }
-
-    /// <summary>What the portfolios do to the chart (the session's "portfolio").</summary>
-    private void PortfolioOnChart(JsonObject v)
-    {
-        v["cmd"] = "portfolio";
-        var r = Cmd(v);
-        SaveChartSettings();
-        RefreshCompares();
-        if ((string?)r?["load"] is string symbol) { Load(symbol, null); return; }
-        FetchCompares();
-        LoadExtras();
-        Canvas.Invalidate();
-    }
-
     private void Portfolios_Click(object sender, RoutedEventArgs e) => _ = OpenPortfolios();
 
     private async Task OpenPortfolios()
@@ -93,33 +59,22 @@ public sealed partial class MainWindow
         dlg.Resources["ContentDialogMaxWidth"] = 1000.0;
         dlg.Resources["ContentDialogMaxHeight"] = 820.0;
 
-        // A step (portfolio_desk.rs `act`) and its answer drawn; what it needs from the network follows in the background.
+        // A step (portfolio_desk.rs `act`) and its answer drawn, and again when what it needs from the network is in.
         FrameworkElement? asking = null;
         void Act(string op, JsonObject? args = null)
         {
             if (syncing) return;
             var req = args ?? new JsonObject();
             req["fn"] = "portfolioDo";
-            req["desk"] = windowId;
             req["op"] = op;
-            req["file"] = ReadPortfolios();
-            req["lists"] = watchlistJson;
-            if (Call(req) is not JsonObject r) return;
-            if ((string?)r["file"] is string file) SavePortfolios(file);
-            if (r["listEdit"] is JsonObject edit) { Edit((JsonObject)edit.DeepClone()); Act(""); return; }
-            if (r["chart"] is JsonNode chartIt) { PortfolioOnChart(new JsonObject { ["chart"] = chartIt.DeepClone() }); dlg.Hide(); return; }
+            if (Here(req) is not JsonObject r) return;
+            if (r["open"] != null) { dlg.Hide(); return; }
             syncing = true;
             Show(r);
             syncing = false;
             if (asking != null) AskStep(asking, r, Act);
-            if (On(r, "load")) _ = Run();
         }
-        async Task Run()
-        {
-            var text = new JsonObject { ["fn"] = "portfolioRun", ["desk"] = windowId }.ToJsonString();
-            await Ci.Run(() => Native.Call(text));
-            Act("");
-        }
+        Follow(host, "portfolios/" + windowId, () => Act(""));
 
         // The form is drawn again only when it is another one, never for what is being typed in it.
         void Show(JsonObject r)
@@ -372,11 +327,9 @@ public sealed partial class MainWindow
         dlg.SecondaryButtonClick += (_, a) => { a.Cancel = true; Act("save"); };
 
         // Opened on a portfolio's chart: that one.
-        var at = Cmd(new { cmd = "portfolio" })?["now"]?.DeepClone() as JsonObject ?? new JsonObject();
-        at["demo"] = demo;
-        Act("open", at);
+        Act("open");
         await dlg.ShowAsync();
         syncing = true;
-        Call(new { fn = "portfolioDo", desk = windowId, op = "close" });
+        Here(new { fn = "portfolioDo", op = "close" });
     }
 }

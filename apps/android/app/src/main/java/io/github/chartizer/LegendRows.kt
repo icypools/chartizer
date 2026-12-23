@@ -44,7 +44,7 @@ private fun ChartModel.toolsJson(): JSONObject? = toolsBox?.let { JSONObject().p
 /** Another chart's legend in a grid (the core's legendLines), painted in the chart at `f`: each line cut with an
  * ellipsis at the price axis. */
 fun drawCellLegend(nc: android.graphics.Canvas, model: ChartModel, chart: Long, f: FloatArray, density: Float) {
-    val v = chartAsk(chart, "legendLines", "x" to f[0].toDouble(), "y" to f[1].toDouble(), "tools" to model.toolsJson(), "folded" to model.legendFolded) ?: return
+    val v = chartAsk(chart, "legendLines", "x" to f[0].toDouble(), "y" to f[1].toDouble(), "tools" to model.toolsJson()) ?: return
     val paint = android.text.TextPaint().apply { textSize = 11 * density; isAntiAlias = true }
     val boxes = mutableListOf<Rect>()
     val plain = if (model.dark) android.graphics.Color.LTGRAY else android.graphics.Color.DKGRAY
@@ -84,7 +84,8 @@ fun LegendRows(model: ChartModel, onSettings: (String) -> Unit) {
         ?.optDouble("left")?.toFloat() ?: 0f
     fun width(left: Float) = Modifier.widthIn(max = (plot.optDouble("w").toFloat() - left - 4f).coerceAtLeast(60f).dp)
     val rows = v.optJSONArray("rows").objects()
-    val folded = model.legendFolded && rows.isNotEmpty()
+    val fold = v.optJSONObject("fold") ?: JSONObject()
+    val folded = fold.optBoolean("folded")
     val compares = v.optJSONArray("compares").objects()
     val events = v.optJSONArray("events") ?: JSONArray()
     val top = y + plot.optDouble("y").toFloat() + 2f
@@ -105,7 +106,6 @@ fun LegendRows(model: ChartModel, onSettings: (String) -> Unit) {
         }, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = most.padding(horizontal = 4.dp, vertical = 2.dp))
         if (!folded) for (r in rows) LegendRow(model, r, most, onSettings)
         if (rows.isNotEmpty()) {
-            val fold = v.optJSONObject("fold") ?: JSONObject()
             val tip = fold.optString(if (folded) "show" else "hide")
             Row(Modifier.clickable(onClickLabel = tip) { model.setPref("chart.legendFolded", !folded) }.padding(horizontal = 4.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(if (folded) Icons.Filled.KeyboardArrowDown else Icons.Filled.KeyboardArrowUp, tip, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)

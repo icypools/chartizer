@@ -11,10 +11,9 @@ using Windows.Storage.Streams;
 
 namespace Chartizer;
 
-/// <summary>AI control (MCP): serves the core's command layer (core/chartizer-ffi control module) to the chartizer-mcp
-/// bridge over the named pipe \\.\pipe\chartizer-control-&lt;user&gt; (only this user can open it), only while
-/// Settings > "Allow AI Control (MCP)" is on (off by default; saved as "aiControl" in prefs.json). Chart commands run
-/// on the UI thread, network reads off it. Each change an agent makes shows a notice with Undo.
+/// <summary>AI control (MCP): serves the core's command layer (agent.rs `control`) to the chartizer-mcp bridge over the named pipe \\.\pipe\chartizer-control-&lt;user&gt; (only this user can open it), only while
+/// Settings > "Allow AI Control (MCP)" is on (off by default; saved as "aiControl" in prefs.json). The core does what a command says and shows it
+/// in the window it is for; the app adds what needs its own windows. Each change an agent makes shows a notice with Undo.
 /// Debug hook: CHARTIZER_MCP=1 turns the server on without saving the setting; CHARTIZER_SOCKET overrides the pipe.</summary>
 public sealed partial class MainWindow
 {
@@ -26,24 +25,22 @@ public sealed partial class MainWindow
     {
         get
         {
-            if (Environment.GetEnvironmentVariable("CHARTIZER_SOCKET") is { Length: > 0 } o)
+            if (Debug("SOCKET") is { } o)
                 return o.StartsWith(@"\\.\pipe\", StringComparison.OrdinalIgnoreCase) ? o[9..] : o;
             return "chartizer-control-" + (Environment.GetEnvironmentVariable("USERNAME") is { Length: > 0 } u ? u : Environment.UserName);
         }
     }
 
-    private static bool AIControlSaved() => (bool?)FilePref("aiControl") == true;
-
     /// <summary>At start: the server runs when the setting (or CHARTIZER_MCP) is on.</summary>
     private static void InitControl()
     {
-        if (AIControlSaved() || Environment.GetEnvironmentVariable("CHARTIZER_MCP") is { Length: > 0 }) StartControl();
+        if ((bool?)Pref("aiControl") == true || Debug("MCP") != null) StartControl();
     }
 
     /// <summary>The Settings switch: saved in prefs.json, then the server starts or stops.</summary>
     private static void SetAIControl(bool on)
     {
-        SetFilePref("aiControl", on);
+        SetPref("aiControl", on);
         if (on) StartControl(); else StopControl();
     }
 
@@ -111,24 +108,17 @@ public sealed partial class MainWindow
                     if (line == null) break;
                     if (line.Trim().Length == 0) continue;
                     JsonNode answer;
-                    try { answer = await Dispatch(JsonNode.Parse(line) as JsonObject); }
-                    catch (Exception ex) { answer = new JsonObject { ["ok"] = false, ["error"] = ex.Message }; }
-                    var output = (bool?)answer["ok"] == true
-                        ? new JsonObject { ["ok"] = true, ["result"] = answer["result"]?.DeepClone() }
-                        : new JsonObject { ["ok"] = false, ["error"] = answer["error"]?.DeepClone() ?? W("failed") };
-                    await writer.WriteLineAsync(output.ToJsonString());
+                    try
+                    {
+                        var ask = JsonNode.Parse(line);
+                        answer = await Dispatch(Text(ask, "command"), ask?["args"] as JsonObject ?? new());
+                    }
+                    catch (Exception ex) { answer = ControlError(ex.Message); }
+                    await writer.WriteLineAsync(answer.ToJsonString());
                 }
             }
             catch (Exception) { }
         }
-    }
-
-    private static Task<T> OnUi<T>(Func<T> f)
-    {
-        var tcs = new TaskCompletionSource<T>();
-        if (!UiQueue.TryEnqueue(() => { try { tcs.SetResult(f()); } catch (Exception ex) { tcs.SetException(ex); } }))
-            tcs.SetException(new InvalidOperationException(W("appNotReady")));
-        return tcs.Task;
     }
 
     private static Task<T> OnUiAsync<T>(Func<Task<T>> f)
@@ -141,209 +131,16 @@ public sealed partial class MainWindow
 
     private static JsonNode ControlError(string message) => new JsonObject { ["ok"] = false, ["error"] = message };
 
-    private static async Task<JsonNode> Dispatch(JsonObject? req)
+    /// <summary>One command (agent.rs `control`), off the UI thread, then what it leaves to the app.</summary>
+    private static async Task<JsonNode> Dispatch(string command, JsonObject args)
     {
-        if (req?["command"] is not JsonValue cv || !cv.TryGetValue<string>(out var name)) return ControlError(W("badRequest"));
-        var args = req["args"] as JsonObject ?? new JsonObject();
-        if (name == "list") return JsonNode.Parse(Native.Control(IntPtr.Zero, """{"command":"list"}"""))!;
-        var info = Call(new { fn = "controlInfo", command = name });
-        var kind = (string?)info?["kind"] ?? "";
-        // The agent's undo: its latest window or grid change first, else the core's chart step.
-        if (name == "undo") return await OnUi(() => AgentUndo(args));
-        if ((bool?)info?["windowStep"] == true)
-        {
-            var (before, mark, target) = await OnUi(() => (GridsNow(), WindowSteps(new JsonObject()), TargetWindow(args)));
-            var r = await RunWindowCommand(req, name, kind, args);
-            await OnUi(() =>
-            {
-                var now = WindowSteps(new JsonObject { ["op"] = "note", ["before"] = before, ["after"] = GridsNow(), ["window"] = target.windowId, ["mark"] = mark?["mark"]?.DeepClone() });
-                if (kind == "shell" && (int?)now?["left"] > (int?)mark?["left"]) TargetWindow(new JsonObject()).ShowAgentNotice(name);
-                return true;
-            });
-            return r;
-        }
-        return await RunWindowCommand(req, name, kind, args);
-    }
-
-    private static async Task<JsonNode> RunWindowCommand(JsonObject req, string name, string kind, JsonObject args)
-    {
-        switch (kind)
-        {
-            case "data":
-            {
-                // Network reads: the chart's defaults from the UI thread, the call itself here; what it changed
-                // (saved strategies, the options panel, a forgotten sign-in) back on the UI thread.
-                var state = await OnUi(() => TargetWindow(args).ControlState());
-                var q = new JsonObject { ["command"] = name, ["args"] = args.DeepClone(), ["state"] = state };
-                var r = JsonNode.Parse(await Task.Run(() => Native.Control(IntPtr.Zero, q.ToJsonString())))!;
-                if (r["changes"] is JsonObject ch && (ch.Count > 0 || (bool?)r["mutates"] == true))
-                {
-                    var changes = (JsonObject)ch.DeepClone();
-                    var mutates = (bool?)r["mutates"] == true;
-                    await OnUi(() =>
-                    {
-                        try { StoreSecrets(changes["hub"]?["saves"]); } catch (Exception) { }
-                        var w = TargetWindow(args);
-                        w.ApplyControlChanges(changes);
-                        if (mutates) w.ShowAgentNotice(name);
-                        return true;
-                    });
-                }
-                return r;
-            }
-            case "shell":
-            {
-                // The core checks the arguments (the Mac's rules) and hands them back; the shell answers.
-                var check = JsonNode.Parse(Native.Control(IntPtr.Zero, new JsonObject { ["command"] = name, ["args"] = args.DeepClone(), ["state"] = new JsonObject { ["windows"] = OpenWindows.Count } }.ToJsonString()));
-                if ((bool?)check?["shell"] != true) return check ?? ControlError(W("noAnswer"));
-                var checkedArgs = check["args"] as JsonObject ?? new JsonObject();
-                return await OnUiAsync(() => TargetWindow(checkedArgs).RunShellCommand(name, checkedArgs));
-            }
-            case "session":
-                return await OnUi(() =>
-                {
-                    var w = TargetWindow(args);
-                    return w.CellCommand(name, args) is { } k ? w.RunOnCell(k, name, args) : w.RunSession(name, args, true);
-                });
-            default:
-                return JsonNode.Parse(Native.Control(IntPtr.Zero, req.ToJsonString()))!;
-        }
-    }
-
-    /// <summary>What the core needs from the shell: the files it edits, the chart's defaults, the settings folder (sync
-    /// tools) and which chart of the window this is.</summary>
-    private JsonObject ControlState() => new()
-    {
-        ["watchlists"] = watchlistJson,
-        ["layouts"] = layoutsFile,
-        ["portfolios"] = ReadPortfolios(),
-        ["desk"] = windowId,
-        ["demo"] = demo,
-        ["symbol"] = Native.Symbol(chart),
-        ["interval"] = Native.Interval(chart),
-        ["localDir"] = ConfigDir,
-        ["strategies"] = ReadUser(StrategiesPath) ?? "",
-        // The active chart (0-based) and how many: the core answers `chart` for the active one only.
-        ["grid"] = new JsonObject { ["active"] = active, ["cells"] = cells.Count },
-    };
-
-    /// <summary>A chart command on the UI thread, then what it changed applied.</summary>
-    private JsonNode RunSession(string name, JsonObject args, bool toast)
-    {
-        // An undo or redo of another chart of the grid: that one is shown, and puts it back.
-        var info = Call(new { fn = "controlInfo", command = name });
-        bool Wants(string part) => Arr(info?["wants"]).Any(w => (string?)w == part);
-        if ((bool?)info?["peek"] is { } redo)
-        {
-            var peek = EditCall("edit_peek", new JsonObject { ["redo"] = redo });
-            if ((string?)peek?["desk"] == windowId && (int?)peek?["cell"] is { } of && of < cells.Count) Activate(of);
-        }
-        var q = new JsonObject { ["command"] = name, ["args"] = args.DeepClone(), ["state"] = ControlState() };
-        if (Wants("shell")) q["state"]!["shell"] = new JsonObject { ["grid"] = WindowInfo(), ["event_card"] = eventShown, ["windows"] = OpenWindows.Count };
-        if (Wants("window")) q["state"]!["window"] = WindowCall(new JsonObject { ["op"] = "snapshot" })["result"]?.DeepClone();
-        if (Wants("layoutCapture")) q["state"]!["layoutCapture"] = WindowCall(new JsonObject { ["op"] = "capture", ["includeSymbol"] = true })["result"]?.DeepClone();
-        string raw;
-        lock (chartLock) raw = Native.Control(chart, q.ToJsonString());
-        var r = JsonNode.Parse(raw) as JsonObject ?? new JsonObject { ["ok"] = false, ["error"] = W("noAnswer") };
-        if (r["changes"] is JsonObject ch)
-        {
-            ApplyControlChanges(ch);
-            // The history holds this change already (or put it back): your next one starts from here.
-            ResetUndoBase();
-        }
-        if (toast && (bool?)r["mutates"] == true) ShowAgentNotice(name);
-        return r;
-    }
-
-    /// <summary>The chart (0-based) other than the active one the command is for, if any.</summary>
-    private int? CellCommand(string name, JsonObject args) =>
-        (int?)Call(new JsonObject { ["fn"] = "controlOtherChart", ["command"] = name, ["args"] = args.DeepClone(), ["active"] = active, ["count"] = cells.Count })?["chart"];
-
-    /// <summary>A zoom or price-scale command on a chart of the grid other than the active one: it runs on that chart's
-    /// own session, and its change is a step of the agent's undo here (the core's undo stack is the active chart's).</summary>
-    private JsonNode RunOnCell(int k, string name, JsonObject args)
-    {
-        var state = ControlState();
-        state["grid"]!["active"] = k;
-        state["shellUndo"] = true;
-        state["withSnapshot"] = true;
-        var q = new JsonObject { ["command"] = name, ["args"] = args.DeepClone(), ["state"] = state };
-        string raw;
-        lock (chartLock) raw = Native.Control(cells[k], q.ToJsonString());
-        var r = JsonNode.Parse(raw) as JsonObject ?? new JsonObject { ["ok"] = false, ["error"] = W("noAnswer") };
-        var before = r["before"]?.DeepClone();
-        r.Remove("before");
-        r.Remove("snapshot");
-        if ((bool?)r["mutates"] == true)
-        {
-            WindowSteps(new JsonObject { ["op"] = "cell", ["window"] = windowId, ["cell"] = k, ["before"] = before });
-            Canvas.Invalidate();
-            ShowAgentNotice(name);
-        }
-        return r;
-    }
-
-    private void ApplyControlChanges(JsonObject ch)
-    {
-        if (ch["watchlists"] is JsonValue w && w.TryGetValue<string>(out var wl))
-        {
-            watchlistJson = wl;
-            SaveWatchlist();
-            ShowWatchlist();
-        }
-        if (ch["layouts"] is JsonValue l && l.TryGetValue<string>(out var lf))
-        {
-            ShareLayouts(lf);
-            WriteUser(LayoutsPath, lf);
-        }
-        if (ch["portfolios"] is JsonValue p && p.TryGetValue<string>(out var pf))
-            SavePortfolios(pf);
-        // update_indicator's save_as_default / reset write the saved indicator defaults to prefs.json.
-        if (ch["prefsFile"] is JsonValue) LoadStudyDefaults();
-        if ((bool?)ch["prefs"] == true) SavePrefs();
-        // Every window takes the file as it is now, and shows it.
-        if ((bool?)ch["prefs"] == true || ch["prefsFile"] is JsonValue) RereadPrefs();
-        if (ch["strategies"] is JsonValue sv && sv.TryGetValue<string>(out var strategies))
-        {
-            WriteUser(StrategiesPath, strategies);
-        }
-        // The options builder's commands show the Options dialog, as on the Mac; an open one shows what they changed.
-        if ((string?)ch["panel"] == "options" || (bool?)ch["options"] == true)
-        {
-            if (refreshOptions != null) refreshOptions();
-            else if ((string?)ch["panel"] == "options" && OpenDialogs().Count == 0)
-                _ = OpenOptions(builder: true).ContinueWith(t => { _ = t.Exception; }, TaskContinuationOptions.OnlyOnFaulted);
-        }
-        var layout = ch["applyLayout"] as JsonObject;
-        if (layout != null) EditWindow(new JsonObject { ["op"] = "layout", ["layout"] = layout.DeepClone() });
-        // An applied layout undone: the grid and every chart as they were.
-        if (ch["window"] is JsonObject before) EditWindow(new JsonObject { ["op"] = "restore", ["snapshot"] = before.DeepClone() });
-        if ((bool?)ch["chart"] == true)
-        {
-            // set_zoom (and undo of it): remembered like a zoom by hand, so the next timeframe keeps it.
-            SaveView();
-            SaveChartSettings();
-            SyncHeader();
-        }
-        if ((bool?)ch["reload"] == true && layout == null) Load(null, null);
-        // Volume profiles / net dollar volume need data beside the bars (a reload fetches it with them).
-        if ((bool?)ch["extras"] == true && (bool?)ch["reload"] != true) LoadExtras();
-        if (ch["themes"] is JsonValue th && th.TryGetValue<string>(out var themes))
-        {
-            try { WriteUser(ThemesPath, themes); } catch (IOException) { }
-            ApplyPrefsAll(new JsonObject());
-            Canvas.Invalidate();
-        }
-        if (ch["sync"] is JsonObject sync)
-        {
-            if (sync["reload"] is JsonArray files)
-                ReloadSynced(files.Select(f => (string?)f ?? "").Where(f => f.Length > 0).ToHashSet());
-            ShowSync(SyncCall(new JsonObject { ["fn"] = "syncStatus" }));
-        }
+        var r = (JsonObject)(await Task.Run(() => Call(new { fn = "control", command, args })))!;
+        if (!r.Remove("app", out var app) || app == null) return r;
+        return await OnUiAsync(() => RunAppCommand(app, r));
     }
 
     /// <summary>The notice after an agent's change, with Undo.</summary>
-    private void ShowAgentNotice(string name)
+    private void ShowAgentNotice(string text, double seconds)
     {
         var bar = agentBar;
         if (bar == null)
@@ -361,7 +158,7 @@ public sealed partial class MainWindow
             undo.Click += (_, _) =>
             {
                 b.IsOpen = false;
-                AgentUndo(new JsonObject());
+                Undo();
             };
             bar.ActionButton = undo;
             Grid.SetRowSpan(bar, Root.RowDefinitions.Count);
@@ -369,11 +166,10 @@ public sealed partial class MainWindow
             Root.Children.Add(bar);
             agentBar = bar;
         }
-        var note = Call(new { fn = "agentNote", command = name });
-        bar.Message = (string?)note?["text"] ?? "";
+        bar.Message = text;
         bar.IsOpen = true;
         var token = ++agentBarToken;
-        _ = Task.Delay(TimeSpan.FromSeconds((double?)note?["seconds"] ?? 0)).ContinueWith(_ => UiQueue.TryEnqueue(() => { if (token == agentBarToken) bar.IsOpen = false; }));
+        _ = Task.Delay(TimeSpan.FromSeconds(seconds)).ContinueWith(_ => UiQueue.TryEnqueue(() => { if (token == agentBarToken) bar.IsOpen = false; }));
     }
 
     /// <summary>What the window shows as a PNG: the dialog open over it (a panel, Settings), which isn't in the window's own

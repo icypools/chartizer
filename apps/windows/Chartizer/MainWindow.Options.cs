@@ -16,22 +16,16 @@ public sealed partial class MainWindow
 {
     private void Options_Click(object sender, RoutedEventArgs e) => _ = OpenOptions();
 
-    /// <summary>Shows in the open Options dialog what changed outside it (AI control, undo, sync).</summary>
-    private Action? refreshOptions;
-
     private static JsonNode? optionWords;
-
-    /// <summary>The files the core reads the dialog's settings and the saved strategies from.</summary>
-    private static JsonObject OptionFiles() => new() { ["prefs"] = PrefsText(), ["strategies"] = ReadUser(StrategiesPath) ?? "" };
 
     /// <summary>Opens the dialog on the chart's symbol (or another); `builder`: on the strategy AI control built.</summary>
     private async Task OpenOptions(string? preset = null, bool builder = false, string? forSymbol = null)
     {
-        var symbol = forSymbol ?? Native.Symbol(chart);
+        var symbol = forSymbol ?? this.symbol;
         optionWords ??= Call(new { fn = "optionsWords" });
         string W(string k) => (string?)optionWords?["words"]?[k] ?? k;
         JsonObject last = new();
-        bool syncing = false, loading = false;
+        bool syncing = false, ready = false;
         string centered = "";
         var expiryTimes = new List<double>();
 
@@ -105,56 +99,25 @@ public sealed partial class MainWindow
         foreach (var el in new UIElement[] { payoff, zoomedNote, daysLabel, daysSlider, ivLabel, ivSlider, stats, note }) payoffPanel.Children.Add(el);
         foreach (var el in new UIElement[] { legsHead, legs, payoffPanel }) strategyPanel.Children.Add(el);
         var emptyPanel = new TextBlock { Text = W("empty"), TextWrapping = TextWrapping.Wrap, Foreground = Secondary, Margin = new Thickness(0, 24, 0, 0) };
-        var side = new ContentControl { HorizontalContentAlignment = HorizontalAlignment.Stretch, Width = (double?)FilePref("options.strategyWidth") ?? 0 };
+        var side = new ContentControl { HorizontalContentAlignment = HorizontalAlignment.Stretch, Width = Width() };
         // The chain or a price is on its way.
         var busy = new ProgressRing { Width = 16, Height = 16, MinWidth = 0, MinHeight = 0, IsActive = false };
+        double Width() => (double?)Pref("options.strategyWidth") ?? 0;
+        var body = new Grid { ColumnSpacing = 4, RowSpacing = 10 };
         step = Act;
 
-        // A step (options_desk.rs `act`) and its answer drawn; what must be fetched follows in the background.
+        // A step (options_desk.rs `act`) and its answer drawn, and again when what must be fetched is in.
         void Act(string op = "", JsonObject? args = null)
         {
             if (syncing) return;
             var req = args ?? new JsonObject();
             req["fn"] = "optionsDo";
-            req["desk"] = windowId;
             req["op"] = op;
             req["have"] = (string?)last["table"];
-            if (Call(req) is not JsonObject r) return;
-            if (r["prefs"] is JsonObject prefs)
-            {
-                WriteKeys(prefs);
-                if (prefs.ContainsKey("options.strategyWidth")) side.Width = (double?)FilePref("options.strategyWidth") ?? 0;
-            }
-            if ((string?)r["strategies"] is { } text)
-            {
-                WriteUser(StrategiesPath, text);
-            }
-            if (r["was"] != null) NoteEdit();
+            if (Here(req) is not JsonObject r) return;
             syncing = true;
             Show(r);
             syncing = false;
-            if ((bool?)r["load"] == true) _ = LoadDesk();
-            if ((string?)r["chartSymbol"] is { } s) ShowSymbol(s);
-        }
-        async Task LoadDesk()
-        {
-            if (loading) return;
-            loading = true;
-            var req = new JsonObject { ["fn"] = "optionsLoad", ["desk"] = windowId }.ToJsonString();
-            await Ci.Run(() => Native.Call(req));
-            loading = false;
-            Act();
-        }
-        void ShowSymbol(string s)
-        {
-            if (s != symbol)
-            {
-                symbol = s;
-                titleBar = Title(s, out titleText);
-                titleText.Text = (string?)last["title"] ?? "";
-                dlg.Title = titleBar;
-            }
-            if (Native.Symbol(chart) != s) Load(s, null);
         }
 
         // The table, the legs and the rest are drawn again only when they changed (a hover or a slider doesn't change
@@ -163,9 +126,17 @@ public sealed partial class MainWindow
         {
             var old = last;
             last = r;
+            // A strategy of another symbol (a saved one, or AI control's): the switcher is on it, as the chart is.
+            if (Text(r, "symbol") is { Length: > 0 } s && s != symbol) dlg.Title = Title(symbol = s, out titleText);
             titleText.Text = (string?)r["title"] ?? "";
             subtitle.Text = (string?)r["subtitle"] ?? "";
-            busy.IsActive = (bool?)r["load"] == true;
+            busy.IsActive = On(r, "load");
+            if (!ready && !On(r, "load"))
+            {
+                ready = true;
+                host.Children.Clear();
+                host.Children.Add(body);
+            }
             var set = r["settings"];
             strikesLabel.Text = (string?)set?["strikesText"] ?? "";
             fewer.IsEnabled = (bool?)set?["canFewer"] == true;
@@ -385,7 +356,6 @@ public sealed partial class MainWindow
         }
 
         // Saved strategies: load or delete; Save… keeps the one in the window under a name.
-        void OnSaved(string op, JsonObject args) { args["strategies"] = ReadUser(StrategiesPath) ?? ""; Act(op, args); }
         var savedMenu = new MenuFlyout();
         savedMenu.Opening += (_, _) =>
         {
@@ -399,7 +369,7 @@ public sealed partial class MainWindow
                 foreach (var op in new[] { "load", "delete" })
                 {
                     var item = new MenuFlyoutItem { Text = W(op) };
-                    item.Click += (_, _) => OnSaved(op, new JsonObject { ["id"] = id });
+                    item.Click += (_, _) => Act(op, new JsonObject { ["id"] = id });
                     sub.Items.Add(item);
                 }
                 savedMenu.Items.Add(sub);
@@ -415,7 +385,7 @@ public sealed partial class MainWindow
         saveFlyout.Opening += (_, _) => (saveName.Text, saveName.Description) = ((string?)last["strategy"]?["name"] ?? "", null);
         saveOk.Click += (_, _) =>
         {
-            OnSaved("save", new JsonObject { ["name"] = saveName.Text });
+            Act("save", new JsonObject { ["name"] = saveName.Text });
             if ((string?)last["failed"] is { } why) saveName.Description = why; else saveFlyout.Hide();
         };
         saveButtonSlot.Content = new Button { Content = W("save"), Flyout = saveFlyout };
@@ -454,30 +424,6 @@ public sealed partial class MainWindow
         var columnsButton = Drop("columns", "columnsHint", colFlyout);
         foreach (var e in new FrameworkElement[] { strikesLabel, fewer, more, allToggle, columnsButton }) chainBar.Children.Add(e);
 
-        var open = OptionFiles();
-        open["symbol"] = symbol;
-        open["builder"] = builder;
-        open["demo"] = Environment.GetEnvironmentVariable("CHARTIZER_DEMO") is { Length: > 0 };
-        open["preset"] = preset;
-        open["dark"] = IsDark;
-        // The payoff chart's size until it is laid out.
-        open["w"] = side.Width;
-        open["h"] = payoff.Height;
-        Act("open", open);
-        if (builder && (string?)last["symbol"] is { Length: > 0 } built) ShowSymbol(built);
-        refreshOptions = () => Act("", OptionFiles());
-        void Themed(FrameworkElement s, object e) => Act("", new JsonObject { ["dark"] = IsDark });
-        Root.ActualThemeChanged += Themed;
-        dlg.Closed += (_, _) =>
-        {
-            Root.ActualThemeChanged -= Themed;
-            Act("close", OptionFiles());
-            refreshOptions = null;
-        };
-
-        var shown = dlg.ShowAsync();
-        while (loading) await Task.Delay(30);
-        host.Children.Clear();
         var top = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
         top.Children.Add(expiryBox);
         top.Children.Add(Drop("strategies", "strategiesHint", presets));
@@ -486,7 +432,6 @@ public sealed partial class MainWindow
         top.Children.Add(reloadButton);
         top.Children.Add(subtitle);
         top.Children.Add(busy);
-        var body = new Grid { ColumnSpacing = 4, RowSpacing = 10 };
         body.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         body.RowDefinitions.Add(new RowDefinition());
         body.ColumnDefinitions.Add(new ColumnDefinition());
@@ -518,17 +463,26 @@ public sealed partial class MainWindow
             side.Width = Math.Clamp(from - e.GetCurrentPoint(body).Position.X, Math.Min(Limit("strategyWidthMin", 0), most), most);
         };
         divider.PointerReleased += (_, e) => divider.ReleasePointerCapture(e.Pointer);
-        divider.PointerCaptureLost += (_, _) => { if (grabbed != null) { grabbed = null; SetFilePref("options.strategyWidth", side.Width); } };
+        divider.PointerCaptureLost += (_, _) => { if (grabbed != null) { grabbed = null; SetPref("options.strategyWidth", side.Width); } };
         Grid.SetRow(divider, 1); Grid.SetColumn(divider, 1);
         body.Children.Add(divider);
-        host.Children.Add(body);
+
+        // (The payoff chart's size until it is laid out.)
+        Act("open", new JsonObject { ["symbol"] = symbol, ["builder"] = builder, ["preset"] = preset, ["dark"] = IsDark, ["w"] = side.Width, ["h"] = payoff.Height });
+        Follow(host, "options/" + windowId, () => Act());
+        Follow(host, "strategies", () => Act());
+        Follow(host, "prefs", () => { if (grabbed == null) side.Width = Width(); Act(); });
+        void Themed(FrameworkElement s, object e) => Act("", new JsonObject { ["dark"] = IsDark });
+        Root.ActualThemeChanged += Themed;
         // Debug hooks (CI): CHARTIZER_OPTIONS_COLUMNS=1 opens the Columns picker, CHARTIZER_OPTIONS_SAVED=1 the Saved
         // menu, CHARTIZER_PAYOFF_ZOOM=<factor> zooms the payoff chart around its middle.
-        foreach (var (key, button) in new[] { ("CHARTIZER_OPTIONS_COLUMNS", columnsButton), ("CHARTIZER_OPTIONS_SAVED", savedButton) })
-            if (Environment.GetEnvironmentVariable(key) is { Length: > 0 }) button.Loaded += (_, _) => button.Flyout.ShowAt(button);
-        if (double.TryParse(Environment.GetEnvironmentVariable("CHARTIZER_PAYOFF_ZOOM"), System.Globalization.CultureInfo.InvariantCulture, out var factor))
-            Act("payoffZoom", new JsonObject { ["factor"] = factor });
-        await shown;
+        foreach (var (key, button) in new[] { ("OPTIONS_COLUMNS", columnsButton), ("OPTIONS_SAVED", savedButton) })
+            if (Debug(key) != null) button.Loaded += (_, _) => button.Flyout.ShowAt(button);
+        if (double.TryParse(Debug("PAYOFF_ZOOM"), System.Globalization.CultureInfo.InvariantCulture, out var factor))
+            payoff.Loaded += (_, _) => Act("payoffZoom", new JsonObject { ["factor"] = factor });
+        await dlg.ShowAsync();
+        Root.ActualThemeChanged -= Themed;
+        Act("close");
     }
 
     /// <summary>The line between two sides of a dialog, dragged to resize them.</summary>

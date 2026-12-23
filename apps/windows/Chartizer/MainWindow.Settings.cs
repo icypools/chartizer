@@ -10,56 +10,9 @@ using Microsoft.UI.Xaml.Media;
 namespace Chartizer;
 
 /// <summary>Indicator settings and the moving-average editor, in one dialog with a selector bar. Edits are core
-/// commands (Session::command); the result is saved to chart.json in the Swift app's Study / MovingAverage shapes.</summary>
+/// commands (Session::command).</summary>
 public sealed partial class MainWindow
 {
-    private static string ChartSettingsPath => Path.Combine(ConfigDir, "chart.json");
-
-    private JsonNode? Cmd(object o)
-    {
-        string answer;
-        lock (chartLock) answer = Native.Command(chart, JsonSerializer.Serialize(o));
-        return JsonNode.Parse(answer);
-    }
-
-    private void LoadChartSettings()
-    {
-        if (!File.Exists(ChartSettingsPath)) return;
-        try
-        {
-            var saved = JsonNode.Parse(ReadUser(ChartSettingsPath) ?? "null");
-            Native.Command(chart, new JsonObject { ["cmd"] = "applySettings", ["settings"] = saved?.DeepClone() }.ToJsonString());
-        }
-        catch (JsonException) { }
-    }
-
-    private void SaveChartSettings()
-    {
-        // Another window's charts are kept with its grid (chart.json is the first window's chart).
-        if (!IsMainWindow)
-        {
-            // The zooms are every window's.
-            if (zoomNoted != null) WriteChartFile(new JsonObject { ["zoom"] = zoomNoted.DeepClone() }, ReadUser(ChartSettingsPath) ?? "");
-            SaveGrid();
-            NoteEdit();
-            return;
-        }
-        // Written over the old file: keys another device synced (the Mac's settings.json) are kept.
-        var file = ReadUser(ChartSettingsPath) ?? "";
-        var value = Cmd(new { cmd = "settings" }) as JsonObject ?? new JsonObject();
-        value["zoom"] = ZoomJson(file);
-        WriteChartFile(value, file);
-        // chart.json is the active chart: the others, and what this one looks like among them, are the grid's.
-        if (cells.Count > 1) SaveGrid();
-        NoteEdit();
-    }
-
-    private static void WriteChartFile(JsonObject value, string file)
-    {
-        var merged = Native.Call(new JsonObject { ["fn"] = "syncOverlay", ["file"] = file, ["value"] = value }.ToJsonString());
-        WriteUser(ChartSettingsPath, (string?)JsonNode.Parse(merged)?["text"] ?? "{}");
-    }
-
     private readonly TextBox indicatorSearch = new() { PlaceholderText = W("searchIndicators") };
     private readonly StackPanel indicatorRows = new();
 
@@ -116,21 +69,8 @@ public sealed partial class MainWindow
 
     private void Changed(bool redrawMenu = false)
     {
-        SaveChartSettings();
         if (redrawMenu) SyncStudiesMenu();
         Canvas.Invalidate();
-    }
-
-    /// <summary>Called after each fetch of study data, to refresh what shows it (the net volume caption).</summary>
-    private Action? extrasLoaded;
-
-    /// <summary>Fetches what volume profiles and net dollar volume need beside the bars (finer bars, venue sums), off
-    /// the UI thread, when the active chart misses some (after adding such a study or changing its options), then redraws.</summary>
-    private void LoadExtras()
-    {
-        var h = chart;
-        _ = Ci.Run(() => Native.Load(chartLock, h, "", "", demo, "extras"))
-            .ContinueWith(_ => DispatcherQueue.TryEnqueue(() => { Canvas.Invalidate(); extrasLoaded?.Invoke(); }));
     }
 
     private static string Hex(Windows.UI.Color c) => $"#{c.R:X2}{c.G:X2}{c.B:X2}";
@@ -234,8 +174,8 @@ public sealed partial class MainWindow
             head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             head.Children.Add(new TextBlock { Text = (string?)pg["title"], Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"], VerticalAlignment = VerticalAlignment.Center });
             var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
-            void ResetTo(string to) { SetStudyDefaults(Cmd(new { cmd = "resetStudy", id, to })?["defaults"]); Changed(); rebuild(); }
-            var (saveDefault, reset) = DefaultButtons(pg["defaults"], () => SetStudyDefaults(Cmd(new { cmd = "saveStudyDefault", id })?["defaults"]), ResetTo);
+            void ResetTo(string to) { Cmd(new { cmd = "resetStudy", id, to }); Changed(); rebuild(); }
+            var (saveDefault, reset) = DefaultButtons(pg["defaults"], () => Cmd(new { cmd = "saveStudyDefault", id }), ResetTo);
             var remove = new Button { Content = new FontIcon { Glyph = "\uE74D", FontSize = 14 } };
             ToolTipService.SetToolTip(remove, (string?)pg["remove"]);
             AutomationProperties.SetName(remove, (string?)pg["remove"]);
@@ -254,11 +194,7 @@ public sealed partial class MainWindow
                     if (r != null) PageRow(card, id, r, rebuild, ref firstLine);
             }
             // Something it tells is still loading (net volume's venues): drawn again when that is in.
-            if ((bool?)pg["waits"] == true)
-            {
-                extrasLoaded += rebuild;
-                card.Unloaded += (_, _) => extrasLoaded -= rebuild;
-            }
+            if (On(pg, "waits")) Follow(card, "charts", rebuild);
             card.Children.Add(Caption((string?)pg["footer"] ?? ""));
             panel.Children.Add(Card(card));
         }
@@ -275,7 +211,6 @@ public sealed partial class MainWindow
         {
             var page = Cmd(new JsonObject { ["cmd"] = "studyEdit", ["id"] = id, ["row"] = item ?? row, ["value"] = value, ["field"] = field });
             Changed();
-            if ((bool?)r["loads"] == true) LoadExtras();
             if ((bool?)r["redraw"] == true) DispatcherQueue.TryEnqueue(() => rebuild());
             return page;
         }
@@ -330,7 +265,7 @@ public sealed partial class MainWindow
                 card.Children.Add(new Expander
                 {
                     Header = head, Content = body, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
-                    IsExpanded = firstLine && Environment.GetEnvironmentVariable("CHARTIZER_POPUP") is { Length: > 0 },
+                    IsExpanded = firstLine && Debug("POPUP") != null,
                 });
                 firstLine = false;
                 break;
@@ -438,8 +373,7 @@ public sealed partial class MainWindow
         string Word(string k) => (string?)pg["words"]?[k] ?? "";
         void Run(JsonObject c, bool structural)
         {
-            var r = Cmd(c);
-            if (r?["prefs"] is JsonObject p) SetFilePrefs(p);
+            Cmd(c);
             Changed(structural);
             if (structural) rebuild();
         }
@@ -504,7 +438,7 @@ public sealed partial class MainWindow
             var card = new Expander
             {
                 Header = header, Content = body, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
-                IsExpanded = openAverages.Contains(id) || i == 0 && Environment.GetEnvironmentVariable("CHARTIZER_POPUP") is { Length: > 0 },
+                IsExpanded = openAverages.Contains(id) || i == 0 && Debug("POPUP") != null,
             };
             card.Expanding += (_, _) => openAverages.Add(id);
             card.Collapsed += (_, _) => openAverages.Remove(id);

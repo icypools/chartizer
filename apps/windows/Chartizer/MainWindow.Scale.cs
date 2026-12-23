@@ -7,7 +7,7 @@ using Microsoft.UI.Xaml.Input;
 namespace Chartizer;
 
 /// <summary>The price scale (ScaleControls.swift): the % log invert ETH auto capsule in the chart's corner. The switches are the
-/// core's (setScale), saved with the chart settings; ETH is a pref. Debug hook: CHARTIZER_SCALE=invert,log,percent,noauto,stretch,pane.</summary>
+/// core's (setScale). Debug hook: CHARTIZER_SCALE=invert,log,percent,noauto,stretch,pane.</summary>
 public sealed partial class MainWindow
 {
     /// <summary>Brings the capsule in step with the active chart (after loads, gestures, layouts, agent changes): the
@@ -32,24 +32,15 @@ public sealed partial class MainWindow
     private void Scale_Click(object sender, RoutedEventArgs e)
     {
         var chip = (ToggleButton)sender;
-        var on = chip.IsChecked == true;
-        var r = Cmd(new JsonObject { ["cmd"] = "setScale", [(string)chip.Tag] = on });
-        SaveChartSettings();
-        if (r?["prefs"] is { } prefs)
-        {
-            ApplyPrefsAll(prefs);
-            SavePrefs();
-        }
-        SyncScaleButtons();
-        if ((bool?)r?["reload"] == true) Load(null, null);
+        Cmd(new JsonObject { ["cmd"] = "setScale", [(string)chip.Tag] = chip.IsChecked == true });
         Canvas.Invalidate();
     }
 
     /// <summary>Debug hook: CHARTIZER_SCALE=invert,log,percent,noauto (switches) or stretch (the axis dragged 120 px
-    /// down from its middle), applied after the first load; not saved.</summary>
+    /// down from its middle), once the chart has loaded.</summary>
     private void ScaleDebug()
     {
-        if (Environment.GetEnvironmentVariable("CHARTIZER_SCALE") is not { Length: > 0 } hook) return;
+        if (Debug("SCALE") is not { } hook) return;
         foreach (var part in hook.Split(',').Select(x => x.Trim().ToLowerInvariant()))
         {
             switch (part)
@@ -63,10 +54,9 @@ public sealed partial class MainWindow
                     Drag(w, h, h / 2, 120);
                     break;
                 case "pane":
-                    // The first indicator pane's axis dragged 120 px up (stretched); saved like a real drag.
+                    // The first indicator pane's axis dragged 120 px up (stretched).
                     double pw = Canvas.ActualWidth, ph = Canvas.ActualHeight;
                     Drag(pw, ph, ph - 40, -120);
-                    SaveChartSettings();
                     break;
             }
         }
@@ -76,7 +66,7 @@ public sealed partial class MainWindow
         void Drag(double w, double h, double y, double dy)
         {
             // The core takes the axis's place from the size it last drew at.
-            lock (chartLock) Native.Render(chart, w, h);
+            Native.Render(chart, w, h);
             Cmd(new { cmd = "pointerDown", x = w - 20, y });
             Cmd(new { cmd = "pointerMove", x = w - 20, y = y + dy });
             Cmd(new { cmd = "pointerUp" });

@@ -275,6 +275,8 @@ impl OptionsDesk {
                 let sym = text("symbol");
                 if !(v["builder"] == true && !self.strategy.symbol.is_empty()) && !self.strategy.symbol.eq_ignore_ascii_case(&sym) {
                     self.set_symbol(&sym);
+                } else if !self.strategy.symbol.eq_ignore_ascii_case(&sym) {
+                    out.insert("chartSymbol".into(), json!(self.strategy.symbol));
                 }
                 if self.loaded_at.is_some_and(|t| now - t > FRESH) || self.error.is_some() {
                     self.ask();

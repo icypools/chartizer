@@ -16,6 +16,9 @@ if (-not $env:RUNNER_TEMP) {
 }
 $steps = if ($What -eq 'all') { 'shots', 'claims', 'mcp' } else { @($What) }
 $status = 0
+# (A screen gone to sleep shows windows blank: it stays on, and a nudge of the pointer wakes it.)
+$screen = Add-Type -PassThru -Name Screen -Namespace Checks -MemberDefinition '[DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint f); [DllImport("user32.dll")] public static extern void mouse_event(uint f, int x, int y, uint d, UIntPtr e);'
+[void]$screen::SetThreadExecutionState(2147483651); $screen::mouse_event(1, 1, 1, 0, [UIntPtr]::Zero)
 Push-Location "$root\apps\windows\Chartizer"
 foreach ($s in $steps) {
   Write-Host "== $s"

@@ -27,7 +27,7 @@ public sealed partial class MainWindow
         button.Flyout = flyout;
         var outer = new StackPanel { Orientation = Orientation.Horizontal };
         outer.Children.Add(button);
-        if (Environment.GetEnvironmentVariable("CHARTIZER_PANEL_SWITCH") is { Length: > 0 })
+        if (Debug("PANEL_SWITCH") != null)
             button.Loaded += async (_, _) => { await Ci.Delay(800); flyout.ShowAt(button); };
         return outer;
     }
@@ -37,7 +37,7 @@ public sealed partial class MainWindow
     private void SwitchPanel(ContentDialog dlg, string symbol, Func<string, Task> open)
     {
         dlg.Closed += (_, _) => _ = open(symbol).ContinueWith(t => { _ = t.Exception; }, TaskContinuationOptions.OnlyOnFaulted);
-        Load(symbol, null);
+        Does(new { op = "symbol", symbol });
         dlg.Hide();
     }
 
@@ -52,7 +52,7 @@ public sealed partial class MainWindow
         panel.Children.Add(list);
         // The core's rows (list_ui.rs `search_view`): the shown list before typing, then the matches.
         Matches matches = null!;
-        matches = new(this, true, view =>
+        matches = new(panel, true, view =>
         {
             list.Items.Clear();
             foreach (var h in matches.Hits)
@@ -71,9 +71,9 @@ public sealed partial class MainWindow
             list.SelectedIndex = Math.Clamp(list.SelectedIndex + step, 0, matches.Hits.Count - 1);
             matches.Moved = matches.Hits[list.SelectedIndex].Symbol;
         }
-        _ = matches.Look("");
+        matches.Look("");
         list.ItemClick += (_, e) => { if (e.ClickedItem is StackPanel { Tag: Hit h }) pick(h.Symbol); };
-        box.TextChanged += (_, _) => _ = matches.Look(box.Text.Trim());
+        box.TextChanged += (_, _) => matches.Look(box.Text.Trim());
         box.KeyDown += (_, e) =>
         {
             if (e.Key == Windows.System.VirtualKey.Down) Move(1);

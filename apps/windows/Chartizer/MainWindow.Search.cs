@@ -28,54 +28,55 @@ public sealed partial class MainWindow
         public override string ToString() => Display;
     }
 
-    /// <summary>What a search shows (list_ui.rs `search_view`); with "online" in <paramref name="q"/> it blocks on the network.</summary>
-    private Task<JsonNode?> SearchView(JsonObject q)
-    {
-        (q["fn"], q["file"], q["platform"]) = ("searchView", watchlistJson, "windows");
-        return (bool?)q["online"] == true ? Ci.Run(() => Call(q)) : Task.FromResult(Call(q));
-    }
-
     private static List<Hit> HitsOf(JsonNode? view) =>
         Arr(view?["hits"]).Select(h => new Hit
         {
-            Symbol = (string?)h!["symbol"] ?? "", Display = (string?)h["display"] ?? "", Name = (string?)h["name"] ?? "",
-            Place = (string?)h["place"] ?? "", Flag = (string?)h["flag"], Lists = (string?)h["lists"] ?? "", Delay = h["delay"],
+            Symbol = Text(h, "symbol"), Display = Text(h, "display"), Name = Text(h, "name"),
+            Place = Text(h, "place"), Flag = (string?)h!["flag"], Lists = Text(h, "lists"), Delay = h["delay"],
         }).ToList();
 
-    /// <summary>The matches of a symbol field as its text changes: the core's own at once, the online ones after its pause.
-    /// <paramref name="panel"/>: a panel's switcher or a form's field, not the header's search. <paramref name="show"/> draws an answer.</summary>
-    private sealed class Matches(MainWindow window, bool panel, Action<JsonNode?> show)
+    /// <summary>The matches of a symbol field as its text changes (pages.rs `searchView`): those the core has at once, the
+    /// online ones when they come. <paramref name="panel"/>: a panel's switcher or a form's field, not the header's search.
+    /// <paramref name="show"/> draws an answer.</summary>
+    private sealed class Matches
     {
+        private static int fields;
+        private readonly string desk = "search " + ++fields;
+        private readonly bool panel;
+        private readonly Action<JsonNode?> show;
+        /// <summary>The text looked for (null: nothing is).</summary>
+        private string? text;
+
+        public Matches(FrameworkElement field, bool panel, Action<JsonNode?> show)
+        {
+            (this.panel, this.show) = (panel, show);
+            Follow(field, "search/" + desk, Show);
+        }
+
         public List<Hit> Hits { get; private set; } = new();
         /// <summary>The symbol the arrow keys moved to for the text typed; it stays picked when the online matches come.</summary>
         public string? Moved { get; set; }
         public int Picked => Math.Max(0, Hits.FindIndex(h => h.Symbol == Moved));
-        private string shownFor = "";
-        private int asked;
 
-        public void Stop() => asked++;
+        public void Stop() => text = null;
 
-        public async Task Look(string q)
+        public void Look(string q)
         {
-            var t = ++asked;
-            Moved = null;
-            async Task<JsonNode?> Ask(bool online)
-            {
-                var view = await window.SearchView(new JsonObject { ["q"] = q, ["panel"] = panel, ["online"] = online });
-                if (t != asked) return null;
-                (Hits, shownFor) = (HitsOf(view), q);
-                show(view);
-                return view;
-            }
-            var local = await Ask(false);
-            if (q.Length == 0) return;
-            await Ci.Delay((int?)local?["pauseMs"] ?? 0);
-            if (t == asked) await Ask(true);
+            (text, Moved) = (q, null);
+            Show();
+        }
+
+        private void Show()
+        {
+            if (text == null) return;
+            var view = Call(new { fn = "searchView", desk, q = text, panel, platform = "windows" });
+            Hits = HitsOf(view);
+            show(view);
         }
 
         /// <summary>The symbol Enter opens for <paramref name="q"/>; the picked row counts when it is a match of that very text.</summary>
         public string? Choice(string q) =>
-            (string?)window.ListCall("searchChoice", new JsonObject { ["q"] = q, ["picked"] = shownFor == q.Trim() ? Hits.ElementAtOrDefault(Picked)?.Symbol : null })?["symbol"];
+            (string?)Call(new { fn = "searchChoice", desk, q, picked = text == q.Trim() ? Hits.ElementAtOrDefault(Picked)?.Symbol : null })?["symbol"];
     }
 
     /// <summary>The mark of delayed prices ("D", "EOD") beside a symbol; null when they are live.</summary>
@@ -123,8 +124,8 @@ public sealed partial class MainWindow
             return b;
         }
         // The +: a section of the shown list or its end, or another list (list_ui.rs `add_menu`); a check once it is in.
-        var menu = ListCall("listMenu", new JsonObject { ["menu"] = "add", ["symbol"] = h.Symbol });
-        var inList = (bool?)menu?["inList"] == true;
+        var menu = Here(new { fn = "listMenu", menu = "add", symbol = h.Symbol });
+        var inList = On(menu, "inList");
         var add = Small(inList ? "\uE73E" : "\uE710", (string?)menu?["tip"] ?? "");
         add.IsEnabled = !inList;
         if (!inList) add.Flyout = CoreMenu(menu?["items"], id => AddFound(id, h.Symbol));
@@ -138,7 +139,7 @@ public sealed partial class MainWindow
     /// <summary>Adds a result to a watchlist (an item of the + menu); the search closes once it is in.</summary>
     private async void AddFound(string item, string symbol)
     {
-        if ((bool?)(await RunWatchItem(item, new JsonObject { ["symbol"] = symbol }))?["done"] == true) LeaveSearch();
+        if (On(await RunWatchItem(item, new { symbol }), "done")) LeaveSearch();
     }
 
     /// <summary>A match as a line: the logo, the symbol and the name.</summary>
@@ -188,7 +189,7 @@ public sealed partial class MainWindow
             }
         };
         Matches matches = null!;
-        matches = new(this, box != SymbolBox, view =>
+        matches = new(box, box != SymbolBox, view =>
         {
             var items = matches.Hits.Select(row).ToList();
             if (Text(view, "note") is { Length: > 0 } note)
@@ -209,7 +210,7 @@ public sealed partial class MainWindow
             put = typedSearch && box == SymbolBox;
             if (put) typedSearch = false;
             if (!put && e.Reason != AutoSuggestionBoxTextChangeReason.UserInput) return;
-            if (box.Text.Trim() is { Length: > 0 } q) _ = matches.Look(q);
+            if (box.Text.Trim() is { Length: > 0 } q) matches.Look(q);
             else box.ItemsSource = null;
         };
         if (keys != null)
@@ -231,7 +232,7 @@ public sealed partial class MainWindow
     private void BuildSearch()
     {
         SymbolBox.PlaceholderText = W("searchPrompt");
-        Suggest(SymbolBox, HitRow, 560, s => { LeaveSearch(); Load(s, null); }, keys: (combo, s) =>
+        Suggest(SymbolBox, HitRow, 560, s => { LeaveSearch(); Does(new { op = "symbol", symbol = s }); }, keys: (combo, s) =>
         {
             if (Has("searchCompare", combo)) { Notice(AddCompare(s)); LeaveSearch(); }
             else if (Has("searchAdd", combo)) AddFound("add", s);
@@ -259,7 +260,7 @@ public sealed partial class MainWindow
             LeaveSearch();
         };
         // Debug hook: CHARTIZER_SEARCH=text shows the results for it (CI screenshots).
-        if (Environment.GetEnvironmentVariable("CHARTIZER_SEARCH") is { Length: > 0 } q)
+        if (this == first && Debug("SEARCH") is { } q)
         {
             SymbolBox.Loaded += async (_, _) =>
             {
@@ -271,16 +272,21 @@ public sealed partial class MainWindow
 
     /// <summary>The symbol chip: the chart's logo, its symbol and the delayed mark ("D", "EOD"), as the Mac's symbol
     /// button; the search box under it takes over while it has focus.</summary>
+    private string shownChip = "";
+
     private void ShowSymbolChip()
     {
-        var sym = Native.Symbol(chart);
+        var named = Text(Call(new { fn = "chartQuote", chart }), "display");
+        var delay = quotes.GetValueOrDefault(symbol)?["delay"];
+        var now = symbol + "\n" + named + "\n" + delay?.ToJsonString();
+        if (now == shownChip) return;
+        shownChip = now;
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
-        row.Children.Add(Logo(sym, 16));
-        row.Children.Add(new TextBlock { Text = Native.Display(sym), FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 140, VerticalAlignment = VerticalAlignment.Center });
-        var d = Call(new { fn = "symbolNames", symbols = new[] { sym }, futuresNames = futuresNamesPref })?[sym]?["delay"];
-        if (DelayMark(d) is { } mark) row.Children.Add(mark);
+        row.Children.Add(Logo(symbol, 16));
+        row.Children.Add(new TextBlock { Text = named, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 140, VerticalAlignment = VerticalAlignment.Center });
+        if (DelayMark(delay) is { } mark) row.Children.Add(mark);
         SymbolChip.Content = row;
-        ShowContractButton(sym);
+        ShowContractButton();
         // As wide as the symbol needs (never narrower than the search box).
         SymbolChip.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
         SymbolBox.Width = Math.Max(128, SymbolChip.DesiredSize.Width);

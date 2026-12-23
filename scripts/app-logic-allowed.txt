@@ -12,9 +12,7 @@ default apple/Sources/ChartizerCore/Platform.swift let id: String = bundleID ?? 
 default apple/Sources/ChartizerCore/Platform.swift NSApp?.isActive ?? true
 default apple/Sources/ChartizerCore/Store.swift nil) as String? ?? "\(status)"
 default windows/Chartizer/App.xaml.cs e?.ToString() ?? "unknown error"
-default windows/Chartizer/MainWindow.Windows.cs ?? "main"
 default android/app/src/main/java/io/github/chartizer/Settings.kt { it !in range } ?: true
-default windows/Chartizer/Native.cs => Take(cz_control(h, json)) ?? "{\"
 
 # Debug hooks and demo data for screenshots and tests (docs/dev.md): never run for a person.
 rule apple/Sources/ChartizerCore/ChartView.swift k = keys.first(where: { ($0 == "volume"
@@ -54,6 +52,7 @@ order apple/Sources/Chartizer/Control.swift }) ?? shown.max(by:
 math apple/Sources/ChartizerCore/DataSourcesView.swift l.list("sources").reduce(
 math apple/Sources/ChartizerCore/OptionsView.swift = cols.map { $0.width + 4 }.reduce(
 math apple/Sources/ChartizerCore/SettingsSections.swift = ["data", "sync", "ai"].reduce(
+order windows/Chartizer/MainWindow.Windows.cs in open.Zip(order).OrderBy(x => !On(x.First, "tabShown"))
 order windows/Chartizer/MainWindow.Timeframes.cs chips.AsEnumerable().Reverse().OrderBy(
 math windows/Chartizer/MainWindow.Widgets.cs return f.Length < 2 ? 1 : Math.Max(1, Math.Sqrt(
 

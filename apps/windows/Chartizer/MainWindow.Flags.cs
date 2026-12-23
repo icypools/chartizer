@@ -8,24 +8,16 @@ using Microsoft.UI.Xaml.Media;
 namespace Chartizer;
 
 /// <summary>Symbol flags: a colored marker at the left edge of a symbol's row in every watchlist, set from the row's
-/// menu or with its key on the list (the core's flags.rs). Kept in prefs.json ("watchlist.flags", "watchlist.flagColors": the
-/// Mac's keys), which AI control's flag tools write too.</summary>
+/// menu or with its key on the list (the core's flags.rs, which keeps them).</summary>
 public sealed partial class MainWindow
 {
     /// <summary>{"colors", "flags": {SYM: {color, hex, name}}, "count"}.</summary>
-    private JsonNode? FlagsView() => Call(new JsonObject { ["fn"] = "flags", ["prefs"] = PrefsText() });
+    private static JsonNode? FlagsView() => Call(new { fn = "flags" });
 
-    /// <summary>One edit (flags.rs `edit`), saved; the rows' markers follow. The core's message when it is refused.</summary>
-    private string? FlagEdit(JsonObject op)
-    {
-        var r = Call(new JsonObject { ["fn"] = "flagEdit", ["prefs"] = PrefsText(), ["op"] = op });
-        if ((string?)r?["prefs"] is not { } text) return (string?)r?["error"] ?? W("flagFailed");
-        WritePrefs(text);
-        foreach (var w in OpenWindows) w.ApplyFlags();
-        return null;
-    }
+    /// <summary>One edit (flags.rs `edit`); the rows' markers follow. The core's message when it is refused.</summary>
+    private static string? FlagEdit(object op) => (string?)Call(new { fn = "flagEdit", op })?["error"];
 
-    /// <summary>Each shown row's marker from prefs.json (after the list is built, an edit, a sync or AI control).</summary>
+    /// <summary>Each shown row's marker (after the list is built or the preferences changed).</summary>
     private void ApplyFlags()
     {
         var flags = FlagsView()?["flags"] as JsonObject;
@@ -64,7 +56,7 @@ public sealed partial class MainWindow
                     var rm = new Button { Content = new FontIcon { Glyph = "\uE738", FontSize = 12 }, Padding = new Thickness(6, 2, 6, 2) };
                     ToolTipService.SetToolTip(rm, W("flagRemoveHelp"));
                     Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(rm, W("removeNamed", id));
-                    rm.Click += (_, _) => { FlagEdit(new JsonObject { ["op"] = "removeColor", ["color"] = id }); Fill(); };
+                    rm.Click += (_, _) => { FlagEdit(new { op = "removeColor", color = id }); Fill(); };
                     Grid.SetColumn(rm, 2);
                     row.Children.Add(rm);
                 }
@@ -77,14 +69,14 @@ public sealed partial class MainWindow
         var add = new Button { Content = W("addColor") };
         add.Click += (_, _) =>
         {
-            var e = FlagEdit(new JsonObject { ["op"] = "addColor", ["color"] = Hex(picker.Color) });
+            var e = FlagEdit(new { op = "addColor", color = Hex(picker.Color) });
             error.Text = e ?? "";
             error.Visibility = e is null ? Visibility.Collapsed : Visibility.Visible;
             Fill();
         };
         reset.Click += (_, _) =>
         {
-            FlagEdit(new JsonObject { ["op"] = "resetColors" });
+            FlagEdit(new { op = "resetColors" });
             Fill();
         };
         panel.Children.Add(list);

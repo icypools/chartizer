@@ -501,9 +501,14 @@ pub(crate) fn switched(chart: usize) {
     }
 }
 
-/// A part of a chart's load is in.
+/// A part of a chart's load is in: what its window says of it (loading, failed) and reads off it is asked for again.
 pub(crate) fn loaded(chart: usize) {
-    tell(|n| _ = n.charts.insert(chart));
+    let _held = hold();
+    let id = all().of(chart).map(|(o, _)| o.id.clone());
+    tell(|n| {
+        n.charts.insert(chart);
+        n.windows.extend(id);
+    });
 }
 
 /// What each window needs kept live: the rows of its watchlist and what its charts show.

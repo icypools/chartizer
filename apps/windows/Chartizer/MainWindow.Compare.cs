@@ -32,30 +32,12 @@ public sealed partial class MainWindow
             Placement = FlyoutPlacementMode.Bottom,
             Content = new StackPanel { Spacing = 8, Width = 380, Children = { box, hint, compareList, compareClear } },
         };
-        // Debug hook: CHARTIZER_COMPARE=QQQ,AAPL/MSFT adds compares (CI screenshots); the first load fetches them.
-        if (Environment.GetEnvironmentVariable("CHARTIZER_COMPARE") is { Length: > 0 } list)
-            foreach (var s in list.Split(',')) Cmd(new { cmd = "addCompare", symbol = s });
+        // Debug hook: CHARTIZER_COMPARE=QQQ,AAPL/MSFT adds compares (CI screenshots).
+        if (this == first) foreach (var s in Debug("COMPARE")?.Split(',') ?? []) Cmd(new { cmd = "addCompare", symbol = s });
     }
 
     /// <summary>Adds a compare; the reason when the core refuses it.</summary>
-    private string? AddCompare(string text)
-    {
-        var r = Cmd(new { cmd = "addCompare", symbol = text });
-        if ((bool?)r?["added"] != true) return (string?)r?["problem"];
-        SaveChartSettings();
-        RefreshCompares();
-        Canvas.Invalidate();
-        FetchCompares();
-        return null;
-    }
-
-    private async void FetchCompares()
-    {
-        var h = chart;
-        await Ci.Run(() => Native.Load(chartLock, h, "", "", demo, "compares"));
-        RefreshCompares();
-        Canvas.Invalidate();
-    }
+    private string? AddCompare(string symbol) => (string?)Cmd(new { cmd = "addCompare", symbol })?["problem"];
 
     /// <summary>Rebuilds the flyout's list from the core, with the legend's compare lines, and syncs the scale switches (a compare turns % on).</summary>
     private void RefreshCompares()

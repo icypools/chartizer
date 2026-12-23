@@ -17,100 +17,10 @@ namespace Chartizer;
 /// draw into the one canvas at their frames; a press or wheel on another chart makes it active.</summary>
 public sealed partial class MainWindow
 {
-    private const double Gap = 4;
-    private readonly List<IntPtr> cells = new();
-    /// <summary>The grid's shape, the active chart, what the charts follow, the dividers' places (window.rs `Window`), as
-    /// the core's last answer has it.</summary>
-    private JsonObject grid = new();
-    private int active => (int?)grid["active"] ?? 0;
-    private bool watchlistShown => (bool?)grid["showWatchlist"] != false;
     private List<Windows.Foundation.Rect> frames = new();
-    private JsonNode? dividerDrag;
-    private bool dividerVertical;
-    private double dividerStart;
-    private double dividerLast;
-    private readonly Dictionary<IntPtr, string> cellOps = new();
+    /// <summary>Each chart's draw list as last painted.</summary>
+    private readonly Dictionary<ulong, string> cellOps = new();
     private bool syncingHeader;
-
-    private static string LayoutsPath => System.IO.Path.Combine(ConfigDir, "layouts.json");
-    private static string GridPath => System.IO.Path.Combine(ConfigDir, "grid.json");
-    private string layoutsFile = "";
-
-    private static JsonNode? Call(object o) => JsonNode.Parse(Native.Call(JsonSerializer.Serialize(o)));
-
-    private static readonly JsonNode? Words = Call(new { fn = "words", platform = "windows" });
-
-    /// <summary>A label, tooltip or prompt from the core's table (words.rs), the same words in every app.</summary>
-    internal static string W(string key) => (string?)Words?[key] ?? "";
-
-    /// <summary>A text with a name in it.</summary>
-    internal static string W(string key, string? name) => W(key).Replace("{name}", name ?? "");
-
-    private static JsonNode? CommandOn(IntPtr h, object o) => JsonNode.Parse(Native.Command(h, JsonSerializer.Serialize(o)));
-
-    private void InitGrid()
-    {
-        cells.Add(chart);
-        grid = Detached(WindowCall(new JsonObject { ["op"] = "activate", ["cell"] = 0 })["grid"]);
-        layoutsFile = ReadUser(LayoutsPath) ?? "";
-        LegendPanel.SizeChanged += (_, _) => Canvas.Invalidate();
-    }
-
-    private static JsonObject Detached(JsonNode? o) => o?.DeepClone() as JsonObject ?? new JsonObject();
-
-    /// <summary>A read or edit of the window in the core (window.rs `Window::call`), on its charts; `cells` comes back as
-    /// the edit left it.</summary>
-    private JsonObject WindowCall(JsonObject q)
-    {
-        q["grid"] = grid.DeepClone();
-        q["window"] = WindowNumber;
-        lock (chartLock) return JsonNode.Parse(Native.Window(cells, q.ToJsonString())) as JsonObject ?? new JsonObject { ["error"] = W("noAnswer") };
-    }
-
-    /// <summary>Runs an edit of the window, then loads, saves and shows what came of it. Answers {"error"}, a name the edit
-    /// asks for ("ask") or an AI-control command's "result".</summary>
-    private JsonObject EditWindow(JsonObject op)
-    {
-        FlushView();
-        var (was, shown) = (cells.ToList(), watchlistShown);
-        var r = WindowCall(op);
-        if (r["grid"] is not JsonObject g) return r;
-        grid = Detached(g);
-        foreach (var h in was.Except(cells)) { cellOps.Remove(h); cellSourceBottom.Remove(h); cellLegends.Remove(h); keptClear.Remove(h); }
-        // The message is about the chart it is under.
-        if (chart != cells[active]) { chart = cells[active]; ShowFailed(); }
-        if (watchlistShown != shown) ShowWatchlistPanel();
-        if ((string?)r["file"] is { } file)
-        {
-            ShareLayouts(file);
-            WriteUser(LayoutsPath, file);
-            NoteEdit();
-        }
-        var load = (r["load"] as JsonArray ?? new JsonArray()).Select(k => (int)k!).ToList();
-        if (r["prefs"] is JsonObject prefs)
-        {
-            // A layout was applied: what it hides and its order are saved, and what its indicators need is fetched.
-            WriteKeys(prefs);
-            // Every window's charts take the hours; hidden parts and order are the active chart's.
-            if (prefs["chart.eth"] is JsonValue eth) ApplyPrefsAll(new JsonObject { ["chart.eth"] = eth.DeepClone() });
-            SaveChartSettings();
-            if (!load.Contains(active)) LoadExtras();
-        }
-        foreach (var i in load) LoadCell(i);
-        if (load.Contains(active) && restored) SaveChartSettings();
-        SaveGrid();
-        Canvas.Invalidate();
-        DispatcherQueue.TryEnqueue(SyncHeader);
-        return r;
-    }
-
-    private List<Windows.Foundation.Rect> Frames(double w, double h)
-    {
-        var n = cells.Count;
-        var f = Call(new JsonObject { ["fn"] = "gridFrames", ["preset"] = grid["preset"]?.DeepClone(), ["w"] = w, ["h"] = h, ["gap"] = n > 1 ? Gap : 0, ["outer"] = grid["outer"]?.DeepClone(), ["inner"] = grid["inner"]?.DeepClone() })?.AsArray();
-        return f?.Select(r => new Windows.Foundation.Rect((double)r![0]!, (double)r[1]!, Math.Max(1, (double)r[2]!), Math.Max(1, (double)r[3]!))).ToList()
-            ?? new() { new(0, 0, w, h) };
-    }
 
     /// <summary>The other cells' legend lines and source labels: each one line, cut with an ellipsis.</summary>
     private static readonly CanvasTextFormat CellFormat = new()
@@ -123,7 +33,7 @@ public sealed partial class MainWindow
     private double axisWidth;
 
     /// <summary>Where the source label's bottom sits above each chart's bottom edge (core sourceLabelBottom), by chart.</summary>
-    private readonly Dictionary<IntPtr, double> cellSourceBottom = new();
+    private readonly Dictionary<ulong, double> cellSourceBottom = new();
     private double sourceBottom = 46, plotTop;
 
     /// <summary>How far into its chart a legend line at `top` starts: `inset`, or clear of the drawing tools beside it
@@ -141,10 +51,9 @@ public sealed partial class MainWindow
     }
 
     /// <summary>Another chart's legend (the core's legendLines), each line cut with an ellipsis at the price axis.</summary>
-    private void DrawCellLegend(CanvasDrawingSession ds, IntPtr cell, Windows.Foundation.Rect f)
+    private void DrawCellLegend(CanvasDrawingSession ds, ulong cell, Windows.Foundation.Rect f)
     {
-        JsonNode? v;
-        lock (chartLock) v = CommandOn(cell, new { cmd = "legendLines", x = f.X, y = f.Y, tools = ToolsBox(), folded = LegendFolded });
+        var v = CommandOn(cell, new { cmd = "legendLines", x = f.X, y = f.Y, tools = ToolsBox() });
         var plain = IsDark ? Microsoft.UI.Colors.Gainsboro : Microsoft.UI.Colors.DimGray;
         var box = Windows.Foundation.Rect.Empty;
         foreach (var l in v?["lines"] as JsonArray ?? new JsonArray())
@@ -165,9 +74,9 @@ public sealed partial class MainWindow
     }
 
     /// <summary>Where each other chart's legend was last drawn, in its own coordinates.</summary>
-    private readonly Dictionary<IntPtr, Windows.Foundation.Rect> cellLegends = new();
+    private readonly Dictionary<ulong, Windows.Foundation.Rect> cellLegends = new();
     /// <summary>What the core last heard covers each chart.</summary>
-    private readonly Dictionary<IntPtr, string> keptClear = new();
+    private readonly Dictionary<ulong, string> keptClear = new();
 
     /// <summary>Tells the core what covers chart <paramref name="i"/> at <paramref name="f"/> (its legend, the drawing tools):
     /// labels keep clear of it.</summary>
@@ -196,12 +105,12 @@ public sealed partial class MainWindow
         foreach (var (_, b) in pins) ChartGrid.Children.Remove(b);
         pins.Clear();
         if (cells.Count < 2) return;
-        var marks = WindowCall(new JsonObject { ["op"] = "marks" })["result"] as JsonArray ?? new JsonArray();
+        var marks = Arr(Reads(new { op = "marks" }));
         for (var i = 0; i < marks.Count; i++)
         {
             if (marks[i] is not JsonObject m) continue;
             var cell = i;
-            void Back() => EditWindow(new JsonObject { ["op"] = "interval", ["cell"] = cell });
+            void Back() => Does(new { op = "interval", cell });
             var accent = (Brush)Application.Current.Resources["AccentTextFillColorPrimaryBrush"];
             var b = new Button
             {
@@ -240,30 +149,27 @@ public sealed partial class MainWindow
     private void PaintGrid(CanvasControl sender, CanvasDrawingSession ds)
     {
         var before = frames;
-        frames = Frames(sender.ActualWidth, sender.ActualHeight);
+        frames = Arr(Here(new { fn = "windowFrames", w = sender.ActualWidth, h = sender.ActualHeight })?["frames"])
+            .Select(r => new Windows.Foundation.Rect((double)r![0]!, (double)r[1]!, (double)r[2]!, (double)r[3]!)).ToList();
         // The legend and the source label follow the active chart when the frames move (a resize, a divider drag).
-        if (!before.SequenceEqual(frames)) DispatcherQueue.TryEnqueue(() => PlaceLegend());
-        SyncCharts();
+        if (!before.SequenceEqual(frames)) DispatcherQueue.TryEnqueue(PlaceLegend);
+        // The charts that follow each other's pointer or dates do; once more when they moved.
+        if (On(Here(new { fn = "windowSync" }), "again")) DispatcherQueue.TryEnqueue(() => Canvas.Invalidate());
         for (var i = 0; i < cells.Count && i < frames.Count; i++)
         {
             var f = frames[i];
-            if (Monitor.TryEnter(chartLock))
+            KeepClear(i, f);
+            cellOps[cells[i]] = Native.Render(cells[i], f.Width, f.Height);
+            var parts = CommandOn(cells[i], new { cmd = "parts", w = f.Width, h = f.Height });
+            // Where the source label sits: on the price chart, above indicator panes and the time axis (core
+            // Chart::source_label_bottom at this size).
+            var bottom = cellSourceBottom[cells[i]] = (double?)parts?["sourceLabelBottom"] ?? 0;
+            if (i == active)
             {
-                try
-                {
-                    KeepClear(i, f);
-                    cellOps[cells[i]] = Native.Render(cells[i], f.Width, f.Height);
-                    var parts = CommandOn(cells[i], new { cmd = "parts", w = f.Width, h = f.Height });
-                    axisWidth = (double?)parts?["axis"] ?? 0;
-                    // Where the source label sits: on the price chart, above indicator panes and the time axis (core
-                    // Chart::source_label_bottom at this size).
-                    var sb = (double?)parts?["sourceLabelBottom"] ?? 0;
-                    cellSourceBottom[cells[i]] = sb;
-                    // The price chart's top (the legend's place) moves when a pane goes above or below it.
-                    var pt = (double?)parts?["plot"]?[1] ?? 0;
-                    if (i == active && (Math.Abs(sb - sourceBottom) > 0.5 || Math.Abs(pt - plotTop) > 0.5)) { sourceBottom = sb; plotTop = pt; DispatcherQueue.TryEnqueue(() => PlaceLegend()); }
-                }
-                finally { Monitor.Exit(chartLock); }
+                // The price chart's top (the legend's place) moves when a pane goes above or below it.
+                var top = (double?)parts?["plot"]?[1] ?? 0;
+                axisWidth = (double?)parts?["axis"] ?? 0;
+                if (Math.Abs(bottom - sourceBottom) > 0.5 || Math.Abs(top - plotTop) > 0.5) { (sourceBottom, plotTop) = (bottom, top); DispatcherQueue.TryEnqueue(PlaceLegend); }
             }
             ds.Transform = Matrix3x2.CreateTranslation((float)f.X, (float)f.Y);
             using (ds.CreateLayer(1, new Windows.Foundation.Rect(0, 0, f.Width, f.Height)))
@@ -272,9 +178,7 @@ public sealed partial class MainWindow
                 if (i != active && cells.Count > 1)
                 {
                     DrawCellLegend(ds, cells[i], f);
-                    string sym;
-                    lock (chartLock) sym = Native.Symbol(cells[i]);
-                    DrawCellSource(ds, sym, f, cellSourceBottom.GetValueOrDefault(cells[i], 46));
+                    DrawCellSource(ds, cells[i], f, cellSourceBottom.GetValueOrDefault(cells[i], 46));
                 }
             }
         }
@@ -285,43 +189,6 @@ public sealed partial class MainWindow
             var accent = (Windows.UI.Color)Application.Current.Resources["SystemAccentColor"];
             ds.DrawRectangle((float)f.X + 1, (float)f.Y + 1, (float)f.Width - 2, (float)f.Height - 2, accent, 2);
         }
-    }
-
-    private double? lastSyncTime;
-
-    /// <summary>Keeps the charts in step (the core's sync_grid): the others show a line at the time under the pointer
-    /// and, with time-range sync, the dates the active chart shows.</summary>
-    private void SyncCharts()
-    {
-        if (cells.Count <= 1 || !Monitor.TryEnter(chartLock)) return;
-        try
-        {
-            var t = Native.GridSync(cells.ToArray(), active, (bool?)grid["sync"]?["crosshair"] == true, (bool?)grid["sync"]?["time"] == true);
-            // The source's time comes from its last drawn size: draw once more when it changed.
-            if (t != lastSyncTime) { lastSyncTime = t; DispatcherQueue.TryEnqueue(() => Canvas.Invalidate()); }
-        }
-        finally { Monitor.Exit(chartLock); }
-    }
-
-    // MARK: Dividers
-
-    private JsonObject GridCall(string fn) => new()
-    {
-        ["fn"] = fn, ["preset"] = grid["preset"]?.DeepClone(), ["w"] = Canvas.ActualWidth, ["h"] = Canvas.ActualHeight, ["gap"] = Gap,
-        ["outer"] = grid["outer"]?.DeepClone(), ["inner"] = grid["inner"]?.DeepClone(),
-    };
-
-    private void TakeShares(JsonNode? s)
-    {
-        if (s is JsonObject) foreach (var k in new[] { "outer", "inner" }) grid[k] = s[k]?.DeepClone();
-    }
-
-    private JsonNode? DividerAt(Windows.Foundation.Point p)
-    {
-        if (cells.Count <= 1) return null;
-        var o = GridCall("gridDivider");
-        o["x"] = p.X; o["y"] = p.Y; o["slop"] = Gap / 2 + 3;
-        return Call(o);
     }
 
     /// <summary>"resize" (between panes or charts, up and down), "resizeSideways", "hand" (an event bubble) or null.</summary>
@@ -343,64 +210,6 @@ public sealed partial class MainWindow
         catch (Exception) { }
     }
 
-    /// <summary>A press on a divider starts moving it (true: the press is the divider's).</summary>
-    private bool DividerPress(Windows.Foundation.Point p, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
-    {
-        if (DividerAt(p) is not JsonObject hit) return false;
-        dividerDrag = hit["divider"]!.DeepClone();
-        dividerVertical = (bool?)hit["vertical"] == true;
-        dividerStart = dividerVertical ? p.X : p.Y;
-        dividerLast = 0;
-        Canvas.CapturePointer(e.Pointer);
-        return true;
-    }
-
-    private bool DividerMove(Windows.Foundation.Point p)
-    {
-        if (dividerDrag == null)
-        {
-            if (dragging || DividerAt(p) is not JsonObject h) return false;
-            SetChartCursor((bool?)h["vertical"] == true ? "resizeSideways" : "resize");
-            return true;
-        }
-        var along = (dividerVertical ? p.X : p.Y) - dividerStart;
-        var o = GridCall("gridDrag");
-        o["divider"] = dividerDrag.DeepClone();
-        o["delta"] = along - dividerLast;
-        dividerLast = along;
-        TakeShares(Call(o));
-        PlaceLegend();
-        Canvas.Invalidate();
-        return true;
-    }
-
-    private bool DividerRelease(Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
-    {
-        if (dividerDrag == null) return false;
-        dividerDrag = null;
-        Canvas.ReleasePointerCapture(e.Pointer);
-        SaveGrid();
-        return true;
-    }
-
-    /// <summary>A double-click on a divider evens out its row (or the rows).</summary>
-    private bool DividerEven(Windows.Foundation.Point p)
-    {
-        if (DividerAt(p) is not JsonObject hit) return false;
-        var o = GridCall("gridEven");
-        o["divider"] = hit["divider"]!.DeepClone();
-        TakeShares(Call(o));
-        SaveGrid();
-        Canvas.Invalidate();
-        return true;
-    }
-
-    private int CellAt(Windows.Foundation.Point p)
-    {
-        for (var i = 0; i < frames.Count && i < cells.Count; i++) if (frames[i].Contains(p)) return i;
-        return active;
-    }
-
     /// <summary>A point of the canvas in the active chart's coordinates.</summary>
     private Windows.Foundation.Point Local(Windows.Foundation.Point p)
     {
@@ -412,26 +221,27 @@ public sealed partial class MainWindow
     private void Activate(int i)
     {
         if (i == active || i < 0 || i >= cells.Count) return;
-        lock (chartLock) Native.cz_chart_hover(chart, -1, -1);
-        EditWindow(new JsonObject { ["op"] = "activate", ["cell"] = i });
-        SyncHeader();
-        ResetUndoBase();
+        Native.cz_chart_hover(chart, -1, -1);
+        Does(new { op = "activate", cell = i });
     }
 
+    /// <summary>The header and what lies over the chart, as the active chart has them.</summary>
     private void SyncHeader()
     {
         syncingHeader = true;
         BuildIntervalChips();
         SyncTypeBox();
         syncingHeader = false;
-        ShowLegend();
+        ShowSymbolChip();
+        SyncPanelButtons();
         SyncStudiesMenu();
         RefreshCompares();
         RefreshDrawTools();
-        SyncFeedButton();
         ShowPins();
+        SelectChartRow();
         PlaceLegend();
-        Canvas.Invalidate();
+        Redraw();
+        foreach (var t in Tabs()) t.ShowTabs();
     }
 
     private void PlaceLegend()
@@ -458,9 +268,9 @@ public sealed partial class MainWindow
     /// <summary>A grid's other chart's source label where the active one's badge sits: bottom left of the price chart,
     /// <paramref name="bottom"/> above the chart's bottom edge (core sourceLabelBottom: above indicator panes, the time
     /// axis and the lowest row of event bubbles), clear of the drawing strip at the area's left edge.</summary>
-    private void DrawCellSource(CanvasDrawingSession ds, string symbol, Windows.Foundation.Rect f, double bottom)
+    private void DrawCellSource(CanvasDrawingSession ds, ulong cell, Windows.Foundation.Rect f, double bottom)
     {
-        if ((string?)Call(new { fn = "sourceLabel", symbol, recent = true })?["label"] is not { Length: > 0 } text) return;
+        if ((string?)Call(new { fn = "chartSource", chart = cell })?["label"] is not { Length: > 0 } text) return;
         var left = f.X < 1 ? 56.0 : 12.0;
         var maxW = f.Width - left - 12 - 20;
         const double h = 21;
@@ -472,69 +282,6 @@ public sealed partial class MainWindow
         ds.FillRoundedRectangle((float)left, (float)y, (float)w, (float)h, 10, 10, bg);
         ds.DrawTextLayout(layout, (float)left + 10, (float)y + 2, IsDark ? Microsoft.UI.Colors.Gainsboro : Microsoft.UI.Colors.DimGray);
     }
-
-    /// <summary>Loads chart <paramref name="i"/>'s bars (the active one goes through Load).</summary>
-    private async void LoadCell(int i)
-    {
-        if (i == active) { Load(null, null); return; }
-        var h = cells[i];
-        var part = await Ci.Run(() => Native.Load(chartLock, h, "", "", demo));
-        RestoreZoom(cells.IndexOf(h));
-        RefreshQuotes();
-        await LoadRest(h, part);
-    }
-
-    /// <summary>Shows a load's part and those after it (load.rs "more"); <paramref name="loaded"/> once the chart's own bars
-    /// are in or failed.</summary>
-    private async Task LoadRest(IntPtr h, Native.Loaded part, Action<string?>? loaded = null)
-    {
-        while (!part.Stale)
-        {
-            ShowFailed();
-            if (h == chart) { RefreshCompares(); extrasLoaded?.Invoke(); }
-            Canvas.Invalidate();
-            if (!part.Loading) { loaded?.Invoke(part.Error); loaded = null; }
-            if (part.More is not { } more) return;
-            part = await Ci.Run(() => Native.More(chartLock, h, more));
-        }
-    }
-
-    /// <summary>The window with every chart's setup, as it is saved, with this app's place and tabs.</summary>
-    private JsonObject Snapshot()
-    {
-        var v = Detached(WindowCall(new JsonObject { ["op"] = "snapshot" })["result"]);
-        v["frame"] = FrameJson();
-        v["tabGroup"] = tabGroup;
-        v["tabShown"] = !hiddenAsTab;
-        return v;
-    }
-
-    private void SaveGrid()
-    {
-        if (restored) WriteWindow(Snapshot());
-    }
-
-    /// <summary>The window as it was left (or a new one's start), its charts loaded: before anything is saved, which would
-    /// be saved over it. Debug hooks: CHARTIZER_SYMBOL and CHARTIZER_INTERVAL start with that one chart; CHARTIZER_GRID=RxC
-    /// a grid (each chart a different watchlist symbol; CHARTIZER_GRID_SIZES="0.7,0.3;0.3,0.7" moves the dividers: the
-    /// rows' shares, then each row's cells').</summary>
-    private void StartGrid()
-    {
-        var (symbol, interval) = IsMainWindow ? (Env("CHARTIZER_SYMBOL", ""), Env("CHARTIZER_INTERVAL", "")) : ("", "");
-        var from = symbol.Length + interval.Length == 0 ? startGrid?.DeepClone()
-            : new JsonObject { ["cells"] = new JsonArray(new JsonObject { ["symbol"] = symbol, ["interval"] = interval }) };
-        EditWindow(new JsonObject { ["op"] = "start", ["snapshot"] = from });
-        if (IsMainWindow && Env("CHARTIZER_GRID", "") is { Length: > 0 } g)
-            EditWindow(new JsonObject
-            {
-                ["op"] = "demo", ["name"] = g, ["sizes"] = Environment.GetEnvironmentVariable("CHARTIZER_GRID_SIZES"),
-                ["symbols"] = new JsonArray(rows.Where(r => !r.IsSection).Select(r => (JsonNode)r.Symbol).ToArray()),
-            });
-        restored = true;
-    }
-
-    /// <summary>A chart's id, what its zoom is saved under.</summary>
-    private string ChartId(int i) => (string?)grid["cellIDs"]?[i] ?? "";
 
     // MARK: Menus
 
@@ -551,8 +298,8 @@ public sealed partial class MainWindow
     private void FillGridPanel(StackPanel panel)
     {
         panel.Children.Clear();
-        var m = WindowCall(new JsonObject { ["op"] = "panel", ["timeframes"] = Cmd(new { cmd = "prefs" })?["tf.custom"]?.DeepClone() })["result"];
-        void Edit(JsonObject op) { EditWindow(op); DispatcherQueue.TryEnqueue(() => FillGridPanel(panel)); }
+        var m = Reads(new { op = "panel" });
+        void Edit(object op) { Does(op); DispatcherQueue.TryEnqueue(() => FillGridPanel(panel)); }
         TextBlock Dim(JsonNode? text) => new() { Text = (string?)text ?? "", VerticalAlignment = VerticalAlignment.Center, Opacity = 0.6 };
         foreach (var group in m?["presets"] as JsonArray ?? new JsonArray())
         {
@@ -598,14 +345,14 @@ public sealed partial class MainWindow
             var id = (string?)it!["id"];
             var c = new CheckBox { Content = (string?)it["label"], IsChecked = (bool?)it["checked"] == true };
             ToolTipService.SetToolTip(c, (string?)it["help"]);
-            c.Click += (_, _) => Edit(new JsonObject { ["op"] = "menu", ["id"] = id });
+            c.Click += (_, _) => Edit(new { op = "menu", id });
             panel.Children.Add(c);
         }
         if (m?["shared"] is JsonObject sh)
         {
             var options = (sh["options"] as JsonArray ?? new JsonArray()).Select(o => ((string?)o?["id"] ?? "", (string?)o?["label"] ?? "")).ToList();
             var box = new ComboBox { ItemsSource = options.Select(o => o.Item2).ToList(), SelectedIndex = options.FindIndex(o => o.Item1 == (string?)sh["value"]), VerticalAlignment = VerticalAlignment.Center };
-            box.SelectionChanged += (_, _) => { if (box.SelectedIndex >= 0) Edit(new JsonObject { ["op"] = "shared", ["interval"] = options[box.SelectedIndex].Item1 }); };
+            box.SelectionChanged += (_, _) => { if (box.SelectedIndex >= 0) Edit(new { op = "shared", interval = options[box.SelectedIndex].Item1 }); };
             var follow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
             follow.Children.Add(Dim(sh["label"]));
             follow.Children.Add(box);
@@ -613,7 +360,7 @@ public sealed partial class MainWindow
             if ((string?)sh["clear"] is { } text)
             {
                 var clear = new Button { Content = text };
-                clear.Click += (_, _) => Edit(new JsonObject { ["op"] = "clear" });
+                clear.Click += (_, _) => Edit(new { op = "clear" });
                 panel.Children.Add(clear);
             }
         }
@@ -621,7 +368,7 @@ public sealed partial class MainWindow
         (help.MaxWidth, help.HorizontalAlignment) = (380, HorizontalAlignment.Left);
         panel.Children.Add(help);
         var reset = new Button { Content = (string?)m?["reset"], HorizontalAlignment = HorizontalAlignment.Right };
-        reset.Click += (_, _) => Edit(new JsonObject { ["op"] = "reset" });
+        reset.Click += (_, _) => Edit(new { op = "reset" });
         panel.Children.Add(reset);
     }
 
@@ -639,26 +386,20 @@ public sealed partial class MainWindow
         return c;
     }
 
-    /// <summary>layouts.json as another window or a sync left it, for every window (they share the one file).</summary>
-    private static void ShareLayouts(string text)
-    {
-        foreach (var w in OpenWindows) w.layoutsFile = text;
-    }
-
     private void LayoutButton_Click(object sender, RoutedEventArgs e) => LayoutMenu().ShowAt(LayoutButton);
 
     private MenuFlyout LayoutMenu()
     {
         var m = new MenuFlyout { Placement = FlyoutPlacementMode.Bottom };
         // The core's Layouts menu (menus.rs `layouts`), the same items on every platform.
-        AddCoreItems(m.Items, WindowCall(new JsonObject { ["op"] = "layoutMenu", ["file"] = layoutsFile })["result"]?["items"], id => LayoutAction(id));
+        AddCoreItems(m.Items, Reads(new { op = "layoutMenu" })?["items"], id => LayoutAction(id));
         // Another window, its own charts (File > New Window on the Mac).
         m.Items.Add(new MenuFlyoutSeparator());
         var nw = new MenuFlyoutItem { Text = W("newWindow"), KeyboardAcceleratorTextOverride = KeyText("newWindow") };
-        nw.Click += (_, _) => OpenNewWindow();
+        nw.Click += (_, _) => OpenNew(tab: false);
         m.Items.Add(nw);
         var nt = new MenuFlyoutItem { Text = W("newTab"), KeyboardAcceleratorTextOverride = KeyText("newTab") };
-        nt.Click += (_, _) => OpenNewTab();
+        nt.Click += (_, _) => OpenNew(tab: true);
         m.Items.Add(nt);
         m.Items.Add(new MenuFlyoutSeparator());
         var keys = new MenuFlyoutItem { Text = W("keyboardShortcuts"), KeyboardAcceleratorTextOverride = KeyText("shortcuts") };
@@ -670,7 +411,7 @@ public sealed partial class MainWindow
     /// <summary>One item of the Layouts menu; one that asks for a name runs again with it.</summary>
     private async void LayoutAction(string id, string? name = null)
     {
-        var ask = EditWindow(new JsonObject { ["op"] = "layoutAction", ["id"] = id, ["name"] = name, ["file"] = layoutsFile })["ask"];
+        var ask = Does(new { op = "layoutAction", id, name })["ask"];
         if (ask != null && await AskName((string?)ask["title"] ?? "", (string?)ask["name"] ?? "") is { } n) LayoutAction((string?)ask["id"] ?? "", n);
     }
 }
