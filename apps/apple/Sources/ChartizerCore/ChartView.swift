@@ -236,12 +236,6 @@ struct ChartView: View {
                     gesture(["cmd": "pointerUp"])
                     store.chartTouched += 1
                 })
-            #if os(iOS)
-            .simultaneousGesture(DragGesture(minimumDistance: 0)
-                .updating($touching) { _, on, _ in on = true }
-                .onChanged { touch($0) })
-            .onChange(of: touching) { _, on in if !on { touchEnded() } }
-            #endif
             .simultaneousGesture(MagnifyGesture()
                 .onChanged { g in
                     ref.hold?.cancel()
@@ -258,6 +252,13 @@ struct ChartView: View {
                 if !pointerIn, hover != nil { setHover(nil); view(geo.size) }
                 store.chartTouched += 1
             }
+            #if os(iOS)
+            // Outside the tap: a drag that starts at once would keep the tap from ever ending.
+            .simultaneousGesture(DragGesture(minimumDistance: 0)
+                .updating($touching) { _, on, _ in on = true }
+                .onChanged { touch($0) })
+            .onChange(of: touching) { _, on in if !on { touchEnded() } }
+            #endif
             .focusable()
             .focused($chartFocused)
             .focusEffectDisabled()

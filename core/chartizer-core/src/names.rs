@@ -39,6 +39,26 @@ pub fn note_currency(symbol: &str, currency: &str) {
     }
 }
 
+fn indices() -> &'static Mutex<std::collections::HashSet<String>> {
+    static I: OnceLock<Mutex<std::collections::HashSet<String>>> = OnceLock::new();
+    I.get_or_init(Default::default)
+}
+
+/// Remembers what kind of instrument a symbol's source said it is (Yahoo's "INDEX", "EQUITY", …).
+pub fn note_kind(symbol: &str, kind: &str) {
+    if let (true, Ok(mut m)) = (kind == "INDEX", indices().lock()) {
+        m.insert(symbol.trim().to_uppercase());
+    }
+}
+
+/// What a symbol's source said its prices are in: "pts" for an index, else its currency.
+pub fn unit(symbol: &str) -> Option<String> {
+    if indices().lock().is_ok_and(|m| m.contains(&symbol.trim().to_uppercase())) {
+        return Some("pts".into());
+    }
+    currency(symbol)
+}
+
 /// The currency noted for a symbol.
 pub fn currency(symbol: &str) -> Option<String> {
     currencies().lock().ok()?.get(&symbol.trim().to_uppercase()).cloned()

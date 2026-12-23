@@ -1791,7 +1791,7 @@ impl Session {
         // How this symbol's prices are written, and what they are in.
         if self.chart.symbol != self.symbol || self.chart.unit.is_none() {
             let n = crate::names::now();
-            let known = crate::names::currency(&self.symbol).or_else(|| crate::names::currency(&crate::symbols::yahoo(&self.symbol, n)));
+            let known = crate::names::unit(&self.symbol).or_else(|| crate::names::unit(&crate::symbols::yahoo(&self.symbol, n)));
             self.chart.unit = crate::symbols::price_unit(&self.symbol, n, known.as_deref());
             self.chart.symbol = self.symbol.clone();
         }

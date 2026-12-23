@@ -257,6 +257,7 @@ fn note_currency(symbol: &str, meta: &Value) {
     // The name and exchange the chart meta carries, for the legend and watchlist subtitles (chartizer_core::names).
     let name = meta["longName"].as_str().or(meta["shortName"].as_str());
     chartizer_core::names::note(symbol, name, meta["fullExchangeName"].as_str().or(meta["exchangeName"].as_str()));
+    chartizer_core::names::note_kind(symbol, meta["instrumentType"].as_str().unwrap_or(""));
     chartizer_core::names::note_currency(symbol, meta["currency"].as_str().unwrap_or(""));
 }
 
@@ -325,6 +326,8 @@ pub struct QuoteMeta {
     pub name: Option<String>,
     pub exchange: Option<String>,
     pub currency: Option<String>,
+    /// "INDEX", "EQUITY", …
+    pub kind: Option<String>,
 }
 
 /// A Yahoo chart result (`chart.result[0]`) to a quote: the regular price and the previous close, and with `ext`
@@ -356,7 +359,7 @@ pub fn parse_yahoo_quote(r: &Value, ext: bool) -> Option<(Quote, QuoteMeta)> {
             }
         }
     }
-    Some((q, QuoteMeta { name: s("longName").or_else(|| s("shortName")), exchange: s("fullExchangeName"), currency: s("currency") }))
+    Some((q, QuoteMeta { name: s("longName").or_else(|| s("shortName")), exchange: s("fullExchangeName"), currency: s("currency"), kind: s("instrumentType") }))
 }
 
 /// Yahoo's trading periods in a chart answer (`meta.tradingPeriods`, per day, and `meta.currentTradingPeriod`), as

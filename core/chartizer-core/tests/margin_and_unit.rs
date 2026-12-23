@@ -39,6 +39,10 @@ fn the_axis_says_its_unit() {
         chartizer_core::names::note_currency(symbol, currency);
         assert!(texts(&mut session(symbol)).contains(&currency.into()), "{symbol}");
     }
+    // An index is in points when its source says it is one.
+    chartizer_core::names::note_currency("DXY", "USD");
+    chartizer_core::names::note_kind("DXY", "INDEX");
+    assert!(texts(&mut session("DXY")).contains(&"pts".into()));
     assert!(texts(&mut session("^GSPC")).contains(&"pts".into()));
     let mut s = session("SPY");
     s.chart.options.percent = true;

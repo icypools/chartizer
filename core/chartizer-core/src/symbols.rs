@@ -85,8 +85,8 @@ pub fn crypto_product(raw: &str) -> Option<String> {
 }
 
 /// What the numbers on a symbol's price axis are: a currency ("USD", "KRW", "GBp"), "%" for a yield, "pts" for an
-/// index; None when nobody says (a formula's ratio, an economic series, a portfolio). `known`: the currency its quotes
-/// gave (names.rs `currency`).
+/// index; None when nobody says (a formula's ratio, an economic series, a portfolio). `known`: the unit its quotes
+/// gave (names.rs `unit`).
 pub fn price_unit(raw: &str, now: Now, known: Option<&str>) -> Option<String> {
     use crate::instrument::AssetClass;
     let u = raw.trim().to_uppercase();
@@ -98,15 +98,13 @@ pub fn price_unit(raw: &str, now: Now, known: Option<&str>) -> Option<String> {
         return pair.get(pair.len().checked_sub(3)?..).map(str::to_string);
     }
     let i = crate::instrument::Instrument::parse(&u, now)?;
-    if i.asset_class == AssetClass::Rate || matches!(u.as_str(), "^TNX" | "^TYX" | "^FVX" | "^IRX" | "TNX" | "TYX" | "FVX" | "IRX") {
-        return Some("%".into());
-    }
     match i.asset_class {
+        AssetClass::Rate => return Some("%".into()),
         AssetClass::Econ => return None,
         // Market caps (CRYPTOCAP:TOTAL).
         _ if cap_series(&u).is_some() => return Some("USD".into()),
         AssetClass::Index => return Some("pts".into()),
-        _ if u.starts_with('^') || index_family(&u).is_some() || matches!(u.as_str(), "DXY" | "DX-Y.NYB") => return Some("pts".into()),
+        _ if index_family(&u).is_some() => return Some("pts".into()),
         AssetClass::Crypto => return i.currency.clone().map(|c| if c == "USDT" || c == "USDC" { "USD".into() } else { c }),
         _ => {}
     }
@@ -852,7 +850,7 @@ mod unit_tests {
         let u = |s: &str| price_unit(s, n, None).unwrap_or_default();
         for (s, want) in [
             ("SPY", ""), ("000660.KS", ""),
-            ("^GSPC", "pts"), ("^N225", "pts"), ("^TNX", "%"), ("US10Y", "%"), ("COINBASE:BTCUSD", "USD"), ("BTC-USD", "USD"),
+            ("^GSPC", "pts"), ("^N225", "pts"), ("^TNX", "pts"), ("US10Y", "%"), ("COINBASE:BTCUSD", "USD"), ("BTC-USD", "USD"),
             ("USDKRW=X", "KRW"), ("EURUSD", "USD"), ("FRED:UNRATE", ""), ("AAPL/MSFT", ""), ("PF:SIXTY_FORTY", ""),
         ] {
             assert_eq!(u(s), want, "{s}");

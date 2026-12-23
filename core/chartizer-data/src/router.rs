@@ -284,6 +284,7 @@ fn stocks_quotes(syms: &[String], r: Route) -> HashMap<String, Quote> {
     let mut yahoo: HashMap<String, Quote> = HashMap::new();
     for (s, (q, m)) in spawn_map(ask, |s| yahoo_quote_meta(s).ok()) {
         chartizer_core::names::note(&s, m.name.as_deref(), m.exchange.as_deref());
+        chartizer_core::names::note_kind(&s, m.kind.as_deref().unwrap_or_default());
         chartizer_core::names::note_currency(&s, m.currency.as_deref().unwrap_or_default());
         yahoo.insert(s, q);
     }
