@@ -21,18 +21,15 @@
 use crate::charts::with;
 use crate::windows::{self, tell};
 use base64::Engine;
+use chartizer_core::lock;
 use chartizer_core::search::SearchHit;
 use chartizer_data::{logos, net};
 use serde_json::{json, Value};
-use std::collections::{BTreeMap, VecDeque};
-use std::sync::{Mutex, MutexGuard};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::sync::Mutex;
 use std::time::Duration;
 
 const B64: base64::engine::GeneralPurpose = base64::engine::general_purpose::STANDARD;
-
-fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
-}
 
 fn st(v: &Value) -> &str {
     v.as_str().unwrap_or("")
@@ -128,29 +125,40 @@ fn choice(v: &Value) -> Value {
 
 // MARK: Financials, the curve, a bubble's card
 
-/// When each page's data was last fetched, and why it failed.
-static FETCHED: Mutex<BTreeMap<String, (f64, Option<String>)>> = Mutex::new(BTreeMap::new());
+/// A page's data: when it was last fetched and why it failed, and the pages that wait for it.
+#[derive(Default)]
+struct Fetch {
+    got: Option<(f64, Option<String>)>,
+    pages: BTreeSet<&'static str>,
+}
+
+static FETCHED: Mutex<BTreeMap<String, Fetch>> = Mutex::new(BTreeMap::new());
 /// A page opened again after this many seconds fetches again.
 const FRESH: f64 = 300.0;
 
 /// Fetches `what` for `page` when it wasn't lately; how that stands: whether it is on its way, and why it failed.
-fn fetched(page: &str, what: String, work: impl FnOnce() -> Result<(), String> + Send + 'static) -> (bool, Option<String>) {
-    let was = lock(&FETCHED).get(&what).cloned();
-    match was {
-        Some((at, failed)) if net::now() - at < FRESH => (false, failed),
-        _ => {
-            if !running(&what) {
-                let page = page.to_string();
-                let key = what.clone();
-                run(&what, move || {
-                    let r = work();
-                    lock(&FETCHED).insert(key, (net::now(), r.err()));
-                    tell(|n| _ = n.pages.insert(page));
-                });
-            }
-            (true, None)
+fn fetched(page: &'static str, what: String, work: impl FnOnce() -> Result<(), String> + Send + 'static) -> (bool, Option<String>) {
+    {
+        let mut all = lock(&FETCHED);
+        let f = all.entry(what.clone()).or_default();
+        if let Some((_, failed)) = f.got.as_ref().filter(|g| net::now() - g.0 < FRESH) {
+            return (false, failed.clone());
         }
+        f.pages.insert(page);
     }
+    if !running(&what) {
+        run(&what.clone(), move || {
+            let r = work();
+            let pages = {
+                let mut all = lock(&FETCHED);
+                let f = all.entry(what).or_default();
+                f.got = Some((net::now(), r.err()));
+                std::mem::take(&mut f.pages)
+            };
+            tell(|n| n.pages.extend(pages.into_iter().map(String::from)));
+        });
+    }
+    (true, None)
 }
 
 fn financials(v: &Value) -> Value {
@@ -193,20 +201,13 @@ fn curve(v: &Value) -> Value {
     r
 }
 
+/// A bubble's card (fin_view.rs `event_card`): what is known at once, all of it once the financials are in.
 fn event(v: &Value) -> Value {
     let sym = st(&v["symbol"]).trim().to_string();
-    let mut q = v.clone();
-    // ("load": what isn't known by now isn't known.)
-    let s = sym.clone();
-    let known = v["demo"] == true || chartizer_data::financials_cached(&sym).is_some();
-    let busy = !known && fetched("event", format!("financials:{sym}:false"), move || chartizer_data::financials(&s).map(|_| ()).map_err(|e| e.to_string())).0;
-    q["load"] = json!(false);
-    let mut r = crate::event_detail_call(&q);
-    if !busy && !known {
-        q["load"] = json!(true);
-        r = crate::event_detail_call(&q);
-    }
-    r
+    let fin = if v["demo"] == true { Some(chartizer_core::fin_view::demo(chartizer_core::unix_now())) } else { chartizer_data::financials_cached(&sym).map(|f| f.0) };
+    let what = format!("financials:{sym}:false");
+    let busy = fin.is_none() && fetched("event", what, move || chartizer_data::financials(&sym).map(|_| ()).map_err(|e| e.to_string())).0;
+    chartizer_core::fin_view::event_card(&v["spot"], fin.as_ref(), busy)
 }
 
 // MARK: The chart's source and price
@@ -503,6 +504,7 @@ pub(crate) fn call(name: &str, v: &Value) -> Option<Value> {
         }
         "cacheClear" => {
             forget_logos();
+            lock(&FETCHED).values_mut().for_each(|f| f.got = None);
             return None;
         }
         _ => return None,

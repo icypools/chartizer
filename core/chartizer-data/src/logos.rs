@@ -7,6 +7,7 @@
 //! Files in `<cache>/logos`: `<name>.png` (the shell's 36 px image), `<name>.meta` (`{"checked", "hash", "url"}`),
 //! `<name>.miss`. The app decodes them; the core fetches, decides and keeps the files.
 
+use chartizer_core::lock;
 use crate::{cache, net};
 use std::collections::HashSet;
 use std::path::PathBuf;
@@ -91,7 +92,7 @@ pub fn lookup(key: &str, now: f64) -> Lookup {
             m
         });
         cache::touch(&png);
-        let seen = CHECKED.lock().ok().map(|g| g.as_ref().is_some_and(|s| s.contains(key))).unwrap_or(false);
+        let seen = lock(&CHECKED).as_ref().is_some_and(|s| s.contains(key));
         return Lookup { png: Some(png), miss: false, due: !seen && now - meta.checked >= RECHECK };
     }
     let miss = mtime(&miss).is_some_and(|t| now - t < RECHECK);
@@ -119,9 +120,7 @@ fn http_date(t: f64) -> String {
 pub fn fetch(key: &str, urls: &[String], start: usize, check: bool, now: f64) -> Fetch {
     let meta = read_meta(key).unwrap_or_default();
     if check {
-        if let Ok(mut g) = CHECKED.lock() {
-            g.get_or_insert_with(HashSet::new).insert(key.to_string());
-        }
+        lock(&CHECKED).get_or_insert_with(HashSet::new).insert(key.to_string());
     }
     for (i, u) in urls.iter().enumerate().skip(start) {
         let since = http_date(meta.checked);
@@ -175,9 +174,7 @@ pub fn note_miss(key: &str) {
 
 /// Forgets which logos were checked in this run ("Clear cache").
 pub fn forget() {
-    if let Ok(mut g) = CHECKED.lock() {
-        *g = None;
-    }
+    *lock(&CHECKED) = None;
 }
 
 #[cfg(test)]

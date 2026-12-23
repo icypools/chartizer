@@ -60,7 +60,7 @@ fn custom_name(u: Unit, n: u16) -> &'static str {
     use std::collections::HashMap;
     use std::sync::{Mutex, OnceLock};
     static NAMES: OnceLock<Mutex<HashMap<(Unit, u16), &'static str>>> = OnceLock::new();
-    let mut m = NAMES.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
+    let mut m = crate::lock(NAMES.get_or_init(Default::default));
     m.entry((u, n)).or_insert_with(|| Box::leak(format!("{n}{}", u.suffix()).into_boxed_str()))
 }
 

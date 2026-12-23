@@ -6,6 +6,7 @@
 //! files whose freshness is the modification time itself, the crypto caps and EIA's table, are rewritten often
 //! anyway). The cap is checked on writes, never per frame: at most once a minute, or at once after 8 MB were written.
 
+use chartizer_core::lock;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
@@ -120,7 +121,7 @@ pub fn note_written(bytes: u64) {
     let w = WRITTEN.fetch_add(bytes, Ordering::Relaxed) + bytes;
     let now = crate::net::now();
     {
-        let Ok(mut last) = LAST_SWEEP.lock() else { return };
+        let mut last = lock(&LAST_SWEEP);
         if now - *last < 60.0 && w < 8 * 1024 * 1024 {
             return;
         }

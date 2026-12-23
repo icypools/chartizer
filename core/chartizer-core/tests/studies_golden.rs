@@ -17,8 +17,13 @@ fn studies_match_swift() {
             st.style = Some(StudyStyle { source, ma_type, ..Default::default() });
         }
         let series = c["series"].as_str().unwrap();
-        let bars = bars(&g["series"][series]);
-        let o = st.compute(&bars, c["intraday"].as_bool().unwrap());
+        let mut bars = bars(&g["series"][series]);
+        let intraday = c["intraday"].as_bool().unwrap();
+        // (The answers for intraday volatility are for hourly bars.)
+        if kind == StudyKind::Hv && intraday {
+            bars.iter_mut().enumerate().for_each(|(i, b)| b.time = i as f64 * 3600.0);
+        }
+        let o = st.compute(&bars, intraday);
         let want = &c["out"];
         let tag = format!("{} {:?} {series} src={source:?} ma={ma_type:?}", kind.name(), st.params);
         let lines = want["lines"].as_array().unwrap();

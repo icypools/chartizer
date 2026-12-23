@@ -16,6 +16,7 @@
 //!   or {"error"}: "Import…", the document merged into the files here.
 //! - Debug hook: CHARTIZER_SYNC=1 counts as on (not saved), for CI screenshots with CHARTIZER_SYNC_DIR.
 
+use chartizer_core::lock;
 use chartizer_core::sync::{self, SyncState};
 use chartizer_core::{docs, userfile};
 use serde_json::{json, Value};
@@ -41,7 +42,7 @@ const LOOK_CLOUD: Duration = Duration::from_secs(30);
 static HERE: Mutex<(Option<String>, bool)> = Mutex::new((None, false));
 
 fn here() -> (Option<String>, bool) {
-    HERE.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    lock(&HERE).clone()
 }
 
 /// The shared place, when sync is on and there is one.
@@ -81,7 +82,7 @@ pub(crate) fn names() -> Vec<&'static str> {
 /// `docs_call.rs` `open`: the synced files here that didn't read and the app has to look for in the shared place, else null.
 pub(crate) fn open(v: &Value) -> Value {
     use docs::Doc;
-    *HERE.lock().unwrap_or_else(|e| e.into_inner()) = (v["syncPlace"].as_str().map(String::from), v["readsPlace"] == true);
+    *lock(&HERE) = (v["syncPlace"].as_str().map(String::from), v["readsPlace"] == true);
     let Some(dir) = docs::dir() else { return Value::Null };
     if !SyncState::path(&dir).exists() {
         // The Mac and iPhone kept these among their preferences.
@@ -131,7 +132,7 @@ fn arrived(place: &Path) -> bool {
 }
 
 fn moved(now: Vec<Option<SystemTime>>) -> bool {
-    SEEN.lock().ok().and_then(|mut s| s.replace(now.clone())).is_some_and(|was| was != now)
+    lock(&SEEN).replace(now.clone()).is_some_and(|was| was != now)
 }
 
 /// The last pass: how many saves and notices there had been when it ended (`userfile::events`), and when that was.
@@ -154,12 +155,8 @@ fn pass_done() {
 
 /// `saves`: how many the pass has synced.
 fn pass_ended(saves: u64) {
-    if let Ok(mut l) = LAST_PASS.lock() {
-        *l = (saves, Some(Instant::now()));
-    }
-    if let Ok(mut s) = SEEN.lock() {
-        *s = None;
-    }
+    *lock(&LAST_PASS) = (saves, Some(Instant::now()));
+    *lock(&SEEN) = None;
 }
 
 /// Until there is something to say or to sync. `ask`: only the app can look at the place, this often.
@@ -170,7 +167,10 @@ fn wait(settle: Duration, every: Duration, look: Duration, place: Option<&Path>,
         if !notices.is_empty() {
             return json!({"notices": notices});
         }
-        let (done, at) = LAST_PASS.lock().map(|mut l| (l.0, *l.1.get_or_insert_with(Instant::now))).unwrap_or((0, Instant::now()));
+        let (done, at) = {
+            let mut l = lock(&LAST_PASS);
+            (l.0, *l.1.get_or_insert_with(Instant::now))
+        };
         if seen > done {
             let n = userfile::wait(seen, settle);
             if n == seen {
@@ -225,6 +225,7 @@ fn env_dir() -> Option<String> {
 }
 
 fn status(st: &SyncState) -> Value {
+    let st = &SyncState { enabled: st.enabled || forced(), ..st.clone() };
     let folder = folder(st);
     let state = st.state(folder.as_deref());
     json!({
@@ -242,17 +243,18 @@ fn status(st: &SyncState) -> Value {
     })
 }
 
-fn save(dir: &Path, st: &SyncState) -> Value {
-    match st.save(dir) {
-        Ok(()) => status(st),
-        Err(e) => {
-            let mut s = status(st);
-            s["error"] = json!(e.to_string());
-            s["text"] = json!(chartizer_core::settings_ui::sync_status("error", true, &[], Some(&e.to_string())));
-            s["state"] = json!("error");
-            s
-        }
+/// Changes what is kept of the sync, whoever else changed it meanwhile (the page, a pass that ends), and answers the
+/// status.
+fn change(dir: &Path, f: impl FnOnce(&mut SyncState)) -> Value {
+    static SAVING: Mutex<()> = Mutex::new(());
+    let _one = lock(&SAVING);
+    let mut st = SyncState::load(dir);
+    f(&mut st);
+    let saved = st.save(dir);
+    if let Err(e) = saved {
+        st.error = Some(e.to_string());
     }
+    status(&st)
 }
 
 pub fn call(v: &Value) -> Value {
@@ -281,38 +283,35 @@ pub fn call(v: &Value) -> Value {
         crate::watch::pass();
         return status(&SyncState::load(&dir));
     }
-    let mut st = SyncState::load(&dir);
-    let saved_enabled = st.enabled;
-    let forced = f != "syncSet" && forced();
-    if forced {
-        st.enabled = true;
-    }
-    let keep = |st: &SyncState| SyncState { enabled: if forced { saved_enabled } else { st.enabled }, ..st.clone() };
     let own = docs::own_names();
     match f {
-        "syncStatus" => status(&st),
+        "syncStatus" => status(&SyncState::load(&dir)),
         "syncExport" => {
-            docs::flush();
+            crate::windows::note_all();
             json!({"text": sync::export_dir(&dir, own)})
         }
         "syncImport" => match sync::import_dir(&dir, v["text"].as_str().unwrap_or(""), own) {
-            Ok(changed) => json!({"changed": changed, "text": chartizer_core::settings_ui::import_status(&changed)}),
+            Ok(changed) => {
+                chartizer_data::stream::poke();
+                json!({"changed": changed, "text": chartizer_core::settings_ui::import_status(&changed)})
+            }
             Err(e) => json!({"error": e}),
         },
         "syncSet" => {
-            if v["reset"].as_bool() == Some(true) {
-                st.enabled = sync::DEFAULT_ENABLED;
-                st.error = None;
-            }
-            if let Some(on) = v["enabled"].as_bool() {
-                st.enabled = on;
-                st.error = None;
-            }
-            if let Some(f) = v["folder"].as_str() {
-                st.folder = Some(f.to_string()).filter(|s| !s.is_empty() && here().0.as_ref() != Some(s));
-                st.error = None;
-            }
-            let mut s = save(&dir, &st);
+            let mut s = change(&dir, |st| {
+                if v["reset"].as_bool() == Some(true) {
+                    st.enabled = sync::DEFAULT_ENABLED;
+                    st.error = None;
+                }
+                if let Some(on) = v["enabled"].as_bool() {
+                    st.enabled = on;
+                    st.error = None;
+                }
+                if let Some(f) = v["folder"].as_str() {
+                    st.folder = Some(f.to_string()).filter(|s| !s.is_empty() && here().0.as_ref() != Some(s));
+                    st.error = None;
+                }
+            });
             // Switched on, or another place: a pass at once.
             if s["canSync"] == true && (v["enabled"] == true || v["folder"].is_string()) {
                 std::thread::spawn(crate::watch::pass);
@@ -321,47 +320,24 @@ pub fn call(v: &Value) -> Value {
             s
         }
         "syncNow" => {
-            let folder = folder(&st);
-            let remote = shared(&v["remote"]);
-            if !st.enabled || (folder.is_none() && remote.is_none()) {
-                let mut s = status(&st);
-                s["changes"] = json!([]);
-                return s;
-            }
-            docs::flush();
-            pass_started();
-            let dev = sync::Device { own_names: own, ..sync::Device::new(&dir) };
-            let (rep, out_writes) = match &remote {
-                Some(r) => {
-                    let p = sync::sync_shared(&dev, folder.as_deref().unwrap_or(""), r, v["fileOnly"] == true);
-                    let (rep, w) = (p.report.clone(), writes(&p));
-                    if let Ok(mut held) = PENDING.lock() {
-                        *held = Some((dir.clone(), p));
-                    }
-                    if rep.error.is_some() {
-                        st.error = rep.error.clone();
-                        let _ = keep(&st).save(&dir);
-                    }
-                    (rep, Some(w))
+            let Some(remote) = shared(&v["remote"]) else { return folder_pass() };
+            let mut s = status(&SyncState::load(&dir));
+            s["changes"] = json!([]);
+            if s["enabled"] == true {
+                crate::windows::note_all();
+                pass_started();
+                let p = sync::sync_shared(&device(&dir), s["folder"].as_str().unwrap_or(""), &remote, v["fileOnly"] == true);
+                let (rep, w) = (p.report.clone(), writes(&p));
+                *lock(&PENDING) = Some((dir.clone(), p));
+                if rep.error.is_some() {
+                    s = change(&dir, |st| st.error = rep.error.clone());
                 }
-                None => {
-                    let rep = sync::sync_folder(&dev, Path::new(folder.as_deref().unwrap_or("")));
-                    st.finish(&rep, chartizer_core::unix_now());
-                    let _ = keep(&st).save(&dir);
-                    (rep, None)
-                }
-            };
-            let mut s = status(&st);
-            s["changes"] = json!(rep.changes);
-            match out_writes {
-                // (`syncCommit` ends it.)
-                Some(w) => s["writeRemote"] = w,
-                None => pass_done(),
+                (s["changes"], s["writeRemote"]) = (json!(rep.changes), w);
             }
             s
         }
         "syncCommit" => {
-            let pending = PENDING.lock().ok().and_then(|mut p| p.take()).filter(|p| p.0 == dir);
+            let pending = lock(&PENDING).take().filter(|p| p.0 == dir);
             let mut rep = pending.as_ref().map(|p| p.1.report.clone()).unwrap_or_default();
             if let Some(e) = v["error"].as_str() {
                 rep.error.get_or_insert(e.to_string());
@@ -370,14 +346,37 @@ pub fn call(v: &Value) -> Value {
                     rep.error.get_or_insert(e.to_string());
                 }
             }
-            st.finish(&rep, chartizer_core::unix_now());
-            let _ = keep(&st).save(&dir);
+            let s = change(&dir, |st| st.finish(&rep, chartizer_core::unix_now()));
             pass_done();
             crate::watch::done();
-            status(&st)
+            s
         }
         other => json!({"error": format!("unknown fn {other}")}),
     }
+}
+
+fn device(dir: &Path) -> sync::Device<'_> {
+    sync::Device { own_names: docs::own_names(), ..sync::Device::new(dir) }
+}
+
+/// One pass with the folder, one at a time; the status and what it changed.
+pub(crate) fn folder_pass() -> Value {
+    static PASS: Mutex<()> = Mutex::new(());
+    let _one = lock(&PASS);
+    let Some(dir) = docs::dir() else { return Value::Null };
+    let Some(place) = place() else {
+        let mut s = status(&SyncState::load(&dir));
+        s["changes"] = json!([]);
+        return s;
+    };
+    crate::windows::note_all();
+    pass_started();
+    let rep = sync::sync_folder(&device(&dir), Path::new(&place));
+    let mut s = change(&dir, |st| st.finish(&rep, chartizer_core::unix_now()));
+    s["changes"] = json!(rep.changes);
+    pass_done();
+    crate::watch::done();
+    s
 }
 
 #[cfg(test)]

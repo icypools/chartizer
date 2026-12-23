@@ -63,7 +63,7 @@ pub fn label(symbol: &str) -> Option<String> {
         return Some("CNBC".into());
     }
     if symbols::fred_series(s).is_some() {
-        return Some("FRED".into());
+        return Some(crate::fred::source_name(s).into());
     }
     if symbols::dvol_currency(s).is_some() {
         return Some("Deribit".into());

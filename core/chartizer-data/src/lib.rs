@@ -6,11 +6,11 @@ use chartizer_core::bars::{clean, resample};
 use chartizer_core::futures::Now;
 use chartizer_core::symbols;
 use chartizer_core::ta::{max2, min2};
-use chartizer_core::{Bar, Interval};
+use chartizer_core::{lock, Bar, Interval};
 use serde_json::Value;
 use memo::Memo;
-use std::collections::HashMap;
-use std::sync::{Mutex, OnceLock};
+use std::collections::BTreeMap;
+use std::sync::Mutex;
 use std::time::Duration;
 
 pub mod broker;
@@ -904,15 +904,18 @@ pub fn keep_estimates(old: Vec<chartizer_core::events::ChartEvent>, nasdaq: Vec<
 /// SEC Central Index Keys by ticker: looked up once a ticker through EDGAR's company search and kept in the cache
 /// (sec/cik.json; a company's number doesn't change). None when SEC doesn't list the ticker or didn't answer.
 fn sec_cik(ticker: &str) -> Option<u64> {
-    static CIK: OnceLock<Mutex<Option<HashMap<String, u64>>>> = OnceLock::new();
+    static CIK: Mutex<Option<BTreeMap<String, u64>>> = Mutex::new(None);
     let file = net::cache_dir().map(|d| d.join("sec").join("cik.json"));
     let ticker = ticker.replace('.', "-");
-    let mut g = CIK.get_or_init(|| Mutex::new(None)).lock().ok()?;
-    let map = g.get_or_insert_with(|| file.as_ref().and_then(|f| std::fs::read(f).ok()).and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default());
-    if let Some(c) = map.get(&ticker) {
-        return Some(*c);
+    let read = || file.as_ref().and_then(|f| std::fs::read(f).ok()).and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    let known = lock(&CIK).get_or_insert_with(read).get(&ticker).copied();
+    if known.is_some() {
+        return known;
     }
+    // (Not under the lock: a slow answer holds up no other ticker.)
     let cik = parse_sec_cik(&sec_get(&format!("https://efts.sec.gov/LATEST/search-index?keysTyped={}", encode(&ticker)), 20)?, &ticker)?;
+    let mut g = lock(&CIK);
+    let map = g.get_or_insert_with(read);
     map.insert(ticker, cik);
     if let (Some(f), Ok(bytes)) = (&file, serde_json::to_vec(&*map)) {
         cache::write(f, &bytes);
@@ -961,12 +964,6 @@ pub fn fill_reported_eps(events: &mut [chartizer_core::events::ChartEvent], eps:
 
 const SAFARI_UA: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15";
 
-/// The anonymous Yahoo session's crumb (its cookies live in the "yahoo" session: `net::send_in`).
-fn yahoo_crumb_state() -> &'static std::sync::Mutex<Option<String>> {
-    static S: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
-    &S
-}
-
 /// A GET in the Yahoo session with Safari's User-Agent: status and body.
 fn yahoo_session_get(url: &str, reset: bool, accept_json: bool) -> Result<(u16, Vec<u8>), DataError> {
     let mut headers = vec![("User-Agent", SAFARI_UA)];
@@ -989,21 +986,20 @@ fn host(url: &str) -> &str {
     url.split("://").nth(1).and_then(|r| r.split('/').next()).unwrap_or("Yahoo")
 }
 
-/// The session crumb, fetched anonymously (fc.yahoo.com sets the cookie, getcrumb returns the crumb for it); `force`
-/// starts a new session (fresh cookies).
-fn yahoo_crumb(force: bool) -> Result<String, DataError> {
-    let mut s = yahoo_crumb_state().lock().map_err(|_| DataError::BadResponse("Yahoo session unavailable".into()))?;
-    if let (Some(c), false) = (&*s, force) {
-        return Ok(c.clone());
-    }
-    let _ = yahoo_session_get("https://fc.yahoo.com", force, false); // answers 404, but sets the session cookie
-    let (code, body) = yahoo_session_get("https://query1.finance.yahoo.com/v1/test/getcrumb", false, false)?;
-    let c = String::from_utf8_lossy(&body).trim().to_string();
-    if code != 200 || c.is_empty() || c.contains('<') {
-        return Err(DataError::BadResponse(format!("Yahoo refused the session (HTTP {code})")));
-    }
-    *s = Some(c.clone());
-    Ok(c)
+/// The session's crumb, fetched anonymously (fc.yahoo.com sets the cookies, kept in the "yahoo" session; getcrumb returns
+/// the crumb for them) and kept until Yahoo refuses it (`refused`): then a new session starts, once for all who ask.
+fn yahoo_crumb(refused: Option<&str>) -> Result<String, DataError> {
+    static KEPT: Memo<(), String> = Memo::new(1);
+    let fresh = |c: &String, _| refused != Some(c.as_str());
+    KEPT.get_if((), fresh, || {
+        let _ = yahoo_session_get("https://fc.yahoo.com", refused.is_some(), false); // answers 404, but sets the session cookie
+        let (code, body) = yahoo_session_get("https://query1.finance.yahoo.com/v1/test/getcrumb", false, false)?;
+        let c = String::from_utf8_lossy(&body).trim().to_string();
+        if code != 200 || c.is_empty() || c.contains('<') {
+            return Err(DataError::BadResponse(format!("Yahoo refused the session (HTTP {code})")));
+        }
+        Ok((c, Some(net::now())))
+    })
 }
 
 /// A Yahoo API call with the session crumb added to `url`'s query, retried once with a new
@@ -1025,8 +1021,9 @@ pub fn yahoo_crumb_bytes(url: &str) -> Result<Vec<u8>, DataError> {
 
 fn yahoo_crumb_send(url: &str, payload: Option<&Value>) -> Result<Vec<u8>, DataError> {
     let mut last = DataError::BadResponse("Yahoo request failed".into());
-    for attempt in 0..2 {
-        let r = yahoo_crumb(attempt > 0).and_then(|c| {
+    let mut used: Option<String> = None;
+    for _ in 0..2 {
+        let r = yahoo_crumb(used.take().as_deref()).and_then(|c| {
             let u = format!("{url}{}crumb={}", if url.contains('?') { "&" } else { "?" }, encode(&c));
             let (code, body) = match payload {
                 None => yahoo_session_get(&u, false, false)?,
@@ -1035,6 +1032,7 @@ fn yahoo_crumb_send(url: &str, payload: Option<&Value>) -> Result<Vec<u8>, DataE
                     net::send_in("yahoo", false, &net::Request { method: "POST", url: &u, headers: &headers, body: Some(p.to_string().into_bytes()), timeout: 20 })?
                 }
             };
+            used = Some(c);
             match net::json(&body) {
                 Some(v) if code == 200 && v.is_object() => Ok(body),
                 _ => Err(DataError::BadResponse(format!("HTTP {code} from {}", host(&u)))),
@@ -1067,8 +1065,11 @@ fn fin_summary(sym: &str) -> Result<chartizer_core::financials::Financials, Data
     );
     // An answer without a result is asked again with a new session.
     let mut failed = DataError::BadResponse(format!("No summary for {sym}"));
-    for attempt in 0..2 {
-        match yahoo_crumb(attempt > 0).and_then(|c| session_json(&format!("{url}&crumb={}", encode(&c)))) {
+    let mut used: Option<String> = None;
+    for _ in 0..2 {
+        let crumb = yahoo_crumb(used.take().as_deref());
+        used = crumb.as_ref().ok().cloned();
+        match crumb.and_then(|c| session_json(&format!("{url}&crumb={}", encode(&c)))) {
             Ok(v) if v["quoteSummary"]["result"][0].is_object() => {
                 return Ok(chartizer_core::financials::parse_summary(&v["quoteSummary"]["result"][0]));
             }
@@ -1236,10 +1237,8 @@ pub fn forget_cached() {
 pub fn risk_free_rate() -> f64 {
     static KEPT: Memo<(), f64> = Memo::new(1);
     let load = || {
-        Ok(match quote("^IRX") {
-            Ok(q) if q.price > 0.0 && q.price < 20.0 => q.price / 100.0,
-            _ => chartizer_core::options::DEFAULT_RATE,
-        })
+        let q = quote("^IRX")?;
+        if q.price > 0.0 && q.price < 20.0 { Ok(q.price / 100.0) } else { Err(DataError::BadResponse("No rate".into())) }
     };
     KEPT.get((), 3600.0, load).unwrap_or(chartizer_core::options::DEFAULT_RATE)
 }

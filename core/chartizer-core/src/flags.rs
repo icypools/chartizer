@@ -2,6 +2,7 @@
 //! ("watchlist.flags": symbol → a built-in color's id or a "#RRGGBB" the person added; "watchlist.flagColors": the
 //! colors they added), so they sync and are the same in every list.
 
+use crate::lock;
 use serde_json::{json, Map, Value};
 
 /// The built-in colors, in the menu's order: id, name, color. They are the same in every theme: a flag's color is
@@ -103,12 +104,12 @@ pub fn edit(text: &str, op: &Value) -> Result<String, String> {
         "set" => {
             let col = color(st("color").unwrap_or("red"), &c)?;
             f.insert(sym()?, json!(col));
-            *LAST.lock().unwrap() = Some(col);
+            *lock(&LAST) = Some(col);
         }
         "toggle" => {
             let s = sym()?;
             if f.remove(&s).is_none() {
-                let last = LAST.lock().unwrap().clone();
+                let last = lock(&LAST).clone();
                 // It may have been removed since: red then.
                 f.insert(s, json!(color(st("color").or(last.as_deref()).unwrap_or("red"), &c).unwrap_or("red".into())));
             }

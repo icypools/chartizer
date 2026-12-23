@@ -5,7 +5,7 @@
 //! chart's `"symbol"` and `"interval"` for a call made without it, `"grid": {"active","cells"}`, `"desk"` (the window) and
 //! `"demo"` (generated data, no network). The answer is `{"ok":true,"result",…}` or `{"ok":false,"error"}`, plus
 //! `"mutates"` (it changed something the person sees) and `"changes"`: the files' new text, `"applyLayout"` (a layout to
-//! apply to the window), `"window"` (one to put back), `"options"` / `"panel"` (the Options window) and `"sync"`.
+//! apply to the window), `"window"` (one to put back) and `"options"` / `"panel"` (the Options window).
 //!
 //! Kinds: `session` commands need the live chart; `data` commands only read the network (or demo data) and hold no chart;
 //! `shell` commands are about windows and panels: checked here, run by agent.rs or, where only the app can (a
@@ -22,6 +22,7 @@ use chartizer_core::theme::{self, ChartStyle, ChartType};
 use chartizer_core::watchlist::{self, WatchlistFile};
 use chartizer_core::Interval;
 use serde_json::{json, Map, Value};
+use chartizer_core::lock;
 use std::sync::Mutex;
 
 mod lists;
@@ -35,7 +36,7 @@ mod more;
 mod screens;
 mod shared;
 mod window_steps;
-pub use window_steps::{note_cell, note_windows, steps_left, take_windows};
+pub use window_steps::{note_cell, note_windows, steps_left, steps_made, take_windows};
 pub(crate) use more::{builder_moved, synced};
 pub(crate) use more::event_name;
 pub use more::{clear_history, event_card, validate, SECTIONS};
@@ -237,16 +238,16 @@ pub fn tools() -> Value {
 /// `{"known","kind","mutates","windowStep","wants","peek"}` for a command name (agent.rs routes by kind). `windowStep`:
 /// what it changed in the windows is undone as a window step (window_steps.rs); `wants`: the parts of `state` it needs
 /// beyond the usual ones ("layoutCapture" the window as a layout would save it, "shell" what is open, "window" its
-/// snapshot); `peek`: an undo (false) or redo (true) of the person's own edits, to look up with `edit_peek` first.
+/// snapshot); `peek`: an undo or redo, whose window and chart to look up with `edit_peek` first.
 pub fn info(name: &str) -> Value {
-    let (wants, peek): (&[&str], Option<bool>) = match name {
-        "get_state" => (&["layoutCapture", "shell"], None),
-        "save_layout" => (&["layoutCapture"], None),
-        "undo_edit" | "redo_edit" => (&["window"], Some(name == "redo_edit")),
-        _ => (&[], None),
+    let (wants, peek): (&[&str], bool) = match name {
+        "get_state" => (&["layoutCapture", "shell"], false),
+        "save_layout" => (&["layoutCapture"], false),
+        "undo" | "undo_edit" | "redo_edit" => (&["window"], true),
+        _ => (&[], false),
     };
     match registry().into_iter().find(|c| c.name == name) {
-        Some(c) => json!({"known": true, "kind": c.kind.name(), "mutates": c.mutates, "windowStep": c.mutates && (c.kind == Kind::Shell || name == "load_layout"),
+        Some(c) => json!({"known": true, "kind": c.kind.name(), "mutates": c.mutates, "windowStep": c.mutates && c.kind == Kind::Shell,
                             "wants": wants, "peek": peek}),
         None => json!({"known": name == "list", "kind": if name == "list" { "data" } else { "" }, "mutates": false}),
     }
@@ -276,11 +277,6 @@ pub fn socket_path() -> std::path::PathBuf {
 }
 
 // MARK: - Undo
-
-static UNDO: Mutex<Vec<more::Snap>> = Mutex::new(Vec::new());
-const UNDO_DEPTH: usize = 50;
-/// Steps that fell off the bottom of the stack.
-static UNDO_DROPPED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 /// The chart's state an agent can change, as JSON (restored by `restore`).
 pub fn snapshot(s: &Session) -> Value {
@@ -337,28 +333,11 @@ pub fn restore(s: &mut Session, v: &Value) {
     }
 }
 
-fn files_of(state: &Value) -> Value {
-    json!({
-        "watchlists": state["watchlists"].as_str().unwrap_or(""),
-        "layouts": state["layouts"].as_str().unwrap_or(""),
-        "portfolios": state["portfolios"].as_str().unwrap_or(""),
-    })
-}
-
-/// Forgets the agent's undo history (the person turned AI control off).
+/// Forgets what agents can undo (the person turned AI control off): their steps are the person's alone.
 pub fn clear_undo() {
-    if let Ok(mut u) = UNDO.lock() {
-        u.clear();
-    }
-}
-
-pub fn undo_depth() -> usize {
-    UNDO.lock().map(|u| u.len()).unwrap_or(0)
-}
-
-/// Where the undo stack stands, counting the steps it dropped: another number after every change and every undo.
-pub fn undo_mark() -> usize {
-    undo_depth() + UNDO_DROPPED.load(std::sync::atomic::Ordering::Relaxed)
+    let mut h = more::steps();
+    h.undo.retain(|s| s.was.is_some());
+    h.undo.iter_mut().for_each(|s| (s.agent, s.now, s.windows) = (false, None, vec![]));
 }
 
 // MARK: - Running commands
@@ -498,17 +477,37 @@ pub fn run(s: Option<&mut Session>, req: &Value) -> Value {
     crate::docs_call::with_state(s, req, run_on)
 }
 
+/// create_portfolio's `from_basket`: the arguments with the sector's members, weighted by market cap, as `holdings`. They
+/// come from the network, so agent.rs asks for them before it takes the chart.
+pub fn basket(name: &str, args: &Value, demo: bool) -> Option<Result<Value, String>> {
+    let b = args["from_basket"].as_str().filter(|_| name == "create_portfolio" && !args["holdings"].is_array())?;
+    Some(chartizer_data::screener::basket_holdings(b, demo).map(|mut h| {
+        let mut a = args.clone();
+        a["holdings"] = h["holdings"].take();
+        a
+    }))
+}
+
 fn run_on(s: Option<&mut Session>, req: &Value) -> Value {
     let name = req["command"].as_str().unwrap_or("").to_string();
     let null = Value::Null;
     let args = if req["args"].is_object() { &req["args"] } else { &null };
+    let with_basket;
+    let args = match basket(&name, args, req["state"]["demo"] == true) {
+        Some(Ok(a)) => {
+            with_basket = a;
+            &with_basket
+        }
+        Some(Err(e)) => return json!({"ok": false, "error": e, "mutates": false, "changes": {}}),
+        None => args,
+    };
     let state = &req["state"];
     if name == "list" {
         return json!({"ok": true, "result": tools()});
     }
     if matches!(name.as_str(), "edit_base" | "edit_changed" | "edit_peek") {
         let ctx = Ctx { s, state, changes: Map::new(), demo: false };
-        let r = if name == "edit_peek" { more::edit_peek(&ctx, args["redo"] == true) } else { more::edit_noted(&ctx, name == "edit_changed") };
+        let r = if name == "edit_peek" { more::edit_peek(&ctx, args["of"].as_str().unwrap_or("")) } else { more::edit_noted(&ctx, name == "edit_changed") };
         return json!({"ok": true, "result": r});
     }
     if name == "reset_settings" {
@@ -537,10 +536,8 @@ fn run_on(s: Option<&mut Session>, req: &Value) -> Value {
         return json!({"ok": false, "error": format!("{name} needs the chart")});
     }
     let mut ctx = Ctx { s, state, changes: Map::new(), demo: state["demo"].as_bool().unwrap_or(false) };
-    if name == "undo" {
-        return undo(&mut ctx);
-    }
-    let before = if c.mutates { Some(more::snap_now(&ctx)) } else { None };
+    // (An undo is no step.)
+    let before = (c.mutates && !matches!(name.as_str(), "undo" | "undo_edit" | "redo_edit")).then(|| more::snap_now(&ctx));
     let own_step = state["ownStep"] == true;
     let r = exec(&mut ctx, &name, &Args(args));
     let mut out = match r {
@@ -549,23 +546,12 @@ fn run_on(s: Option<&mut Session>, req: &Value) -> Value {
     };
     if let Some(b) = before {
         let after = more::snap_now(&ctx);
-        let changed = after.chart != b.chart
-            || after.builder != b.builder
-            || ["watchlists", "layouts", "portfolios", "strategies", "prefsFile"].iter().any(|k| ctx.changes.get(*k).is_some_and(|v| v != &b.files[*k]))
-            || ctx.changes.contains_key("applyLayout");
+        let changed = after.chart != b.chart || after.builder != b.builder || after.files != b.files || ctx.changes.contains_key("applyLayout");
         if own_step {
             // The caller keeps the step: the chart as it was.
             out["before"] = b.chart.clone();
         } else if changed {
-            more::push_edit(b.clone());
-            if let Ok(mut u) = UNDO.lock() {
-                u.push(b);
-                let n = u.len();
-                if n > UNDO_DEPTH {
-                    u.drain(..n - UNDO_DEPTH);
-                    UNDO_DROPPED.fetch_add(n - UNDO_DEPTH, std::sync::atomic::Ordering::Relaxed);
-                }
-            }
+            more::steps().push(more::Step { agent: true, was: Some(b), now: Some(after), windows: vec![] });
         }
         out["mutates"] = json!(changed);
     } else {
@@ -585,19 +571,11 @@ fn reset_settings(s: Option<&mut Session>, req: &Value) -> Value {
     state["ownStep"] = json!(true);
     let r = run_on(Some(s), &json!({"command": "reset_to_defaults", "state": state}));
     if r["ok"] == true {
-        more::push_edit(before);
+        more::steps().push(more::Step { was: Some(before), ..more::Step::default() });
     }
     crate::sync_call::call(&json!({"fn": "syncSet", "reset": true}));
     crate::broker_call::call(&json!({"fn": "brokerResetOrder"}));
     r
-}
-
-fn undo(ctx: &mut Ctx) -> Value {
-    let Some(snap) = UNDO.lock().ok().and_then(|mut u| u.pop()) else {
-        return json!({"ok": false, "error": "Nothing to undo", "mutates": false, "changes": {}});
-    };
-    let ch = more::restore_snap(ctx, &snap);
-    json!({"ok": true, "result": {"undone": true, "remaining": undo_depth()}, "mutates": false, "changes": ch})
 }
 
 /// VWAP's anchor, bands and band fill from an agent's parameters .
@@ -666,17 +644,6 @@ fn reset_to(a: &Args) -> Option<String> {
 }
 
 fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
-    // create_portfolio from_basket: the sector's members, weighted by market cap, stand in for `holdings`.
-    let with_basket;
-    let a = match a.str("from_basket").filter(|_| name == "create_portfolio" && !a.0["holdings"].is_array()) {
-        Some(b) => {
-            let mut v = a.0.clone();
-            v["holdings"] = chartizer_data::screener::basket_holdings(&b, ctx.demo)?["holdings"].take();
-            with_basket = v;
-            &Args(&with_basket)
-        }
-        None => a,
-    };
     if let Some(r) = lists::run(ctx, name, a) {
         return r;
     }
@@ -1121,7 +1088,7 @@ fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
             let times = &times[times.len().saturating_sub(n)..];
             Ok(net_volume::answer(&sym, iv, &o, &d, times))
         }
-        "sync_status" | "sync_now" | "set_sync_enabled" => sync_cmd(ctx, name, a),
+        "sync_status" | "sync_now" | "set_sync_enabled" => sync_cmd(name, a),
         other => more::exec_more(ctx, other, a).unwrap_or_else(|| Err(format!("{other} isn't available here"))),
     }
 }
@@ -1450,12 +1417,12 @@ mod tests {
         let mut other = Session::new(false);
         other.set_bars(session::demo_bars(600, 7, other.interval));
         let was = other.chart.manual_range;
-        let depth = undo_depth();
+        let depth = steps_left();
         let cell = json!({"watchlists": "", "layouts": "", "portfolios": "", "demo": true, "grid": {"active": 1, "cells": 2}, "ownStep": true});
         let r = go(&mut other, &cell, "set_price_scale", json!({"chart": 2, "stretch": 2.0}));
         assert_eq!((r["ok"].clone(), r["mutates"].clone()), (json!(true), json!(true)), "{r}");
         assert_ne!(other.chart.manual_range, was);
-        assert_eq!(undo_depth(), depth, "the caller keeps this step");
+        assert_eq!(steps_left(), depth, "the caller keeps this step");
         restore(&mut other, &r["before"]);
         assert_eq!(other.chart.manual_range, was);
     }
@@ -1576,12 +1543,18 @@ mod tests {
         assert!(!s.is_dark(), "{u}");
         let u = go(&mut s, &state, "undo", json!({}));
         assert_eq!(u["changes"]["portfolios"], "[]", "{u}");
-        for _ in 0..3 {
-            go(&mut s, &state, "undo", json!({}));
+        loop {
+            let u = go(&mut s, &state, "undo", json!({}));
+            if u["ok"] != true {
+                break;
+            }
+            for k in ["watchlists", "layouts"] {
+                if u["changes"][k].is_string() {
+                    state[k] = u["changes"][k].clone();
+                }
+            }
         }
-        let u = go(&mut s, &state, "undo", json!({}));
-        assert_eq!(u["changes"]["watchlists"].as_str(), Some(wl.as_str()), "{u}");
-        while go(&mut s, &state, "undo", json!({}))["ok"] == true {}
+        assert_eq!(state["watchlists"].as_str(), Some(wl.as_str()));
         assert_eq!(s.symbol, "SPY");
         assert!(s.studies.is_empty());
         assert_eq!(s.chart.style.kind, ChartStyle::default().kind);
@@ -1708,14 +1681,12 @@ fn describe(sym: &str) -> Value {
 
 // MARK: - Sync
 
-fn sync_cmd(ctx: &mut Ctx, name: &str, a: &Args) -> R {
+fn sync_cmd(name: &str, a: &Args) -> R {
     let r = match name {
         "sync_status" => crate::sync_call::call(&json!({"fn": "syncStatus"})),
         "set_sync_enabled" => {
             let on = a.bool("enabled").ok_or("Give enabled: true or false")?;
-            let st = crate::sync_call::call(&json!({"fn": "syncSet", "enabled": on}));
-            ctx.changes.insert("sync".into(), json!({"enabled": on}));
-            st
+            crate::sync_call::call(&json!({"fn": "syncSet", "enabled": on}))
         }
         "sync_now" => {
             let st = crate::sync_call::call(&json!({"fn": "syncStatus"}));
@@ -1725,10 +1696,7 @@ fn sync_cmd(ctx: &mut Ctx, name: &str, a: &Args) -> R {
             if st["folder"].is_null() {
                 return Err("No sync folder picked yet (Settings > Sync)".into());
             }
-            let r = crate::sync_call::call(&json!({"fn": "syncNow"}));
-            // Files another device changed.
-            ctx.changes.insert("sync".into(), json!({"reload": r["reload"].clone()}));
-            r
+            crate::sync_call::call(&json!({"fn": "syncNow"}))
         }
         _ => return Err(format!("Unknown command {name}")),
     };

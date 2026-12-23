@@ -3,6 +3,7 @@
 //! An id is never given twice, so a call about a chart that has closed finds nothing. The apps need no lock of their
 //! own: a load that ends while a chart is drawn waits for it. Never hold it over a request to a server.
 
+use chartizer_core::lock;
 use chartizer_core::model::Interval;
 use chartizer_core::session::Session;
 use chartizer_core::window::ChartCell;
@@ -25,7 +26,7 @@ pub fn hold() -> Held {
     MINE.with(|m| {
         let mut m = m.borrow_mut();
         if m.0 == 0 {
-            m.1 = Some(GATE.lock().unwrap_or_else(|e| e.into_inner()));
+            m.1 = Some(lock(&GATE));
         }
         m.0 += 1;
     });
@@ -48,7 +49,7 @@ impl Drop for Held {
 static CHARTS: Mutex<(usize, BTreeMap<usize, Box<Session>>)> = Mutex::new((0, BTreeMap::new()));
 
 fn charts() -> MutexGuard<'static, (usize, BTreeMap<usize, Box<Session>>)> {
-    CHARTS.lock().unwrap_or_else(|e| e.into_inner())
+    lock(&CHARTS)
 }
 
 pub(crate) fn add(s: Session) -> usize {

@@ -11,6 +11,7 @@
 //!   {"error"?}.
 //! - "notices" [text]: about the person's own files.
 
+use chartizer_core::lock;
 use crate::windows::tell;
 use crate::{broker_call, sync_call, windows};
 use chartizer_core::docs::{self, Doc};
@@ -28,7 +29,7 @@ pub(crate) fn brokers_changed(anew: bool) -> Option<Value> {
     keep(broker_call::secrets());
     let used: Vec<&str> = broker::ranked().into_iter().filter(|b| broker::is_on(*b)).map(|b| b.id()).collect();
     let now = broker_call::prompt(&json!({}));
-    let mut was = BROKERS.lock().unwrap_or_else(|e| e.into_inner());
+    let mut was = lock(&BROKERS);
     if was.1.replace(used.clone()).is_some_and(|w| w != used) {
         std::thread::spawn(windows::reload);
     }
@@ -112,9 +113,7 @@ pub(crate) fn pass() {
             ask(false);
         }
     } else {
-        docs::flush();
-        sync_call::call(&json!({"fn": "syncNow"}));
-        done();
+        sync_call::folder_pass();
     }
 }
 

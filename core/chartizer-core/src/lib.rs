@@ -77,6 +77,11 @@ pub mod words;
 
 pub use model::{Bar, Interval, Unit};
 
+/// A mutex's content, also after a thread panicked while it had it: what it holds is replaced whole or a cache.
+pub fn lock<T: ?Sized>(m: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 /// The time now, in Unix seconds.
 pub fn unix_now() -> f64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0)

@@ -547,9 +547,9 @@ pub fn set_strike(l: &OptionLeg, k: f64, s: &OptionStrategy, chain: Option<&Opti
     l
 }
 
-/// A leg's quantity after its − / + buttons: steps of 100 shares or 1 contract, skipping 0.
-pub fn bumped(quantity: i64, kind: LegKind, d: i64) -> i64 {
-    let step = if kind == LegKind::Underlying { 100 } else { 1 };
+/// A leg's quantity after its − / + buttons: steps of 1 contract or as many shares as one is for, skipping 0.
+pub fn bumped(quantity: i64, kind: LegKind, d: i64, multiplier: f64) -> i64 {
+    let step = if kind == LegKind::Underlying { (multiplier as i64).max(1) } else { 1 };
     let q = quantity + d * step;
     if q == 0 { d * step } else { q }
 }
@@ -602,7 +602,7 @@ pub fn edit(s: &mut OptionStrategy, e: &Value, d: &Desk) {
                 add_theoretical_leg(s, d.chain, *kind, sign * q.max(1), strike, expiry, None, d.spot, d.default_iv, d.now);
             }
         }
-        ("bump", Some(i)) => s.legs[i].quantity = bumped(s.legs[i].quantity, s.legs[i].kind, e["d"].as_i64().unwrap_or(0).signum()),
+        ("bump", Some(i)) => s.legs[i].quantity = bumped(s.legs[i].quantity, s.legs[i].kind, e["d"].as_i64().unwrap_or(0).signum(), s.multiplier),
         ("strike", Some(i)) => {
             if let Some(k) = v {
                 s.legs[i] = set_strike(&s.legs[i], k, s, d.chain, d.spot, d.now);

@@ -6,7 +6,7 @@ use chartizer_core::Interval;
 use chartizer_ffi::control::{self, event_card, registry, run};
 use serde_json::{json, Value};
 
-/// The tests here share the process-wide agent undo stack and edit history (control.rs `UNDO`, more.rs `HISTORY`):
+/// The tests here share the process-wide edit history (more.rs `HISTORY`):
 /// run in parallel, one test's `undo` could pop another's snapshot. They take turns.
 static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
 fn serial() -> std::sync::MutexGuard<'static, ()> {
@@ -18,8 +18,8 @@ fn serial() -> std::sync::MutexGuard<'static, ()> {
 fn window_steps() {
     let _serial = serial();
     let grid = |sym: &str, active: usize| json!({"preset": {"groups": [1]}, "active": active, "cells": [{"symbol": sym, "interval": "D", "studies": []}]});
-    let (mark, left) = (control::undo_mark(), control::steps_left());
-    let note = |before: Value, after: Value| control::note_windows(&before, &after, "a", mark);
+    let left = control::steps_left();
+    let note = |before: Value, after: Value| control::note_windows(&before, &after, "a", control::steps_made());
     // Nothing that counts changed: no step. A symbol, then a window opened (the other grid's move is not a step).
     note(json!({"a": grid("SPY", 0)}), json!({"a": grid("SPY", 0)}));
     note(json!({"a": grid("SPY", 0)}), json!({"a": grid("QQQ", 0)}));

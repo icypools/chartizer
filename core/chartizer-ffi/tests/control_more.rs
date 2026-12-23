@@ -6,7 +6,7 @@ use chartizer_core::Interval;
 use chartizer_ffi::control::{self, run, tools, validate};
 use serde_json::{json, Value};
 
-/// The tests here share the process-wide agent undo stack and edit history (control.rs `UNDO`, more.rs `HISTORY`):
+/// The tests here share the process-wide edit history (more.rs `HISTORY`):
 /// run in parallel, one test's `undo` could pop another's snapshot. They take turns.
 static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
 fn serial() -> std::sync::MutexGuard<'static, ()> {
@@ -44,6 +44,15 @@ fn go(s: &mut Session, state: &Value, cmd: &str, args: Value) -> Value {
     run(Some(s), &json!({"command": cmd, "args": args, "state": state}))
 }
 
+/// The files a command changed, as the next one finds them.
+fn keep(state: &mut Value, r: &Value) {
+    for k in ["prefsFile", "strategies", "portfolios", "watchlists"] {
+        if r["changes"][k].is_string() {
+            state[k] = r["changes"][k].clone();
+        }
+    }
+}
+
 #[test]
 fn ported_commands() {
     let _serial = serial();
@@ -57,14 +66,6 @@ fn ported_commands() {
     s.interval = Interval::D1;
     s.set_bars(demo_bars(300, 5, Interval::D1));
     let mut state = json!({"demo": true, "prefsFile": "{}", "strategies": "", "portfolios": "", "watchlists": "", "layouts": ""});
-    let keep = |state: &mut Value, r: &Value| {
-        for k in ["prefsFile", "strategies", "portfolios"] {
-            if r["changes"][k].is_string() {
-                state[k] = r["changes"][k].clone();
-            }
-        }
-    };
-
     // Panes: the price chart moves among the indicator panes; heights clamp.
     let rsi = go(&mut s, &state, "add_indicator", json!({"name": "RSI"}))["result"]["id"].as_str().unwrap().to_string();
     let macd = go(&mut s, &state, "add_indicator", json!({"name": "MACD"}))["result"]["id"].as_str().unwrap().to_string();
@@ -388,4 +389,50 @@ fn futures_contracts() {
     assert!(set("AAPL", "GC2!")["error"].as_str().unwrap().contains("isn't a future"));
     assert!(set("ZZZ", "GC2!")["error"].as_str().unwrap().contains("isn't in Fut"));
     assert_eq!(control::info("watchlist_set_contract")["mutates"], true);
+}
+
+/// An agent's undo takes back its own latest change and nothing the person did since; their own undo then has no step of
+/// the agent's left in it.
+#[test]
+fn an_agents_undo_leaves_what_the_person_did_since() {
+    let _serial = serial();
+    control::clear_history();
+    let mut s = Session::new(false);
+    s.set_bars(demo_bars(300, 1, s.interval));
+    let lists = |symbols: Value| json!({"watchlists": [{"id": "A", "name": "Tech", "symbols": symbols}]}).to_string();
+    let mut state = json!({"desk": "w1", "grid": {"active": 0, "cells": 1}, "prefsFile": "{}", "watchlists": lists(json!(["AAPL"]))});
+    let symbols = |state: &Value| serde_json::from_str::<Value>(state["watchlists"].as_str().unwrap()).unwrap()["watchlists"][0]["symbols"].clone();
+    let person = |s: &mut Session, state: &Value, c: &str| run(Some(s), &json!({"command": c, "state": state}))["result"].clone();
+    person(&mut s, &state, "edit_base");
+    let r = go(&mut s, &state, "add_symbol", json!({"symbol": "AMD"}));
+    keep(&mut state, &r);
+    go(&mut s, &state, "add_indicator", json!({"name": "rsi"}));
+    person(&mut s, &state, "edit_base");
+    // The person: another symbol in the list, and an indicator.
+    let mut now = symbols(&state);
+    now.as_array_mut().unwrap().push(json!("MSFT"));
+    state["watchlists"] = json!(lists(now));
+    s.command(&json!({"cmd": "addStudy", "kind": "macd"}));
+    let kinds = |s: &Session| s.studies.iter().map(|r| r.study.kind.short()).collect::<Vec<_>>();
+    assert_eq!(kinds(&s), ["RSI", "MACD"]);
+    person(&mut s, &state, "edit_changed");
+    let left = control::steps_left();
+    let u = go(&mut s, &state, "undo", json!({}));
+    assert_eq!((u["ok"].clone(), u["result"]["remaining"].clone()), (json!(true), json!(left - 1)), "{u}");
+    assert_eq!(kinds(&s), ["MACD"]);
+    let u = go(&mut s, &state, "undo", json!({}));
+    keep(&mut state, &u);
+    assert_eq!(symbols(&state), json!(["AAPL", "MSFT"]), "{u}");
+    assert_eq!(go(&mut s, &state, "undo", json!({}))["error"], "Nothing to undo");
+    // The person's own step is still there, without the agent's in it.
+    let u = go(&mut s, &state, "undo_edit", json!({}));
+    keep(&mut state, &u);
+    assert_eq!((symbols(&state), kinds(&s)), (json!(["AAPL"]), vec![]), "{u}");
+    assert_eq!(go(&mut s, &state, "undo_edit", json!({}))["error"], "Nothing to undo");
+    // What the person took back is no longer an agent's to undo.
+    go(&mut s, &state, "add_indicator", json!({"name": "rsi"}));
+    person(&mut s, &state, "edit_base");
+    go(&mut s, &state, "undo_edit", json!({}));
+    assert_eq!(go(&mut s, &state, "undo", json!({}))["error"], "Nothing to undo");
+    control::clear_history();
 }

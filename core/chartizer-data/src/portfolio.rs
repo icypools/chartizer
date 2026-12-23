@@ -7,6 +7,7 @@
 //! its dividends when they're on. Series are kept for a minute; quotes and the editor read the latest daily one, however
 //! old (its share counts).
 
+use chartizer_core::lock;
 use super::{memo::Memo, DataError};
 use chartizer_core::portfolio::{self as pf, Dividend, Input, Portfolio, PortfolioResult};
 use chartizer_core::portfolios::{PortfoliosFile, SavedPortfolio};
@@ -72,9 +73,7 @@ pub fn set_portfolios(f: &PortfoliosFile) {
     for p in &f.portfolios {
         m.entry(Portfolio::symbol_name(&p.name)).or_insert_with(|| p.clone());
     }
-    if let Ok(mut b) = book().lock() {
-        *b = m;
-    }
+    *lock(book()) = m;
     crate::shelf::sources_changed();
     chartizer_core::portfolio::set_names(f.portfolios.iter().map(|p| p.name.as_str()));
     let live: HashMap<String, String> = f.portfolios.iter().map(|p| (p.id.clone(), p.fingerprint())).collect();
@@ -85,7 +84,7 @@ pub fn set_portfolios(f: &PortfoliosFile) {
 pub fn portfolio(symbol: &str) -> Option<SavedPortfolio> {
     let u = symbol.trim().to_uppercase();
     let name = u.strip_prefix(pf::GEO_PREFIX).or_else(|| u.strip_prefix(pf::PREFIX))?;
-    book().lock().ok()?.get(name).cloned()
+    lock(book()).get(name).cloned()
 }
 
 pub fn is_geo(symbol: &str) -> bool {

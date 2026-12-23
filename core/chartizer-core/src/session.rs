@@ -1221,6 +1221,9 @@ impl Session {
                         to = Some(name.into());
                     }
                     self.compare_symbols.iter_mut().filter(|s| *s == from).for_each(|s| *s = name.into());
+                    self.compare_errors.remove(from);
+                    let (was, now) = (format!("cmp:{from}"), format!("cmp:{name}"));
+                    self.prefs.hidden.iter_mut().filter(|k| **k == was).for_each(|k| *k = now.clone());
                 }
                 let changed: Vec<&str> = v["changed"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
                 if to.is_none() && changed.contains(&symbol.as_str()) {
@@ -1592,6 +1595,7 @@ impl Session {
         self.compare_symbols.retain(|s| s != sym);
         self.compare_bars.remove(sym);
         self.compare_errors.remove(sym);
+        self.prefs.set_hidden(&format!("cmp:{sym}"), false);
         if self.compare_symbols.is_empty() && self.percent_from_compare {
             self.chart.options.percent = false;
             self.percent_from_compare = false;

@@ -1,18 +1,8 @@
-//! The agent's undo of window and grid commands (the chart's and the files' is control.rs `UNDO`). After a command, what it changed in the windows is one
-//! step: a window it opened closes again, one it closed reopens, a grid goes back. A step remembers where the
-//! core's undo stood just after it, so undo takes the latest of either kind (a command that made both is undone
-//! in both).
+//! What an agent's command did to the windows and the grid, as part of its step in the edit history (more.rs `HISTORY`):
+//! a window it opened closes again, one it closed reopens, a grid goes back.
 
+use super::more::{steps, Step};
 use super::*;
-
-struct Entry {
-    /// Where the core's undo stood just after the command (`undo_mark`), and whether the command made a core step too.
-    mark: usize,
-    core: bool,
-    steps: Vec<Value>,
-}
-
-static STEPS: Mutex<Vec<Entry>> = Mutex::new(Vec::new());
 
 /// What makes a grid another one: its shape, each chart's symbol and timeframe, what they share, the watchlist shown.
 /// The rest of the active chart is the core's own undo.
@@ -21,54 +11,58 @@ fn key(g: &Value) -> Value {
     json!([g["preset"], g["active"], cells, g["sync"], g["sharedInterval"], g["ownInterval"], g["showWatchlist"]])
 }
 
-fn push(core: bool, steps: Vec<Value>) {
-    if steps.is_empty() {
-        return;
-    }
-    let mut l = STEPS.lock().unwrap_or_else(|e| e.into_inner());
-    l.push(Entry { mark: undo_mark(), core, steps });
-    // As deep as the core's stack keeps.
-    if l.len() > super::UNDO_DEPTH {
-        l.remove(0);
-    }
-}
-
 /// After an agent's command: `before` and `after` are every window's snapshot by its id, `target` the window it was
-/// for, `mark` the core's `undo_mark` before it.
-pub fn note_windows(before: &Value, after: &Value, target: &str, mark: usize) {
+/// for, `made` the steps there were before it (`steps_made`): one it made for the chart or the files takes these too.
+/// Whether it did anything to the windows.
+pub fn note_windows(before: &Value, after: &Value, target: &str, made: usize) -> bool {
     let none = Map::new();
     let (b, a) = (before.as_object().unwrap_or(&none), after.as_object().unwrap_or(&none));
-    let mut steps: Vec<Value> = a.keys().filter(|k| !b.contains_key(*k)).map(|k| json!({"kind": "close", "id": k})).collect();
-    steps.extend(b.iter().filter(|(k, _)| !a.contains_key(*k)).map(|(k, g)| json!({"kind": "reopen", "id": k, "grid": g})));
+    let mut windows: Vec<Value> = a.keys().filter(|k| !b.contains_key(*k)).map(|k| json!({"kind": "close", "id": k})).collect();
+    windows.extend(b.iter().filter(|(k, _)| !a.contains_key(*k)).map(|(k, g)| json!({"kind": "reopen", "id": k, "grid": g})));
     // Opening or closing a window is that step alone: the others may move a little meanwhile.
-    if steps.is_empty() {
+    if windows.is_empty() {
         if let (Some(g), Some(now)) = (b.get(target), a.get(target)) {
             if key(g) != key(now) {
-                steps.push(json!({"kind": "grid", "id": target, "grid": g}));
+                windows.push(json!({"kind": "grid", "id": target, "grid": g}));
             }
         }
     }
-    push(undo_mark() > mark, steps);
+    if windows.is_empty() {
+        return false;
+    }
+    let h = &mut *steps();
+    match h.undo.last_mut().filter(|s| s.agent && h.made > made) {
+        Some(s) => s.windows = windows,
+        None => h.push(Step { agent: true, windows, ..Step::default() }),
+    }
+    true
 }
 
 /// The zoom or price scale of a chart other than the active one changed (`before`: the core's snapshot of it, of which
 /// only those are put back: the rest may have changed since, by a sync too).
 pub fn note_cell(id: &str, cell: usize, before: &Value) {
     let before = json!({"options": before["options"], "view": before["view"], "range": before["range"]});
-    push(false, vec![json!({"kind": "cell", "id": id, "cell": cell, "before": before})]);
+    steps().push(Step { agent: true, windows: vec![json!({"kind": "cell", "id": id, "cell": cell, "before": before})], ..Step::default() });
 }
 
-/// The agent's undo: the window steps to put back when the latest change was one of those, and whether the core's undo
-/// runs too (always, when there are none): `{"steps", "core"}`.
+/// The agent's undo: what to put back in the windows when its latest change was there, and whether the chart and the files
+/// go back too (always, when there is none): `{"steps", "core"}`.
 pub fn take_windows() -> Value {
-    let mut l = STEPS.lock().unwrap_or_else(|e| e.into_inner());
-    match l.pop_if(|e| e.mark == undo_mark()) {
-        Some(e) => json!({"steps": e.steps, "core": e.core}),
-        None => json!({"steps": [], "core": true}),
+    let mut h = steps();
+    let Some(i) = h.undo.iter().rposition(|s| s.agent) else { return json!({"steps": [], "core": true}) };
+    let (windows, core) = (std::mem::take(&mut h.undo[i].windows), h.undo[i].was.is_some());
+    if !core {
+        h.undo.remove(i);
     }
+    json!({"steps": windows, "core": core})
 }
 
-/// How many steps undo has left, of both kinds.
+/// How many steps an agent's undo has left.
 pub fn steps_left() -> usize {
-    undo_depth() + STEPS.lock().unwrap_or_else(|e| e.into_inner()).iter().filter(|e| !e.core).count()
+    steps().undo.iter().filter(|s| s.agent).count()
+}
+
+/// How many an agent ever made.
+pub fn steps_made() -> usize {
+    steps().made
 }

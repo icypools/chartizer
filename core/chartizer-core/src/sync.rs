@@ -3,6 +3,7 @@
 //! changed on both sides since the last sync (`base`), objects are merged key by key, arrays of objects with an "id"
 //! item by item, arrays of strings by additions and removals; anything else takes the newer side.
 
+use crate::lock;
 use serde_json::{Map, Value};
 use std::collections::{HashMap, HashSet};
 
@@ -711,7 +712,7 @@ pub fn from_bundle(text: &str, name: &str) -> Option<String> {
 /// `.bak` are ever written there, and nothing else in it is read.
 fn clean_folder_once(f: &Path) {
     static DONE: std::sync::Mutex<Option<std::collections::HashSet<PathBuf>>> = std::sync::Mutex::new(None);
-    if DONE.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(Default::default).insert(f.to_path_buf()) {
+    if lock(&DONE).get_or_insert_with(Default::default).insert(f.to_path_buf()) {
         crate::userfile::clean_temp(f);
     }
 }

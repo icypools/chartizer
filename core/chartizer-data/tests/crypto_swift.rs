@@ -80,7 +80,7 @@ fn as_swift_did() {
     assert_eq!(qj(parse_okx_ticker(&fx("okx_ticker.json"))), a["okx_ticker"]);
     assert_eq!(qj(parse_okx_ticker(&fx("okx_ticker_edge.json"))), a["okx_ticker_edge"]);
     assert_eq!(qj(parse_binance_quote(&fx("binance_klines.json"))), a["binance_quote"]);
-    let st = okx_perp_stats(Some(&fx("okx_funding.json")), Some(&fx("okx_oi.json")));
+    let st = okx_perp_stats(&fx("okx_funding.json"), &fx("okx_oi.json")).unwrap();
     let st = json!({"funding_rate": hex(st["funding_rate"].as_f64().unwrap()), "funding_period": st["funding_period"],
                     "open_interest_usd": hex(st["open_interest_usd"].as_f64().unwrap())});
     assert_eq!(st, a["okx_perp"]);

@@ -50,8 +50,18 @@ fn s(p: *const c_char) -> String {
     unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned()
 }
 
-fn out(v: String) -> *mut c_char {
+/// `f`'s answer for the app; None when it failed: a panic must not reach the app, which it would end.
+pub(crate) fn caught<R>(f: impl FnOnce() -> R) -> Option<R> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).ok()
+}
+
+fn out(f: impl FnOnce() -> String) -> *mut c_char {
+    let v = caught(f).unwrap_or_else(|| serde_json::json!({"error": chartizer_core::words::w("noAnswer")}).to_string());
     CString::new(v.replace('\0', "")).map(CString::into_raw).unwrap_or(std::ptr::null_mut())
+}
+
+fn asked(json: *const c_char) -> serde_json::Value {
+    serde_json::from_str(&s(json)).unwrap_or_default()
 }
 
 #[no_mangle]
@@ -63,33 +73,31 @@ pub extern "C" fn cz_free(p: *mut c_char) {
 
 #[no_mangle]
 pub extern "C" fn cz_chart_set_dark(h: usize, dark: i32) {
-    with(h, |c| c.set_dark(dark != 0));
+    caught(|| with(h, |c| c.set_dark(dark != 0)));
 }
 
 /// The crosshair at (x, y); negative x hides it.
 #[no_mangle]
 pub extern "C" fn cz_chart_hover(h: usize, x: f64, y: f64) {
-    with(h, |c| c.chart.hover = if x < 0.0 { None } else { Some((x, y)) });
+    caught(|| with(h, |c| c.chart.hover = if x < 0.0 { None } else { Some((x, y)) }));
 }
 
 /// A JSON command for the chart (`windows::command`); returns the JSON answer.
 #[no_mangle]
 pub extern "C" fn cz_chart_command(h: usize, json: *const c_char) -> *mut c_char {
-    let v = serde_json::from_str::<serde_json::Value>(&s(json)).unwrap_or_default();
-    out(windows::command(h, &v).map_or_else(|| r#"{"error":"busy"}"#.into(), |r| r.to_string()))
+    out(|| windows::command(h, &asked(json)).map_or_else(|| r#"{"error":"busy"}"#.into(), |r| r.to_string()))
 }
 
 /// A symbol's short name, which the Mac and iPhone ask for on every redraw.
 #[no_mangle]
 pub extern "C" fn cz_symbol_name(raw: *const c_char) -> *mut c_char {
-    out(chartizer_core::symbols::display(&s(raw)))
+    out(|| chartizer_core::symbols::display(&s(raw)))
 }
 
 /// Everything else, as JSON in and JSON out: `{"fn": …}`, described where each is answered.
 #[no_mangle]
 pub extern "C" fn cz_call(json: *const c_char) -> *mut c_char {
-    let v = serde_json::from_str::<serde_json::Value>(&s(json)).unwrap_or_default();
-    out(call(&v).to_string())
+    out(|| call(&asked(json)).to_string())
 }
 
 /// A crypto symbol's or an index name's source menu (menus.rs `crypto_feed` / `index_feed`): `{"symbol"}` and the
@@ -401,11 +409,13 @@ pub(crate) fn found(hits: &[chartizer_core::search::SearchHit], v: &serde_json::
 /// from the stream (`live_quote`).
 #[no_mangle]
 pub extern "C" fn cz_chart_render(h: usize, width: f64, height: f64) -> *mut c_char {
-    out(with(h, |c| {
-        live_quote(c);
-        session::ops_json(&c.render(width, height))
-    })
-    .unwrap_or_else(|| "[]".into()))
+    let ops = caught(|| {
+        with(h, |c| {
+            live_quote(c);
+            session::ops_json(&c.render(width, height))
+        })
+    });
+    out(|| ops.flatten().unwrap_or_else(|| "[]".into()))
 }
 
 /// Gives a chart its symbol's latest quote from the live stream (chartizer_data::stream: the watchlist's and the
@@ -424,23 +434,6 @@ pub fn live_quote(c: &mut Session) {
     // The newest bar follows the quote (live.rs); nothing happens without a new price.
     let now = chartizer_data::net::now();
     c.apply_live(now, chartizer_data::pace::live_rules(&sym, time, c.prefs.extended_hours, now), chartizer_data::stream::traded(&sym));
-}
-
-/// A bubble's card (fin_view::event_card): `{"fn":"eventDetail","spot","symbol","load","demo"}`. Without "load" what is
-/// known at once (the bubble's own numbers, else the financials kept from last time); with it the financials are
-/// fetched first (blocks).
-pub(crate) fn event_detail_call(v: &serde_json::Value) -> serde_json::Value {
-    let sym = v["symbol"].as_str().unwrap_or("").trim();
-    let load = v["load"].as_bool() == Some(true);
-    let fin = if v["demo"].as_bool() == Some(true) {
-        let now = chartizer_core::unix_now();
-        Some(chartizer_core::fin_view::demo(now))
-    } else if load {
-        chartizer_data::financials(sym).ok()
-    } else {
-        chartizer_data::financials_cached(sym).map(|(f, _)| f)
-    };
-    chartizer_core::fin_view::event_card(&v["spot"], fin.as_ref(), !load && fin.is_none())
 }
 
 pub(crate) fn panels_for(v: &serde_json::Value) -> serde_json::Value {
@@ -629,7 +622,7 @@ pub(crate) static TEST_STATE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(
 
 #[cfg(test)]
 pub(crate) fn test_state() -> std::sync::MutexGuard<'static, ()> {
-    TEST_STATE_LOCK.lock().unwrap_or_else(|e| e.into_inner())
+    chartizer_core::lock(&TEST_STATE_LOCK)
 }
 
 /// A typed date ("text", "dayFirst") as `{"y","m","d","minutes"}`; null when it isn't one.

@@ -4,20 +4,16 @@
 //! core answers, and is told which ones changed (`take_changed`), whoever changed them: a person, an agent or a sync.
 //!
 //! - An edit (`edit`, `put`) is on disk when it returns (userfile.rs: whole or not at all). What moves with every
-//!   scroll or zoom goes through `put_soon`: in memory at once, on disk when nothing moved for `QUIET`, or at `flush`
-//!   (an app going to the background or quitting).
+//!   scroll or zoom is saved once it rests (chartizer-ffi's windows.rs `note`).
 //! - A sync writes the files itself (`userfile::replace`). The next read here takes what it wrote; an edit made in the
 //!   same moment is merged with it by `userfile::save`, and read back as merged.
 
+use crate::lock;
 use crate::userfile;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
-use std::time::{Duration, Instant};
-
-/// How long a view (`put_soon`) rests before it is written.
-pub const QUIET: Duration = Duration::from_millis(600);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Doc {
@@ -88,9 +84,6 @@ pub struct Docs {
     own_names: bool,
     texts: BTreeMap<Doc, String>,
     changed: BTreeSet<Doc>,
-    /// Views not on disk yet, and when the last one came.
-    waiting: BTreeSet<Doc>,
-    moved: Option<Instant>,
     /// The syncs' writes there had been at the last look (`userfile::replaced`).
     synced: u64,
     brought: Vec<Brought>,
@@ -98,7 +91,7 @@ pub struct Docs {
 
 impl Docs {
     pub fn new(dir: &Path, own_names: bool) -> Docs {
-        Docs { dir: dir.into(), own_names, texts: BTreeMap::new(), changed: BTreeSet::new(), waiting: BTreeSet::new(), moved: None, synced: userfile::replaced(), brought: vec![] }
+        Docs { dir: dir.into(), own_names, texts: BTreeMap::new(), changed: BTreeSet::new(), synced: userfile::replaced(), brought: vec![] }
     }
 
     fn path(&self, d: Doc) -> PathBuf {
@@ -112,8 +105,6 @@ impl Docs {
             return;
         }
         self.synced = n;
-        // A view that waits is saved first, so it is merged with what came instead of lost under it.
-        self.flush();
         for d in Doc::ALL {
             let name = [d.file(self.own_names).to_string()];
             let came: Vec<Brought> = userfile::shown_in(&self.dir, &name);
@@ -150,7 +141,6 @@ impl Docs {
         if self.text(d) == text {
             return false;
         }
-        self.waiting.remove(&d);
         let _ = userfile::save(&self.path(d), &text);
         self.texts.insert(d, text);
         self.told(d);
@@ -161,33 +151,6 @@ impl Docs {
     pub fn stand_in(&mut self, d: Doc, text: String) {
         self.texts.insert(d, text);
         self.told(d);
-    }
-
-    /// `put`, written once nothing moved for `QUIET`. No app is told: it is the view on its own screen.
-    pub fn put_soon(&mut self, d: Doc, text: String) {
-        if self.text(d) != text {
-            self.texts.insert(d, text);
-            self.waiting.insert(d);
-            self.moved = Some(Instant::now());
-        }
-    }
-
-    /// Writes the views that wait.
-    pub fn flush(&mut self) {
-        for d in std::mem::take(&mut self.waiting) {
-            let _ = userfile::save(&self.path(d), &self.texts[&d]);
-        }
-        self.moved = None;
-    }
-
-    /// Writes them when they have rested; how long until they have (None: nothing waits).
-    fn rest(&mut self) -> Option<Duration> {
-        let left = QUIET.saturating_sub(self.moved?.elapsed());
-        if left.is_zero() {
-            self.flush();
-            return None;
-        }
-        Some(left)
     }
 
     /// The files whose text changed since the last call.
@@ -205,12 +168,12 @@ impl Docs {
 static HELD: Mutex<Option<Docs>> = Mutex::new(None);
 
 fn held<R>(f: impl FnOnce(&mut Docs) -> R) -> Option<R> {
-    HELD.lock().unwrap_or_else(|e| e.into_inner()).as_mut().map(f)
+    lock(&HELD).as_mut().map(f)
 }
 
 /// Once, before anything else: the folder the app keeps the person's files in.
 pub fn open(dir: &Path, own_names: bool) {
-    *HELD.lock().unwrap_or_else(|e| e.into_inner()) = Some(Docs::new(dir, own_names));
+    *lock(&HELD) = Some(Docs::new(dir, own_names));
     whole_prefs();
 }
 
@@ -269,25 +232,6 @@ pub fn edit<R>(d: Doc, f: impl FnOnce(&str) -> (Option<String>, R)) -> R {
     }
 }
 
-pub fn put_soon(d: Doc, text: String) {
-    let first = held(|h| {
-        let idle = h.moved.is_none();
-        h.put_soon(d, text);
-        idle && h.moved.is_some()
-    });
-    if first == Some(true) {
-        std::thread::spawn(|| {
-            while let Some(left) = held(Docs::rest).flatten() {
-                std::thread::sleep(left);
-            }
-        });
-    }
-}
-
-pub fn flush() {
-    held(Docs::flush);
-}
-
 pub fn take_changed() -> Vec<Doc> {
     held(Docs::take_changed).unwrap_or_default()
 }
@@ -317,7 +261,7 @@ mod tests {
 
     #[test]
     fn an_edit_is_on_disk_and_told_once() {
-        let _alone = ALONE.lock().unwrap_or_else(|e| e.into_inner());
+        let _alone = lock(&ALONE);
         let dir = folder("edit");
         std::fs::write(dir.join("layouts.json"), r#"{"a":1}"#).unwrap();
         let mut d = Docs::new(&dir, false);
@@ -331,21 +275,8 @@ mod tests {
     }
 
     #[test]
-    fn a_view_waits_and_a_flush_writes_it() {
-        let _alone = ALONE.lock().unwrap_or_else(|e| e.into_inner());
-        let dir = folder("view");
-        let mut d = Docs::new(&dir, true);
-        d.put_soon(Doc::Settings, r#"{"zoom":{"0|w":8}}"#.into());
-        assert_eq!(d.text(Doc::Settings), r#"{"zoom":{"0|w":8}}"#);
-        assert!(!dir.join("settings.json").exists() && d.rest().is_some());
-        d.flush();
-        assert_eq!((file(&dir, "settings.json").as_str(), d.rest()), (r#"{"zoom":{"0|w":8}}"#, None));
-        let _ = std::fs::remove_dir_all(dir);
-    }
-
-    #[test]
-    fn what_a_sync_writes_is_taken_and_an_edit_keeps_it() {
-        let _alone = ALONE.lock().unwrap_or_else(|e| e.into_inner());
+    fn what_a_sync_writes_is_taken() {
+        let _alone = lock(&ALONE);
         let dir = folder("sync");
         let path = dir.join("prefs.json");
         std::fs::write(&path, r#"{"a":1}"#).unwrap();
@@ -355,18 +286,12 @@ mod tests {
         assert_eq!(d.text(Doc::Prefs), r#"{"a":1,"b":2}"#);
         assert_eq!(d.take_changed(), vec![Doc::Prefs]);
         assert_eq!(d.take_brought(), vec![("prefs.json", Some(r#"{"a":1}"#.to_string()), r#"{"a":1,"b":2}"#.to_string())]);
-        // A view that hadn't been written when another device's change came: both stay.
-        d.put_soon(Doc::Prefs, r#"{"a":3,"b":2}"#.into());
-        assert!(userfile::replace(&path, Some(r#"{"a":1,"b":2}"#), r#"{"a":1,"b":2,"c":4}"#).unwrap());
-        let both: serde_json::Value = serde_json::from_str(&d.text(Doc::Prefs)).unwrap();
-        assert_eq!(both, serde_json::json!({"a": 3, "b": 2, "c": 4}));
-        assert_eq!(serde_json::from_str::<serde_json::Value>(&file(&dir, "prefs.json")).unwrap(), both);
         let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
     fn every_document_has_one_name_and_one_file() {
-        let _alone = ALONE.lock().unwrap_or_else(|e| e.into_inner());
+        let _alone = lock(&ALONE);
         for own in [false, true] {
             let files: BTreeSet<&str> = Doc::ALL.iter().map(|d| d.file(own)).collect();
             assert_eq!(files.len(), Doc::ALL.len());

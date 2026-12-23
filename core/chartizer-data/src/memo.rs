@@ -2,9 +2,10 @@
 //! through day_list.rs). One fetch for all who ask for the same at the same time, none while the kept answer is young
 //! enough, the least recently used out past `max`. What is kept on disk goes through cache.rs.
 
+use chartizer_core::lock;
 use crate::{net::now, DataError};
 use std::collections::BTreeMap;
-use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex};
 
 type Flight<V> = Arc<(Mutex<Option<Result<V, DataError>>>, Condvar)>;
 
@@ -29,10 +30,6 @@ impl<K: Ord + Clone, V: Clone> Memo<K, V> {
         Memo { max, state: Mutex::new(State { kept: BTreeMap::new(), flights: BTreeMap::new() }) }
     }
 
-    fn lock(&self) -> MutexGuard<'_, State<K, V>> {
-        self.state.lock().unwrap_or_else(|e| e.into_inner())
-    }
-
     /// `k`'s answer: the one kept for less than `secs` seconds, else `load`'s (blocks). A failure isn't kept.
     pub fn get(&self, k: K, secs: f64, load: impl FnOnce() -> Result<V, DataError>) -> Result<V, DataError> {
         self.get_if(k, |_, age| age < secs, || load().map(|v| (v, Some(now()))))
@@ -42,14 +39,14 @@ impl<K: Ord + Clone, V: Clone> Memo<K, V> {
     /// since when the answer stands, None for one that isn't worth keeping.
     pub fn get_if(&self, k: K, fresh: impl Fn(&V, f64) -> bool, load: impl FnOnce() -> Result<(V, Option<f64>), DataError>) -> Result<V, DataError> {
         let flight = {
-            let mut s = self.lock();
+            let mut s = lock(&self.state);
             if let Some(e) = s.kept.get_mut(&k).filter(|e| fresh(&e.v, now() - e.at)) {
                 e.used = now();
                 return Ok(e.v.clone());
             }
             if let Some(f) = s.flights.get(&k).cloned() {
                 drop(s);
-                let g = f.0.lock().unwrap_or_else(|e| e.into_inner());
+                let g = lock(&f.0);
                 let g = f.1.wait_while(g, |x| x.is_none()).unwrap_or_else(|e| e.into_inner());
                 return g.clone().unwrap_or_else(no_data);
             }
@@ -60,7 +57,7 @@ impl<K: Ord + Clone, V: Clone> Memo<K, V> {
         // (A panic in a parser is a failed load: whoever waits for it must hear.)
         let got = std::panic::catch_unwind(std::panic::AssertUnwindSafe(load)).unwrap_or_else(|_| no_data());
         {
-            let mut s = self.lock();
+            let mut s = lock(&self.state);
             // Emptied meanwhile: this is the old source's answer.
             if s.flights.get(&k).is_some_and(|f| Arc::ptr_eq(f, &flight)) {
                 s.flights.remove(&k);
@@ -74,24 +71,24 @@ impl<K: Ord + Clone, V: Clone> Memo<K, V> {
             }
         }
         let got = got.map(|(v, _)| v);
-        *flight.0.lock().unwrap_or_else(|e| e.into_inner()) = Some(got.clone());
+        *lock(&flight.0) = Some(got.clone());
         flight.1.notify_all();
         got
     }
 
     /// The answer kept, however old, and its age in seconds. No network.
     pub fn peek(&self, k: &K) -> Option<(V, f64)> {
-        self.lock().kept.get(k).map(|e| (e.v.clone(), now() - e.at))
+        lock(&self.state).kept.get(k).map(|e| (e.v.clone(), now() - e.at))
     }
 
     /// Drops what `keep` refuses.
     pub fn retain(&self, keep: impl Fn(&K, &V) -> bool) {
-        self.lock().kept.retain(|k, e| keep(k, &e.v));
+        lock(&self.state).kept.retain(|k, e| keep(k, &e.v));
     }
 
     /// Forgets everything, a load still running included (whoever asked for it gets it, nobody after).
     pub fn clear(&self) {
-        let mut s = self.lock();
+        let mut s = lock(&self.state);
         s.kept.clear();
         s.flights.clear();
     }

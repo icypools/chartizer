@@ -303,14 +303,29 @@ pub(super) fn strategies_text(ctx: &Ctx) -> String {
 
 // MARK: - Edit history (undo_edit / redo_edit)
 
-/// The person's and agents' changes, for undo_edit / redo_edit and the apps' own Undo and Redo. An agent's changes are
-/// pushed by `run`; the person's when something was saved (`edit_changed`): what an undo puts back is
-/// the state after the change before it (`BASES`). A burst within a second is one step.
+/// The person's and agents' changes, for undo_edit / redo_edit, the apps' own Undo and Redo, and an agent's `undo` of its
+/// latest one. An agent's are pushed by `run` and window_steps.rs; the person's when something was saved
+/// (`edit_changed`): what an undo puts back is the state after the change before it (`BASES`). A burst within a second is
+/// one step.
 pub(super) struct History {
-    pub undo: Vec<Snap>,
-    pub redo: Vec<Snap>,
+    pub undo: Vec<Step>,
+    pub redo: Vec<Step>,
     pub last_note: f64,
+    /// How many of an agent's there ever were.
+    pub made: usize,
 }
+
+#[derive(Default)]
+pub(super) struct Step {
+    pub agent: bool,
+    /// What there was before (None: only the windows changed), and for an agent's what it left.
+    pub was: Option<Snap>,
+    pub now: Option<Snap>,
+    /// What an agent's did to the windows.
+    pub windows: Vec<Value>,
+}
+
+const UNDO_DEPTH: usize = 50;
 
 #[derive(Clone)]
 pub(super) struct Snap {
@@ -325,25 +340,28 @@ pub(super) struct Snap {
     pub window: Value,
 }
 
-pub(super) static HISTORY: Mutex<History> = Mutex::new(History { undo: vec![], redo: vec![], last_note: 0.0 });
+static HISTORY: Mutex<History> = Mutex::new(History { undo: vec![], redo: vec![], last_note: 0.0, made: 0 });
 
-pub(super) fn push_edit(snap: Snap) {
-    if let Ok(mut h) = HISTORY.lock() {
-        h.undo.push(snap);
-        let n = h.undo.len();
-        if n > UNDO_DEPTH {
-            h.undo.drain(..n - UNDO_DEPTH);
+pub(super) fn steps() -> std::sync::MutexGuard<'static, History> {
+    lock(&HISTORY)
+}
+
+impl History {
+    pub fn push(&mut self, step: Step) {
+        if step.was.is_some() {
+            self.redo.clear();
         }
-        h.redo.clear();
+        self.made += usize::from(step.agent);
+        self.undo.push(step);
+        let over = self.undo.len().saturating_sub(UNDO_DEPTH);
+        self.undo.drain(..over);
     }
 }
 
-/// The files an undo puts back.
+/// The files an undo puts back, as they are after what the command changed so far.
 pub(super) fn files_now(ctx: &Ctx) -> Value {
-    let mut f = files_of(ctx.state);
-    f["prefsFile"] = json!(prefs_text(ctx));
-    f["strategies"] = json!(strategies_text(ctx));
-    f
+    let text = |k: &str| json!(ctx.changes.get(k).unwrap_or(&ctx.state[k]).as_str().unwrap_or(""));
+    json!({"watchlists": text("watchlists"), "layouts": text("layouts"), "portfolios": text("portfolios"), "strategies": text("strategies"), "prefsFile": text("prefsFile")})
 }
 
 pub(super) fn snap_now(ctx: &Ctx) -> Snap {
@@ -405,44 +423,121 @@ fn whole_file(k: &str, v: &Value) -> Value {
     }
 }
 
-fn edit_step(ctx: &mut Ctx, redo: bool) -> R {
-    // A change not noted yet is the one undone.
-    if BASES.lock().is_ok_and(|b| b.contains_key(&ctx.state["desk"].to_string())) {
+/// Where the latest step is that a command takes: `undo` an agent's, the others anyone's.
+fn latest(steps: &[Step], name: &str) -> Option<usize> {
+    steps.iter().rposition(|s| s.was.is_some() && (s.agent || name != "undo"))
+}
+
+/// Takes the step at `i` out; what an agent's did to the windows stays its own to undo.
+fn take_step(steps: &mut Vec<Step>, i: usize) -> Step {
+    let step = std::mem::take(&mut steps[i]);
+    if step.windows.is_empty() {
+        steps.remove(i);
+        return step;
+    }
+    steps[i] = Step { agent: true, windows: step.windows, ..Step::default() };
+    Step { windows: vec![], ..step }
+}
+
+/// A change not noted yet is the latest one.
+fn note_pending(ctx: &Ctx) {
+    if ctx.s.is_some() && lock(&BASES).contains_key(&ctx.state["desk"].to_string()) {
         edit_noted(ctx, true);
     }
-    let snap = {
-        let mut h = HISTORY.lock().map_err(|_| "Busy")?;
-        let from = if redo { &mut h.redo } else { &mut h.undo };
-        from.pop()
-    };
-    let Some(snap) = snap else { return Err(if redo { "Nothing to redo" } else { "Nothing to undo" }.into()) };
-    let mut cur = snap_now(ctx);
-    if snap.window.is_object() {
-        cur.window = ctx.state["window"].clone();
-    }
-    if let Ok(mut h) = HISTORY.lock() {
-        if redo { h.undo.push(cur) } else { h.redo.push(cur) }
-    }
-    if let Ok(mut h) = HISTORY.lock() {
-        h.last_note = 0.0; // the next change is a new step
-    }
-    let ch = restore_snap(ctx, &snap);
-    if let Ok(mut b) = BASES.lock() {
-        let desk = ctx.state["desk"].to_string();
-        if b.contains_key(&desk) {
-            b.insert(desk, Snap { files: snap.files.clone(), ..snap_now(ctx) });
-        }
+}
+
+/// Shows `snap`; the next change starts from it.
+fn put_back(ctx: &mut Ctx, snap: &Snap) {
+    let ch = restore_snap(ctx, snap);
+    let now = Snap { files: snap.files.clone(), ..snap_now(ctx) };
+    if let Some(b) = lock(&BASES).get_mut(&now.desk.to_string()) {
+        *b = now;
     }
     if let Value::Object(o) = ch {
         ctx.changes.extend(o);
     }
+}
+
+fn edit_step(ctx: &mut Ctx, name: &str) -> R {
+    note_pending(ctx);
+    let redo = name == "redo_edit";
+    let mut cur = snap_now(ctx);
+    let snap = {
+        let h = &mut *steps();
+        let (from, to) = if redo { (&mut h.redo, &mut h.undo) } else { (&mut h.undo, &mut h.redo) };
+        let i = latest(from, name).ok_or(if redo { "Nothing to redo" } else { "Nothing to undo" })?;
+        let Step { agent, was: Some(snap), .. } = take_step(from, i) else { return Err("Nothing to undo".into()) };
+        if snap.window.is_object() {
+            cur.window = ctx.state["window"].clone();
+        }
+        to.push(Step { agent, was: Some(cur), now: agent.then(|| snap.clone()), windows: vec![] });
+        h.last_note = 0.0; // the next change is a new step
+        snap
+    };
+    put_back(ctx, &snap);
     Ok(edit_state())
 }
 
+/// An agent's `undo`: what its latest change changed is put back, and what anyone changed since stays, here and in every
+/// step made since or undone.
+pub(super) fn agent_step(ctx: &mut Ctx) -> R {
+    note_pending(ctx);
+    let mut to = snap_now(ctx);
+    let left = {
+        let h = &mut *steps();
+        let i = latest(&h.undo, "undo").ok_or("Nothing to undo")?;
+        let Step { was: Some(was), now: Some(now), .. } = take_step(&mut h.undo, i) else { return Err("Nothing to undo".into()) };
+        h.undo.iter_mut().skip(i).chain(&mut h.redo).flat_map(|s| s.was.iter_mut().chain(&mut s.now)).for_each(|s| s.without(&now, &was));
+        to.without(&now, &was);
+        to.window = was.window;
+        h.undo.iter().filter(|s| s.agent).count()
+    };
+    put_back(ctx, &to);
+    Ok(json!({"undone": true, "remaining": left}))
+}
+
+impl Snap {
+    /// Takes back what made `now` of `was`, where nothing changed it since.
+    fn without(&mut self, now: &Snap, was: &Snap) {
+        for (k, v) in self.files.as_object_mut().into_iter().flatten() {
+            text_without(v, &now.files[k], &was.files[k]);
+        }
+        if self.desk != was.desk {
+            return;
+        }
+        let edited = chartizer_core::options_desk::OptionsDesk::edited;
+        if edited(&now.builder, &was.builder) && !edited(&self.builder, &now.builder) {
+            self.builder = was.builder.clone();
+        }
+        if self.cell == was.cell && [&self.chart, &now.chart, &was.chart].iter().all(|c| c.is_object()) {
+            let mut themes = self.chart["themes"].take();
+            text_without(&mut themes, &now.chart["themes"], &was.chart["themes"]);
+            self.chart = chartizer_core::sync::merge(Some(&now.chart), &self.chart, &was.chart, true);
+            self.chart["themes"] = themes;
+        }
+    }
+}
+
+fn text_without(v: &mut Value, now: &Value, was: &Value) {
+    if now == was {
+        return;
+    }
+    let blank = |t: &Value| t.as_str().is_none_or(|t| matches!(t.trim(), "" | "null"));
+    if *v == *now || blank(v) {
+        *v = was.clone();
+        return;
+    }
+    let text = |t: &Value| t.as_str().unwrap_or("").to_string();
+    let v_text = text(v);
+    let was = if blank(was) { if v_text.trim_start().starts_with('[') { "[]".into() } else { "{}".into() } } else { text(was) };
+    if let Ok(t) = chartizer_core::sync::merge_json(Some(&text(now)), &v_text, &was, true, &[]) {
+        *v = json!(t);
+    }
+}
+
 fn edit_state() -> Value {
-    let h = HISTORY.lock();
-    let (u, r) = h.map(|h| (!h.undo.is_empty(), !h.redo.is_empty())).unwrap_or((false, false));
-    json!({"can_undo": u, "can_redo": r})
+    let h = steps();
+    json!({"can_undo": latest(&h.undo, "undo_edit").is_some(), "can_redo": !h.redo.is_empty()})
 }
 
 /// Each window's state since its last change (by `state.desk`).
@@ -477,19 +572,26 @@ fn differs(a: &Snap, b: &Snap) -> bool {
 /// the history (none when another chart of the window came to the front, unless a layout did that). → {can_undo, can_redo}.
 pub(super) fn edit_noted(ctx: &Ctx, step: bool) -> Value {
     let after = snap_now(ctx);
-    let before = BASES.lock().ok().and_then(|mut b| {
+    let before = {
+        let mut b = lock(&BASES);
         let was = b.insert(after.desk.to_string(), after.clone());
         // The lists and the files are every window's: another window's next step starts from them as they are.
         for other in b.values_mut() {
             other.files = after.files.clone();
         }
         was
-    });
+    };
     let mut window = chartizer_core::window::before_layout();
-    if let (false, Some(s)) = (step, HISTORY.lock().ok().as_mut().and_then(|h| h.undo.last_mut())) {
-        // An agent's layout, whose step is there already.
-        if window.is_some() && s.window.is_null() && s.desk == after.desk {
-            s.window = window.take().unwrap_or(Value::Null);
+    // The window before a layout goes with a step that is there already.
+    let joins = |h: &mut History, desk: &Value, window: Value| {
+        if let Some(s) = h.undo.last_mut().and_then(|s| s.was.as_mut()).filter(|s| s.window.is_null() && s.desk == *desk) {
+            s.window = window;
+        }
+    };
+    if !step {
+        // (An agent's.)
+        if let Some(w) = window.take() {
+            joins(&mut steps(), &after.desk, w);
         }
     }
     if let Some(mut b) = before.filter(|b| step && (window.is_some() || b.cell == after.cell && differs(b, &after))) {
@@ -499,14 +601,13 @@ pub(super) fn edit_noted(ctx: &Ctx, step: bool) -> Value {
             o.remove("view");
         }
         let t = now();
-        if HISTORY.lock().is_ok_and(|h| t - h.last_note > 1.0) {
-            push_edit(b);
-        } else if let Some(s) = HISTORY.lock().ok().as_mut().and_then(|h| h.undo.last_mut()).filter(|s| s.window.is_null() && s.desk == b.desk) {
-            s.window = b.window;
+        let burst = t - steps().last_note <= 1.0;
+        if burst {
+            joins(&mut steps(), &b.desk, b.window);
+        } else {
+            steps().push(Step { was: Some(b), ..Step::default() });
         }
-        if let Ok(mut h) = HISTORY.lock() {
-            h.last_note = t;
-        }
+        steps().last_note = t;
     }
     edit_state()
 }
@@ -517,14 +618,9 @@ pub(crate) fn synced(files: &[(&'static str, Option<String>, String)]) {
     if files.is_empty() {
         return;
     }
-    for f in files {
-        if let Ok(mut h) = HISTORY.lock() {
-            let h = &mut *h;
-            h.undo.iter_mut().chain(&mut h.redo).for_each(|s| snap_takes(s, f));
-        }
-        if let Ok(mut u) = super::UNDO.lock() {
-            u.iter_mut().for_each(|s| snap_takes(s, f));
-        }
+    let h = &mut *steps();
+    for s in h.undo.iter_mut().chain(&mut h.redo).flat_map(|s| s.was.iter_mut().chain(&mut s.now)) {
+        files.iter().for_each(|f| snap_takes(s, f));
     }
 }
 
@@ -551,10 +647,8 @@ fn text_takes(v: &mut Value, (name, from, now): &(&'static str, Option<String>, 
 
 /// The builder of window `id` changed without a step (it was opened, its prices came): the next change starts from it.
 pub(crate) fn builder_moved(id: &str, was: &Value, is: &Value) {
-    if let Ok(mut b) = BASES.lock() {
-        for s in b.values_mut().filter(|s| s.desk.as_str().unwrap_or("") == id && s.builder == *was) {
-            s.builder = is.clone();
-        }
+    for s in lock(&BASES).values_mut().filter(|s| s.desk.as_str().unwrap_or("") == id && s.builder == *was) {
+        s.builder = is.clone();
     }
 }
 
@@ -606,24 +700,19 @@ fn snap_takes(s: &mut Snap, f: &(&'static str, Option<String>, String)) {
     }
 }
 
-/// `edit_peek` {redo?}: the window and the grid chart the next undo or redo is for, so it is shown before the step.
-pub(super) fn edit_peek(ctx: &Ctx, redo: bool) -> Value {
-    if ctx.s.is_some() {
-        edit_noted(ctx, true);
-    }
-    HISTORY.lock().ok().and_then(|h| if redo { h.redo.last() } else { h.undo.last() }.map(|s| json!({"cell": s.cell, "desk": s.desk}))).unwrap_or(Value::Null)
+/// `edit_peek` {"of": the command}: the window and the grid chart its step is for, so it is shown before the step.
+pub(super) fn edit_peek(ctx: &Ctx, name: &str) -> Value {
+    note_pending(ctx);
+    let h = steps();
+    let from = if name == "redo_edit" { &h.redo } else { &h.undo };
+    latest(from, name).and_then(|i| from[i].was.as_ref()).map_or(Value::Null, |s| json!({"cell": s.cell, "desk": s.desk}))
 }
 
 /// Forgets the edit history and the builder (tests).
 pub fn clear_history() {
-    if let Ok(mut h) = HISTORY.lock() {
-        h.undo.clear();
-        h.redo.clear();
-        h.last_note = 0.0;
-    }
-    if let Ok(mut b) = BASES.lock() {
-        b.clear();
-    }
+    let mut h = steps();
+    (h.undo, h.redo, h.last_note) = (vec![], vec![], 0.0);
+    lock(&BASES).clear();
     crate::options_call::clear();
 }
 
@@ -631,8 +720,8 @@ pub fn clear_history() {
 
 pub(super) fn exec_more(ctx: &mut Ctx, name: &str, a: &Args) -> Option<R> {
     Some(match name {
-        "undo_edit" => edit_step(ctx, false),
-        "redo_edit" => edit_step(ctx, true),
+        "undo" => agent_step(ctx),
+        "undo_edit" | "redo_edit" => edit_step(ctx, name),
         "list_panes" => ctx.s().map(|s| pane_list(s)),
         "move_pane" | "move_indicator_pane" => panes(ctx, name, a),
         "get_visual_order" | "set_visual_order" => layers(ctx, name, a),
@@ -641,7 +730,7 @@ pub(super) fn exec_more(ctx: &mut Ctx, name: &str, a: &Args) -> Option<R> {
         "list_crypto_feeds" | "set_crypto_feed" => crypto(ctx, name, a),
         "list_index_feeds" | "set_index_feed" | "get_perp_stats" => pending(ctx, name, a),
         "get_portfolio_series" => portfolio_series(ctx, a),
-        "export_settings" | "import_settings" => bundle(ctx, name, a),
+        "export_settings" | "import_settings" => bundle(name, a),
         "build_strategy" | "apply_preset" | "add_option_leg" | "remove_option_leg" | "set_payoff_range" | "save_strategy" | "list_strategies"
         | "load_strategy" | "delete_strategy" | "set_option_columns" | "set_option_strikes" | "get_payoff" => {
             let before = with_desk(desk_id(ctx), |d| d.snapshot());
@@ -924,7 +1013,6 @@ fn settings(ctx: &mut Ctx, name: &str, a: &Args) -> R {
         "icloud_sync" => {
             let on = truthy(a)?;
             crate::sync_call::call(&json!({"fn": "syncSet", "enabled": on}));
-            ctx.changes.insert("sync".into(), json!({"enabled": on}));
             return Ok(settings_values(ctx, Some(sec)));
         }
         _ => return Err(format!("{key} can only be changed by the person in Settings")),
@@ -1197,7 +1285,7 @@ fn portfolio_series(ctx: &mut Ctx, a: &Args) -> R {
 
 // MARK: - Export / import settings
 
-fn bundle(ctx: &mut Ctx, name: &str, a: &Args) -> R {
+fn bundle(name: &str, a: &Args) -> R {
     let path = expand(&a.need("path")?);
     let text = if name == "import_settings" { std::fs::read_to_string(&path).map_err(|e| e.to_string())? } else { String::new() };
     let r = crate::sync_call::call(&json!({"fn": if name == "import_settings" { "syncImport" } else { "syncExport" }, "text": text}));
@@ -1208,7 +1296,6 @@ fn bundle(ctx: &mut Ctx, name: &str, a: &Args) -> R {
         chartizer_core::sync::write_atomic(&path, r["text"].as_str().unwrap_or("")).map_err(|e| e.to_string())?;
         return Ok(json!({"path": path.display().to_string()}));
     }
-    ctx.changes.insert("sync".into(), json!({}));
     Ok(json!({"changed": r["changed"]}))
 }
 
@@ -1350,7 +1437,7 @@ fn start(sym: &str, expiry: Option<&str>, demo: bool) -> Result<OptionsDesk, Str
 }
 
 fn saved_list(ctx: &Ctx) -> Vec<chartizer_core::strategies::SavedStrategy> {
-    chartizer_core::strategies::parse(&strategies_text(ctx)).unwrap_or_default()
+    chartizer_core::strategies::parse(&strategies_text(ctx))
 }
 
 /// The Options window for get_state.

@@ -29,8 +29,7 @@ pub fn period_start(t: f64, p: Interval, utc: bool) -> f64 {
     let date = local_date(t, utc);
     let day = midnight(date, utc);
     if let Some(m) = p.minutes() {
-        let mins = ((t - day) / 60.0) as i64;
-        return day + ((mins / m * m) * 60) as f64;
+        return crate::bars::period_start(t, m, if utc { chrono_tz::UTC } else { New_York });
     }
     if p.days().is_some() {
         return day;

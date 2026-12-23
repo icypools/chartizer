@@ -473,7 +473,7 @@ impl OptionsDesk {
 
     /// strategies.json as the app has it, with the zooms not written yet.
     fn file(&mut self, v: &Value) -> Vec<sf::SavedStrategy> {
-        let mut list = sf::parse(v["strategies"].as_str().unwrap_or("")).unwrap_or_default();
+        let mut list = sf::parse(v["strategies"].as_str().unwrap_or(""));
         for (id, view) in self.zooms.drain(..) {
             if let Some(s) = list.iter_mut().find(|s| s.id == id) {
                 s.view = view;

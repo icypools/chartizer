@@ -931,8 +931,8 @@ pub fn event_card(spot: &Value, fin: Option<&Financials>, loading: bool) -> Valu
     let surprise = |a: Option<f64>, e: Option<f64>, dollars: bool| -> Option<Value> {
         let (a, e) = (a?, e.filter(|e| *e != 0.0)?);
         let d = a - e;
-        let by = if dollars { format!("{d:+.2}") } else { format!("{}{}", if d >= 0.0 { "+" } else { "−" }, compact(d.abs())) };
-        Some(json!([SURPRISE, format!("{by} ({:+.1}%)", d / e.abs() * 100.0), if d >= 0.0 { GREEN } else { RED }]))
+        let by = if dollars { format!("{}{:.2}", if d >= 0.0 { "+" } else { "−" }, d.abs()) } else { format!("{}{}", if d >= 0.0 { "+" } else { "−" }, compact(d.abs())) };
+        Some(json!([SURPRISE, format!("{by} ({}{:.1}%)", if d >= 0.0 { "+" } else { "−" }, (d / e * 100.0).abs()), if d >= 0.0 { GREEN } else { RED }]))
     };
     let section = |heading: Option<&str>, rows: Vec<Value>| json!({"heading": heading, "rows": rows});
     let (mut sections, mut notes, mut side) = (vec![], vec![], None);

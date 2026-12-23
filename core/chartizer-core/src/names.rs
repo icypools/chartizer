@@ -2,6 +2,7 @@
 //! built-in instruments, aliases of continuous futures and broker index names, and names Yahoo sends with quotes,
 //! remembered for the session. What the watchlists, the legend and search show under or beside a ticker.
 
+use crate::lock;
 use crate::futures::{FuturesInfo, Now};
 use crate::symbols;
 use serde_json::{json, Value};
@@ -21,9 +22,7 @@ pub fn now() -> Now {
 /// Remembers the name (and exchange) a quote or search hit gave for a symbol.
 pub fn note(symbol: &str, name: Option<&str>, exchange: Option<&str>) {
     let Some(n) = name.map(str::trim).filter(|n| !n.is_empty()) else { return };
-    if let Ok(mut c) = cache().lock() {
-        c.insert(symbol.trim().to_uppercase(), (n.to_string(), exchange.map(str::trim).filter(|e| !e.is_empty()).map(str::to_string)));
-    }
+    lock(cache()).insert(symbol.trim().to_uppercase(), (n.to_string(), exchange.map(str::trim).filter(|e| !e.is_empty()).map(str::to_string)));
 }
 
 fn currencies() -> &'static Mutex<HashMap<String, String>> {
@@ -33,7 +32,8 @@ fn currencies() -> &'static Mutex<HashMap<String, String>> {
 
 /// Remembers the currency ("USD", "GBp" for pence) a symbol's quotes or bars said it trades in.
 pub fn note_currency(symbol: &str, currency: &str) {
-    if let (false, Ok(mut m)) = (currency.is_empty(), currencies().lock()) {
+    if !currency.is_empty() {
+        let mut m = lock(currencies());
         m.insert(symbol.trim().to_uppercase(), currency.to_string());
     }
 }
@@ -45,14 +45,15 @@ fn indices() -> &'static Mutex<std::collections::HashSet<String>> {
 
 /// Remembers what kind of instrument a symbol's source said it is (Yahoo's "INDEX", "EQUITY", …).
 pub fn note_kind(symbol: &str, kind: &str) {
-    if let (true, Ok(mut m)) = (kind == "INDEX", indices().lock()) {
+    if kind == "INDEX" {
+        let mut m = lock(indices());
         m.insert(symbol.trim().to_uppercase());
     }
 }
 
 /// What a symbol's source said its prices are in: "pts" for an index, else its currency.
 pub fn unit(symbol: &str) -> Option<String> {
-    if indices().lock().is_ok_and(|m| m.contains(&symbol.trim().to_uppercase())) {
+    if lock(indices()).contains(&symbol.trim().to_uppercase()) {
         return Some("pts".into());
     }
     currency(symbol)
@@ -60,11 +61,11 @@ pub fn unit(symbol: &str) -> Option<String> {
 
 /// The currency noted for a symbol.
 pub fn currency(symbol: &str) -> Option<String> {
-    currencies().lock().ok()?.get(&symbol.trim().to_uppercase()).cloned()
+    lock(currencies()).get(&symbol.trim().to_uppercase()).cloned()
 }
 
 fn cached(symbol: &str) -> Option<(String, Option<String>)> {
-    cache().lock().ok()?.get(&symbol.trim().to_uppercase()).cloned()
+    lock(cache()).get(&symbol.trim().to_uppercase()).cloned()
 }
 
 /// The futures contract a symbol names (ZC1!, ZCZ6, CBOT:ZC1!, ZC=F), if any.

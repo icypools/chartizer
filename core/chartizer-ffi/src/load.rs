@@ -6,6 +6,7 @@
 //! newest bars from its own exchange, the bars, the compares, what the studies need beside the bars, and a new symbol's
 //! earnings and dividends, once as they are known and once more with what the company's financials add.
 
+use chartizer_core::lock;
 use crate::charts::with;
 use chartizer_core::events::{fill_reported, ChartEvent};
 use chartizer_core::financials::Financials;
@@ -47,7 +48,6 @@ impl Plan {
 
     /// All of it. Where its bars are another symbol's or timeframe's the chart is switched (`Session::switch_to`).
     fn whole(c: &mut Session) -> Plan {
-        let _ = session::HOURS_CHANGED.set(chartizer_data::stream::tick_charts);
         let mut p = Plan { bars: true, new: !c.shows(&c.symbol, c.interval), ..Plan::new(c) };
         if p.new {
             let kept = |s: &str| shelf::peek(s, p.interval, p.route()).filter(|_| !p.demo);
@@ -257,11 +257,11 @@ fn take_compares(c: &mut Session, got: Vec<(String, Bars)>) {
 static RUNNING: Mutex<BTreeMap<usize, (usize, Option<ExtrasRequest>)>> = Mutex::new(BTreeMap::new());
 
 fn running<R>(id: usize, f: impl FnOnce(&mut (usize, Option<ExtrasRequest>)) -> R) -> R {
-    f(RUNNING.lock().unwrap_or_else(|e| e.into_inner()).entry(id).or_default())
+    f(lock(&RUNNING).entry(id).or_default())
 }
 
 pub(crate) fn forget(id: usize) {
-    RUNNING.lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
+    lock(&RUNNING).remove(&id);
 }
 
 /// Starts what chart `id` needs and hasn't asked for: the bars of another symbol, timeframe or choice of hours, a compare

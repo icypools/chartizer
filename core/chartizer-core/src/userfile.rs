@@ -22,6 +22,7 @@
 //!   `remove_set_asides`); "Clear cache" doesn't touch them, AI control can't remove them (destructive), and the sync
 //!   never takes or sends them (only `sync::FILES` by name).
 
+use crate::lock;
 use std::collections::HashSet;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -170,7 +171,7 @@ static CLEANED: Mutex<Option<HashSet<PathBuf>>> = Mutex::new(None);
 
 /// `clean_folder` once per folder per run, before its first read.
 fn clean_once(dir: &Path) {
-    let first = CLEANED.lock().unwrap().get_or_insert_with(HashSet::new).insert(dir.to_path_buf());
+    let first = lock(&CLEANED).get_or_insert_with(HashSet::new).insert(dir.to_path_buf());
     if first {
         clean_folder(dir, local_now().date());
     }
@@ -204,7 +205,7 @@ pub fn load_for_shell(path: &Path, shell_restore: bool) -> (Loaded, Option<&'sta
 /// Restores a damaged file (`load_for_shell` asked for it) from the sync folder's `copy` the app read, if it reads
 /// and passes the checks; otherwise the file stays missing. Gives the notice either way.
 pub fn restore(path: &Path, copy: Option<&str>) -> Loaded {
-    let Some(kept) = ASKED.lock().unwrap().as_mut().and_then(|m| m.remove(path)) else { return Loaded::Missing };
+    let Some(kept) = lock(&ASKED).as_mut().and_then(|m| m.remove(path)) else { return Loaded::Missing };
     match copy.and_then(|c| restored_text(path, c)) {
         Some(t) if save(path, &t).is_ok() => {
             notice_restored(path, &kept);
@@ -285,10 +286,10 @@ pub fn replaced() -> u64 {
 static REPLACED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 fn taken(read: impl Fn(&Path) -> bool) -> Vec<(&'static str, Option<String>, String)> {
-    if let Some(u) = UNREAD.lock().unwrap().as_mut() {
+    if let Some(u) = lock(&UNREAD).as_mut() {
         u.retain(|p, _| !read(p));
     }
-    let mut all = BROUGHT.lock().unwrap();
+    let mut all = lock(&BROUGHT);
     let (out, left) = std::mem::take(&mut *all).into_iter().partition(|b| read(&b.0));
     *all = left;
     out.into_iter().filter_map(|(p, from, synced): (PathBuf, _, _)| Some((sync_name(p.file_name()?.to_str()?)?, from, synced))).collect()
@@ -297,7 +298,7 @@ fn taken(read: impl Fn(&Path) -> bool) -> Vec<(&'static str, Option<String>, Str
 /// A sync's write of a local file: `text` in the place of `was`, the text it was made from. False, and nothing
 /// written, when the file has changed since; an error when it is there and can't be read.
 pub fn replace(path: &Path, was: Option<&str>, text: &str) -> std::io::Result<bool> {
-    let mut unread = UNREAD.lock().unwrap();
+    let mut unread = lock(&UNREAD);
     let now = match std::fs::read_to_string(path) {
         Ok(t) => Some(t),
         Err(e) if e.kind() == ErrorKind::NotFound => None,
@@ -312,7 +313,7 @@ pub fn replace(path: &Path, was: Option<&str>, text: &str) -> std::io::Result<bo
     crate::sync::write_atomic(path, text)?;
     let all = unread.get_or_insert_with(Default::default);
     let from = all.remove(path).map_or_else(|| was.clone(), |u| u.0);
-    BROUGHT.lock().unwrap().push((path.to_path_buf(), was, text.to_string()));
+    lock(&BROUGHT).push((path.to_path_buf(), was, text.to_string()));
     all.insert(path.to_path_buf(), (from, text.to_string()));
     REPLACED.fetch_add(1, std::sync::atomic::Ordering::Release);
     Ok(true)
@@ -321,14 +322,14 @@ pub fn replace(path: &Path, was: Option<&str>, text: &str) -> std::io::Result<bo
 /// Writes a user file whole (a temporary file renamed over it), making its folder if needed. Refused for a file
 /// that didn't read and couldn't be moved aside.
 pub fn save(path: &Path, text: &str) -> std::io::Result<()> {
-    if HELD.lock().unwrap().as_ref().is_some_and(|h| h.contains(path)) {
+    if lock(&HELD).as_ref().is_some_and(|h| h.contains(path)) {
         return Err(std::io::Error::other(format!("{} didn't read and couldn't be moved aside, so it is left as it is", file_name(path))));
     }
     let r = (|| {
         if let Some(d) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
             std::fs::create_dir_all(d)?;
         }
-        let mut unread = UNREAD.lock().unwrap();
+        let mut unread = lock(&UNREAD);
         if let Some((from, synced)) = unread.as_mut().and_then(|u| u.get_mut(path)) {
             let name = path.file_name().and_then(|n| n.to_str()).and_then(sync_name).unwrap_or("");
             let both = crate::sync::rebased(name, from.as_deref(), synced, text).unwrap_or_else(|| text.into());
@@ -339,7 +340,7 @@ pub fn save(path: &Path, text: &str) -> std::io::Result<()> {
         crate::sync::write_atomic(path, text)
     })();
     // A failed save is told once (not at every later save that fails the same way), and again after one succeeds.
-    let mut failing = FAILING.lock().unwrap();
+    let mut failing = lock(&FAILING);
     let failing = failing.get_or_insert_with(HashSet::new);
     match &r {
         Ok(()) => {
@@ -357,29 +358,29 @@ pub fn save(path: &Path, text: &str) -> std::io::Result<()> {
 
 /// The notices since the last call (files moved aside or held, saves that failed), for the app to show.
 pub fn take_notices() -> Vec<String> {
-    std::mem::take(&mut *NOTICES.lock().unwrap())
+    std::mem::take(&mut *lock(&NOTICES))
 }
 
 fn notice(text: String) {
-    NOTICES.lock().unwrap().push(text);
+    lock(&NOTICES).push(text);
     bump();
 }
 
 pub(crate) fn bump() {
-    *EVENTS.lock().unwrap_or_else(|e| e.into_inner()) += 1;
+    *lock(&EVENTS) += 1;
     EVENT.notify_all();
 }
 
 /// How many saves and notices there have been so far (`wait`'s count).
 pub fn events() -> u64 {
-    *EVENTS.lock().unwrap_or_else(|e| e.into_inner())
+    *lock(&EVENTS)
 }
 
 /// Blocks until a save or a notice comes after `since` (a count `events` or an earlier `wait` gave), or `timeout`
 /// passes, and answers the count then (unchanged: nothing happened). chartizer-ffi's sync_call.rs waits on it to
 /// show the notices and to sync a local save.
 pub fn wait(since: u64, timeout: std::time::Duration) -> u64 {
-    let g = EVENTS.lock().unwrap_or_else(|e| e.into_inner());
+    let g = lock(&EVENTS);
     let (g, _) = EVENT.wait_timeout_while(g, timeout, |n| *n == since).unwrap_or_else(|e| e.into_inner());
     *g
 }
@@ -432,7 +433,7 @@ fn notice_restored(path: &Path, kept: &Path) {
 fn damaged(path: &Path, shell_restore: bool) -> (Loaded, Option<&'static str>) {
     let to = aside_path(path, &stamp());
     if let Err(e) = std::fs::rename(path, &to) {
-        let mut held = HELD.lock().unwrap();
+        let mut held = lock(&HELD);
         if held.get_or_insert_with(HashSet::new).insert(path.to_path_buf()) {
             notice(format!("{} couldn't be read ({e}). Chartizer won't save over it until it is fixed or moved.", file_name(path)));
         }
@@ -448,7 +449,7 @@ fn damaged(path: &Path, shell_restore: bool) -> (Loaded, Option<&'static str>) {
     let sname = path.file_name().and_then(|n| n.to_str()).and_then(sync_name);
     if shell_restore {
         if let Some(s) = sname {
-            ASKED.lock().unwrap().get_or_insert_with(Default::default).insert(path.to_path_buf(), to.clone());
+            lock(&ASKED).get_or_insert_with(Default::default).insert(path.to_path_buf(), to.clone());
             return (Loaded::Damaged(Some(to)), Some(s));
         }
     }

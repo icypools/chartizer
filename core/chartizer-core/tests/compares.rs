@@ -3,6 +3,18 @@ use chartizer_core::Interval;
 use serde_json::json;
 
 #[test]
+fn a_hidden_compare_is_shown_when_added_again_and_keeps_its_eye_when_renamed() {
+    let mut s = Session::new(false);
+    s.set_bars(demo_bars(50, 1, Interval::D1));
+    s.add_compare("PORT:A");
+    s.prefs.set_hidden("cmp:PORT:A", true);
+    s.command(&json!({"cmd": "portfolio", "renames": [["PORT:A", "PORT:B"]]}));
+    assert!(s.prefs.is_hidden("cmp:PORT:B") && !s.prefs.is_hidden("cmp:PORT:A"));
+    s.remove_compare("PORT:B");
+    assert!(!s.prefs.is_hidden("cmp:PORT:B"));
+}
+
+#[test]
 fn compares_switch_to_percent_and_round_trip() {
     let mut s = Session::new(false);
     s.interval = Interval::D1;

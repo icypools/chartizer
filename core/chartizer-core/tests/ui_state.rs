@@ -14,7 +14,7 @@ fn settings_text_and_rules() {
     assert!(u::price_scale(f64::NAN, 1.0).0.is_nan());
     assert_eq!(u::price_scale(f64::NEG_INFINITY, f64::INFINITY), (0.05, 20.0));
     assert_eq!((u::saved_width(Some(149.9)), u::saved_width(Some(150.0))), (None, Some(150.0)));
-    let t = u::indicator_template(&json!({"id": "X", "paneHeight": 3, "abovePrice": true, "vw": {"anchor": "date:1", "fill": true}, "params": [1.5]}), "N");
+    let t = u::indicator_template(&json!({"id": "X", "paneHeight": 3, "abovePrice": true, "vw": {"anchor": "t:1", "fill": true}, "params": [1.5]}), "N");
     assert_eq!(t, "{\"id\":\"N\",\"params\":[1.5],\"vw\":{\"fill\":true}}");
 }
 

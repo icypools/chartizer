@@ -22,8 +22,9 @@ Context Protocol. It is off by default. The iPhone and Android have none (no new
 **What an agent can't do:** read or change API keys, broker sign-ins, the FRED key or the AI-control switch; connect or
 reconnect a broker; clear the cache or remove damaged files kept aside.
 
-**Undo:** every change shows a "Changed by AI agent" note with an Undo button. `undo` takes back the agent's last step;
-`undo_edit` and `redo_edit` step through the app's whole history, yours and the agent's, like ⌘Z and ⇧⌘Z.
+**Undo:** every change shows a "Changed by AI agent" note with an Undo button. `undo` takes back the agent's last step and
+leaves what you changed since; `undo_edit` and `redo_edit` step through the app's whole history, yours and the agent's,
+like ⌘Z and ⇧⌘Z.
 
 ## The tools
 

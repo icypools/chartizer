@@ -13,6 +13,7 @@
 //!   up to every `MAX_SKIPPED_POLLS + 1`th poll for that symbol, and its last quote stands in meanwhile; the first
 //!   poll that shows a newer timestamp ends the back-off. A failure doesn't back off (the next poll tries again,
 //!   as before). This never adds requests: it only skips some.
+use chartizer_core::lock;
 use crate::Quote;
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
@@ -175,6 +176,6 @@ static TRACKER: OnceLock<Mutex<Tracker>> = OnceLock::new();
 
 /// The app's tracker (the router's polls).
 pub fn with<R>(f: impl FnOnce(&mut Tracker) -> R) -> R {
-    let mut t = TRACKER.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
+    let mut t = lock(TRACKER.get_or_init(Default::default));
     f(&mut t)
 }

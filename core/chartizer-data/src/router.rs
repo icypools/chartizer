@@ -3,6 +3,7 @@
 //!
 //! What an answer says about names and currencies goes to chartizer_core::names.
 
+use chartizer_core::lock;
 use crate::{broker, cap, cnbc, crypto, dvol, fred, fresh, index, wti, yahoo_quote_meta, yahoo_raw, DataError, Quote};
 use chartizer_core::bars::{clean, resample};
 use chartizer_core::{symbols, Bar, Interval};
@@ -263,13 +264,14 @@ fn stocks_quotes(syms: &[String], r: Route) -> HashMap<String, Quote> {
             None => true,
             Some((_, bq)) => {
                 let live = bq.session != Some("closed") && bq.newest().is_some_and(|t| now - t < fresh::TOLERANCE_SECS);
-                let waited = yahoo_checked().lock().ok().is_none_or(|m| m.get(*s).is_none_or(|t| now - t >= YAHOO_CHECK_SECS));
+                let waited = lock(yahoo_checked()).get(*s).is_none_or(|t| now - t >= YAHOO_CHECK_SECS);
                 (!live || waited) && fresh::with(|t| t.due(s, YAHOO))
             }
         })
         .cloned()
         .collect();
-    if let Ok(mut m) = yahoo_checked().lock() {
+    {
+        let mut m = lock(yahoo_checked());
         if m.len() > 2000 {
             m.clear();
         }

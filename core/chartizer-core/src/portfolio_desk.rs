@@ -67,6 +67,11 @@ fn currency_label(code: &str) -> String {
     CURRENCIES.iter().find(|c| c.0 == code).map_or(code.into(), |c| format!("{code} · {}", c.1))
 }
 
+/// A holding's weight as its field shows it: to a hundredth of a percent.
+fn weight_text(w: f64) -> String {
+    crate::format::printf_g((w * 100.0).round() / 100.0, 12)
+}
+
 impl PortfolioDesk {
     fn saved(&self) -> Option<&SavedPortfolio> {
         self.draft.as_ref().and_then(|d| self.file.by_id(&d.id))
@@ -83,7 +88,7 @@ impl PortfolioDesk {
     /// Opens a portfolio in the editor.
     fn show(&mut self, p: SavedPortfolio) {
         self.start_text = p.start_value.to_string();
-        self.weights = p.holdings.iter().map(|h| h.holding.weight.to_string()).collect();
+        self.weights = p.holdings.iter().map(|h| weight_text(h.holding.weight)).collect();
         self.draft = Some(p);
         (self.geo, self.net_volume) = (false, false);
         self.error.clear();
@@ -263,7 +268,7 @@ impl PortfolioDesk {
             "addHolding" => {
                 let weight = d.new_holding_weight();
                 d.holdings.push(SavedHolding { id: watchlist::new_id(), holding: Holding { symbol: String::new(), weight, short: false, currency: None } });
-                self.weights.push(weight.to_string());
+                self.weights.push(weight_text(weight));
                 self.form += 1;
             }
             "removeHolding" => {

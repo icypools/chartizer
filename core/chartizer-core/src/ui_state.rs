@@ -219,7 +219,7 @@ pub fn indicator_template(study: &Value, id: &str) -> String {
         o.remove("abovePrice");
         o.remove("paneScale");
         if let Some(vw) = o.get_mut("vw").and_then(Value::as_object_mut) {
-            if vw.get("anchor").and_then(Value::as_str).is_some_and(|a| a.starts_with("date:")) {
+            if vw.get("anchor").and_then(Value::as_str).is_some_and(|a| a.starts_with("t:")) {
                 vw.remove("anchor");
             }
         }
@@ -251,6 +251,12 @@ pub fn overlay_settings(file: &str, new: &Value) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_vwap_date_is_no_default() {
+        let t = |a: &str| super::indicator_template(&serde_json::json!({"id": "x", "vw": {"anchor": a, "fill": true}}), "y");
+        assert!(!t("t:1767225600").contains("anchor") && t("W").contains("anchor"));
+    }
+
     #[test]
     fn zooms_are_kept_per_chart_and_for_new_ones() {
         let z = super::zoom_noted(&serde_json::json!({"0|w": 5.0, "0|ps": 2.0}), "1", 7.123).unwrap();

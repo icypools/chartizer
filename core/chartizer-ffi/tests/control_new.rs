@@ -10,7 +10,7 @@ fn go(s: &mut Session, cmd: &str, args: Value, state: Value) -> Value {
     run(Some(s), &json!({"command": cmd, "args": args, "state": state}))
 }
 
-/// The tests here share the process-wide agent undo stack and edit history (control.rs `UNDO`, more.rs `HISTORY`):
+/// The tests here share the process-wide edit history (more.rs `HISTORY`):
 /// run in parallel, one test's `undo` could pop another's snapshot. They take turns.
 static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
 fn serial() -> std::sync::MutexGuard<'static, ()> {

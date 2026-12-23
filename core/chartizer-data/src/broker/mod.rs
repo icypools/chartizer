@@ -41,8 +41,10 @@ pub mod tradestation;
 pub mod tradier;
 pub mod webull;
 
+use chartizer_core::lock;
 use crate::Quote;
 use chartizer_core::futures::Now;
+use reconnect::SIGN_IN_WAIT;
 use chartizer_core::instrument::{
     AlpacaTranslator, AssetClass, ETradeTranslator, Instrument, SchwabTranslator, SymbolTranslator, TastytradeTranslator,
     TradierTranslator, HOME_VENUES,
@@ -606,21 +608,17 @@ pub struct Tokens {
 impl Tokens {
     /// A value that hasn't expired.
     pub fn get(&self, key: &str, now: f64) -> Option<String> {
-        self.m.lock().ok()?.get(key).filter(|(_, until)| *until > now).map(|(v, _)| v.clone())
+        lock(&self.m).get(key).filter(|(_, until)| *until > now).map(|(v, _)| v.clone())
     }
     /// A value good for `ttl` seconds (an access token: a minute less than it says, at least 30 s).
     pub fn set(&self, key: &str, v: &str, ttl: f64, now: f64) {
-        if let Ok(mut m) = self.m.lock() {
-            m.insert(key.to_string(), (v.to_string(), now + ttl));
-        }
+        lock(&self.m).insert(key.to_string(), (v.to_string(), now + ttl));
     }
     pub fn set_token(&self, key: &str, v: &str, expires_in: f64, now: f64) {
         self.set(key, v, (expires_in - 60.0).max(30.0), now);
     }
     pub fn clear_prefix(&self, prefix: &str) {
-        if let Ok(mut m) = self.m.lock() {
-            m.retain(|k, _| !k.starts_with(prefix));
-        }
+        lock(&self.m).retain(|k, _| !k.starts_with(prefix));
     }
 }
 
@@ -875,6 +873,15 @@ struct Hub {
     version: u64,
 }
 
+impl Hub {
+    /// A credential changed here: the one in use, and for the app to save.
+    fn keep(&mut self, b: BrokerId, c: Creds) {
+        self.creds.insert(b, c.clone());
+        self.saves.retain(|(x, _)| *x != b);
+        self.saves.push((b, c));
+    }
+}
+
 fn hub() -> &'static Mutex<Hub> {
     static H: OnceLock<Mutex<Hub>> = OnceLock::new();
     H.get_or_init(|| Mutex::new(Hub { order: DEFAULT_ORDER.to_vec(), ..Default::default() }))
@@ -888,7 +895,7 @@ pub fn on_change(f: fn()) {
 }
 
 fn with_hub<R>(f: impl FnOnce(&mut Hub) -> R) -> R {
-    let mut g = hub().lock().unwrap_or_else(|e| e.into_inner());
+    let mut g = lock(hub());
     let was = (g.version, g.saves.len());
     let r = f(&mut g);
     let changed = g.version != was.0 || g.saves.len() > was.1;
@@ -909,13 +916,11 @@ static TRANSPORT: Mutex<Option<Arc<dyn Transport>>> = Mutex::new(None);
 
 /// Replaces the network for every broker (tests); None restores it.
 pub fn set_transport(t: Option<Arc<dyn Transport>>) {
-    if let Ok(mut g) = TRANSPORT.lock() {
-        *g = t;
-    }
+    *lock(&TRANSPORT) = t;
 }
 
 fn transport(b: BrokerId) -> Arc<dyn Transport> {
-    if let Some(t) = TRANSPORT.lock().ok().and_then(|g| g.clone()) {
+    if let Some(t) = lock(&TRANSPORT).clone() {
         return t;
     }
     // moomoo's OpenD isn't HTTP: its adapter opens its own connection to this computer and ignores this.
@@ -995,6 +1000,7 @@ pub fn set_credential(b: BrokerId, c: Option<Creds>) {
             }
             None => {
                 h.creds.remove(&b);
+                h.saves.retain(|(x, _)| *x != b);
             }
         }
         h.statuses.remove(&b);
@@ -1211,8 +1217,7 @@ fn note_saves(b: BrokerId, ctx: &Ctx) {
         }
         c.set("lastUse", t);
         let c = c.clone();
-        h.saves.retain(|(x, _)| *x != b);
-        h.saves.push((b, c));
+        h.keep(b, c);
     });
 }
 
@@ -1221,11 +1226,26 @@ pub fn take_saves() -> Vec<(BrokerId, Creds)> {
     with_hub(|h| std::mem::take(&mut h.saves))
 }
 
+/// What a request answered, when it is anything (`has`), with what follows from how it went; None: the next source.
+fn answered<T>(b: BrokerId, ctx: &Ctx, r: Result<T, BrokerError>, has: impl Fn(&T) -> bool) -> Option<T> {
+    note_saves(b, ctx);
+    match r {
+        Ok(v) => has(&v).then(|| {
+            succeeded(b);
+            v
+        }),
+        Err(e) => {
+            failed(b, ctx, &e);
+            None
+        }
+    }
+}
+
 /// A failed request: a refused sign-in has ended (reconnect.rs: kept, prompted once, no more requests); anything else
 /// is shown and the next source is tried.
-fn failed(b: BrokerId, e: &BrokerError) {
+fn failed(b: BrokerId, ctx: &Ctx, e: &BrokerError) {
     match e {
-        BrokerError::Auth(_) => reconnect::ended(b),
+        BrokerError::Auth(_) => reconnect::ended(b, &ctx.creds),
         BrokerError::Unsupported => {}
         e => set_status(b, Status::Failed(e.to_string())),
     }
@@ -1308,21 +1328,11 @@ pub fn route_quotes(symbols: &[String]) -> HashMap<String, (BrokerId, Quote)> {
             continue;
         }
         let keys: Vec<String> = map.keys().cloned().collect();
-        let r = quotes(b, &ctx, &keys);
-        note_saves(b, &ctx);
         let mut got: HashMap<String, Quote> = HashMap::new();
-        match r {
-            Ok(q) => {
-                if !q.is_empty() {
-                    succeeded(b);
-                }
-                for (k, v) in q {
-                    if let Some(s) = map.get(&k.to_uppercase()) {
-                        got.insert(s.clone(), v);
-                    }
-                }
+        for (k, v) in answered(b, &ctx, quotes(b, &ctx, &keys), |q| !q.is_empty()).into_iter().flatten() {
+            if let Some(s) = map.get(&k.to_uppercase()) {
+                got.insert(s.clone(), v);
             }
-            Err(e) => failed(b, &e),
         }
         crate::fresh::with(|t| {
             for s in map.values() {
@@ -1352,7 +1362,7 @@ fn quote_budget(b: BrokerId) -> bool {
     use std::collections::VecDeque;
     use std::time::{Duration, Instant};
     static SENT: OnceLock<Mutex<HashMap<&'static str, VecDeque<Instant>>>> = OnceLock::new();
-    let Ok(mut m) = SENT.get_or_init(Default::default).lock() else { return true };
+    let mut m = lock(SENT.get_or_init(Default::default));
     let q = m.entry(b.id()).or_default();
     let now = Instant::now();
     while q.front().is_some_and(|t| now.duration_since(*t) > Duration::from_secs(3600)) {
@@ -1403,16 +1413,9 @@ pub fn route_bars(symbol: &str, interval: Interval) -> Option<Vec<Bar>> {
     for (b, ctx) in active(Capability::Bars) {
         let Some(bs) = broker_symbol(symbol, b, now) else { continue };
         // As the Mac's adapters gave them: at the broker's own bar size where that is the timeframe, else resampled.
-        let r = chart_bars(b, &ctx, &bs, interval);
-        note_saves(b, &ctx);
-        match r {
-            Ok(v) if !v.is_empty() => {
-                succeeded(b);
-                record(symbol, Capability::Bars, b.title());
-                return Some(v);
-            }
-            Ok(_) => {}
-            Err(e) => failed(b, &e),
+        if let Some(v) = answered(b, &ctx, chart_bars(b, &ctx, &bs, interval), |v| !v.is_empty()) {
+            record(symbol, Capability::Bars, b.title());
+            return Some(v);
         }
     }
     None
@@ -1423,17 +1426,10 @@ pub fn route_option_chain(symbol: &str, expiry: Option<f64>, rate: f64) -> Optio
     let now = crate::now();
     for (b, ctx) in active(Capability::Options) {
         let Some(u) = broker_symbol(symbol, b, now) else { continue };
-        let r = option_chain(b, &ctx, &u, symbol, expiry, rate);
-        note_saves(b, &ctx);
-        match r {
-            Ok(mut c) if !c.calls.is_empty() || !c.puts.is_empty() => {
-                succeeded(b);
-                c.price(now.t);
-                record(symbol, Capability::Options, b.title());
-                return Some(c);
-            }
-            Ok(_) => {}
-            Err(e) => failed(b, &e),
+        if let Some(mut c) = answered(b, &ctx, option_chain(b, &ctx, &u, symbol, expiry, rate), |c| !c.calls.is_empty() || !c.puts.is_empty()) {
+            c.price(now.t);
+            record(symbol, Capability::Options, b.title());
+            return Some(c);
         }
     }
     None
@@ -1443,12 +1439,8 @@ pub fn route_option_chain(symbol: &str, expiry: Option<f64>, rate: f64) -> Optio
 pub fn route_search(q: &str) -> Vec<SearchHit> {
     let now = crate::now();
     for (b, ctx) in active(Capability::Search) {
-        let r = search(b, &ctx, q);
-        note_saves(b, &ctx);
-        if let Ok(hits) = r {
-            if !hits.is_empty() {
-                return hits.into_iter().map(|h| SearchHit { symbol: chart_symbol(&h.symbol, b, now), kind: chartizer_core::search::kind_name(&h.kind), ..h }).collect();
-            }
+        if let Some(hits) = answered(b, &ctx, search(b, &ctx, q), |h| !h.is_empty()) {
+            return hits.into_iter().map(|h| SearchHit { symbol: chart_symbol(&h.symbol, b, now), kind: chartizer_core::search::kind_name(&h.kind), ..h }).collect();
         }
     }
     vec![]
@@ -1625,7 +1617,7 @@ pub fn begin_oauth(b: BrokerId, values: &Map<String, Value>) -> Result<Value, Br
 /// Sign-in, step 2: the pasted code (or redirect address) → the credential, returned for the secure store.
 pub fn finish_oauth(b: BrokerId, code: &str) -> Result<Connected, BrokerError> {
     let now = now_t();
-    let p = with_hub(|h| h.pending.get(&b).cloned()).filter(|p| now - p.started < 15.0 * 60.0);
+    let p = with_hub(|h| h.pending.get(&b).cloned()).filter(|p| now - p.started < SIGN_IN_WAIT);
     let Some(p) = p else { return Err(BrokerError::Auth(format!("Start the {} sign-in first", b.title()))) };
     let http = transport(b);
     // Set after the credential (which clears the broker's in-memory tokens): Schwab's fresh access token.
@@ -1725,7 +1717,7 @@ pub fn test(b: BrokerId) -> Result<String, BrokerError> {
             Ok(said)
         }
         Err(e) => {
-            failed(b, &e);
+            failed(b, &ctx, &e);
             Err(e)
         }
     }
@@ -1740,7 +1732,7 @@ pub fn sources_json(mobile: bool) -> Value {
         let on: HashMap<BrokerId, (bool, bool)> =
             BrokerId::ALL.iter().map(|b| (*b, (connected_in(h, *b, now), connected_in(h, *b, now) && !h.off.contains(b)))).collect();
         let set_up: HashSet<BrokerId> = BrokerId::ALL.iter().copied().filter(|b| set_up_in(h, *b, now)).collect();
-        (h.order.clone(), on, st, h.pending.keys().copied().collect::<HashSet<_>>(), set_up)
+        (h.order.clone(), on, st, h.pending.iter().filter(|p| now - p.1.started < SIGN_IN_WAIT).map(|p| *p.0).collect::<HashSet<_>>(), set_up)
     });
     // Two sections: "Connected" (set up, ranked in the person's order), then "Not connected" (no rank).
     let order = set_up_first(order, |b| set_up.contains(b));

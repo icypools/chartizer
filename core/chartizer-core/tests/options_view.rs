@@ -517,7 +517,7 @@ fn the_options_desk() {
     let z = d.strategy.view.unwrap();
     assert!(z.pnl_lo.is_some() && (z.lo - lo).abs() < 1e-9);
     let t = go(&mut d, json!({"op": "close", "strategies": t}))["strategies"].as_str().unwrap().to_string();
-    let saved = chartizer_core::strategies::parse(&t).unwrap();
+    let saved = chartizer_core::strategies::parse(&t);
     assert_eq!(saved[0].view, Some(z));
     // An undo step puts it all back; a saved strategy of another symbol moves the chart there.
     let step = d.snapshot();

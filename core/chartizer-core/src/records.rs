@@ -22,7 +22,7 @@ fn anchor_label(raw: &str) -> String {
     }
     if let Some(t) = raw.strip_prefix("t:").and_then(|t| t.parse::<f64>().ok()) {
         let tz = crate::timezones::local_zone();
-        return tz.timestamp_opt(t as i64, 0).single().map(|d| format!("⚓ {} '{}", d.format("%b %-d"), chrono::Datelike::year(&d) % 100)).unwrap_or_default();
+        return tz.timestamp_opt(t as i64, 0).single().map(|d| d.format("⚓ %b %-d '%y").to_string()).unwrap_or_default();
     }
     match crate::model::Interval::from_name(raw).map(|i| i.name()) {
         Some("D") => "D".into(),

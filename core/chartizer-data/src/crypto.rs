@@ -5,6 +5,7 @@
 //! history go in front, when the two agree within 1% where they meet. A feed picked for a symbol (prefs.json
 //! "crypto.feeds", the Feed menu) is used alone.
 
+use chartizer_core::lock;
 use super::{coinbase, DataError, Quote};
 use crate::day_list::DayList;
 use crate::memo::Memo;
@@ -213,7 +214,8 @@ fn feeds() -> &'static Mutex<Value> {
 pub fn load_feeds(prefs_file: &str) {
     let v: Value = serde_json::from_str(prefs_file).unwrap_or(Value::Null);
     let mut changed = crate::index::load(&v);
-    if let Ok(mut f) = feeds().lock() {
+    {
+        let mut f = lock(feeds());
         let picks = v.get("crypto.feeds").filter(|x| x.is_object()).cloned().unwrap_or_else(|| json!({}));
         changed |= *f != picks;
         *f = picks;
@@ -225,7 +227,7 @@ pub fn load_feeds(prefs_file: &str) {
 
 /// The market picked for a symbol in the Feed menu, if any.
 pub fn feed(symbol: &str) -> Option<String> {
-    feed_for(&*feeds().lock().ok()?, symbol)
+    feed_for(&*lock(feeds()), symbol)
 }
 
 /// Where a symbol's prices come from: its picked feed, else its own exchange (or the first that lists it).
@@ -498,9 +500,7 @@ pub fn bars_with_sources(raw: &str, interval: Interval, picked: bool) -> Result<
 pub fn bars(symbol: &str, interval: Interval) -> Result<Vec<Bar>, DataError> {
     let f = feed(symbol);
     let (b, info) = bars_with_sources(f.as_deref().unwrap_or(symbol), interval, f.is_some())?;
-    if let Ok(mut m) = sources().lock() {
-        m.insert(symbol.to_uppercase(), info);
-    }
+    lock(sources()).insert(symbol.to_uppercase(), info);
     Ok(b)
 }
 
@@ -511,7 +511,7 @@ fn sources() -> &'static Mutex<HashMap<String, Value>> {
 
 /// Where a crypto chart's bars came from (describe_symbol): the exchanges and the seams between them.
 pub fn bar_sources(symbol: &str) -> Option<Value> {
-    sources().lock().ok()?.get(&symbol.to_uppercase()).cloned()
+    lock(sources()).get(&symbol.to_uppercase()).cloned()
 }
 
 // MARK: Quotes
@@ -541,9 +541,9 @@ pub fn parse_binance_quote(v: &Value) -> Option<Quote> {
 }
 
 /// OKX funding (8-hourly) and open interest answers to a perpetual's stats.
-pub fn okx_perp_stats(funding: Option<&Value>, oi: Option<&Value>) -> Value {
-    let first = |v: Option<&Value>, k: &str| v.and_then(|v| objects(&v["data"])).and_then(|d| d.into_iter().next()).and_then(|d| d.get(k)).and_then(num).unwrap_or(0.0);
-    json!({"funding_rate": first(funding, "fundingRate"), "funding_period": "8h", "open_interest_usd": first(oi, "oiUsd")})
+pub fn okx_perp_stats(funding: &Value, oi: &Value) -> Option<Value> {
+    let first = |v: &Value, k: &str| objects(&v["data"])?.into_iter().next()?.get(k).and_then(num);
+    Some(json!({"funding_rate": first(funding, "fundingRate")?, "funding_period": "8h", "open_interest_usd": first(oi, "oiUsd")?}))
 }
 
 /// The last price and the 00:00 UTC open (the usual daily change for crypto).
@@ -567,9 +567,9 @@ pub fn market_perp_stats(p: &Pair) -> Option<Value> {
     match p.venue {
         Venue::Hyperliquid => crate::hyperliquid::context(p).map(|c| crate::hyperliquid::stats_from(&c)),
         Venue::Okx => {
-            let f = get(&format!("{OKX}/public/funding-rate?instId={}", p.rest)).ok();
-            let o = get(&format!("{OKX}/public/open-interest?instId={}", p.rest)).ok();
-            Some(okx_perp_stats(f.as_ref(), o.as_ref()))
+            let f = get(&format!("{OKX}/public/funding-rate?instId={}", p.rest)).ok()?;
+            let o = get(&format!("{OKX}/public/open-interest?instId={}", p.rest)).ok()?;
+            okx_perp_stats(&f, &o)
         }
         _ => None,
     }

@@ -138,18 +138,12 @@ fn area_menu(f: &WatchlistFile) -> Value {
     ])
 }
 
-fn has(l: &Watchlist, symbol: &str) -> bool {
-    let mut with = l.clone();
-    with.add(symbol, None);
-    with.symbols.len() == l.symbols.len()
-}
-
 /// The + of a search result: `inList` when the shown list has the symbol already (a check instead of the menu), its
 /// tooltip `tip`, and the `items`: the shown list's sections and end, then the other lists with theirs.
 fn add_menu(f: &WatchlistFile, symbol: &str) -> Value {
     let sym = watchlist::normalize(symbol);
     let cur = shown(f);
-    if let Some(l) = cur.filter(|l| has(l, &sym)) {
+    if let Some(l) = cur.filter(|l| l.has(&sym)) {
         return json!({"inList": true, "tip": named("alreadyIn", &l.name), "items": []});
     }
     let places = |l: &Watchlist, end: &str| -> Vec<Value> {
@@ -167,8 +161,8 @@ fn add_menu(f: &WatchlistFile, symbol: &str) -> Value {
         .iter()
         .filter(|l| Some(&l.id) != cur.map(|c| &c.id) && !l.is_portfolios())
         .map(|l| match l.sections().is_empty() {
-            true => json!({"id": format!("add:{}|", l.id), "label": l.name, "enabled": !has(l, &sym)}),
-            false => json!({"id": format!("list:{}", l.id), "label": l.name, "enabled": !has(l, &sym), "items": places(l, w("endOfList"))}),
+            true => json!({"id": format!("add:{}|", l.id), "label": l.name, "enabled": !l.has(&sym)}),
+            false => json!({"id": format!("list:{}", l.id), "label": l.name, "enabled": !l.has(&sym), "items": places(l, w("endOfList"))}),
         })
         .collect();
     if !others.is_empty() {
@@ -228,7 +222,7 @@ pub fn run(f: &WatchlistFile, v: &Value) -> Value {
         "add" => {
             let (to, sec) = arg.split_once('|').unwrap_or((arg, ""));
             let to = if to.is_empty() { &l.id } else { to };
-            let there = f.watchlists.iter().find(|l| l.id == to).filter(|l| has(l, &watchlist::normalize(sym.as_str().unwrap_or(""))));
+            let there = f.watchlists.iter().find(|l| l.id == to).filter(|l| l.has(&watchlist::normalize(sym.as_str().unwrap_or(""))));
             if let Some(l) = there {
                 return json!({"problem": named("alreadyIn", &l.name)});
             }
@@ -275,8 +269,8 @@ pub fn search_view(hits: &[crate::search::SearchHit], f: &WatchlistFile, v: &Val
         r["flag"] = json!(crate::exchanges::flag_code(&place));
         r["place"] = json!(if r["flag"].is_null() { &place } else { place.split_once(' ').map_or("", |p| p.1) });
         r["where"] = json!(place);
-        let inside: Vec<&str> = f.watchlists.iter().filter(|l| l.symbols.contains(&s)).map(|l| l.name.as_str()).collect();
-        r["inList"] = json!(cur.is_some_and(|l| has(l, &s)));
+        let inside: Vec<&str> = f.watchlists.iter().filter(|l| l.has(&s)).map(|l| l.name.as_str()).collect();
+        r["inList"] = json!(cur.is_some_and(|l| l.has(&s)));
         r["lists"] = json!(if inside.is_empty() { String::new() } else { named("inYourWatchlists", &inside.join(", ")) });
     }
     let symbols: Vec<&str> = rows.iter().filter_map(|r| r["symbol"].as_str()).collect();

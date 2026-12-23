@@ -3,6 +3,7 @@
 //! beside its charts, sends an edit (`Window::run`) and loads the charts the answer names. What a chart is differs
 //! (`ChartCell`): a `Session`, a C handle, or a saved ChartLayout as JSON (the Apple apps' charts).
 
+use crate::lock;
 use crate::layouts::{same_setup, GridPreset, GridShares, GridSync, LayoutFile, DEFAULT_LAYOUT_ID, MAX_CELLS};
 use crate::model::Interval;
 use crate::session::Session;
@@ -69,7 +70,7 @@ static BEFORE_LAYOUT: std::sync::Mutex<Option<Value>> = std::sync::Mutex::new(No
 
 /// The snapshot of the window from before a layout was applied since the last call.
 pub fn before_layout() -> Option<Value> {
-    BEFORE_LAYOUT.lock().unwrap_or_else(|e| e.into_inner()).take()
+    lock(&BEFORE_LAYOUT).take()
 }
 
 /// A chart kept as its saved setup.
@@ -396,7 +397,7 @@ impl Window {
 
     /// A layout applied: its grid, or back to one chart, then the active chart's setup. Extended hours go to every chart.
     fn apply_layout<C: ChartCell>(&mut self, cells: &mut Vec<C>, l: &Value) -> Done {
-        *BEFORE_LAYOUT.lock().unwrap_or_else(|e| e.into_inner()) = Some(self.snapshot(cells));
+        *lock(&BEFORE_LAYOUT) = Some(self.snapshot(cells));
         let was = (cells[self.active].symbol(), cells[self.active].interval());
         let mut load = if l["grid"].is_object() {
             let mut g = l["grid"].clone();

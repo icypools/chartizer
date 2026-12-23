@@ -52,12 +52,20 @@ fn start_of_day(t: f64, tz: Tz) -> f64 {
 /// The start of the intraday period `t` falls in, on the clock of `tz`: periods of `mins` minutes counted from local
 /// midnight (1h: 09:00, 10:00; 4h: 08:00, 12:00; 15m: :00, :15, :30, :45), whatever minute the source's bars or a
 /// trade carry. Every built-in sub-day timeframe divides a day, so the same wall-clock times come round each day; one of the
-/// person's own that doesn't (7m, 5h) keeps one unbroken grid, whose times shift from day to day.
+/// person's own that doesn't (7m, 5h) keeps one unbroken grid, whose times shift from day to day. The period the clocks
+/// change in starts where it did before the change, or, when an hour comes twice, anew after its full length.
 pub fn period_start(t: f64, mins: i64, tz: Tz) -> f64 {
     use chrono::Offset;
     let step = (mins.max(1) * 60) as f64;
-    let off = local(t, tz).offset().fix().local_minus_utc() as f64;
-    ((t + off) / step).floor() * step - off
+    let offset = |t: f64| local(t, tz).offset().fix().local_minus_utc() as f64;
+    let off = offset(t);
+    let on_clock = ((t + off) / step).floor() * step;
+    let before = offset(on_clock - off);
+    if before == off {
+        return on_clock - off;
+    }
+    let start = min2(on_clock - before, t);
+    start + ((t - start) / step).floor() * step
 }
 
 /// Groups bars into this timeframe's buckets. Intraday buckets are clock-aligned (`period_start`) and each bar is

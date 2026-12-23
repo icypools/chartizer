@@ -1,6 +1,7 @@
 //! Every HTTP request of the core: one transport (the app's own on Apple, ureq elsewhere) with reused connections, and
 //! the cache folder (`set_cache_dir`: a test copy has its own).
 
+use chartizer_core::lock;
 use crate::DataError;
 use serde_json::Value;
 use std::path::PathBuf;
@@ -135,7 +136,7 @@ impl rustls::client::danger::ServerCertVerifier for LoopbackOnly {
 #[cfg(feature = "native-http")]
 fn own_send(session: &str, reset: bool, r: &Request) -> Result<(u16, Vec<u8>), String> {
     let agent = |fresh: bool| {
-        let mut g = AGENTS.lock().unwrap_or_else(|e| e.into_inner());
+        let mut g = lock(&AGENTS);
         let new = || agent_for(session).build();
         let e = g.entry(session.to_string()).or_insert_with(|| (new(), now()));
         let old = now() - e.1 > IDLE;
@@ -225,9 +226,7 @@ fn log_request(r: &Request, out: &Result<(u16, Vec<u8>), String>) {
         Err(_) => (-1, 0),
     };
     let path = r.url.split("://").nth(1).unwrap_or(r.url).split('?').next().unwrap_or("");
-    if let Ok(mut f) = f.lock() {
-        let _ = std::io::Write::write_all(&mut *f, format!("{:.3} {} {path} {code} {len}\n", now(), r.method).as_bytes());
-    }
+    let _ = std::io::Write::write_all(&mut *lock(&f), format!("{:.3} {} {path} {code} {len}\n", now(), r.method).as_bytes());
 }
 
 fn ok(r: &Request) -> Result<Vec<u8>, DataError> {
@@ -264,14 +263,12 @@ pub fn set_cache_dir(dir: &str) {
     if dir.is_empty() {
         return;
     }
-    if let Ok(mut c) = dir_override().lock() {
-        *c = Some(PathBuf::from(dir));
-    }
+    *lock(dir_override()) = Some(PathBuf::from(dir));
 }
 
 /// The cache folder: the one `set_cache_dir` gave, else the user's cache folder's "chartizer".
 pub fn cache_dir() -> Option<PathBuf> {
-    if let Some(d) = dir_override().lock().ok().and_then(|c| c.clone()) {
+    if let Some(d) = lock(dir_override()).clone() {
         return Some(d);
     }
     let base = std::env::var_os("XDG_CACHE_HOME")

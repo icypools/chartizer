@@ -9,6 +9,7 @@
 //! OTHERS has no free history: every value seen is recorded (cryptocap/others-recorded.json), so its chart grows from
 //! first use.
 
+use chartizer_core::lock;
 use crate::{cache, memo::Memo, net, DataError, Quote};
 use chartizer_core::bars::{candles_from_samples, resample};
 use chartizer_core::{symbols, Bar, Interval};
@@ -327,7 +328,7 @@ pub fn parse_recorded(v: &Value) -> Vec<P> {
 /// The recorded OTHERS values, with `v` added (and saved) when given and the last is over 4 minutes old.
 fn others_history(v: Option<f64>) -> Vec<P> {
     static ONE: Mutex<()> = Mutex::new(());
-    let _g = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let _g = lock(&ONE);
     let Some(file) = dir().map(|d| d.join("others-recorded.json")) else { return vec![] };
     let pts: Vec<P> = std::fs::read(&file)
         .ok()

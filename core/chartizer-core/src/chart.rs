@@ -58,6 +58,11 @@ impl Rgba {
     pub fn is_light(self) -> bool {
         0.299 * self.r + 0.587 * self.g + 0.114 * self.b > 0.62
     }
+
+    /// Text that reads on it.
+    pub fn ink(self) -> Rgba {
+        if self.is_light() { Rgba::BLACK } else { Rgba::WHITE }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -832,14 +837,14 @@ impl Chart {
             size,
             weight: Weight::Semibold,
             face: Face::Digits,
-            color: if color.is_light() { Rgba::BLACK } else { Rgba::WHITE },
+            color: color.ink(),
         });
     }
 
     /// The extended-hours price's tag: "Extended" small over the price, as wide as the axis.
     fn ext_tag(&self, ops: &mut Vec<Op>, value: String, y: f64, x: f64, color: Rgba) {
         ops.push(Op::Fill { path: vec![Seg::Rect(Rect { x, y: y - EXT_TAG / 2.0, w: AXIS_WIDTH, h: EXT_TAG })], color });
-        let ink = if color.is_light() { Rgba::BLACK } else { Rgba::WHITE };
+        let ink = color.ink();
         for (text, dy, size, weight) in [("Extended".to_string(), -8.0, 9.0, Weight::Regular), (value, 5.5, 11.0, Weight::Semibold)] {
             let size = fit_size(&text, size, weight);
             ops.push(Op::Text { text, x: x + 6.0, y: y + dy, anchor: Anchor::Leading, size, weight, face: Face::Digits, color: ink });
@@ -1243,7 +1248,8 @@ impl Chart {
             if let Some(ll) = last_line {
                 if let Some(lv) = ll.values.iter().rev().find(|v| !v.is_nan()) {
                     let yy = crate::panes::tag_y(r, lo, hi, *lv);
-                    ops.push(Op::Fill { path: vec![Seg::Rect(Rect { x: r.max_x(), y: yy - 8.0, w: AXIS_WIDTH, h: 16.0 })], color: self.tc(&ll.color) });
+                    let color = self.tc(&ll.color);
+                    ops.push(Op::Fill { path: vec![Seg::Rect(Rect { x: r.max_x(), y: yy - 8.0, w: AXIS_WIDTH, h: 16.0 })], color });
                     ops.push(Op::Text {
                         text: pane_label(*lv, pane.precision),
                         x: r.max_x() + 6.0,
@@ -1252,7 +1258,7 @@ impl Chart {
                         size: 10.0,
                         weight: Weight::Semibold,
                         face: Face::Digits,
-                        color: Rgba::WHITE,
+                        color: color.ink(),
                     });
                 }
             }

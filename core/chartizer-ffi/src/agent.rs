@@ -40,10 +40,16 @@ fn control(v: &Value) -> Value {
     let Some(window) = w::target(&args) else { return fail(word("appNotReady")) };
     w::note_all();
     let info = c::info(name);
+    let args = match c::basket(name, &args, crate::demo()) {
+        Some(Err(e)) => return fail(&e),
+        Some(Ok(a)) => a,
+        None => args,
+    };
     if name == "undo" {
         return undo(&window, &args);
     }
-    let before = (info["windowStep"] == true).then(|| (w::snapshots(), c::undo_mark(), c::steps_left()));
+    let window = if info["peek"] == true { step_window(&window, name) } else { window };
+    let before = (info["windowStep"] == true).then(|| (w::snapshots(), c::steps_made()));
     let r = match info["kind"].as_str().unwrap_or("") {
         "data" => data(&window, name, &args),
         "shell" => shell(&window, name, &args),
@@ -53,9 +59,8 @@ fn control(v: &Value) -> Value {
         },
         _ => c::run(None, v),
     };
-    if let Some((was, mark, left)) = before {
-        c::note_windows(&was, &w::snapshots(), &window, mark);
-        if info["kind"] == "shell" && c::steps_left() > left {
+    if let Some((was, made)) = before {
+        if c::note_windows(&was, &w::snapshots(), &window, made) {
             tell(name);
         }
     }
@@ -66,8 +71,9 @@ fn control(v: &Value) -> Value {
 fn data(window: &str, name: &str, args: &Value) -> Value {
     let state = w::chart_state(window).map(|s| s.1);
     let mut r = c::run(None, &json!({"command": name, "args": args, "state": state}));
-    take(window, name, &mut r);
+    take(window, &mut r);
     if r["mutates"] == true {
+        w::history(window, false);
         tell(name);
     }
     answer(r)
@@ -77,13 +83,6 @@ fn data(window: &str, name: &str, args: &Value) -> Value {
 fn on_chart(window: &str, name: &str, args: &Value, told: bool) -> Value {
     let _held = hold();
     let info = c::info(name);
-    // The step of another chart of the window: that one is shown, and puts it back.
-    if let Some(redo) = info["peek"].as_bool() {
-        let of = peek(window, redo);
-        if of["desk"] == window && of["cell"].is_u64() {
-            w::edit(window, &json!({"op": "activate", "cell": of["cell"]}));
-        }
-    }
     let Some((chart, mut state)) = w::chart_state(window) else { return fail(word("appNotReady")) };
     for part in chartizer_core::texts(&info["wants"]) {
         let x = match part.as_str() {
@@ -98,7 +97,7 @@ fn on_chart(window: &str, name: &str, args: &Value, told: bool) -> Value {
     let Some(mut r) = with(chart, |s| c::run(Some(s), &json!({"command": name, "args": args, "state": state}))) else { return fail(word("noAnswer")) };
     if r["mutates"] == true || r["changes"].as_object().is_some_and(|c| !c.is_empty()) {
         w::touched(chart, with(chart, |s| shown(s)) != was, true);
-        take(window, name, &mut r);
+        take(window, &mut r);
         w::loaded(chart);
         // The history has this change (or put it back): the person's next one starts from here.
         w::history(window, false);
@@ -180,16 +179,21 @@ fn shell(window: &str, name: &str, args: &Value) -> Value {
     }
 }
 
-/// Which window and chart the next step to undo (`redo`: to do again) is of.
-fn peek(window: &str, redo: bool) -> Value {
-    w::chart_state(window)
-        .and_then(|(chart, state)| with(chart, |s| c::run(Some(s), &json!({"command": "edit_peek", "args": {"redo": redo}, "state": state}))))
+/// The window the step is of that an undo or redo (`name`) takes, with the chart it is of in front.
+fn step_window(window: &str, name: &str) -> String {
+    let of = w::chart_state(window)
+        .and_then(|(chart, state)| with(chart, |s| c::run(Some(s), &json!({"command": "edit_peek", "args": {"of": name}, "state": state}))))
         .map(|r| r["result"].clone())
-        .unwrap_or_default()
+        .unwrap_or_default();
+    let Some(window) = of["desk"].as_str().filter(|d| w::number(d) > 0) else { return window.into() };
+    if of["cell"].is_u64() {
+        w::edit(window, &json!({"op": "activate", "cell": of["cell"]}));
+    }
+    window.into()
 }
 
 /// What a command changed beside the chart it ran on: `changes` is left with what only the app can do.
-fn take(window: &str, name: &str, r: &mut Value) {
+fn take(window: &str, r: &mut Value) {
     let mut left = Map::new();
     let ch = r["changes"].take();
     if ch["applyLayout"].is_object() {
@@ -204,11 +208,6 @@ fn take(window: &str, name: &str, r: &mut Value) {
         left.insert("open".into(), json!(ch["panel"] == "options"));
         w::tell(|n| _ = n.pages.insert(format!("options/{window}")));
     }
-    if ch["files"].is_array() || ch["sync"].is_object() {
-        w::streams();
-        chartizer_data::stream::poke();
-    }
-    let _ = name;
     r["changes"] = Value::Object(left);
 }
 
@@ -241,20 +240,19 @@ fn undo(window: &str, args: &Value) -> Value {
             _ => {}
         }
     }
-    let mut r = if t["core"] == true { on_chart(window, "undo", args, false) } else { ok(json!({"undone": true})) };
-    if r["result"].is_object() {
-        r["result"]["remaining"] = json!(c::steps_left());
+    if t["core"] == true {
+        return on_chart(&step_window(window, "undo"), "undo", args, false);
     }
-    r
+    ok(json!({"undone": true, "remaining": c::steps_left()}))
 }
 
 /// The person's own undo, in the window and on the chart the step is of.
 fn step(window: &str, redo: bool) -> Value {
     let _held = hold();
     w::note_all();
-    let of = peek(window, redo);
-    let window = of["desk"].as_str().filter(|d| w::number(d) > 0).unwrap_or(window).to_string();
-    let r = on_chart(&window, if redo { "redo_edit" } else { "undo_edit" }, &json!({}), false);
+    let name = if redo { "redo_edit" } else { "undo_edit" };
+    let window = step_window(window, name);
+    let r = on_chart(&window, name, &json!({}), false);
     if r["ok"] == true {
         return json!({"window": window});
     }

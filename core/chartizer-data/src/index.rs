@@ -2,6 +2,7 @@
 //! ("index.feeds", loaded with the crypto feed picks), else futures when a connected broker carries them, else the
 //! perpetual, else the cash index (chartizer_core::feeds). Bars and quotes of an index name are its market's.
 
+use chartizer_core::lock;
 use chartizer_core::feeds::{self, FeedDelay};
 use chartizer_core::futures::Now;
 use chartizer_core::symbols::{self, IndexFamily};
@@ -20,12 +21,12 @@ pub(crate) fn load(prefs: &Value) -> bool {
         feeds::index_kind(raw, choice(raw).as_deref(), futures_broker(f).is_some())
     });
     let new = prefs.get("index.feeds").filter(|x| x.is_object()).cloned().unwrap_or_else(|| json!({}));
-    picks().lock().is_ok_and(|mut p| std::mem::replace(&mut *p, new.clone()) != new)
+    std::mem::replace(&mut *lock(picks()), new.clone()) != new
 }
 
 /// The market picked for an index name, if any.
 pub fn choice(raw: &str) -> Option<String> {
-    picks().lock().ok()?.get(raw.to_uppercase())?.as_str().map(String::from)
+    lock(picks()).get(raw.to_uppercase())?.as_str().map(String::from)
 }
 
 /// The connected broker that carries a family's future, if any.
@@ -112,15 +113,13 @@ type ReferenceMemo = std::collections::HashMap<String, (f64, Option<f64>, f64)>;
 /// `session_reference`'s memo: the price kept for the session, `lookup` run when there is none (a failed lookup
 /// at most every `REFERENCE_RETRY`).
 fn reference_with(memo: &Mutex<ReferenceMemo>, perp: &str, open: f64, now: f64, lookup: impl FnOnce() -> Option<f64>) -> Option<f64> {
-    if let Some((at, p, tried)) = memo.lock().ok().and_then(|m| m.get(perp).copied()) {
+    if let Some((at, p, tried)) = lock(memo).get(perp).copied() {
         if at == open && (p.is_some() || (now - tried).abs() < REFERENCE_RETRY) {
             return p;
         }
     }
     let p = lookup();
-    if let Ok(mut m) = memo.lock() {
-        m.insert(perp.to_string(), (open, p, now));
-    }
+    lock(memo).insert(perp.to_string(), (open, p, now));
     p
 }
 

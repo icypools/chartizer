@@ -25,6 +25,7 @@
 //! - `sourceLabel` {"symbol","recent"?} → `{"label"}`: the chart's source label (chartizer_data::source), or null;
 //!   `recent`: at most a second old (for a label painted with the charts).
 
+use chartizer_core::lock;
 use chartizer_data::broker::{self, reconnect, BrokerId, Creds};
 use serde_json::{json, Map, Value};
 
@@ -88,11 +89,11 @@ pub(crate) fn secrets() -> Vec<Value> {
 static REFUSED: std::sync::Mutex<std::collections::BTreeMap<String, String>> = std::sync::Mutex::new(std::collections::BTreeMap::new());
 
 pub(crate) fn refused(account: &str) -> Option<String> {
-    REFUSED.lock().unwrap_or_else(|e| e.into_inner()).get(account).cloned()
+    lock(&REFUSED).get(account).cloned()
 }
 
 pub(crate) fn refuse(account: &str, reason: Option<&str>) {
-    let mut r = REFUSED.lock().unwrap_or_else(|e| e.into_inner());
+    let mut r = lock(&REFUSED);
     match reason {
         Some(why) => _ = r.insert(account.into(), format!("{}: {why}", chartizer_core::settings_ui::data_words(platform(&Value::Null))["saveFailed"].as_str().unwrap_or(""))),
         None => _ = r.remove(account),

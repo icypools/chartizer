@@ -416,6 +416,26 @@ impl StudyKind {
     }
 }
 
+/// How many of these bars a trading year has: 252 sessions of 6.5 hours, or every hour of the year on a 24-hour market
+/// (`always`). From the bars' own spacing, so any timeframe counts right.
+fn bars_a_year(bars: &[Bar], intraday: bool, always: bool) -> f64 {
+    const DAY: f64 = 86400.0;
+    let mut gaps: Vec<f64> = bars.windows(2).map(|w| w[1].time - w[0].time).filter(|d| *d > 0.0).collect();
+    if gaps.is_empty() {
+        return 252.0;
+    }
+    gaps.sort_by(f64::total_cmp);
+    let gap = gaps[gaps.len() / 2];
+    if intraday {
+        return if always { 365.0 * DAY / gap } else { 252.0 * 6.5 * 3600.0 / gap };
+    }
+    match (gap / DAY).round() {
+        d if d <= 1.0 => if always { 365.0 } else { 252.0 },
+        d if d < 7.0 => if always { 365.0 / d } else { 252.0 / d },
+        d => (365.25 / d).round(),
+    }
+}
+
 impl Study {
     /// The settings a person can change, applied to the computed lines (Study.styled). Returns the output, the
     /// precision for its pane labels and whether to shade between the guide levels.
@@ -917,8 +937,7 @@ impl Study {
                 let r: Vec<f64> = (0..c.len())
                     .map(|i| if i > 0 && c[i - 1] > 0.0 && c[i] > 0.0 { (c[i] / c[i - 1]).ln() } else { NAN })
                     .collect();
-                let periods: f64 = if intraday { 252.0 * 6.5 * 60.0 / 60.0 } else { 252.0 };
-                let s = periods.sqrt();
+                let s = bars_a_year(bars, intraday, utc_sessions).sqrt();
                 out(vec![ln("HV %", ta::stdev(&r, n(0)).iter().map(|x| x * s * 100.0).collect())], &[])
             }
             RelVol => {
@@ -954,5 +973,19 @@ impl Study {
                 StudyOutput { lines: vec![ln("UO", uo)], levels: vec![30.0, 50.0, 70.0], range: Some((0.0, 100.0)), ..Default::default() }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn volatility_is_a_years_whatever_the_bars() {
+        let bars = |gap: f64| (0..60).map(|i| i as f64 * gap).map(|t| Bar { time: t, open: 1.0, high: 1.0, low: 1.0, close: 1.0, volume: 0.0 }).collect::<Vec<_>>();
+        const H: f64 = 3600.0;
+        let year = |gap: f64, intraday: bool, always: bool| bars_a_year(&bars(gap), intraday, always);
+        assert_eq!((year(H, true, false), year(H / 12.0, true, false), year(H, true, true)), (1638.0, 19656.0, 8760.0));
+        assert_eq!((year(24.0 * H, false, false), year(24.0 * H, false, true), year(168.0 * H, false, false), year(730.5 * H, false, true)), (252.0, 365.0, 52.0, 12.0));
     }
 }

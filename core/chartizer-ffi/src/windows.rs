@@ -36,6 +36,7 @@
 //!   "pages", "images" and "logos" (pages.rs), "secrets", "brokers", "sync" and "notices" (watch.rs). `anew`: the app's
 //!   first, everything there is. Blocks: call it in a loop off the UI thread.
 
+use chartizer_core::lock;
 use crate::charts::{self, hold, with, Chart};
 use crate::{docs_call, load, pages, watch};
 use chartizer_core::docs::{self, Doc};
@@ -87,7 +88,7 @@ static ALL: Mutex<All> = Mutex::new(All { open: vec![], last: String::new() });
 
 /// (Take `hold` first; nothing under it may ask for the windows again.)
 fn all() -> MutexGuard<'static, All> {
-    ALL.lock().unwrap_or_else(|e| e.into_inner())
+    lock(&ALL)
 }
 
 impl All {
@@ -141,7 +142,7 @@ pub(crate) struct News {
 static NEWS: Mutex<Option<News>> = Mutex::new(None);
 
 pub(crate) fn tell(f: impl FnOnce(&mut News)) {
-    f(NEWS.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_default());
+    f(lock(&NEWS).get_or_insert_default());
     stream::poke();
 }
 
@@ -164,10 +165,10 @@ fn wait(ms: u64, anew: bool) -> Value {
     }
     let mut r = stream::wait(Duration::from_millis(ms.min(600_000)));
     let ticked = chartizer_core::texts(&r["charts"]);
-    let brokers = std::mem::take(&mut NEWS.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_default().brokers);
+    let brokers = std::mem::take(&mut lock(&NEWS).get_or_insert_default().brokers);
     let brokers = brokers.then(|| watch::brokers_changed(anew)).flatten();
     let files = docs_call::changed();
-    let mut news = NEWS.lock().unwrap_or_else(|e| e.into_inner()).take().unwrap_or_default();
+    let mut news = lock(&NEWS).take().unwrap_or_default();
     if files.iter().any(|f| DRAWN.iter().any(|d| d.name() == *f)) || brokers.is_some() {
         news.charts.extend(charts());
     }
@@ -214,7 +215,7 @@ fn wait(ms: u64, anew: bool) -> Value {
 static UNDO: Mutex<(bool, bool)> = Mutex::new((false, false));
 
 fn undo_now() -> (bool, bool) {
-    *UNDO.lock().unwrap_or_else(|e| e.into_inner())
+    *lock(&UNDO)
 }
 
 // MARK: Saving
@@ -239,7 +240,7 @@ static KEEP: Mutex<Keep> = Mutex::new(Keep { moved: BTreeMap::new(), pressed: fa
 static WAKE: Condvar = Condvar::new();
 
 fn kept() -> MutexGuard<'static, Keep> {
-    KEEP.lock().unwrap_or_else(|e| e.into_inner())
+    lock(&KEEP)
 }
 
 /// Something the keeper sleeps for may be due sooner.
@@ -297,7 +298,7 @@ static SEEN: Condvar = Condvar::new();
 static VISIBLE: Mutex<bool> = Mutex::new(false);
 
 pub(crate) fn until_seen() {
-    let mut v = VISIBLE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut v = lock(&VISIBLE);
     while !*v {
         v = SEEN.wait(v).unwrap_or_else(|e| e.into_inner());
     }
@@ -305,18 +306,18 @@ pub(crate) fn until_seen() {
 
 /// Waits `d`, or less when a window comes back to the screen meanwhile.
 pub(crate) fn pause(d: Duration) {
-    let v = VISIBLE.lock().unwrap_or_else(|e| e.into_inner());
+    let v = lock(&VISIBLE);
     let was = *v;
     let _ = SEEN.wait_timeout_while(v, d, |v| *v || !was);
 }
 
 pub(crate) fn visible() -> bool {
-    *VISIBLE.lock().unwrap_or_else(|e| e.into_inner())
+    *lock(&VISIBLE)
 }
 
 fn seen() {
     let now = all().open.iter().any(|o| o.visible);
-    if std::mem::replace(&mut *VISIBLE.lock().unwrap_or_else(|e| e.into_inner()), now) != now {
+    if std::mem::replace(&mut *lock(&VISIBLE), now) != now {
         SEEN.notify_all();
     }
 }
@@ -420,7 +421,7 @@ pub(crate) fn history(id: &str, step: bool) {
     let r = with(chart, |s| crate::control::run(Some(s), &json!({"command": if step { "edit_changed" } else { "edit_base" }, "state": state})));
     let Some(r) = r else { return };
     let now = (r["result"]["can_undo"] == true, r["result"]["can_redo"] == true);
-    let was = std::mem::replace(&mut *UNDO.lock().unwrap_or_else(|e| e.into_inner()), now);
+    let was = std::mem::replace(&mut *lock(&UNDO), now);
     if was != now {
         tell(|n| n.undo = true);
     }
@@ -672,6 +673,10 @@ pub(crate) fn open(v: &Value) -> Value {
         }
         a.open.push(o);
     }
+    let _ = chartizer_core::session::HOURS_CHANGED.set(|| {
+        stream::tick_charts();
+        wake();
+    });
     ids.into_iter().for_each(|c| load::see_to(c, false));
     streams();
     save(&id);
@@ -679,10 +684,6 @@ pub(crate) fn open(v: &Value) -> Value {
     tell(|n| n.open = true);
     seen();
     KEEPER.call_once(|| {
-        let _ = chartizer_core::session::HOURS_CHANGED.set(|| {
-            stream::tick_charts();
-            wake();
-        });
         std::thread::spawn(keeper);
     });
     wake();
@@ -705,8 +706,7 @@ pub(crate) fn close(id: &str) -> Value {
     stream::close_window(id);
     if all().open.is_empty() {
         seen();
-        // The next start opens it again.
-        docs::flush();
+        // (Its place in the file stays: the next start opens it again.)
         return json!({"last": true});
     }
     docs::edit(Doc::Windows, |t| (saved::forget(t, id), ()));

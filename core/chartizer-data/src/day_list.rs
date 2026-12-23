@@ -1,6 +1,7 @@
 //! A list a source publishes for the day (the exchanges' markets, the US listings): in memory and in a file of the cache
 //! folder, downloaded again when it is a day old.
 
+use chartizer_core::lock;
 use crate::net;
 use std::path::PathBuf;
 use std::sync::{mpsc, Arc, Mutex, MutexGuard};
@@ -41,7 +42,7 @@ impl<T: Send + Sync> DayList<T> {
     }
 
     fn state(&self) -> MutexGuard<'_, State<T>> {
-        let mut g = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let mut g = lock(&self.state);
         if g.list.is_none() {
             let path = self.path();
             if path != g.looked {
@@ -69,7 +70,7 @@ impl<T: Send + Sync> DayList<T> {
     pub fn today(&self) -> Option<Arc<T>> {
         if self.due() {
             // One download at a time; whoever waited finds the new list.
-            let _g = self.fetching.lock().unwrap_or_else(|e| e.into_inner());
+            let _g = lock(&self.fetching);
             if self.due() {
                 let t = net::now();
                 let got = (self.fetch)(self.cached().as_deref(), t);

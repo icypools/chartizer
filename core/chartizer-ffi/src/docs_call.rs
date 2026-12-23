@@ -225,7 +225,6 @@ pub(crate) fn call(v: &Value) -> Option<Value> {
         }
         "flush" => {
             crate::windows::note_all();
-            docs::flush();
             json!({})
         }
         _ => return None,

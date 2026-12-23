@@ -1,6 +1,7 @@
 //! A websocket: tungstenite's on Linux, Windows and Android, the app's own on Apple (`set_carrier`: URLSession, so the
 //! Mac and iPhone need no TLS stack of their own). Whoever opens one reads it the same way. Dropped, it is closed.
 
+use chartizer_core::lock;
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
@@ -38,7 +39,7 @@ pub fn set_carrier(f: Carrier) {
 static OPEN: Mutex<BTreeMap<u64, Sender<Option<Heard>>>> = Mutex::new(BTreeMap::new());
 
 fn open() -> std::sync::MutexGuard<'static, BTreeMap<u64, Sender<Option<Heard>>>> {
-    OPEN.lock().unwrap_or_else(|e| e.into_inner())
+    lock(&OPEN)
 }
 
 /// What the app's socket `id` heard; None when it failed.
@@ -198,7 +199,7 @@ mod tests {
     fn the_apps_socket_is_read_like_any_other() {
         static DID: Mutex<Vec<(Op, u64, String)>> = Mutex::new(vec![]);
         set_carrier(Box::new(|op, id, text| {
-            DID.lock().unwrap().push((op, id, text.to_string()));
+            lock(&DID).push((op, id, text.to_string()));
             if op == Op::Send {
                 heard(id, Some(Heard::Text(format!("re: {text}"))));
             }
@@ -213,12 +214,12 @@ mod tests {
         let t = std::time::Instant::now();
         assert_eq!(s.read(ms(5000)), Ok(Heard::Nothing));
         assert!(t.elapsed() < ms(4000), "woken");
-        let id = DID.lock().unwrap()[0].1;
+        let id = lock(&DID)[0].1;
         heard(id, None);
         assert!(s.read(ms(500)).is_err());
         drop(s);
         heard(id, Some(Heard::Alive));
-        let did = DID.lock().unwrap();
+        let did = lock(&DID);
         assert_eq!(did.iter().map(|d| d.0).collect::<Vec<_>>(), [Op::Open, Op::Send, Op::Close]);
     }
 }

@@ -91,13 +91,12 @@ pub fn encode(ops: &[Op]) -> DrawList {
 /// A chart's draw list at a size, its newest price from the stream; free it with `cz_drawlist_free`. Null: it is gone.
 #[no_mangle]
 pub extern "C" fn cz_chart_draw(h: usize, width: f64, height: f64) -> *mut DrawList {
-    std::panic::catch_unwind(|| {
+    crate::caught(|| {
         crate::charts::with(h, |c| {
             crate::live_quote(c);
             encode(&c.render(width, height))
         })
     })
-    .ok()
     .flatten()
     .map_or(std::ptr::null_mut(), |d| Box::into_raw(Box::new(d)))
 }
@@ -109,7 +108,7 @@ pub extern "C" fn cz_drawlist_from_ops(ops: *const c_char) -> *mut DrawList {
     if ops.is_null() {
         return std::ptr::null_mut();
     }
-    std::panic::catch_unwind(|| {
+    crate::caught(|| {
         let s = unsafe { CStr::from_ptr(ops) }.to_string_lossy();
         Box::into_raw(Box::new(encode(&chartizer_core::session::ops_from_str(&s))))
     })

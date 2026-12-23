@@ -1,6 +1,7 @@
 //! HTTP for the broker adapters, behind a trait so tests replay recorded responses (dummy values) instead of the
 //! network. Secrets travel only in headers or POST bodies, never in a URL, so a URL in an error message or log is safe.
 
+use chartizer_core::lock;
 use super::BrokerError;
 use crate::{net, DataError};
 use serde_json::Value;
@@ -141,18 +142,18 @@ impl Fake {
     }
     /// The answer to requests whose URL contains `fragment` (the first route that matches wins).
     pub fn on(self, fragment: &str, status: u16, body: &str) -> Fake {
-        self.routes.lock().unwrap().push((fragment.to_string(), status, body.to_string()));
+        lock(&self.routes).push((fragment.to_string(), status, body.to_string()));
         self
     }
     pub fn requests(&self) -> Vec<Req> {
-        self.seen.lock().unwrap().clone()
+        lock(&self.seen).clone()
     }
 }
 
 impl Transport for Fake {
     fn send(&self, r: &Req) -> Result<Resp, String> {
-        self.seen.lock().unwrap().push(r.clone());
-        let routes = self.routes.lock().unwrap();
+        lock(&self.seen).push(r.clone());
+        let routes = lock(&self.routes);
         routes
             .iter()
             .find(|(f, _, _)| r.url.contains(f.as_str()))

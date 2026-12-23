@@ -137,15 +137,15 @@ impl SavedStrategy {
     }
 }
 
-/// strategies.json: None (no strategies) when one doesn't read.
-pub fn parse(text: &str) -> Option<Vec<SavedStrategy>> {
-    let v: Value = serde_json::from_str(text).ok()?;
-    v.as_array()?.iter().map(SavedStrategy::from_json).collect()
+/// strategies.json; one that doesn't read is left out.
+pub fn parse(text: &str) -> Vec<SavedStrategy> {
+    let v: Value = serde_json::from_str(text).unwrap_or_default();
+    v.as_array().into_iter().flatten().filter_map(SavedStrategy::from_json).collect()
 }
 
 /// The Saved menu: each strategy's name and its line, "Iron Condor · SPY · Jan 16" (the first leg to expire).
 pub fn menu_json(text: &str) -> Value {
-    let list = parse(text).unwrap_or_default();
+    let list = parse(text);
     Value::Array(list.iter().map(|s| {
         let first = s.legs.iter().filter(|l| l.kind != "U").map(|l| l.expiry).min();
         let day = first.map(|t| format!(" · {}", crate::option_chain::label(t as f64))).unwrap_or_default();
@@ -222,13 +222,13 @@ mod tests {
     #[test]
     fn round_trip() {
         let t = r#"[{"created":"2024-01-02T03:04:05+01:00","id":"11111111-2222-4333-8444-555555555555","legs":[{"expiry":"2024-03-15T20:00:00Z","id":"aaaaaaaa-2222-4333-8444-555555555555","iv":0.25,"kind":"C","price":4.5,"quantity":-1,"strike":450}],"model":"bsm","multiplier":100,"name":"Short Call","rate":0.045,"symbol":"SPY","yield":0,"extra":1}]"#;
-        let l = parse(t).unwrap();
+        let l = parse(t);
         assert_eq!(l[0].created, 1704161045);
         let out = to_text(&l);
         assert!(out.contains("\"created\" : \"2024-01-02T02:04:05Z\""));
         assert!(out.contains("\"strike\" : 450\n"));
         assert!(!out.contains("extra"));
-        assert!(parse(r#"[{"id":"x"}]"#).is_none());
-        assert_eq!(parse(&t.replace("05+01:00", "05.5Z")).unwrap()[0].created, 1704164645);
+        assert_eq!(parse(&t.replacen('[', r#"[{"id":"x"},"#, 1)), l, "one that doesn't read costs no other");
+        assert_eq!(parse(&t.replace("05+01:00", "05.5Z"))[0].created, 1704164645);
     }
 }

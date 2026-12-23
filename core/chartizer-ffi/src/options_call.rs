@@ -7,6 +7,7 @@
 //! - `optionsPresets` → {"presets"}: the Strategies menu, which never changes.
 //! - `optionsState` {"desk", "set"?} → the strategy as an undo step keeps it; "set" puts one back.
 
+use chartizer_core::lock;
 use chartizer_core::option_chain::{OptionChain, OptionVenue};
 use chartizer_core::options_desk::{Loaded, OptionsDesk, Want};
 use chartizer_core::options_view as ov;
@@ -23,10 +24,10 @@ impl<T: Default> Desks<T> {
     }
     /// Work on a desk. Never load inside: the windows wait for this lock.
     pub(crate) fn with<R>(&self, id: &str, f: impl FnOnce(&mut T) -> R) -> R {
-        f(self.0.lock().unwrap_or_else(|e| e.into_inner()).entry(id.to_string()).or_default())
+        f(lock(&self.0).entry(id.to_string()).or_default())
     }
     fn clear(&self) {
-        self.0.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        lock(&self.0).clear();
     }
 }
 

@@ -28,7 +28,7 @@ pub const ENDED: &str = "signInEnded";
 /// Credential flag: the person dismissed the prompt for this end.
 pub const DISMISSED: &str = "reconnectDismissed";
 /// How long an IBKR reconnect waits for the person to sign in at the gateway's page.
-pub const GATEWAY_WAIT: f64 = 15.0 * 60.0;
+pub const SIGN_IN_WAIT: f64 = 15.0 * 60.0;
 /// The keep-alive's pace: every minute, every 5 seconds while a gateway reconnect waits.
 pub const TICK: f64 = 60.0;
 pub const TICK_WAITING: f64 = 5.0;
@@ -93,17 +93,18 @@ pub fn finish_kind(b: BrokerId) -> &'static str {
 /// The broker ended the sign-in (its answer refused the token): kept in the credential (the app saves it, so a
 /// restart knows), the prompt armed again (once per end), no more requests, and its records dropped so the source label
 /// says what serves now (Yahoo). Only a connected broker's sign-in can end; nothing happens otherwise.
-pub(super) fn ended(b: BrokerId) {
+///
+/// `used`: what the refused request was signed with. The answer to one from before a new sign-in ends nothing.
+pub(super) fn ended(b: BrokerId, used: &Creds) {
+    let bare = |c: &Creds| Creds(c.0.iter().filter(|(k, _)| !matches!(k.as_str(), ENDED | DISMISSED | "lastUse")).map(|(k, v)| (k.clone(), v.clone())).collect());
     let changed = with_hub(|h| {
-        let Some(c) = h.creds.get_mut(&b) else { return false };
-        if !usable(b, c) || c.get(ENDED).is_some() {
+        let Some(mut c) = h.creds.get(&b).cloned() else { return false };
+        if !usable(b, &c) || c.get(ENDED).is_some() || bare(&c) != bare(used) {
             return false;
         }
         c.set(ENDED, "1");
         c.set(DISMISSED, "");
-        let c = c.clone();
-        h.saves.retain(|(x, _)| *x != b);
-        h.saves.push((b, c));
+        h.keep(b, c);
         h.statuses.insert(b, Status::NeedsSignIn(ended_text(b).into()));
         h.served.retain(|_, m| {
             m.retain(|_, s| s != b.title());
@@ -129,7 +130,7 @@ pub fn reconnect_prompt(mobile: bool) -> Option<Value> {
                 && matches!(status_in(h, *b, now), Status::NeedsSignIn(_))
                 && h.creds.get(b).is_some_and(|c| usable(*b, c) && c.get(DISMISSED).is_none())
         })?;
-        let waiting = h.pending.get(&b).is_some_and(|p| now - p.started < GATEWAY_WAIT);
+        let waiting = h.pending.get(&b).is_some_and(|p| now - p.started < SIGN_IN_WAIT);
         Some(prompt_json(b, waiting))
     })
 }
@@ -185,14 +186,12 @@ fn capitalized(s: &str) -> String {
 /// The person closed the prompt: it stays closed until the broker ends a later sign-in (kept in the credential).
 pub fn dismiss_prompt(b: BrokerId) {
     with_hub(|h| {
-        let Some(c) = h.creds.get_mut(&b) else { return };
+        let Some(mut c) = h.creds.get(&b).cloned() else { return };
         if c.get(ENDED).is_none() || c.get(DISMISSED).is_some() {
             return;
         }
         c.set(DISMISSED, "1");
-        let c = c.clone();
-        h.saves.retain(|(x, _)| *x != b);
-        h.saves.push((b, c));
+        h.keep(b, c);
         h.version += 1;
     });
 }
@@ -237,27 +236,23 @@ pub fn begin_reconnect(b: BrokerId) -> Result<Value, BrokerError> {
 pub fn tick() -> f64 {
     let now = now_t();
     let mut next = TICK;
+    // A sign-in nobody finished is over: its code field goes.
+    with_hub(|h| {
+        let n = h.pending.len();
+        h.pending.retain(|_, p| now - p.started < SIGN_IN_WAIT);
+        h.version += u64::from(h.pending.len() < n);
+    });
     for b in BrokerId::ALL {
         let (creds, on, pending) = with_hub(|h| {
-            let pending = h.pending.get(&b).map(|p| p.started);
-            (h.creds.get(&b).cloned(), connected_in(h, b, now) && !h.off.contains(&b), pending)
+            (h.creds.get(&b).cloned(), connected_in(h, b, now) && !h.off.contains(&b), h.pending.contains_key(&b))
         });
         let Some(creds) = creds.filter(|c| usable(b, c)) else { continue };
         if b == BrokerId::Ibkr && creds.get(ENDED).is_some() {
-            match pending {
-                Some(t) if now - t < GATEWAY_WAIT => {
-                    next = TICK_WAITING;
-                    if ibkr::check_sign_in(&ctx_for(b, creds.clone(), now)).is_ok() {
-                        reconnected(b, creds);
-                    }
+            if pending {
+                next = TICK_WAITING;
+                if ibkr::check_sign_in(&ctx_for(b, creds.clone(), now)).is_ok() {
+                    reconnected(b, creds);
                 }
-                Some(_) => {
-                    with_hub(|h| {
-                        h.pending.remove(&b);
-                        h.version += 1;
-                    });
-                }
-                None => {}
             }
             continue;
         }
@@ -272,22 +267,29 @@ pub fn tick() -> f64 {
         };
         super::note_saves(b, &ctx);
         if let Err(e) = r {
-            super::failed(b, &e);
+            super::failed(b, &ctx, &e);
         }
     }
     next
 }
 
-/// A gateway sign-in noticed: the flags cleared (saved), connected and switched on again.
-fn reconnected(b: BrokerId, mut c: Creds) {
-    c.set(ENDED, "");
-    c.set(DISMISSED, "");
-    with_hub(|h| {
+/// A gateway sign-in noticed: the flags cleared (saved), connected and switched on again. Not when the person
+/// disconnected or changed it (`was`) meanwhile.
+fn reconnected(b: BrokerId, was: Creds) {
+    let same = with_hub(|h| {
+        if h.creds.get(&b) != Some(&was) {
+            return false;
+        }
+        let mut c = was;
+        c.set(ENDED, "");
+        c.set(DISMISSED, "");
         h.pending.remove(&b);
-        h.creds.insert(b, c.clone());
-        h.saves.retain(|(x, _)| *x != b);
-        h.saves.push((b, c));
+        h.keep(b, c);
+        true
     });
+    if !same {
+        return;
+    }
     set_status(b, Status::Connected { until: None });
     switch_on(b);
 }

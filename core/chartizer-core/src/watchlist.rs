@@ -218,11 +218,17 @@ impl Watchlist {
         Some(self.symbols[h + 1..].iter().position(|s| is_header(s)).map(|k| h + 1 + k).unwrap_or(self.symbols.len()))
     }
 
+    /// Whether it has a row for the instrument, under this name or another.
+    pub fn has(&self, symbol: &str) -> bool {
+        let symbol = crate::symbols::contract_symbol(symbol);
+        let key = instrument_key(&symbol);
+        self.symbols.iter().any(|s| *s == symbol || (key.is_some() && instrument_key(s) == key))
+    }
+
     /// Adds a ticker below the row `after`, else at the end of a section, else at the very end. No duplicates.
     pub fn add_after(&mut self, symbol: &str, section: Option<&str>, after: Option<&str>) {
         let symbol = &crate::symbols::contract_symbol(symbol);
-        let key = instrument_key(symbol);
-        if symbol.is_empty() || self.symbols.iter().any(|s| s == symbol || (key.is_some() && instrument_key(s) == key)) {
+        if symbol.is_empty() || self.has(symbol) {
             return;
         }
         let below = after.and_then(|a| self.symbols.iter().position(|s| s.eq_ignore_ascii_case(a))).map(|i| i + 1);
