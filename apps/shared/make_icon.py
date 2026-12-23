@@ -277,12 +277,11 @@ def build(style, bleed=False):
 
 
 def install(style):
-    root = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", ".."))
+    apps = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
     full, mac = build(style, bleed=True), build(style)
-    at = lambda *p: os.path.join(root, "apps", *p)
+    at = lambda *p: os.path.join(apps, *p)
     mac.save(at("apple", "Resources", "AppIcon.icns"))
-    full.save(at("apple", "ios", "Assets.xcassets", "AppIcon.appiconset", "icon-1024.png"))
-    for n in (256, 512):
+    for n in (256, 512, 1024):                                     # (the iPhone's asset catalog links to the 1024)
         full.resize((n, n), Image.LANCZOS).save(at("shared", f"icon-{n}.png"))
     full.save(at("windows", "Chartizer", "chartizer.ico"), sizes=[(n, n) for n in (16, 24, 32, 48, 64, 128, 256)])
     for name, n in [("mdpi", 48), ("hdpi", 72), ("xhdpi", 96), ("xxhdpi", 144), ("xxxhdpi", 192)]:

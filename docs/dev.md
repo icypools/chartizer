@@ -52,6 +52,8 @@ format.rs (`NONE` where there is none); colors: `theme::palette`; JSON written i
 - **Screener** (screener.rs in both crates, screener_desk.rs): a market screen asks Yahoo with the filters it knows
   (250 rows a page, 2,000 at most) and checks the rest itself, those on price history for the first 300 candidates; a
   watchlist or basket screen quotes its symbols. baskets.txt comes from `scripts/update-baskets.py`.
+- **App icon:** apps/shared/icon-1024.png. `python apps/shared/make_icon.py --install` draws it and writes every platform's
+  sizes and formats, which are committed: a build would need an image tool to make them.
 - **Themes:** the built-in ones are core/golden/themes.json; edit them there.
 
 Tests: the core's results are checked against `core/golden` (fixed reference answers, not regenerated);
@@ -66,29 +68,30 @@ Environment variables, `CHARTIZER_` in front; on Android intent extras in small 
 
 | Read by | Hooks |
 |---|---|
-| The core, everywhere | `SYMBOL`, `INTERVAL`, `STUDIES`, `SETTINGS`, `PREFS`, `GRID` (RxC) with `GRID_SIZES`, `WATCHLIST_OPS`, `THEME_DEMO`: what the first window starts with. `DEMO_EXT`, `DEMO_FALLBACK`, `EXT_LINE`, `FAKE_FRESH` (`<broker>[:stale]`): made-up prices. `FAKE_ENDED` (a broker): its sign-in ended. `FIN_TAB`, `FIN_ANNUAL`, `CURVE_OVERLAYS`: how those two open. `OFFLINE`: every request fails. `NET_LOG` (a file): a line per request. `MCP`: AI control on. `DATA_DIR`, `SYNC_DIR`, `SOCKET` |
-| Mac and iPhone (Hooks.swift, ChartCapture.swift, App.swift) | `DO` (steps after launch, iPhone too), `POPOVER`, `SHEET`, `TAB`, `SETTINGS_PAGE`, `OPTIONS_PAGE`, `SCROLL`, `THEME_EDIT`, `CARD`, `SELECT`, `HOVER`, `COMPARE`, `QUERY`, `TYPE` (typed text), `FAKE_TICKS`, `FAKE_APPEARANCE`, `WINDOW_STATE` with `WINDOW_AFTER`, `UITEST` and `SELFTEST` (state written to a file), `VALIDATE`, `CHART_PNG`, `FRAME_BENCH`, `PAINT_LOG` |
-| Linux and Windows (ci.rs, Ci.cs) | `DEMO`, `DARK`, `SCREENSHOT`, `READY`, `POPUP`, `HOVER`, `CHART_MENU`, `LEGEND_MENU`, `LEGEND_HOVER`, `COMPARE`, `EVENTS`, `SCALE`, `SEARCH`, `FLASH`, `DRAW_DEMO`, `PANEL_SWITCH`, `OPTIONS_PRESET`, `OPTIONS_COLUMNS`, `OPTIONS_SAVE`, `PAYOFF_ZOOM`, `DATE_PRESETS`, `IMPORT`; Linux: `WINDOW_SIZE`, `NEW_WINDOW`, `SCROLL`, `UNDO_DEMO`; Windows: `KEYS`, `SELECT_SERIES`, `EXPORT`, `UNDO`, `ZOOM_IN` |
-| Android (Hooks.kt) | the same ideas: `popup`, `events`, `hover`, `pan`, `cell_tf`, `search`, `screener`, `select_series`, `raw_prefs`, … |
+| The core, everywhere | `SYMBOL`, `INTERVAL`, `STUDIES`, `SETTINGS`, `PREFS`, `GRID` (RxC) with `GRID_SIZES`, `WATCHLIST_OPS`, `THEME_DEMO`: what the first window starts with. `DEMO_EXT`, `DEMO_FALLBACK`: made-up prices. `FAKE_ENDED` (a broker): its sign-in ended. `FIN_TAB`, `FIN_ANNUAL`, `CURVE_OVERLAYS`: how those two open. `OFFLINE`: every request fails. `NET_LOG` (a file): a line per request. `MCP`: AI control on. `DATA_DIR`, `SYNC_DIR`, `SOCKET` |
+| Mac and iPhone (Hooks.swift, App.swift, ChartView.swift) | `DO` (steps after launch), `SHEET`, `TAB`, `SETTINGS_PAGE`, `OPTIONS_PAGE`, `THEME_EDIT`, `CARD`, `SELECT`, `HOVER`, `COMPARE`, `QUERY`, `FAKE_TICKS`, `WINDOW_STATE` with `WINDOW_AFTER`, `PUSH_EVERY`, `UITEST` and `SELFTEST` (state written to a file), `VALIDATE`, `PAINT_LOG` |
+| Linux and Windows (hooks.rs, MainWindow.Hooks.cs) | `DEMO`, `DARK`, `SCREENSHOT`, `READY`, `POPUP`, `HOVER`, `CHART_MENU`, `COMPARE`, `EVENTS`, `SCALE`, `SEARCH`, `FLASH`, `DRAW_DEMO`, `PANEL_SWITCH`, `OPTIONS_PRESET`, `OPTIONS_COLUMNS`, `OPTIONS_SAVE`, `DATE_PRESETS`; Linux: `NEW_WINDOW`; Windows: `KEYS`, `EXT`, `OPTIONS_SAVED` |
+| Android (Hooks.kt) | the same ideas: `popup`, `events`, `hover`, `search`, `select_series`, … |
+
+A hook stays only while a script or a test sets it.
 
 ## Measuring tools
 
-- `scripts/chart-compare.sh <old app> <new app>`: the same chart steps in two test copies, pixels compared after each,
-  then frame times on live ticks. Run it for every change to how the chart is drawn.
-- `scripts/control-compare.py both <socket a> <socket b> <dir>`: about 270 AI-control calls on two builds, answers compared.
+- `scripts/mac-gestures.py [app]`: the mouse on the Mac's chart (zoom, crosshair, drags, axes), as real events in a test
+  copy. Run it before every install after a change to how the chart is drawn or takes the pointer.
+- `cargo test --release -p chartizer-core --test frame_bench -- --ignored --nocapture`: what a frame costs in the core.
 - `scripts/test-copy.sh run v -- CHARTIZER_VALIDATE=1`: every feed and timeframe checked for gaps, bad candles and
   spikes; `CHARTIZER_VALIDATE="SYMBOL|tf|time"` prints the bars around a time.
-- `scripts/resource-check.sh <app>`: launch time, memory, requests while left alone, cache and CPU against budgets;
-  `scripts/idle-wakeups.sh <app> [shown|minimized|hidden]`: CPU and wake-ups. Neither runs in CI.
+- `scripts/resource-check.sh <app>`: launch time, memory, requests and wake-ups while left alone, cache and CPU against
+  budgets. Not in CI.
 - `scripts/size-budget.sh <app>`: the app's size, in CI too.
-- `scripts/mac-window-shots.sh <pid> <prefix>`: a test copy's windows, with the panels the AI-control screenshot leaves out.
 
 ## CI
 
 `scripts/validate-local.sh [mac] [ios] [linux] [windows] [android] [--quick]` runs before a push to main: the core's and
-Swift's tests, the definition of done, each app's build, size budget, AI control, screenshots and the README's claims
-(`scripts/readme-claims.py`: a PASS / FAIL line for each), Linux and Windows in the VMs of [vms.md](vms.md). Evidence is in
-`validate-out/`.
+Swift's tests, the definition of done, each app's build and size budget, its screenshots, and on the desktops the running
+app through AI control on live data (`scripts/app-check.py`: a PASS / FAIL line for each check). Linux and Windows run in
+the VMs of [vms.md](vms.md). Evidence is in `validate-out/`.
 
 A push to main builds the x86_64 Linux and Windows apps with their downloads and the Android app with its emulator
 shots, and runs the core's tests on Linux and Windows. By hand (Actions, "Run workflow"): `apple.yml` (its gesture tests
