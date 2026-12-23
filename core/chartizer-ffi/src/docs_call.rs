@@ -7,6 +7,9 @@
 //!   `demo`: generated bars and prices, no network. `syncPlace`: the shared folder until another is picked. `readsPlace`:
 //!   only the app can read shared places. The answer's "restore" {"place","names"} are files here that didn't read and
 //!   that place has: the app gives each back with `restore` {"name","text"?}.
+//!   Debug hooks (CI's captures): CHARTIZER_PREFS (an object of prefs.json's keys) and CHARTIZER_THEME_DEMO (a sample
+//!   theme of one's own, picked) stand in the files for this run without being written; CHARTIZER_WATCHLIST_OPS ([edit, …]) is
+//!   saved.
 //! - `{"fn":"changed"}` → {"changed": [names]}: the files that changed since the last call, whoever changed them; the app
 //!   asks again for what it shows of them.
 //! - `{"fn":"flush"}`: a view that waits to be saved is written now (the app goes to the background or quits).
@@ -168,7 +171,21 @@ fn open(v: &Value) -> Value {
     docs::open(Path::new(dir), v["ownNames"] == true);
     // The lists a first start shows are kept from then on (their ids too).
     docs::edit(Doc::Watchlists, |t| (t.is_empty().then(|| chartizer_core::watchlist::WatchlistFile::stored(t).to_json()), ()));
+    let hook = |name: &str| std::env::var(name).ok().filter(|t| !t.is_empty());
+    let prefs = |keys: &Value| docs::stand_in(Doc::Prefs, chartizer_core::prefs::edit(&docs::text(Doc::Prefs), keys));
+    let parsed = |name: &str| hook(name).and_then(|t| serde_json::from_str::<Value>(&t).ok());
+    if let Some(p) = parsed("CHARTIZER_PREFS") {
+        prefs(&p);
+    }
     [Doc::Prefs, Doc::Themes, Doc::Portfolios].into_iter().for_each(|d| follow(d, &docs::text(d)));
+    if hook("CHARTIZER_THEME_DEMO").is_some() {
+        let r = crate::themes_call(&json!({"fn": "themeDemo"}));
+        docs::stand_in(Doc::Themes, r["file"].as_str().unwrap_or("").into());
+        prefs(&r["prefs"]);
+    }
+    for op in parsed("CHARTIZER_WATCHLIST_OPS").iter().filter_map(Value::as_array).flatten() {
+        with_files(&json!({"fn": "listApply", "op": op}), crate::answer);
+    }
     let _ = docs::take_changed();
     if crate::demo() && v["syncDemo"].is_null() {
         return json!({});

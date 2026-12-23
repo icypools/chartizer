@@ -157,6 +157,12 @@ impl Docs {
         true
     }
 
+    /// `text` stands for the file until something changes it; by itself it isn't written.
+    pub fn stand_in(&mut self, d: Doc, text: String) {
+        self.texts.insert(d, text);
+        self.told(d);
+    }
+
     /// `put`, written once nothing moved for `QUIET`. No app is told: it is the view on its own screen.
     pub fn put_soon(&mut self, d: Doc, text: String) {
         if self.text(d) != text {
@@ -238,6 +244,10 @@ pub fn text(d: Doc) -> String {
 
 pub fn put(d: Doc, text: String) -> bool {
     held(|h| h.put(d, text)).unwrap_or(false)
+}
+
+pub fn stand_in(d: Doc, text: String) {
+    held(|h| h.stand_in(d, text));
 }
 
 /// Changes a file: `f` gets its text and answers the new one (None: as it was) and what the caller wants of it. Nothing

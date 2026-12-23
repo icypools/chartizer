@@ -489,9 +489,7 @@ pub(crate) fn touched(chart: usize, switched: bool, view: bool) {
     charts.into_iter().for_each(|c| load::see_to(c, false));
     moved(&id, view.then_some(chart));
     streams();
-    if switched {
-        told(&id);
-    }
+    told(&id);
 }
 
 /// A chart shows another symbol or timeframe from now on: with the zoom saved for it.

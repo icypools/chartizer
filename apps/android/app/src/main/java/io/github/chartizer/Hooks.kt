@@ -20,11 +20,14 @@ private val environment = mapOf(
     "ext_demo" to "CHARTIZER_DEMO_EXT", "demo_fallback" to "CHARTIZER_DEMO_FALLBACK",
     "symbol" to "CHARTIZER_SYMBOL", "interval" to "CHARTIZER_INTERVAL", "grid" to "CHARTIZER_GRID", "grid_sizes" to "CHARTIZER_GRID_SIZES",
     "studies" to "CHARTIZER_STUDIES", "settings" to "CHARTIZER_SETTINGS",
+    "prefs" to "CHARTIZER_PREFS", "watchlist_ops" to "CHARTIZER_WATCHLIST_OPS",
 )
 
 /** Opens the core on the app's folder, before anything else. */
 fun openCore(ctx: Context, extra: (String) -> String?, demo: Boolean) {
     for ((k, name) in environment) extra(k)?.let { Os.setenv(name, if (k == "net_log") File(ctx.filesDir, "net.log").path else it, true) }
+    // popup=theme-demo or theme-edit: a sample theme of one's own, picked.
+    if (extra("popup")?.startsWith("theme-") == true) Os.setenv("CHARTIZER_THEME_DEMO", "1", true)
     // sync_demo=1: the settings sync on, with a plain folder in the app's cache.
     val syncDemo = extra("sync_demo") != null
     val r = core("open", "dir" to ctx.filesDir.path, "cacheDir" to ctx.cacheDir.path, "demo" to demo, "readsPlace" to true, "syncDemo" to true.takeIf { syncDemo })
@@ -32,15 +35,12 @@ fun openCore(ctx: Context, extra: (String) -> String?, demo: Boolean) {
     if (syncDemo) core("syncSet", "enabled" to true, "folder" to File(ctx.cacheDir, "sync-demo").apply { mkdirs() }.path)
 }
 
-/** Extras that change the person's files first: `raw_prefs` and `prefs` {key: value} of prefs.json, `watchlist_ops`
- *  [edit, …], `rail_folded` (the drawing tools), `overlays` (the futures curve's), popup=theme-demo or theme-edit (a sample theme of one's own, picked),
- *  settings_io (exports the settings, then imports a file with a watchlist "Imported" and a right margin of 20 bars). */
+/** Extras that change the person's files first: `raw_prefs` {key: value} of prefs.json, `rail_folded` (the drawing
+ *  tools), `overlays` (the futures curve's), settings_io (exports the settings, then imports a file with a watchlist "Imported" and a right margin of 20 bars). */
 fun startFiles(extra: (String) -> String?) {
-    for (k in listOf("raw_prefs", "prefs")) json(extra(k))?.let { core("prefsEdit", "set" to it) }
-    jsonList(extra("watchlist_ops")).objects().forEach { core("listApply", "op" to it) }
+    json(extra("raw_prefs"))?.let { core("prefsEdit", "set" to it) }
     if (extra("rail_folded") != null) core("prefsEdit", "set" to JSONObject().put("draw.railCollapsed", true))
     extra("overlays")?.let { core("prefsEdit", "set" to JSONObject().put("curve.overlays", it)) }
-    if (extra("popup") in listOf("theme-demo", "theme-edit")) core("themeDemo").optJSONObject("prefs")?.let { core("prefsEdit", "set" to it) }
     if (extra("settings_io") != null) {
         settingsFileStatus.value = settingsWord("sync", "exported")
         val lists = json(core("syncExport").optString("text"))?.optJSONObject("files")?.optJSONObject("watchlists.json") ?: JSONObject()
