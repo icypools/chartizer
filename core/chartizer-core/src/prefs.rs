@@ -718,6 +718,16 @@ impl Prefs {
         })
     }
 
+    /// Every key a chart's preferences are saved under (null: back to the default).
+    pub fn saved(&self) -> Value {
+        let mut v = self.to_json();
+        let or_null = |empty: bool, v: Value| if empty { Value::Null } else { v };
+        v["chart.layers"] = or_null(self.layers.is_empty(), json!(self.layers));
+        v["indicator.defaults"] = or_null(self.indicator_defaults.is_empty(), json!(self.indicator_defaults));
+        v["indicator.movingAverages"] = json!(self.averages_default);
+        v
+    }
+
     /// prefs.json's text with these values written over it (keys this app doesn't know are kept, for sync).
     pub fn merge_into(&self, file: &str) -> String {
         edit(file, &self.to_json())

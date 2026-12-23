@@ -12,6 +12,7 @@
 use crate::userfile;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -73,6 +74,14 @@ impl Doc {
 /// What a sync brought to a file: its sync name, the text before and after (`userfile::shown`).
 pub type Brought = (&'static str, Option<String>, String);
 
+/// How often the preferences changed since `open`, and how often as a whole (a sync, an undo, a reset, an agent) rather
+/// than by a setting of the person's own: what every chart holds itself up to date by (session.rs `take_prefs`).
+static PREFS: (AtomicU64, AtomicU64) = (AtomicU64::new(0), AtomicU64::new(0));
+
+pub fn prefs_turn() -> (u64, u64) {
+    (PREFS.0.load(Ordering::Acquire), PREFS.1.load(Ordering::Acquire))
+}
+
 /// The files of one folder.
 pub struct Docs {
     dir: PathBuf,
@@ -114,8 +123,18 @@ impl Docs {
             self.brought.extend(came);
             let now = userfile::read(&self.path(d)).unwrap_or_default();
             if self.texts.insert(d, now.clone()).is_none_or(|was| was != now) {
-                self.changed.insert(d);
+                self.told(d);
+                if d == Doc::Prefs {
+                    PREFS.1.fetch_add(1, Ordering::Release);
+                }
             }
+        }
+    }
+
+    fn told(&mut self, d: Doc) {
+        self.changed.insert(d);
+        if d == Doc::Prefs {
+            PREFS.0.fetch_add(1, Ordering::Release);
         }
     }
 
@@ -134,7 +153,7 @@ impl Docs {
         self.waiting.remove(&d);
         let _ = userfile::save(&self.path(d), &text);
         self.texts.insert(d, text);
-        self.changed.insert(d);
+        self.told(d);
         true
     }
 
@@ -186,6 +205,13 @@ fn held<R>(f: impl FnOnce(&mut Docs) -> R) -> Option<R> {
 /// Once, before anything else: the folder the app keeps the person's files in.
 pub fn open(dir: &Path, own_names: bool) {
     *HELD.lock().unwrap_or_else(|e| e.into_inner()) = Some(Docs::new(dir, own_names));
+    whole_prefs();
+}
+
+/// The preferences are other ones altogether (`PREFS`).
+pub fn whole_prefs() {
+    PREFS.1.fetch_add(1, Ordering::Release);
+    PREFS.0.fetch_add(1, Ordering::Release);
 }
 
 /// The folder given to `open`.

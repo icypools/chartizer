@@ -9,6 +9,7 @@
 //! - `{"fn":"flush"}`: a view that waits to be saved is written now (the app goes to the background or quits).
 
 use chartizer_core::docs::{self, Doc};
+use chartizer_core::session::Session;
 use serde_json::{json, Value};
 use std::path::Path;
 
@@ -63,8 +64,12 @@ const STATE: [(&str, Doc); 6] =
 
 /// `with_files` for AI control and the edit history: every file goes in with the state, and what a command changed is
 /// saved and named in `changes.files`.
-pub(crate) fn with_state(req: &Value, run: impl FnOnce(&Value) -> Value) -> Value {
-    let Some(dir) = docs::dir() else { return run(req) };
+pub(crate) fn with_state(mut s: Option<&mut Session>, req: &Value, run: impl FnOnce(Option<&mut Session>, &Value) -> Value) -> Value {
+    let Some(dir) = docs::dir() else { return run(s, req) };
+    let was = s.as_deref_mut().map(|s| {
+        s.take_prefs();
+        s.prefs.clone()
+    });
     let ours: Vec<(&str, Doc)> = STATE.into_iter().filter(|(k, _)| req["state"][*k].is_null()).collect();
     let mut q = req.clone();
     if !q["state"].is_object() {
@@ -76,17 +81,25 @@ pub(crate) fn with_state(req: &Value, run: impl FnOnce(&Value) -> Value) -> Valu
     if q["state"]["localDir"].is_null() {
         q["state"]["localDir"] = json!(dir);
     }
-    let mut r = run(&q);
-    let Some(ch) = r["changes"].as_object_mut() else { return r };
+    let mut r = run(s.as_deref_mut(), &q);
     let mut names = vec![];
+    let mut none = serde_json::Map::new();
+    let ch = r["changes"].as_object_mut().unwrap_or(&mut none);
     for (k, d) in ours {
         if let Some(Value::String(t)) = ch.remove(k) {
             put(d, t);
+            if d == Doc::Prefs {
+                docs::whole_prefs();
+            }
             names.push(d.name());
         }
     }
     if !names.is_empty() {
         ch.insert("files".into(), json!(names));
+    }
+    if let Some((s, was)) = s.zip(was) {
+        s.keep_prefs(&was);
+        s.take_prefs();
     }
     r
 }

@@ -117,6 +117,8 @@ pub static HOURS_CHANGED: std::sync::OnceLock<fn()> = std::sync::OnceLock::new()
 
 pub struct Session {
     pub chart: Chart,
+    /// The turn of the person's preferences (docs.rs `prefs_turn`) this chart has.
+    prefs_turn: (u64, u64),
     /// Each study's output as computed in the last recompute (before styling), by study id: what a shell's legend reads
     /// (hidden studies and net volume aren't computed here).
     pub study_outputs: Vec<(String, crate::indicators::StudyOutput)>,
@@ -230,6 +232,7 @@ impl Session {
         chart.right_offset = -defaults::RIGHT_MARGIN;
         Session {
             chart,
+            prefs_turn: (0, 0),
             symbol: defaults::SYMBOL.into(),
             interval: defaults::INTERVAL,
             studies: vec![],
@@ -338,6 +341,42 @@ impl Session {
         }
         if self.prefs.right_margin != margin && self.chart.right_offset == -(margin as f64) {
             self.chart.right_offset = -(self.prefs.right_margin as f64);
+        }
+    }
+
+    /// Takes the person's preferences when they changed since this chart looked: there is one set, whichever chart, app
+    /// window, agent or sync changes it. What is hidden and the visual order are each chart's own until they come from
+    /// outside (a sync, an undo, a reset).
+    pub fn take_prefs(&mut self) {
+        let now = crate::docs::prefs_turn();
+        if now == self.prefs_turn {
+            return;
+        }
+        let mut v = crate::prefs::whole(&crate::docs::text(crate::docs::Doc::Prefs));
+        if now.1 != self.prefs_turn.1 {
+            if v["chart.layers"].is_null() {
+                v["chart.layers"] = json!([]);
+            }
+        } else if let Some(m) = v.as_object_mut() {
+            m.retain(|k, _| k != "chart.hidden" && k != "chart.layers");
+        }
+        self.prefs_turn = now;
+        self.apply_prefs(&v);
+        self.chart.layers = self.resolved_layers();
+    }
+
+    /// Saves what a step changed of the preferences (`was`: before it), for every chart.
+    pub fn keep_prefs(&mut self, was: &crate::prefs::Prefs) {
+        use crate::docs::{self, Doc};
+        if self.prefs == *was || docs::dir().is_none() {
+            return;
+        }
+        let (was, now) = (was.saved(), self.prefs.saved());
+        let keys: serde_json::Map<String, Value> = now.as_object().into_iter().flatten().filter(|(k, v)| was[k.as_str()] != **v).map(|(k, v)| (k.clone(), v.clone())).collect();
+        docs::edit(Doc::Prefs, |t| (Some(crate::prefs::edit(t, &Value::Object(keys))), ()));
+        // Its own change is no news to it.
+        if docs::prefs_turn() == (self.prefs_turn.0 + 1, self.prefs_turn.1) {
+            self.prefs_turn.0 += 1;
         }
     }
 
@@ -890,6 +929,14 @@ impl Session {
     /// hoverTime. The built-in indicators go through addStudy (kind "Volume", "Moving Averages" or
     /// their short names; `averages`: the person's saved set for the averages) and removeStudy (id "volume", "ma").
     pub fn command(&mut self, v: &Value) -> Value {
+        self.take_prefs();
+        let was = self.prefs.clone();
+        let r = self.answer(v);
+        self.keep_prefs(&was);
+        r
+    }
+
+    fn answer(&mut self, v: &Value) -> Value {
         let id = v.get("id").and_then(Value::as_str).unwrap_or_default();
         let c = v.get("cmd").and_then(Value::as_str).unwrap_or_default();
         let at = |k: &str| v[k].as_f64().unwrap_or(-1.0);
@@ -2251,6 +2298,7 @@ impl Session {
     }
 
     pub fn render(&mut self, w: f64, h: f64) -> Vec<crate::chart::Op> {
+        self.take_prefs();
         self.chart.stale = self.loading;
         self.chart.ext_price = self.extended_quote().filter(|_| self.prefs.ext_price_line && !self.loading).map(|e| e.0);
         self.sync_drawings();

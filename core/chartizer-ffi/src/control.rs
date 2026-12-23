@@ -514,7 +514,7 @@ use chartizer_core::unix_now as now;
 /// Runs one request (see the module docs). `s`: the live chart, or None for `data` commands run off the UI thread. The
 /// person's files are the core's own (docs_call.rs): the ones a command changes are saved, and named in `changes.files`.
 pub fn run(s: Option<&mut Session>, req: &Value) -> Value {
-    crate::docs_call::with_state(req, |req| run_on(s, req))
+    crate::docs_call::with_state(s, req, run_on)
 }
 
 fn run_on(s: Option<&mut Session>, req: &Value) -> Value {
