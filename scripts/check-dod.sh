@@ -1,5 +1,6 @@
 #!/bin/sh
-# Definition-of-done checks (see CLAUDE.md): no logic in the apps (scripts/check-app-logic.py), MCP tools documented in docs/mcp.md, the five-platform parity table.
+# Definition-of-done checks (CLAUDE.md): AI control's tools in docs/mcp.md, the five-platform parity table, no logic or
+# kept data in the apps (check-app-logic.py), nothing unused and no page naming what is gone (check-leftovers.py).
 cd "$(dirname "$0")/.." || exit 1
 status=0
 # The MCP tools are the core's registry (every platform serves it).
@@ -8,7 +9,7 @@ missing=""
 for t in $tools; do grep -q "\`$t\`" docs/mcp.md || missing="$missing $t"; done
 if [ -n "$missing" ]; then echo "MCP tools not in docs/mcp.md:$missing"; status=1; fi
 if [ -f docs/parity.md ]; then
-  # The five-platform table (CLAUDE.md, "Five platforms"): Feature | Mac | iPhone | Linux | Windows | Android |
+  # The table: Feature | Mac | iPhone | Linux | Windows | Android |
   # Verified | Notes. Each platform cell is ✓, open (a gap, listed under "Open items") or n/a (left out on purpose,
   # with the reason in the notes as "n/a: …").
   rows=$(sed -n '/^## Features/,/^## /p' docs/parity.md | grep '^| ' | grep -v '^| Feature ')
@@ -30,11 +31,8 @@ if [ -f docs/parity.md ]; then
 else
   echo "docs/parity.md is missing"; status=1
 fi
-# Indicators take their colors from the theme palette (Palette in Theme.swift), never literal colors.
-lit=$(grep -n '"#[0-9A-Fa-f]\{6\}"' apps/apple/Sources/ChartizerCore/Indicators.swift)
-if [ -n "$lit" ]; then echo "Literal colors in indicator code (use Palette):"; echo "$lit" | sed 's/^/  /'; status=1; fi
-# No logic in the apps: it goes in the core.
 python3 scripts/check-app-logic.py --test >/dev/null || { python3 scripts/check-app-logic.py --test; status=1; }
 python3 scripts/check-app-logic.py || status=1
+python3 scripts/check-leftovers.py || status=1
 [ $status = 0 ] && echo "Definition of done: OK"
 exit $status

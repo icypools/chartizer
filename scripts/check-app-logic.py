@@ -175,7 +175,7 @@ def main():
     allow, bad = allowed()
     left, stale = check(found, allow)
     if left:
-        print("Looks like logic in an app. All logic goes in the Rust core (CLAUDE.md): move it there and call it, or, when it is")
+        print("Looks like logic or kept data in an app. Everything that isn't UI goes in the Rust core (CLAUDE.md): move it there and call it, or, when it is")
         print("only this system's look or its own services, add the line to scripts/app-logic-allowed.txt with the reason:")
         for k, f, n, code in left:
             print(f"  {k:8}apps/{f}:{n}: {code[:160]}")

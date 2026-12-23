@@ -18,18 +18,12 @@ toolkit, so it looks and behaves like a native app there:
 | Windows 10 / 11 | `apps/windows` (C#) | WinUI 3, Win2D | Fluent, Mica |
 | Android 9+ | `apps/android` (Kotlin) | Jetpack Compose | Material 3 |
 
-Every feature lands on all five in the same change, unless a platform is left out for a recorded reason.
-[docs/parity.md](docs/parity.md) lists every feature, where it stands on each platform and the reason for each
-exception (all of them on the phones, listed under [Features](#features)).
-
 ## Features
 
-Every feature is meant to be on all five apps: Mac, iPhone and iPad, Linux, Windows and Android. The deliberate
-exceptions, all on the phones: no several windows or window tabs, no keyboard shortcuts, no AI control, no Interactive
-Brokers or moomoo (their gateways run on a computer), up to 4 charts per window (6 on a tablet or an open foldable), and
-on the iPhone the drawing tools don't fold to one button. Each app uses its platform's own design.
-
-[docs/parity.md](docs/parity.md) has the full table; [docs/features.md](docs/features.md) has the details.
+Every feature is on all five apps, each in its platform's own design. The exceptions, all on the phones: no several
+windows or window tabs, no keyboard shortcuts, no AI control, no Interactive Brokers or moomoo (their gateways run on a
+computer), up to 4 charts per window (6 on a tablet or an open foldable), and on the iPhone the drawing tools don't fold
+to one button. [docs/parity.md](docs/parity.md) has the full table, [docs/features.md](docs/features.md) the details.
 
 **Charts**
 - 13 chart types: candles, bars, line, area, baseline, Heikin-Ashi and more
@@ -107,59 +101,34 @@ on the iPhone the drawing tools don't fold to one button. Each app uses its plat
 - Damaged files kept aside, never written over
 
 **AI control**
-- An AI agent can do and read everything you can, through the `chartizer-mcp` server (off by default, every change
-  undoable; the phones have none). See [docs/mcp.md](docs/mcp.md).
+- An AI agent can do and read everything you can, through the `chartizer-mcp` server that ships with the Mac, Linux and
+  Windows apps: off by default, local to your user account, every change undoable. [docs/mcp.md](docs/mcp.md)
 
 ## Build
 
-Every app needs Rust ([rustup](https://rustup.rs)): the core is compiled into each of them. From the repository root:
+Every app needs Rust ([rustup](https://rustup.rs)). From the repository root:
 
 ```sh
-./build.sh mac [--install]   # Mac app; --install moves it to /Applications
-./build.sh ios [sim]         # iPhone / iPad app (unsigned .ipa, or a simulator app)
-./build.sh linux [--check]   # Linux app; --check: cargo check only, also on a Mac
-./build.sh windows           # Windows app, on Windows from Git Bash
-./build.sh android           # Android app
-./clean.sh mac|ios|apple|linux|windows|android|core|all   # removes that build output
+./build.sh mac|ios|linux|windows|android
 ```
 
-What each platform needs, how to put the app on your iPhone, and the tests and hooks:
-[docs/build.md](docs/build.md).
+What each platform needs, how to install the apps (your iPhone included) and the tests: [docs/build.md](docs/build.md).
+For developers: [docs/dev.md](docs/dev.md).
 
 ## Data sources
 
-All free; quotes may be delayed depending on the exchange: Yahoo Finance, SEC EDGAR, Nasdaq, CNBC, EIA, FRED,
-Coinbase, Kraken, OKX, Binance, Hyperliquid, Deribit, and optionally your own brokerage accounts for live quotes
-(read-only, market data only); and for market caps and logos CoinMarketCap, CoinGecko, DefiLlama, Financial Modeling
-Prep, Parqet and CoinCap. What each one serves, the cache and the brokers in detail:
-[docs/data-sources.md](docs/data-sources.md).
-
-Chartizer is a personal tool, not financial advice. Respect each source's terms of use.
-
-## Sync, settings and files
-
-Everything you change is saved on the device, and every setting has a shipped default with Reset to defaults. Sync
-(off by default) keeps watchlists, layouts, portfolios, strategies, themes, saved screens and settings the same on
-your devices through a cloud folder you pick. The files, where they live and how sync merges them:
-[docs/sync-and-files.md](docs/sync-and-files.md).
-
-## AI control (MCP)
-
-On the Mac, Linux and Windows an AI agent such as Claude Code can do and read everything you can, through the
-`chartizer-mcp` server that ships with the app. It is off by default (Settings → Allow AI control), local to your user
-account, and every change is undoable. Setup and every tool: [docs/mcp.md](docs/mcp.md).
+All free; quotes may be delayed depending on the exchange. What each source serves, the cache and the brokers:
+[docs/data-sources.md](docs/data-sources.md). Chartizer is a personal tool, not financial advice. Respect each source's
+terms of use.
 
 ## Privacy
 
-- API keys, broker sign-ins and the FRED key are kept only in the operating system's secure store: the Keychain on
-  the Mac and iPhone, the Secret Service (GNOME Keyring, KWallet) on Linux, Credential Manager on Windows, an Android
-  Keystore key on Android. Never in settings files, sync, exports, AI control or the repository.
-- Market data only: Chartizer never calls a broker's order, trade, position or balance endpoints (two reads
-  of an account list, nothing kept but the account's ID: IBKR's gateway requires it first, and Public's quote addresses
-  need the ID unless you type it).
-- AI control is off by default and local to your user account; nothing listens on the network.
-- Settings, watchlists and layouts stay on the device unless you turn on sync (your own cloud folder).
-- A damaged settings file is restored only from your own sync folder, and only while sync is on.
+- API keys and broker sign-ins are kept only in the operating system's secure store, never in settings files, sync,
+  exports, AI control or the repository.
+- Market data only: Chartizer never calls a broker's order, trade, position or balance endpoints.
+- Settings, watchlists and layouts stay on the device unless you turn on sync through your own cloud folder
+  ([docs/sync-and-files.md](docs/sync-and-files.md)).
+- Nothing listens on the network.
 
 ## License
 

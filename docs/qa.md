@@ -13,7 +13,7 @@ Priority when something fails: crashes > wrong data > broken interactions > layo
   the data folder some tests reach the real Keychain); `cargo test --workspace` in `core/` passes; `scripts/check-dod.sh` prints "Definition of done: OK"
 - [ ] `CHARTIZER_VALIDATE=1`: no bad candles, out-of-order times or unexplained spikes on any feed / timeframe
 - [ ] CPU near zero when idle (markets closed), memory stable after switching 30 symbols
-- [ ] First run (empty support folder): shipped defaults, `Store.firstRunReport` identical on Mac and iOS
+- [ ] First run (empty support folder): the shipped defaults, the same on every platform (`scripts/ios-smoke.sh` on the iPhone)
 - [ ] Restore: quit and relaunch keeps symbol, timeframe, layout, windows, tabs, zoom
 
 ## 1. Data, every asset class

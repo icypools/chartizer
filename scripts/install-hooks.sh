@@ -1,6 +1,6 @@
 #!/bin/sh
-# Installs the repository's git hooks (scripts/hooks): the five-platform parity gate on commit and the definition-of-done
-# checks on commit and push. Run once after cloning.
+# Installs the repository's git hooks (scripts/hooks): the lines a commit message needs, the definition-of-done checks on
+# commit and push, the review before main. Run once after cloning.
 cd "$(dirname "$0")/.." || exit 1
 git config core.hooksPath scripts/hooks
 chmod +x scripts/hooks/*

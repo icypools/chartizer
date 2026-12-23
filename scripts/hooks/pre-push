@@ -1,3 +1,15 @@
 #!/bin/sh
-# Nothing is pushed while the definition-of-done checks fail (CLAUDE.md).
-"$(git rev-parse --show-toplevel)/scripts/check-dod.sh" || exit 1
+# Nothing is pushed while the definition-of-done checks fail, and nothing reaches main without its review (CLAUDE.md, "A
+# review before main"): one of the commits being pushed says what was reviewed in a line "Review: …".
+root=$(git rev-parse --show-toplevel)
+while read -r _ new to old; do
+  [ "$to" = refs/heads/main ] || continue
+  case $new in *[!0]*) ;; *) continue ;; esac
+  case $old in *[!0]*) range="$old..$new" ;; *) range=$new ;; esac
+  git log --format=%B "$range" | grep -qiE '^Review: *[^ ].{15,}' && continue
+  echo "Review: no commit in $range says what was reviewed. Read the diff and the code and docs around it (duplicates,"
+  echo "unneeded code, logic or data in an app, two ways of doing one thing, outdated docs), fix what it finds, then say so"
+  echo "in a line 'Review: <what was read and what came of it>' of a commit."
+  exit 1
+done
+"$root/scripts/check-dod.sh" || exit 1

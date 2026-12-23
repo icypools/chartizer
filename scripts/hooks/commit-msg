@@ -1,9 +1,11 @@
 #!/bin/sh
-# Five-platform parity gate (CLAUDE.md, "Five platforms"). A commit that changes the UI of some of the five shells
+# The lines a commit message needs (CLAUDE.md, "Definition of done"), then the checks of scripts/check-dod.sh.
+#
+# Parity: a commit that changes the UI of some of the five shells
 # but not all of them must say why in a line "Parity: …" of its message. When it touches only one shell, that line
 # names the other platforms (e.g. "Parity: Linux, Windows, Android in the next commit; iPhone n/a") or points at the
 # docs/parity.md exception (and the commit changes docs/parity.md). Commits touching no shell UI (core, docs, CI,
-# scripts, tests) need nothing. Then the definition-of-done checks must pass.
+# scripts, tests) need nothing.
 root=$(git rev-parse --show-toplevel)
 staged=$(git diff --cached --name-only)
 msg=$(grep -v '^#' "$1")
@@ -44,9 +46,16 @@ fi
 # New code in an app (ten lines or more): the message says where its logic is, so that nobody adds some unasked.
 added=$(git diff --cached --numstat -- 'apps/*.swift' 'apps/*.rs' 'apps/*.cs' 'apps/*.kt' ':!apps/apple/Tests' ':!apps/apple/ios/UITests' | awk '{ n += $1 } END { print n + 0 }')
 if [ "$added" -ge 10 ] && ! echo "$msg" | grep -qiE '^Logic: *[^ ].{7,}'; then
-  echo "Logic: this commit adds $added lines to the apps. All logic goes in the Rust core (CLAUDE.md, \"All logic goes in"
-  echo "the core\"). Read the lines again, move what isn't drawing or the system's own services, then add a line"
+  echo "Logic: this commit adds $added lines to the apps. Everything that isn't UI goes in the Rust core (CLAUDE.md)."
+  echo "Read the lines again, move what isn't drawing or the system's own services, then add a line"
   echo "'Logic: <the core functions that have it>' or 'Logic: none, <what the lines draw or connect>' to the message."
+  exit 1
+fi
+# Changed code: the README or the page in docs/ changes with it, or the message says why not (qa.md is the test log).
+if echo "$staged" | grep -qE '^(core/[^/]+/src|apps/apple/Sources|apps/linux/src|apps/windows/Chartizer|apps/android/app/src/main)/' &&
+  ! echo "$staged" | grep -E '^(README\.md|docs/.*\.md)$' | grep -qvx 'docs/qa.md' && ! echo "$msg" | grep -qiE '^Docs: *none, *[^ ].{7,}'; then
+  echo "Docs: this commit changes the app but neither README.md nor docs/. Correct what is written there (prune, don't"
+  echo "append), or add a line 'Docs: none, <why nothing written there changes>' to the message."
   exit 1
 fi
 "$root/scripts/check-dod.sh" >/dev/null || { "$root/scripts/check-dod.sh"; exit 1; }

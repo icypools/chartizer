@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""Leftovers (CLAUDE.md, "Keep it current and small"): code nothing uses, and docs that name what is gone.
+"""Leftovers (CLAUDE.md, "Keep it current, small and consistent"): code nothing uses, and docs that name what is gone.
 
-- A function, type or constant whose name is written once in the whole repository, where it is defined, is unused.
-  (Names the system calls are left out by how they are declared: overrides, @objc, #[no_mangle] and so on, and SYSTEM.)
+- A function, type or constant whose name is written once in the whole repository, where it is defined, is unused
+  (SYSTEM and how it is declared tell what the system calls by name). So is one of the core's that only tests use (SEAMS:
+  what they need to stand in for the network, the clock or a menu).
+- A call or chart command the core answers must be asked for, by an app or by the core itself.
 - A path, script, setting (CHARTIZER_…), function or type a page of the docs names in `backticks` must exist.
-- The test log in docs/qa.md holds LOG_ROWS rows at most: a new row replaces the older ones of the same check.
 
-It finds what is certain, not every duplicate or needless line: the review before main does (CLAUDE.md).
+It finds what is certain, not every duplicate or needless line: the review before main does.
 """
 import collections
 import os
@@ -14,7 +15,6 @@ import re
 import subprocess
 import sys
 
-LOG_ROWS = 40
 os.chdir(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 files = subprocess.check_output(["git", "ls-files", "-co", "--exclude-standard"], text=True).split("\n")
 files = [f for f in files if f and os.path.isfile(f) and not f.startswith("docs/core-review/")]
@@ -30,8 +30,10 @@ words = collections.Counter(w for t in bare.values() for w in re.findall(r"\w+",
 out = []
 
 # Called by the system by name, not by the app's own code.
-SYSTEM = set("""main body applicationWillFinishLaunching applicationShouldTerminate urlSession makeCoordinator readableContentTypes
-    fileWrapper GetEnabled SetEnabled""".split())
+SYSTEM = set("""main body applicationWillFinishLaunching applicationDidFinishLaunching applicationShouldTerminate urlSession
+    makeCoordinator readableContentTypes fileWrapper GetEnabled SetEnabled BitmapTransform""".split())
+SEAMS = set("""header_value requests sha256 set_public_download set_bases stale_polls poll test_state build_preset""".split())
+OTHERS = {"mcpServers"}  # Other programs' names in the docs.
 DEF = {
     ".rs": r"^[ \t]*(?:pub(?:\([^)]*\))? )?(?:const |unsafe |async |extern \"C\" )*(?:fn|const|static|struct|enum|type|trait|mod) (?:mut )?(\w+)",
     ".swift": r"^[ \t]*(?:@\w+(?:\([^)]*\))? )*(?:(?:private|fileprivate|public|internal|static|final|nonisolated|mutating|class|indirect)(?:\(\w+\))? )*(?:func|struct|class|enum|protocol|typealias|let|var|actor) (\w+)",
@@ -59,15 +61,32 @@ for f, t in bare.items():
             continue
         out.append(f"{f}:{n + 1}: nothing uses `{name}`")
 
+# The core's own: what only tests use, and what it answers that nobody asks for.
+own = {f: re.sub(r"(?ms)^#\[cfg\(test\)\]\s*mod \w+ \{.*?^\}", "", t) for f, t in bare.items() if f.endswith((".rs", ".swift", ".cs", ".kt")) and not re.search(r"/(tests|Tests|UITests|examples|benches)/", f)}
+used = collections.Counter(w for t in own.values() for w in re.findall(r"\w+", t))
+for f, t in own.items():
+    if not f.startswith("core/"):
+        continue
+    for m in re.finditer(r"^\s*pub(?:\([a-z]+\))? (?:unsafe )?(?:fn|const|static|struct|enum|type) (\w+)", t, re.M):
+        if used[m[1]] == 1 and words[m[1]] > 1 and m[1] not in SEAMS:
+            out.append(f"{f}:{t[:m.start(1)].count(chr(10)) + 1}: only tests use `{m[1]}`")
+asked = collections.Counter(w for t in own.values() for w in re.findall(r'"(\w+)"', t))
+for f, t in own.items():
+    if f.startswith("core/chartizer-ffi/") or os.path.basename(f) in ("session.rs", "pointer.rs"):
+        for m in re.finditer(r'^\s*(?:\w+ @ \(?)?((?:"\w+"(?: \| )?)+)\)?(?: if [^=]*)? =>', t, re.M):
+            for n in re.findall(r'"(\w+)"', m[1]):
+                if asked[n] == 1 and words[n] < 3:
+                    out.append(f"{f}:{t[:m.start(1)].count(chr(10)) + 1}: nobody asks for `{n}`")
+
 # What the docs name.
+made = lambda q: subprocess.run(["git", "check-ignore", q, q.rstrip("/") + "/"], stdout=subprocess.DEVNULL).returncode == 0  # What a build makes.
+quoted = "\n".join(own.values())
 base = collections.defaultdict(list)
 for f in files:
     base[os.path.basename(f)].append(f)
 dirs = {d for f in files for d in [os.path.dirname(f)[:i] for i in [m.start() for m in re.finditer("/", os.path.dirname(f) + "/")]]}
-known = set(words)
+known = set(words) | OTHERS | {re.sub(r".*/|\.\w+$", "", f) for f in files} | {"CHARTIZER_" + v for t in own.values() for v in re.findall(r'(?:\w*ebug|hook|env)\(.?"([A-Z_]+)"', t)}
 for f, t in docs.items():
-    if f == "docs/qa.md":
-        t = t.split("## Log")[0]
     for i, line in enumerate(t.split("\n"), 1):
         for q in re.findall(r"`([^`]+)`", line):
             for v in re.findall(r"\bCHARTIZER_[A-Z_0-9]+[A-Z0-9]\b", q):
@@ -77,16 +96,13 @@ for f, t in docs.items():
             if p and not (os.path.isfile(p.group(1)) or os.path.basename(q) in base):
                 if not re.search(re.escape(os.path.basename(q)), "\n".join(source.values())):
                     out.append(f"{f}:{i}: there is no {q}")
-            if re.match(r"(core|apps|scripts|docs)/[\w./-]*$", q) and not (os.path.exists(q.rstrip("/"))):
+            if re.match(r"(core|apps|scripts|docs)/[\w./-]*$", q) and not os.path.exists(q.rstrip("/")) and not made(q):
                 out.append(f"{f}:{i}: there is no {q}")
-            for w in re.findall(r"^(?:\w+(?:::|\.))*(\w*[a-z][A-Z_]\w*)(?:\(.*\))?$", q):
+            for w in re.findall(r"^(?:\w+(?:::|\.))*(\w*[a-z][A-Z_]\w*)(?:\(.*\))?$", q) if f'"{q}"' not in quoted else []:
                 if w not in known:
                     out.append(f"{f}:{i}: no code has `{q}`")
-rows = [l for l in docs.get("docs/qa.md", "").split("\n") if re.match(r"\| 20\d\d-", l)]
-if len(rows) > LOG_ROWS:
-    out.append(f"docs/qa.md: {len(rows)} rows in the log, {LOG_ROWS} at most: replace the older rows of the same checks")
 out = sorted(set(out))
 if out:
-    print("Leftovers (CLAUDE.md, \"Keep it current and small\"): delete them, or correct what the page says:")
+    print("Leftovers (CLAUDE.md, \"Keep it current, small and consistent\"): delete them, or correct what the page says:")
     print("\n".join("  " + o for o in out))
 sys.exit(1 if out else 0)

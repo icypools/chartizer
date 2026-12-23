@@ -1,6 +1,6 @@
 # Feature parity: Mac, iPhone, Linux, Windows, Android
 
-Every user-facing feature is on all five (CLAUDE.md, "Five platforms"). A cell is `✓` (the platform has it), `open` (it
+Every user-facing feature is on all five (CLAUDE.md, "Definition of done"). A cell is `✓` (the platform has it), `open` (it
 doesn't yet and should: "Open: <n>" in the notes, listed under "Open items") or `n/a` (it deliberately doesn't, with the
 reason in the notes: "n/a: …"). "Verified" is when every part of the row was last seen working in the running apps.
 Notes say only where a platform differs; the details of a feature are in [features.md](features.md).

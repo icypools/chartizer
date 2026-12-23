@@ -1,4 +1,4 @@
-# The repository's rules (CLAUDE.md): no logic in the apps, the parity table, AI control's tools documented.
+# The repository's rules (CLAUDE.md, scripts/check-dod.sh).
 name: Rules
 on:
   push:

@@ -3,9 +3,7 @@
 Open technical work. A feature missing on a platform goes under "Open items" in [parity.md](parity.md) instead. An entry
 goes away with the change that settles it.
 
-- **AI control:** the core's argument messages for window commands differ from the Mac's, which checks the window first
-  ("No window 0; there are 1").
-- **Speed:** Linux and Windows poll some state every 2 to 5 seconds; Windows and Android read each drawn frame as JSON.
+- **Speed:** Windows and Android read each drawn frame as JSON (Mac, iPhone and Linux take it as plain numbers).
 - **Logos:** the transport doesn't hand response headers back, so logos send If-Modified-Since with the last check's time
   instead of the server's ETag or Last-Modified (a changed image is still caught by the hash).
 - **Sync:** with a paid Apple Developer account it could move to CloudKit between Apple devices: no folder to pick on the
