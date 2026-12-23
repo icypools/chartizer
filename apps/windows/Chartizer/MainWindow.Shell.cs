@@ -181,8 +181,7 @@ public sealed partial class MainWindow
                     EditWindow(new JsonObject { ["op"] = "symbol", ["cell"] = active, ["symbol"] = sym });
                 if (panel == "search")
                 {
-                    SymbolBox.Focus(FocusState.Programmatic);
-                    if ((string?)args["query"] is string q) SymbolBox.Text = q;
+                    SearchFor((string?)args["query"] ?? SymbolBox.Text);
                     return ShellOk(panel);
                 }
                 await CloseDialogs();

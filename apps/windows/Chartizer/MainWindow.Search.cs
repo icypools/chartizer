@@ -55,24 +55,21 @@ public sealed partial class MainWindow
 
         public void Stop() => asked++;
 
-        public async Task Look(string q, bool online = false)
+        public async Task Look(string q)
         {
             var t = ++asked;
             Moved = null;
-            async Task<JsonNode?> Ask(bool more)
+            async Task<JsonNode?> Ask(bool online)
             {
-                var view = await window.SearchView(new JsonObject { ["q"] = q, ["panel"] = panel, ["online"] = more });
+                var view = await window.SearchView(new JsonObject { ["q"] = q, ["panel"] = panel, ["online"] = online });
                 if (t != asked) return null;
                 (Hits, shownFor) = (HitsOf(view), q);
                 show(view);
                 return view;
             }
-            if (!online)
-            {
-                var local = await Ask(false);
-                if (q.Length == 0) return;
-                await Ci.Delay((int?)local?["pauseMs"] ?? 0);
-            }
+            var local = await Ask(false);
+            if (q.Length == 0) return;
+            await Ci.Delay((int?)local?["pauseMs"] ?? 0);
             if (t == asked) await Ask(true);
         }
 
@@ -157,16 +154,26 @@ public sealed partial class MainWindow
         return row;
     }
 
-    /// <summary>The search box's text was set by a letter typed over the window (TypeToSearch): it is searched as if typed there.</summary>
+    /// <summary>The search box's next change of text is one of <see cref="SearchFor"/>.</summary>
     private bool typedSearch;
+
+    /// <summary>The symbol search with a text put in for the person (a letter typed over the window, AI control), searched
+    /// as if typed there.</summary>
+    private void SearchFor(string text)
+    {
+        typedSearch = text != SymbolBox.Text;
+        SymbolBox.Text = text;
+        // Programmatic focus: keyboard focus selects the box's text, and the next letter would replace the first.
+        SymbolBox.Focus(FocusState.Programmatic);
+    }
 
     /// <summary>Makes a box a field for a symbol or formula: the matches under it as the person types, those known here at
     /// once and the online ones after a pause, then what the core says of them (searching, none, how a formula charts).
     /// <paramref name="pick"/> gets the match clicked or Enter's symbol; <paramref name="keys"/> the shortcuts for the match picked
     /// (or the first), true when it took one.</summary>
-    private Matches Suggest(AutoSuggestBox box, Func<Hit, FrameworkElement> row, double width, Action<string> pick, Func<string, string, bool>? keys = null)
+    private void Suggest(AutoSuggestBox box, Func<Hit, FrameworkElement> row, double width, Action<string> pick, Func<string, string, bool>? keys = null)
     {
-        var placing = false;
+        bool placing = false, put = false;
         box.UpdateTextOnSelect = false;
         ListView? List() => FindChild<Microsoft.UI.Xaml.Controls.Primitives.Popup>(box)?.Child is { } c ? FindChild<ListView>(c) : null;
         box.Loaded += (_, _) =>
@@ -187,6 +194,8 @@ public sealed partial class MainWindow
             if (Text(view, "note") is { Length: > 0 } note)
                 items.Add(new TextBlock { Text = note, FontSize = 12, Foreground = Secondary, TextWrapping = TextWrapping.Wrap });
             box.ItemsSource = items;
+            // (The box opens its list by itself only for its own keys.)
+            if (put && items.Count > 0) box.IsSuggestionListOpen = true;
             // The row the arrow keys moved to stays picked when the online matches come.
             if (matches.Moved == null || matches.Hits.Count == 0 || List() is not { } list) return;
             placing = true;
@@ -194,13 +203,13 @@ public sealed partial class MainWindow
             placing = false;
         });
         box.SuggestionChosen += (_, e) => { if (!placing) matches.Moved = ((e.SelectedItem as FrameworkElement)?.Tag as Hit)?.Symbol; };
-        box.TextChanged += (_, e) =>
+        box.TextChanged += (sender, e) =>
         {
             matches.Stop();
-            var typed = typedSearch && box == SymbolBox;
-            if (typed) typedSearch = false;
-            if (!typed && e.Reason != AutoSuggestionBoxTextChangeReason.UserInput) return;
-            if (box.Text.Trim() is { Length: > 0 } q) matches.Look(q);
+            put = typedSearch && box == SymbolBox;
+            if (put) typedSearch = false;
+            if (!put && e.Reason != AutoSuggestionBoxTextChangeReason.UserInput) return;
+            if (box.Text.Trim() is { Length: > 0 } q) _ = matches.Look(q);
             else box.ItemsSource = null;
         };
         if (keys != null)
@@ -217,13 +226,12 @@ public sealed partial class MainWindow
             if (e.ChosenSuggestion is FrameworkElement { Tag: Hit h }) pick(h.Symbol);
             else if (matches.Choice(e.QueryText) is { } s) pick(s);
         };
-        return matches;
     }
 
     private void BuildSearch()
     {
         SymbolBox.PlaceholderText = W("searchPrompt");
-        var matches = Suggest(SymbolBox, HitRow, 560, s => { LeaveSearch(); Load(s, null); }, keys: (combo, s) =>
+        Suggest(SymbolBox, HitRow, 560, s => { LeaveSearch(); Load(s, null); }, keys: (combo, s) =>
         {
             if (Has("searchCompare", combo)) { Notice(AddCompare(s)); LeaveSearch(); }
             else if (Has("searchAdd", combo)) AddFound("add", s);
@@ -256,10 +264,7 @@ public sealed partial class MainWindow
             SymbolBox.Loaded += async (_, _) =>
             {
                 await Ci.Delay(1500);
-                SymbolBox.Text = q;
-                SymbolBox.Focus(FocusState.Programmatic);
-                await matches.Look(q, online: true);
-                SymbolBox.IsSuggestionListOpen = true;
+                SearchFor(q);
             };
         }
     }

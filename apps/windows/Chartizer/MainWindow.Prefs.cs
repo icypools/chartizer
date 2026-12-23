@@ -50,7 +50,19 @@ public sealed partial class MainWindow
         InitPortfolios();
         Root.PreviewKeyDown += (_, e) => { if (HandleShortcut(e)) e.Handled = true; };
         Root.CharacterReceived += TypeToSearch;
+        Activated += (_, _) => TakeKeys();
+        Root.Loaded += (_, _) => TakeKeys();
+        Root.AddHandler(UIElement.PointerReleasedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler((_, _) => TakeKeys()), handledEventsToo: true);
     }
+
+    /// <summary>Keys reach the window only while something in it has the focus: at the start, and after a click on the
+    /// chart, nothing may have it. The ticker button takes it then.</summary>
+    private void TakeKeys() => DispatcherQueue.TryEnqueue(() =>
+    {
+        if (Root.XamlRoot is not { } root || VisualTreeHelper.GetOpenPopupsForXamlRoot(root).Count > 0) return;
+        if (Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(root) is DependencyObject f && IsInside(f, Root)) return;
+        SymbolChip.Focus(FocusState.Programmatic);
+    });
 
     /// <summary>Saves the prefs the charts hold.</summary>
     private void SavePrefs() => WriteKeys(Cmd(new { cmd = "prefs" })!.AsObject());

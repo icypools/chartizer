@@ -115,10 +115,7 @@ public sealed partial class MainWindow
         if (Root.XamlRoot == null || VisualTreeHelper.GetOpenPopupsForXamlRoot(Root.XamlRoot).Count > 0) return;
         if ((string?)Call(new { fn = "searchStart", key = e.Character.ToString() })?["query"] is not { } start) return;
         e.Handled = true;
-        typedSearch = true;
-        SymbolBox.Text = start;
-        // Programmatic focus: keyboard focus selects the box's text, and the next letter would replace the first.
-        SymbolBox.Focus(Microsoft.UI.Xaml.FocusState.Programmatic);
+        SearchFor(start);
         // The caret after the typed letter (the box's inner TextBox), now and again on the next key: focus events
         // arrive later and may select the text after this line ran (NVDA, never VDA).
         if (FindChild<TextBox>(SymbolBox) is { } tb)
@@ -158,10 +155,7 @@ public sealed partial class MainWindow
     {
         switch (Environment.GetEnvironmentVariable("CHARTIZER_KEYS"))
         {
-            case "search":
-                SymbolBox.Text = "N";
-                SymbolBox.Focus(Microsoft.UI.Xaml.FocusState.Keyboard);
-                break;
+            case "search": SearchFor("N"); break;
             case "indicators": StudiesButton.Flyout?.ShowAt(StudiesButton); break;
             case "newwindow": OpenNewWindow(); break;
             case "newtab": OpenNewTab("NVDA"); break;
