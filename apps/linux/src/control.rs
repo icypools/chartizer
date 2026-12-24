@@ -35,7 +35,11 @@ async fn show(ui: &std::rc::Rc<Ui>, ask: &Value) -> Value {
         }
         // (An open panel follows what the command changed.)
         _ if ask["over"] == false && ui.window.visible_dialog().is_some() => {}
-        _ => ui.open(text(ask, "page"), ask),
+        // One panel at a time: it takes the place of an open one.
+        _ => {
+            close_dialogs(ui);
+            ui.open(text(ask, "page"), ask);
+        }
     }
     json!({})
 }

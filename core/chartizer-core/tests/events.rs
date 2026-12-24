@@ -15,6 +15,21 @@ fn one_marker_per_kind_per_bar() {
     assert_eq!(idx.iter().find(|(_, e)| e.kind == EventKind::Dividend).unwrap().1.time, t + 20.0);
 }
 
+/// A report's day is stamped at midnight in New York: its bubble is on that day's candle, not the one before.
+#[test]
+fn a_report_is_on_its_own_days_candle() {
+    let at = |times: &[f64], t: f64| {
+        let bars: Vec<_> = times.iter().map(|&time| chartizer_core::Bar { time, ..demo_bars(1, 1, Interval::D1)[0] }).collect();
+        index_events(&bars, &[ChartEvent { time: t, kind: EventKind::Earnings, value: None, estimate: None }], f64::MAX).first().map(|(i, _)| *i)
+    };
+    // Fri Oct 30 and Mon Nov 2 2026, 9:30 in New York (daylight time ends between them), and midnight of each day.
+    let (fri, mon) = (1793367000.0, 1793629800.0);
+    let (fri0, sat0, mon0) = (fri - 9.5 * 3600.0, fri + 14.5 * 3600.0, mon - 9.5 * 3600.0);
+    assert_eq!((at(&[fri, mon], fri0), at(&[fri, mon], sat0), at(&[fri, mon], mon0), at(&[fri, mon], mon)), (Some(0), Some(0), Some(1), Some(1)));
+    // By the hour: the day's first bar, not the last one of the day before. A day that has no bar yet: the newest.
+    assert_eq!((at(&[fri, fri + 3600.0, mon, mon + 3600.0], mon0), at(&[fri, fri + 3600.0], mon0), at(&[mon], fri0)), (Some(2), Some(1), None));
+}
+
 #[test]
 fn bubbles_stack_and_hit_test() {
     let mut s = Session::new(false);

@@ -69,7 +69,7 @@ fn place_pins(ui: &Ui) {
 
 /// Draws every chart at its frame; the active one is outlined when there are several. What lies over the active chart (the
 /// legend, the scale capsule, the zone corner) follows its frame as laid out here.
-pub fn paint(ui: &Ui, cr: &cairo::Context, w: f64, h: f64) {
+pub fn paint(ui: &Rc<Ui>, cr: &cairo::Context, w: f64, h: f64) {
     let v = ui.here(json!({"fn": "windowFrames", "w": w, "h": h, "tools": crate::legend::tools_box(ui)}));
     let n = |f: &Value, k: usize| f[k].as_f64().unwrap_or(0.0);
     let frames: Vec<_> = crate::widgets::list(&v, "frames").map(|f| (n(f, 0), n(f, 1), n(f, 2), n(f, 3))).collect();
@@ -78,8 +78,12 @@ pub fn paint(ui: &Ui, cr: &cairo::Context, w: f64, h: f64) {
         let area = ui.area.clone();
         glib::idle_add_local_once(move || area.queue_draw());
     }
-    ui.grid.replace(Grid { frames: frames.clone(), size: (w, h) });
     let active = ui.active();
+    let old = ui.grid.replace(Grid { frames: frames.clone(), size: (w, h) }).frame(active);
+    // The legend says more on a wider chart: read again at its new size.
+    if frames.get(active).is_some_and(|f| f.2 != old.2) {
+        glib::idle_add_local_once(clone!(#[weak] ui, move || crate::legend::show(&ui)));
+    }
     let dark = adw::StyleManager::default().is_dark();
     let (left, _, top) = legend_margins(ui);
     for (i, (chart, f)) in ui.charts().into_iter().zip(frames.iter().copied()).enumerate() {

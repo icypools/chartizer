@@ -118,7 +118,8 @@ pub fn day_label(t: f64) -> String {
     crate::timezones::ny(t).format("%b %-d '%y").to_string()
 }
 
-/// One marker per kind per bar (the latest): on quarterly or yearly bars several fall in one bar.
+/// One marker per kind per bar (the latest): on quarterly or yearly bars several fall in one bar. An event is on the bar
+/// it falls in; one before its day's first bar (a report is stamped at midnight, a stock's day starts at 9:30) is on that.
 pub fn index_events(bars: &[crate::model::Bar], events: &[ChartEvent], now: f64) -> Vec<(usize, ChartEvent)> {
     let mut out: Vec<(usize, ChartEvent)> = vec![];
     if bars.is_empty() {
@@ -126,14 +127,19 @@ pub fn index_events(bars: &[crate::model::Bar], events: &[ChartEvent], now: f64)
     }
     let mut sorted: Vec<&ChartEvent> = events.iter().collect();
     sorted.sort_by(|a, b| a.time.total_cmp(&b.time));
-    let mut j = 0;
+    let day = |t: f64| crate::timezones::ny(t).date_naive();
+    let mut next = 0;
     for e in sorted {
-        if e.time < bars[0].time || e.time > now {
-            continue;
+        while next < bars.len() && bars[next].time <= e.time {
+            next += 1;
         }
-        while j + 1 < bars.len() && bars[j + 1].time <= e.time {
-            j += 1;
-        }
+        let of_day = |k: usize| bars.get(k).is_some_and(|b| day(b.time) == day(e.time));
+        let j = match next.checked_sub(1) {
+            _ if e.time > now => continue,
+            Some(k) if of_day(k) || !of_day(next) => k,
+            None if !of_day(next) => continue,
+            _ => next,
+        };
         out.retain(|(i, o)| !(*i == j && o.kind == e.kind));
         out.push((j, e.clone()));
     }
