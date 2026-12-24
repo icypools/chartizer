@@ -30,9 +30,7 @@ public partial class App : Application
 
     internal static void Report(object? e)
     {
-        var shot = Environment.GetEnvironmentVariable("CHARTIZER_SCREENSHOT");
-        var path = shot is { Length: > 0 } ? shot + ".crash.txt" : Path.Combine(Path.GetTempPath(), "chartizer-crash.txt");
-        try { File.WriteAllText(path, e?.ToString() ?? "unknown error"); } catch { }
+        try { File.WriteAllText(Path.Combine(Path.GetTempPath(), "chartizer-crash.txt"), $"{e}\n"); } catch { }
     }
 
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool AllowSetForegroundWindow(uint process);

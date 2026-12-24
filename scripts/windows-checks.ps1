@@ -13,6 +13,9 @@ if (-not $env:RUNNER_TEMP) {
   New-Item -ItemType Directory -Force $env:RUNNER_TEMP | Out-Null
   $cleanup = $true
 }
+# Where the app writes a fault it met (App.xaml.cs): none may be there after a step.
+$faults = Join-Path ([IO.Path]::GetTempPath()) "chartizer-crash.txt"
+Remove-Item $faults -ErrorAction SilentlyContinue
 $steps = if ($What -eq 'all') { 'app', 'shots' } else { @($What) }
 $status = 0
 # (A screen gone to sleep shows windows blank: it stays on, and a nudge of the pointer wakes it.)
@@ -27,6 +30,7 @@ foreach ($s in $steps) {
   $f = "$PSScriptRoot\windows-checks\$s.ps1"
   & pwsh -NoProfile -ExecutionPolicy Bypass -Command "`$ErrorActionPreference = 'stop'; . '$f'; if ((Test-Path -LiteralPath variable:\LASTEXITCODE)) { exit `$LASTEXITCODE }"
   if ($LASTEXITCODE -ne 0) { Write-Host "::error::$s failed ($LASTEXITCODE)"; $status = 1 }
+  if (Test-Path $faults) { Write-Host "::error::the app met a fault in $s"; Get-Content $faults -TotalCount 40; Remove-Item $faults; $status = 1 }
 }
 Pop-Location
 Remove-Item $data -Recurse -Force -ErrorAction SilentlyContinue

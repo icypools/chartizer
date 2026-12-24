@@ -10,7 +10,6 @@ default apple/Sources/ChartizerCore/Platform.swift let bid: String = bundleID ??
 default apple/Sources/ChartizerCore/Platform.swift let id: String = bundleID ?? "test"
 default apple/Sources/ChartizerCore/Secrets.swift nil) as String? ?? "\(status)"
 default apple/Sources/ChartizerCore/SharedPlace.swift forKeys: [.isDirectoryKey]).isDirectory) ?? true
-default windows/Chartizer/App.xaml.cs e?.ToString() ?? "unknown error"
 default windows/Chartizer/MainWindow.UserFiles.cs (double?)of["seconds"] ?? 4
 
 # Debug hooks and demo data for screenshots and tests (docs/dev.md): never run for a person.

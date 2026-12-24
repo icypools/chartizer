@@ -27,7 +27,7 @@ import XCTest
     }
 
     func testANewWindowAndClosingIt() {
-        let id = RustCore.answer("windowOpen", ["from": Core.shared.front.id]).id, s = Core.shared.store(id)
+        let id = RustCore.answer("windowOpen", ["from": Core.shared.front.id]).id, s = Core.shared.store(id)!
         XCTAssertEqual(s.symbol, Core.shared.front.symbol)
         s.does("preset", ["preset": ["groups": [2, 2]]])
         XCTAssertEqual(s.charts.count, 4)

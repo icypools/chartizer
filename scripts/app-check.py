@@ -131,7 +131,10 @@ def run(out, app):
         assert windows() == [1]
         app("undo")
         assert windows() == [1, 2], "undo didn't open it again"
+        # (Closed again before the app has shown it: it stays closed.)
         app("close_window", window=2)
+        time.sleep(3)
+        assert windows() == [1], "a window closed at once came back"
 
     def tabs_open_and_close():
         new = app("new_tab", symbol="MSFT")["window"]

@@ -151,10 +151,8 @@ public sealed partial class MainWindow
         on.Loaded += (_, _) => Add();
         on.Unloaded += (_, _) =>
         {
-            // (What a dialog shows is moved as it opens: "unloaded" can come after "loaded".)
-            if (on.IsLoaded) return;
-            readers.Remove(entry);
-            seen = told.GetValueOrDefault(name);
+            // (What a dialog shows is moved as it opens: "unloaded" can come before "loaded", and after it.)
+            if (!on.IsLoaded && readers.Remove(entry)) seen = told.GetValueOrDefault(name);
         };
     }
 
@@ -176,10 +174,10 @@ public sealed partial class MainWindow
                 if (await Task.Run(() => Call(new { fn = "wait", anew = all })) is JsonObject news) Take(news);
                 anew = false;
             }
-            // (A window the core closed while it is made or read here has no answers left: all there is is told again.)
+            // All there is is told again. (A window the core closed while it is made or read here has no answers left: no fault.)
             catch (Exception e)
             {
-                App.Report(e);
+                if (OpenWindows.All(w => w.Here(new { fn = "windowView" })?["error"] == null)) App.Report(e);
                 anew = true;
                 await Task.Delay(500);
             }

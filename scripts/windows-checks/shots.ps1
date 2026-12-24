@@ -153,7 +153,5 @@ Desktop "signin-ended-settings" @{ CHARTIZER_DEMO = "1"; CHARTIZER_FAKE_ENDED = 
 # A damaged watchlists.json is kept aside: the bar that says so (not with generated data, which leaves the files alone).
 Desktop "damaged-file" @{ CHARTIZER_POPUP = "none" } @{ "watchlists.json" = '{"version":1,"watchlists":[{"id":' }
 Get-ChildItem shots
-$crashes = Get-ChildItem shots -Filter *.crash.txt
 if ($script:failed) { exit 1 }
-if ($crashes) { $crashes | ForEach-Object { Write-Host "::error::$($_.Name)"; Get-Content $_.FullName | Select-Object -First 8 }; exit 1 }
 Get-WinEvent -FilterHashtable @{LogName='Application'; Level=2} -MaxEvents 6 -ErrorAction SilentlyContinue | Format-List TimeCreated, ProviderName, Message | Out-String -Width 300 | Write-Host
