@@ -16,7 +16,7 @@ fn one_request_for_one_thing() {
     let (c1, c2) = (contexts.clone(), candles.clone());
     net::set_transport(Some(Box::new(move |r: &net::Request| {
         if !r.url.contains("api.hyperliquid.xyz") {
-            return Ok((500, b"down".to_vec()));
+            return Ok((500, b"down".to_vec()).into());
         }
         let body: serde_json::Value = r.body.as_deref().and_then(|b| serde_json::from_slice(b).ok()).unwrap_or_default();
         let file = match (body["type"].as_str().unwrap_or(""), body["dex"].as_str()) {
@@ -30,11 +30,11 @@ fn one_request_for_one_thing() {
             }
             ("candleSnapshot", _) => {
                 c2.fetch_add(1, Ordering::SeqCst);
-                return Ok((500, b"down".to_vec()));
+                return Ok((500, b"down".to_vec()).into());
             }
-            _ => return Ok((500, b"down".to_vec())),
+            _ => return Ok((500, b"down".to_vec()).into()),
         };
-        Ok((200, common::fixture("hyperliquid", file)))
+        Ok((200, common::fixture("hyperliquid", file)).into())
     })));
     let _ = chartizer_data::crypto::directory();
     contexts.store(0, Ordering::SeqCst);

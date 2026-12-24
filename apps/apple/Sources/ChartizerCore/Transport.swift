@@ -53,13 +53,15 @@ enum Transport {
     private final class Reply: @unchecked Sendable {
         var status: Int32 = -1
         var data = Data()
+        var etag: String?
+        var modified: String?
         var error: String?
     }
 
     /// One request, answered before this returns (the core calls from threads of its own).
     private static func perform(_ slot: UnsafeMutableRawPointer?, _ request: UnsafePointer<CChar>?) {
         let ask = request.flatMap { try? JSONSerialization.jsonObject(with: Data(bytes: $0, count: strlen($0))) } as? [String: Any] ?? [:]
-        guard let url = URL(string: ask.text("url")) else { return cz_http_reply(slot, -1, nil, 0, W("badAnswer")) }
+        guard let url = URL(string: ask.text("url")) else { return cz_http_reply(slot, -1, nil, 0, nil, nil, W("badAnswer")) }
         var req = URLRequest(url: url)
         if let t = (ask["timeout"] as? NSNumber)?.doubleValue { req.timeoutInterval = t }
         req.httpMethod = ask["method"] as? String
@@ -73,15 +75,17 @@ enum Transport {
             if let http = resp as? HTTPURLResponse {
                 reply.status = Int32(http.statusCode)
                 reply.data = data ?? Data()
+                reply.etag = http.value(forHTTPHeaderField: "ETag")
+                reply.modified = http.value(forHTTPHeaderField: "Last-Modified")
             } else {
                 reply.error = error?.localizedDescription
             }
             done.signal()
         }.resume()
         done.wait()
-        guard reply.status >= 0 else { return cz_http_reply(slot, -1, nil, 0, reply.error ?? W("noAnswer")) }
+        guard reply.status >= 0 else { return cz_http_reply(slot, -1, nil, 0, nil, nil, reply.error ?? W("noAnswer")) }
         reply.data.withUnsafeBytes { raw in
-            cz_http_reply(slot, reply.status, raw.baseAddress?.assumingMemoryBound(to: UInt8.self), raw.count, nil)
+            cz_http_reply(slot, reply.status, raw.baseAddress?.assumingMemoryBound(to: UInt8.self), raw.count, reply.etag, reply.modified, nil)
         }
     }
 }

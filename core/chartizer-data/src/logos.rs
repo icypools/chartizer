@@ -1,9 +1,9 @@
 //! Ticker logos' disk cache and its refresh. A cached logo is kept and shown; after `RECHECK` its source is asked again in the
-//! background with `If-Modified-Since` (a 304 means unchanged), else the body's hash is compared with the one stored:
-//! only a changed logo is handed back to be downsampled and stored (and redrawn). A failure keeps the old logo and
+//! background with the stamp it sent the image with (a 304 means unchanged), else the body's hash is compared with the
+//! one stored: only a changed logo is handed back to be downsampled and stored (and redrawn). A failure keeps the old logo and
 //! tries again a day later. A logo no source has is remembered as a miss for `RECHECK` too.
 //!
-//! Files in `<cache>/logos`: `<name>.png` (the image the app scaled to `PX`), `<name>.meta` (`{"checked", "hash", "url", "discs", "px"}`),
+//! Files in `<cache>/logos`: `<name>.png` (the image the app scaled to `PX`), `<name>.meta` (`{"checked", "hash", "url", "etag", "modified", "discs", "px"}`),
 //! `<name>.miss`. The app decodes them; the core fetches, decides and keeps the files.
 
 use chartizer_core::lock;
@@ -51,6 +51,8 @@ pub struct Meta {
     pub checked: f64,
     pub hash: Option<String>,
     pub url: Option<String>,
+    /// The source's own label of this version.
+    pub stamp: net::Stamp,
     /// The discs drawn behind it (chartizer_core::logo `discs`).
     pub discs: Option<serde_json::Value>,
     /// Its size; None: kept before it was noted.
@@ -64,17 +66,19 @@ pub fn meta(key: &str) -> Meta {
 
 fn read_meta(key: &str) -> Option<Meta> {
     let v: serde_json::Value = serde_json::from_slice(&std::fs::read(path(key, "meta")?).ok()?).ok()?;
-    let mut m = Meta { checked: v["checked"].as_f64()?, hash: v["hash"].as_str().map(String::from), url: v["url"].as_str().map(String::from), discs: v.get("discs").filter(|d| d.is_object()).cloned(), px: v["px"].as_u64() };
+    let text = |k: &str| v[k].as_str().map(String::from);
+    let stamp = net::Stamp { etag: text("etag"), modified: text("modified") };
+    let mut m = Meta { checked: v["checked"].as_f64()?, hash: text("hash"), url: text("url"), stamp, discs: v.get("discs").filter(|d| d.is_object()).cloned(), px: v["px"].as_u64() };
     if m.px != Some(PX) {
         // Of another size: shown until its source is asked for the whole image again.
-        (m.checked, m.hash) = (m.checked.min(0.0), None);
+        (m.checked, m.hash, m.stamp) = (0.0, None, net::Stamp::default());
     }
     Some(m)
 }
 
 fn write_meta(key: &str, m: &Meta) {
     if let Some(p) = path(key, "meta") {
-        cache::write(&p, serde_json::json!({"checked": m.checked, "hash": m.hash, "url": m.url, "discs": m.discs, "px": m.px}).to_string().as_bytes());
+        cache::write(&p, serde_json::json!({"checked": m.checked, "hash": m.hash, "url": m.url, "etag": m.stamp.etag, "modified": m.stamp.modified, "discs": m.discs, "px": m.px}).to_string().as_bytes());
     }
 }
 
@@ -112,17 +116,12 @@ pub fn lookup(key: &str, now: f64) -> Lookup {
 /// A fetch's outcome.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Fetch {
-    /// A new or changed image: its bytes, their hash, which of the URLs served it.
-    New { bytes: Vec<u8>, hash: String, index: usize },
+    /// A new or changed image: its bytes, what to keep of it, which of the URLs served it.
+    New { bytes: Vec<u8>, meta: Meta, index: usize },
     /// The cached logo is still current (304, or the same bytes).
     Unchanged,
     /// No source answered with an image (a check keeps the old logo; a first fetch notes a miss).
     Failed,
-}
-
-fn http_date(t: f64) -> String {
-    
-    chartizer_core::timezones::utc(t).format("%a, %d %b %Y %H:%M:%S GMT").to_string()
 }
 
 /// Fetches a logo from `urls`, beginning at `start` (the app asks again from the next one when an image doesn't
@@ -133,25 +132,25 @@ pub fn fetch(key: &str, urls: &[String], start: usize, check: bool, now: f64) ->
         lock(&CHECKED).get_or_insert_with(HashSet::new).insert(key.to_string());
     }
     for (i, u) in urls.iter().enumerate().skip(start) {
-        let since = http_date(meta.checked);
         let mut headers = vec![("User-Agent", net::UA)];
-        // Asked only of the source the cached image came from (an older cache doesn't know it: its first one).
-        let same_source = meta.url.as_deref().map(|m| m == u).unwrap_or(i == 0);
-        if check && same_source && meta.checked > 0.0 {
-            headers.push(("If-Modified-Since", since.as_str()));
+        // Only the source the cached image came from knows its stamp.
+        if check && meta.url.as_ref() == Some(u) {
+            headers.extend(meta.stamp.etag.as_deref().map(|e| ("If-None-Match", e)));
+            headers.extend(meta.stamp.modified.as_deref().map(|m| ("If-Modified-Since", m)));
         }
-        match net::send(&net::Request { method: "GET", url: u, headers: &headers, body: None, timeout: 12 }) {
-            Ok((304, _)) if check => {
+        let Ok(a) = net::send_stamped(&net::Request { method: "GET", url: u, headers: &headers, body: None, timeout: 12 }) else { continue };
+        match a.status {
+            304 if check => {
                 write_meta(key, &Meta { checked: now, ..meta });
                 return Fetch::Unchanged;
             }
-            Ok((200, b)) if b.len() > 100 => {
-                let h = hash(&b);
-                if check && meta.hash.as_deref() == Some(h.as_str()) {
-                    write_meta(key, &Meta { checked: now, ..meta });
+            200 if a.body.len() > 100 => {
+                let new = Meta { checked: now, hash: Some(hash(&a.body)), url: Some(u.clone()), stamp: a.stamp, discs: None, px: Some(PX) };
+                if check && meta.hash == new.hash {
+                    write_meta(key, &Meta { discs: meta.discs, ..new });
                     return Fetch::Unchanged;
                 }
-                return Fetch::New { bytes: b, hash: h, index: i };
+                return Fetch::New { bytes: a.body, meta: new, index: i };
             }
             _ => continue,
         }
@@ -164,11 +163,11 @@ pub fn fetch(key: &str, urls: &[String], start: usize, check: bool, now: f64) ->
     Fetch::Failed
 }
 
-/// Keeps a fetched logo: the shell's downsampled image, the source's hash and URL, the discs behind it.
-pub fn store(key: &str, png: &[u8], hash: &str, url: &str, discs: Option<serde_json::Value>, now: f64) -> bool {
+/// Keeps a fetched logo: the shell's downsampled image and what is known of it.
+pub fn store(key: &str, png: &[u8], meta: &Meta) -> bool {
     let Some(p) = path(key, "png") else { return false };
     let ok = cache::write(&p, png);
-    write_meta(key, &Meta { checked: now, hash: Some(hash.to_string()), url: Some(url.to_string()), discs, px: Some(PX) });
+    write_meta(key, meta);
     if let Some(m) = path(key, "miss") {
         let _ = std::fs::remove_file(m);
     }
@@ -192,10 +191,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn names_hashes_and_dates() {
+    fn names_and_hashes() {
         assert_eq!(file_name("BRK/B:X"), "BRK_B_X");
         assert_eq!(hash(b"abc"), hash(b"abc"));
         assert_ne!(hash(b"abc"), hash(b"abd"));
-        assert_eq!(http_date(784_111_777.0), "Sun, 06 Nov 1994 08:49:37 GMT");
     }
 }

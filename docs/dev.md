@@ -48,7 +48,8 @@ format.rs (`NONE` where there is none); colors: `theme::palette`; JSON written i
 ## Areas of the core
 
 - **Cache** (cache.rs, logos.rs): under the cache folder, 200 MB at most, the least recently used out first. Keep only
-  what is shown, compactly, and add a new kind to `cache::ENTRIES`. Logos are checked again after a week.
+  what is shown, compactly, and add a new kind to `cache::ENTRIES`. Logos are checked again after a week, with the
+  `ETag` and `Last-Modified` the source sent (`net::send_stamped`).
 - **Damaged files** (userfile.rs): the newest per file is kept aside for 30 days; Settings → Data Sources has the line
   and its Remove. Not in AI control, never synced.
 - **Loads** (load.rs): the new name shows at once without bars, then each part as it comes. While `Session::loading` the

@@ -21,8 +21,12 @@ fn cache_rules() {
     std::fs::create_dir_all(&dir).unwrap();
     net::set_cache_dir(dir.to_str().unwrap());
     // What the fake server answers next, and the headers it was asked with.
-    let reply: Arc<Mutex<(u16, Vec<u8>)>> = Arc::new(Mutex::new((200, vec![1u8; 500])));
+    let reply: Arc<Mutex<net::Answer>> = Arc::default();
     let asked: Arc<Mutex<Vec<String>>> = Arc::default();
+    let answers = |status, body, stamp: &net::Stamp| *reply.lock().unwrap() = net::Answer { status, body, stamp: stamp.clone() };
+    let last = || asked.lock().unwrap().last().unwrap().clone();
+    let stamp = |etag: &str, day: u8| net::Stamp { etag: Some(etag.into()), modified: Some(format!("Tue, {day:02} Dec 2026 10:00:00 GMT")) };
+    let none = net::Stamp::default();
     {
         let (reply, asked) = (reply.clone(), asked.clone());
         net::set_transport(Some(Box::new(move |r: &net::Request| {
@@ -35,33 +39,43 @@ fn cache_rules() {
 
     // First fetch: nothing cached.
     assert_eq!(logos::lookup("AAA", now), logos::Lookup::default());
-    let Fetch::New { bytes, hash, index } = logos::fetch("AAA", &urls, 0, false, now) else { panic!("new") };
+    answers(200, vec![1; 500], &stamp("\"v1\"", 1));
+    let Fetch::New { bytes, meta, index } = logos::fetch("AAA", &urls, 0, false, now) else { panic!("new") };
     assert_eq!((bytes.len(), index), (500, 0));
-    assert!(logos::store("AAA", b"small png", &hash, &urls[0], None, now));
+    assert!(logos::store("AAA", b"small png", &meta));
     let l = logos::lookup("AAA", now + 3600.0);
     assert!(l.png.is_some() && !l.due);
 
-    // A week later: due; a 304 keeps it and was asked conditionally, of the source it came from.
+    // A week later: due; a 304 keeps it, and only the source it came from was asked, with the stamp it gave.
     assert!(logos::lookup("AAA", now + logos::RECHECK + 1.0).due);
-    *reply.lock().unwrap() = (304, vec![]);
+    answers(304, vec![], &none);
     assert_eq!(logos::fetch("AAA", &urls, 0, true, now + logos::RECHECK + 1.0), Fetch::Unchanged);
-    assert!(asked.lock().unwrap().last().unwrap().contains("If-Modified-Since="), "{:?}", asked.lock().unwrap());
+    let conditional = |v: &str, day: u8| format!("If-None-Match=\"{v}\";If-Modified-Since=Tue, {day:02} Dec 2026 10:00:00 GMT");
+    assert!(last().starts_with(&urls[0]) && last().ends_with(&conditional("v1", 1)), "{}", last());
     // Checked in this run: not due again until the app starts again.
     assert!(!logos::lookup("AAA", now + 3.0 * logos::RECHECK).due);
     logos::forget();
-    // A week after that check: the same bytes are unchanged too.
-    *reply.lock().unwrap() = (200, vec![1u8; 500]);
+    // A week after that check: the same bytes are unchanged too, and their new stamp is kept.
+    answers(200, vec![1; 500], &stamp("\"v2\"", 2));
     assert_eq!(logos::fetch("AAA", &urls, 0, true, now + 3.0 * logos::RECHECK), Fetch::Unchanged);
     // Changed bytes come back to be stored.
-    *reply.lock().unwrap() = (200, vec![2u8; 600]);
+    answers(200, vec![2; 600], &none);
     assert!(matches!(logos::fetch("AAA", &urls, 0, true, now + 5.0 * logos::RECHECK), Fetch::New { .. }));
+    assert!(last().ends_with(&conditional("v2", 2)), "{}", last());
     // A failure keeps the old logo (and asks again a day later, not a week).
-    *reply.lock().unwrap() = (500, vec![]);
+    answers(500, vec![], &none);
     assert_eq!(logos::fetch("AAA", &urls, 0, true, now + 6.0 * logos::RECHECK), Fetch::Failed);
     logos::forget();
     let l = logos::lookup("AAA", now + 6.0 * logos::RECHECK + 2.0 * 86_400.0);
     assert!(l.png.is_some() && l.due);
+    // Kept without a stamp (before they were, or of a source that gives none): asked for the whole image.
+    let kept = logos::Meta { stamp: none.clone(), ..meta };
+    assert!(logos::store("AAA", b"small png", &kept));
+    answers(200, vec![1; 500], &none);
+    assert_eq!(logos::fetch("AAA", &urls, 0, true, now + 7.0 * logos::RECHECK), Fetch::Unchanged);
+    assert!(!last().contains("If-"), "{}", last());
     // No source: a miss, remembered.
+    answers(500, vec![], &none);
     assert_eq!(logos::fetch("BBB", &urls, 0, false, now), Fetch::Failed);
     assert!(logos::lookup("BBB", net::now()).miss);
 
@@ -97,7 +111,7 @@ fn financials_kept_without_yahoo() {
             return Err("no connection".into());
         }
         let row = r#"{"fiscalEnd":"Mar 2027","consensusEPSForecast":"1.50","highEPSForecast":"1.60","lowEPSForecast":"1.40","noOfEstimates":"5"}"#;
-        Ok((200, format!(r#"{{"data":{{"quarterlyForecast":{{"rows":[{row}]}},"yearlyForecast":{{"rows":[{row}]}}}}}}"#).into_bytes()))
+        Ok((200, format!(r#"{{"data":{{"quarterlyForecast":{{"rows":[{row}]}},"yearlyForecast":{{"rows":[{row}]}}}}}}"#).into_bytes()).into())
     })));
     // Nothing kept: what came is shown, not kept.
     let _ = chartizer_data::financials("KEPT");

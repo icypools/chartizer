@@ -13,7 +13,7 @@ use std::ffi::{c_char, c_void, CStr, CString};
 /// it performs it and calls `cz_http_reply` with the slot before returning.
 pub type CzHttp = extern "C" fn(slot: *mut c_void, request: *const c_char);
 
-struct Slot(Option<Result<(u16, Vec<u8>), String>>);
+struct Slot(Option<Result<net::Answer, String>>);
 
 /// Sends the core's HTTP requests through the app.
 #[no_mangle]
@@ -33,19 +33,19 @@ pub extern "C" fn cz_set_http(f: Option<CzHttp>) {
     }));
 }
 
-/// A request's answer: its status and body, or (status < 0) the error's description in `error`.
+/// A request's answer: its status, body and stamp (the ETag and Last-Modified headers, null without one), or (status < 0) the error's description in `error`.
 #[no_mangle]
-pub extern "C" fn cz_http_reply(slot: *mut c_void, status: i32, body: *const u8, len: usize, error: *const c_char) {
+pub extern "C" fn cz_http_reply(slot: *mut c_void, status: i32, body: *const u8, len: usize, etag: *const c_char, modified: *const c_char, error: *const c_char) {
     if slot.is_null() {
         return;
     }
     let slot = unsafe { &mut *(slot as *mut Slot) };
+    let text = |p: *const c_char| (!p.is_null()).then(|| unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned());
     slot.0 = Some(if status < 0 {
-        let e = if error.is_null() { "network error".to_string() } else { unsafe { CStr::from_ptr(error) }.to_string_lossy().into_owned() };
-        Err(e)
+        Err(text(error).unwrap_or_else(|| "network error".into()))
     } else {
-        let b = if body.is_null() || len == 0 { vec![] } else { unsafe { std::slice::from_raw_parts(body, len) }.to_vec() };
-        Ok((status as u16, b))
+        let body = if body.is_null() || len == 0 { vec![] } else { unsafe { std::slice::from_raw_parts(body, len) }.to_vec() };
+        Ok(net::Answer { status: status as u16, body, stamp: net::Stamp { etag: text(etag), modified: text(modified) } })
     });
 }
 

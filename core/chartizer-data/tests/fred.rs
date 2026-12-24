@@ -62,12 +62,12 @@ fn api_key_rule() {
         net::set_transport(Some(Box::new(move |r: &net::Request| {
             rec.lock().unwrap().push(r.url.to_string());
             if r.url.starts_with("https://mock-download/") {
-                return if download == 0 { Err(format!("timed out: {}", r.url)) } else { Ok((download, b"DATE,DGS10\n2026-12-11,4.00\n".to_vec())) };
+                return if download == 0 { Err(format!("timed out: {}", r.url)) } else { Ok((download, b"DATE,DGS10\n2026-12-11,4.00\n".to_vec()).into()) };
             }
             match api {
                 0 => Err(format!("connection reset: {}", r.url)),
-                200 => Ok((200, api_body.to_vec())),
-                c => Ok((c, format!(r#"{{"error_code":{c},"error_message":"Bad Request. The value {KEY} for variable api_key is not registered."}}"#).into_bytes())),
+                200 => Ok((200, api_body.to_vec()).into()),
+                c => Ok((c, format!(r#"{{"error_code":{c},"error_message":"Bad Request. The value {KEY} for variable api_key is not registered."}}"#).into_bytes()).into()),
             }
         })));
         fred::set_bases("https://mock-api", "https://mock-download");
@@ -153,7 +153,7 @@ fn economic_data_search() {
             return Ok((200, br#"{"seriess":[{"id":"UNRATE","title":"Unemployment Rate","frequency_short":"M"},
                 {"id":"LNS14000006","title":"Unemployment Rate - Black or African American","frequency_short":"M"},
                 {"id":"OLDONE","title":"Old rate (DISCONTINUED)","frequency_short":"Q"}]}"#
-                .to_vec()));
+                .to_vec()).into());
         }
         Err("offline".into())
     })));

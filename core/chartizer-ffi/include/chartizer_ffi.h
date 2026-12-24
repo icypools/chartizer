@@ -36,10 +36,11 @@ typedef void (*CzMeasure)(const uint8_t *text, size_t len, double size, int32_t 
 void cz_set_text_measure(CzMeasure cb);
 
 /* The core's requests through the app: the handler performs one (JSON: method, url, headers, body (base64), timeout) and
- * calls cz_http_reply with the slot before it returns; status < 0 for an error (its text in error). */
+ * calls cz_http_reply with the slot before it returns, with the ETag and Last-Modified headers where there are any; status < 0
+ * for an error (its text in error). */
 typedef void (*CzHttp)(void *slot, const char *request);
 void cz_set_http(CzHttp handler);
-void cz_http_reply(void *slot, int32_t status, const uint8_t *body, size_t len, const char *error);
+void cz_http_reply(void *slot, int32_t status, const uint8_t *body, size_t len, const char *etag, const char *modified, const char *error);
 
 /* The core's websockets through the app: op 0 open text (a URL) as socket id, 1 send text, 2 ping, 3 close. It answers
  * with cz_socket_event: kind 0 a message, 1 a pong, 2 the socket failed. */

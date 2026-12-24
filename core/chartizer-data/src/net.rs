@@ -18,8 +18,30 @@ pub struct Request<'a> {
     pub timeout: u64,
 }
 
-/// A request's status and body, or why it got none.
-pub type Transport = Box<dyn Fn(&Request) -> Result<(u16, Vec<u8>), String> + Send + Sync>;
+/// How a server labels the version of what it sent: its `ETag` and `Last-Modified`, sent back as they came to ask
+/// whether it is still the current one.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Stamp {
+    pub etag: Option<String>,
+    pub modified: Option<String>,
+}
+
+/// What a request got.
+#[derive(Clone, Debug, Default)]
+pub struct Answer {
+    pub status: u16,
+    pub body: Vec<u8>,
+    pub stamp: Stamp,
+}
+
+impl From<(u16, Vec<u8>)> for Answer {
+    fn from((status, body): (u16, Vec<u8>)) -> Answer {
+        Answer { status, body, stamp: Stamp::default() }
+    }
+}
+
+/// A request's answer, or why it got none.
+pub type Transport = Box<dyn Fn(&Request) -> Result<Answer, String> + Send + Sync>;
 
 static TRANSPORT: std::sync::RwLock<Option<Transport>> = std::sync::RwLock::new(None);
 
@@ -36,9 +58,9 @@ pub(crate) fn host(url: &str) -> &str {
     url.split("://").nth(1).and_then(|r| r.split('/').next()).unwrap_or("")
 }
 
-/// One request through `agent`: its status and body, whatever the status, or why no answer came.
+/// One request through `agent`: its answer, whatever the status, or why no answer came.
 #[cfg(feature = "native-http")]
-fn exchange(agent: &ureq::Agent, r: &Request) -> Result<(u16, Vec<u8>), ureq::Error> {
+fn exchange(agent: &ureq::Agent, r: &Request) -> Result<Answer, ureq::Error> {
     let mut req = agent.request(r.method, r.url).timeout(Duration::from_secs(r.timeout));
     for (k, v) in r.headers {
         req = req.set(k, v);
@@ -47,9 +69,10 @@ fn exchange(agent: &ureq::Agent, r: &Request) -> Result<(u16, Vec<u8>), ureq::Er
         Ok(x) | Err(ureq::Error::Status(_, x)) => x,
         Err(e) => return Err(e),
     };
-    let (code, mut out) = (resp.status(), Vec::new());
-    std::io::Read::read_to_end(&mut resp.into_reader(), &mut out)?;
-    Ok((code, out))
+    let header = |k| resp.header(k).map(String::from);
+    let mut out = Answer { status: resp.status(), body: vec![], stamp: Stamp { etag: header("ETag"), modified: header("Last-Modified") } };
+    std::io::Read::read_to_end(&mut resp.into_reader(), &mut out.body)?;
+    Ok(out)
 }
 
 /// A session's connections and cookies ("": every request without a session), and when it was last used.
@@ -131,7 +154,7 @@ impl rustls::client::danger::ServerCertVerifier for LoopbackOnly {
 /// `exchange` over the session's open connections, as URLSession does it: a new one costs three round trips. One the
 /// server closed meanwhile is opened again, once.
 #[cfg(feature = "native-http")]
-fn own_send(session: &str, reset: bool, r: &Request) -> Result<(u16, Vec<u8>), String> {
+fn own_send(session: &str, reset: bool, r: &Request) -> Result<Answer, String> {
     let agent = |fresh: bool| {
         let mut g = lock(&AGENTS);
         let new = || agent_for(session).build();
@@ -159,7 +182,7 @@ fn own_send(session: &str, reset: bool, r: &Request) -> Result<(u16, Vec<u8>), S
 }
 
 #[cfg(not(feature = "native-http"))]
-fn own_send(_: &str, _: bool, _: &Request) -> Result<(u16, Vec<u8>), String> {
+fn own_send(_: &str, _: bool, _: &Request) -> Result<Answer, String> {
     Err("no HTTP transport set".into())
 }
 
@@ -171,6 +194,15 @@ pub const SESSION_RESET_HEADER: &str = "X-Chartizer-Session-Reset";
 /// A request in a named session that keeps its cookies (Yahoo's anonymous crumb session): `reset` starts a new one
 /// (fresh cookies) first. Through the app's transport the session travels as `SESSION_HEADER`.
 pub fn send_in(session: &str, reset: bool, r: &Request) -> Result<(u16, Vec<u8>), DataError> {
+    answer(session, reset, r).map(|a| (a.status, a.body))
+}
+
+/// `send`'s whole answer, with the server's stamp.
+pub fn send_stamped(r: &Request) -> Result<Answer, DataError> {
+    answer("", false, r)
+}
+
+fn answer(session: &str, reset: bool, r: &Request) -> Result<Answer, DataError> {
     logged(r, || {
         let g = TRANSPORT.read().unwrap_or_else(|e| e.into_inner());
         let Some(t) = g.as_ref() else {
@@ -196,7 +228,7 @@ pub fn send(r: &Request) -> Result<(u16, Vec<u8>), DataError> {
 }
 
 /// What `send` answers to `r`, with the debug hooks every request of the core goes through.
-fn logged(r: &Request, send: impl FnOnce() -> Result<(u16, Vec<u8>), String>) -> Result<(u16, Vec<u8>), String> {
+fn logged(r: &Request, send: impl FnOnce() -> Result<Answer, String>) -> Result<Answer, String> {
     let out = if offline() { Err("offline (CHARTIZER_OFFLINE)".into()) } else { send() };
     log_request(r, &out);
     out
@@ -210,14 +242,14 @@ fn offline() -> bool {
 
 /// Debug hook `CHARTIZER_NET_LOG=<file>`: one line per request the core sends (seconds since 1970, method, host and
 /// path without the query, status, body bytes), for counting requests (scripts/resource-check.sh). Off when unset.
-fn log_request(r: &Request, out: &Result<(u16, Vec<u8>), String>) {
+fn log_request(r: &Request, out: &Result<Answer, String>) {
     static LOG: LazyLock<Option<Mutex<std::fs::File>>> = LazyLock::new(|| {
         let p = std::env::var_os("CHARTIZER_NET_LOG").filter(|p| !p.is_empty())?;
         std::fs::OpenOptions::new().create(true).append(true).open(p).ok().map(Mutex::new)
     });
     let Some(f) = &*LOG else { return };
     let (code, len) = match out {
-        Ok((c, b)) => (i64::from(*c), b.len()),
+        Ok(a) => (i64::from(a.status), a.body.len()),
         Err(_) => (-1, 0),
     };
     let path = r.url.split("://").nth(1).unwrap_or(r.url).split('?').next().unwrap_or("");

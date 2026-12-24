@@ -428,7 +428,7 @@ struct Logos {
     queue: VecDeque<Wanted>,
     at_work: usize,
     /// Asked for, until the app has handed the image back; and what it is told of the source then.
-    asked: BTreeMap<String, Option<(Wanted, String, usize)>>,
+    asked: BTreeMap<String, Option<(Wanted, logos::Meta, usize)>>,
     /// The images there are, and the discs behind them; None: no source has one.
     known: BTreeMap<String, Option<(String, Value)>>,
 }
@@ -465,8 +465,8 @@ fn look(s: &mut Logos, key: &str, urls: Vec<String>) {
     if let (Some(p), None) = (&png, &meta.discs) {
         // Kept before its discs were: the app reads it once more.
         if let Ok(b) = std::fs::read(p) {
-            let w = Wanted { key: key.into(), urls: vec![meta.url.unwrap_or_default()], start: 0, check: true };
-            s.asked.insert(key.into(), Some((w, meta.hash.unwrap_or_default(), 0)));
+            let w = Wanted { key: key.into(), urls: vec![], start: 0, check: true };
+            s.asked.insert(key.into(), Some((w, meta, 0)));
             to_app(key, &b);
             return;
         }
@@ -501,9 +501,9 @@ fn work(s: &mut Logos) {
         let got = logos::fetch(&w.key, &w.urls, w.start, w.check, net::now());
         let mut s = lock(&LOGOS);
         match got {
-            logos::Fetch::New { bytes, hash, index } => {
+            logos::Fetch::New { bytes, meta, index } => {
                 let key = w.key.clone();
-                s.asked.insert(key.clone(), Some((w, hash, index)));
+                s.asked.insert(key.clone(), Some((w, meta, index)));
                 to_app(&key, &bytes);
             }
             _ => {
@@ -524,10 +524,10 @@ fn to_app(key: &str, image: &[u8]) {
 fn keep(v: &Value) -> Value {
     let key = st(&v["key"]);
     let mut s = lock(&LOGOS);
-    let Some(Some((mut w, hash, index))) = s.asked.remove(key) else { return json!({}) };
+    let Some(Some((mut w, meta, index))) = s.asked.remove(key) else { return json!({}) };
     if let Some(png) = v["png"].as_str().and_then(|p| B64.decode(p).ok()) {
         let discs = chartizer_core::logo::discs(&B64.decode(st(&v["px"])).unwrap_or_default(), v["premultiplied"] == true);
-        logos::store(key, &png, &hash, w.urls.get(index).map_or("", String::as_str), Some(discs.clone()), net::now());
+        logos::store(key, &png, &logos::Meta { discs: Some(discs.clone()), ..meta });
         if let Some(p) = logos::lookup(key, net::now()).png {
             let path = p.display().to_string();
             s.known.insert(key.into(), Some((path.clone(), discs)));

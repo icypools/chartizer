@@ -73,20 +73,20 @@ fn earnings_from_nasdaq_and_sec_without_an_email() {
     net::set_transport(Some(Box::new(move |r: &net::Request| {
         rec.lock().unwrap().push(r.url.to_string());
         if r.url.contains("api.nasdaq.com/api/company/ZZEV/earnings-surprise") {
-            return Ok((200, nasdaq.clone()));
+            return Ok((200, nasdaq.clone()).into());
         }
         if r.url.contains("finance.yahoo.com/v8/finance/chart/ZZEV") {
-            return Ok((200, div.clone()));
+            return Ok((200, div.clone()).into());
         }
         assert!(!r.headers.iter().any(|(_, v)| v.contains('@')), "no email goes out: {:?}", r.headers);
         if r.url.contains("efts.sec.gov/LATEST/search-index?keysTyped=ZZEV") {
-            return Ok((200, br#"{"hits":{"hits":[{"_id":"987654","_source":{"tickers":"ZZEV"}}]}}"#.to_vec()));
+            return Ok((200, br#"{"hits":{"hits":[{"_id":"987654","_source":{"tickers":"ZZEV"}}]}}"#.to_vec()).into());
         }
         if r.url.contains("data.sec.gov/submissions/CIK0000987654.json") {
-            return Ok((200, sub.clone()));
+            return Ok((200, sub.clone()).into());
         }
         if r.url.contains("sec.gov") {
-            return Ok((403, b"Your request has been identified as part of a network automated tool".to_vec()));
+            return Ok((403, b"Your request has been identified as part of a network automated tool".to_vec()).into());
         }
         Err(format!("offline: {}", r.url))
     })));

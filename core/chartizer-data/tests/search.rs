@@ -27,13 +27,13 @@ fn a_stock_comes_before_its_perpetual_at_once() {
     net::set_transport(Some(Box::new(|r: &net::Request| {
         if r.url.contains("nasdaqtraded.txt") {
             DOWNLOADS.fetch_add(1, Ordering::SeqCst);
-            return Ok((200, US.as_bytes().to_vec()));
+            return Ok((200, US.as_bytes().to_vec()).into());
         }
         if r.url.contains("finance/search") && r.url.contains("q=QQQ&") {
             let hit = |s: &str, n: &str| serde_json::json!({"symbol": s, "shortname": n, "quoteType": "ETF", "exchange": "NGM"});
-            return Ok((200, serde_json::json!({"quotes": [hit("QQQ", "Invesco QQQ Trust, Series 1"), hit("TQQQ", "ProShares UltraPro QQQ")]}).to_string().into_bytes()));
+            return Ok((200, serde_json::json!({"quotes": [hit("QQQ", "Invesco QQQ Trust, Series 1"), hit("TQQQ", "ProShares UltraPro QQQ")]}).to_string().into_bytes()).into());
         }
-        Ok((500, b"down".to_vec()))
+        Ok((500, b"down".to_vec()).into())
     })));
     let symbols = |q: &str, online: bool| search(q, &[], online).into_iter().map(|h| h.symbol).collect::<Vec<_>>();
     let pairs = |v: &[String]| v.iter().filter(|s| s.contains(':')).count();

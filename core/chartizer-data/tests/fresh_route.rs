@@ -29,7 +29,7 @@ fn the_freshest_source_serves_the_quote() {
     let _serial = serial();
     let yahoo = common::fixture("yahoo-quotes", "aapl-15m.json");
     net::set_transport(Some(Box::new(move |r: &net::Request| {
-        if r.url.contains("finance.yahoo.com/v8/finance/chart/AAPL") { Ok((200, yahoo.clone())) } else { Err(format!("offline: {}", r.url)) }
+        if r.url.contains("finance.yahoo.com/v8/finance/chart/AAPL") { Ok((200, yahoo.clone()).into()) } else { Err(format!("offline: {}", r.url)) }
     })));
     set_credential(BrokerId::Tradier, Some(Creds::parse(r#"{"token": "dummy-tradier-token"}"#)));
     let at = |ms: i64| {
@@ -107,7 +107,7 @@ fn without_a_broker_the_label_says_yahoo_and_its_session() {
     }
     let yahoo = common::fixture("yahoo-quotes", "aapl-15m.json");
     net::set_transport(Some(Box::new(move |r: &net::Request| {
-        if r.url.contains("finance.yahoo.com/v8/finance/chart/AAPL") { Ok((200, yahoo.clone())) } else { Err(format!("offline: {}", r.url)) }
+        if r.url.contains("finance.yahoo.com/v8/finance/chart/AAPL") { Ok((200, yahoo.clone()).into()) } else { Err(format!("offline: {}", r.url)) }
     })));
     assert!(broker::active(broker::Capability::Quotes).is_empty());
     assert_eq!(quotes(true).price, 338.65);
