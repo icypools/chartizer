@@ -90,7 +90,7 @@ final class GestureTests: XCTestCase {
 
     func testWatchlistRenameAndMove() {
         launch()
-        let header = element(app.buttons, labelStarts: "INDICES")
+        let header = element(app.buttons, labelStarts: "Indices")
         XCTAssertTrue(header.waitForExistence(timeout: 10))
         header.press(forDuration: 1.2)
         shot("section menu")
@@ -163,7 +163,7 @@ final class GestureTests: XCTestCase {
         wait("bars") { ($0["bars"] as? Int ?? 0) > 50 }
         app.buttons["Drawing tools"].firstMatch.tap()
         let magnetBefore = probe()["magnet"] as? Bool ?? false
-        app.buttons["Magnet: snap points to the nearest high, low, open or close"].firstMatch.tap()
+        element(app.buttons, labelStarts: "Magnet").tap()
         wait("magnet toggled") { ($0["magnet"] as? Bool) == !magnetBefore }
         app.buttons["Trend Line"].firstMatch.tap()
         wait("trend line tool") { ($0["tool"] as? String) == "Trend line" }
@@ -182,7 +182,7 @@ final class GestureTests: XCTestCase {
         del.tap()
         wait("drawing deleted") { ($0["drawings"] as? Int) == 0 }
         // Magnet back as it was.
-        app.buttons["Magnet: snap points to the nearest high, low, open or close"].firstMatch.tap()
+        element(app.buttons, labelStarts: "Magnet").tap()
     }
 
     // MARK: A long press: the crosshair, and the chart menu at it
@@ -262,8 +262,7 @@ final class GestureTests: XCTestCase {
     // MARK: Row 36: payoff chart zoom
 
     func testPayoffZoom() {
-        launch(["CHARTIZER_TAB": "chart", "CHARTIZER_SYMBOL": "AAPL", "CHARTIZER_SHEET": "options", "CHARTIZER_OPTIONS_PAGE": "strategy",
-                "CHARTIZER_DO": "strategy:iron_condor"])
+        launch(["CHARTIZER_TAB": "chart", "CHARTIZER_SYMBOL": "AAPL", "CHARTIZER_OPTIONS_PAGE": "strategy", "CHARTIZER_DO": "strategy:iron_condor"])
         wait("four legs", timeout: 30) { ($0["legs"] as? Int) == 4 }
         let payoff = app.descendants(matching: .any)["payoffChart"].firstMatch
         XCTAssertTrue(payoff.waitForExistence(timeout: 10))

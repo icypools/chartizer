@@ -13,7 +13,7 @@ import Foundation
                 try? await Task.sleep(for: .seconds(3))
                 for a in acts.split(separator: ",") {
                     let p = a.split(separator: ":", maxSplits: 1).map(String.init)
-                    await run(p[0], p.count > 1 ? p[1] : "", store)
+                    run(p[0], p.count > 1 ? p[1] : "", store)
                 }
             }
         }
@@ -49,15 +49,12 @@ import Foundation
         }
     }
 
-    private static func run(_ act: String, _ arg: String, _ store: Store) async {
+    private static func run(_ act: String, _ arg: String, _ store: Store) {
         switch act {
         case "invert": store.edit(["cmd": "setScale", "inverted": true])
         case "magnet": store.edit(["cmd": "magnet", "on": true])
         case "tool": store.pick(tool: DrawingTool.all.first { $0.name.lowercased().hasPrefix(arg) }?.name)
-        case "strategy":
-            // After the options sheet loaded its chain (CHARTIZER_SHEET=options).
-            try? await Task.sleep(for: .seconds(2))
-            store.here("optionsDo", ["op": "preset", "name": arg])
+        case "strategy": store.open("options", ["preset": arg])
         default: break
         }
     }

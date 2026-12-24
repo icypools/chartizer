@@ -150,6 +150,9 @@ fn pointer(main: &str, charts: &[usize; 2]) {
     window("windowRun", main, json!({"id": "toggleHidden", "key": "volume"}));
     assert_eq!(hides(&menu(json!({"menu": "legend", "key": "volume"}))), "Show");
     window("windowRun", main, json!({"id": "toggleHidden", "key": "volume"}));
+    // A legend line's "settings" are its own, the window's the app's.
+    assert_eq!(window("windowRun", main, json!({"id": "settings", "key": "ma:x"})), json!({"open": "ma"}));
+    assert_eq!(run("settings"), json!({"open": "settings"}));
     assert!(run("saveAs")["ask"].is_object());
     window("windowDo", main, json!({"op": "activate", "cell": 0}));
 }

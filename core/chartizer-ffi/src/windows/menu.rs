@@ -97,6 +97,8 @@ pub(super) fn run(id: &str, v: &Value) -> Value {
             chart_of(id, v).and_then(|c| command(c, &json!({"cmd": "setTool"})));
             return json!({});
         }
+        // (A legend line's "settings" are its own.)
+        "settings" if !v["key"].as_str().unwrap_or("").is_empty() => {}
         "search" | "settings" | "shortcuts" | "studies" | "closeTab" => return json!({"open": item}),
         // A panel that doesn't apply to the chart's symbol stays closed.
         "financials" | "options" | "curve" => {

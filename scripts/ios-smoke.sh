@@ -58,7 +58,7 @@ if [ -n "$KEEP_SCREENS" ]; then
   chart sheet-study CHARTIZER_STUDIES=RSI CHARTIZER_SHEET=study
   for t in Overview Estimates Dividends Statements; do chart "financials-$t" CHARTIZER_SYMBOL=AAPL CHARTIZER_SHEET=financials CHARTIZER_FIN_TAB=$t; done
   chart options-chain CHARTIZER_SYMBOL=AAPL CHARTIZER_SHEET=options
-  chart options-strategy CHARTIZER_SYMBOL=AAPL CHARTIZER_SHEET=options CHARTIZER_OPTIONS_PAGE=strategy CHARTIZER_DO=strategy:iron_condor
+  chart options-strategy CHARTIZER_SYMBOL=AAPL CHARTIZER_OPTIONS_PAGE=strategy CHARTIZER_DO=strategy:iron_condor
   chart curve CHARTIZER_SYMBOL=CL1! CHARTIZER_SHEET=curve
   shot search CHARTIZER_TAB=search CHARTIZER_QUERY=toyota
   for s in chart data sync appearance; do shot "settings-$s" CHARTIZER_TAB=settings CHARTIZER_SETTINGS_PAGE=$s; done
