@@ -9,7 +9,10 @@
 #     idle minutes: how long to leave the copy alone for the requests a minute and the late memory (default 5)
 #   RES_NAME names the copy (default res-check); RES_ENV="KEY=VALUE …" passes more debug hooks.
 # Budgets (env, to override): RES_MAX_LAUNCH_S (6), RES_MAX_MB_LAUNCH (220), RES_MAX_MB_BROWSE (320),
-# RES_MAX_REQ_MIN (30, idle, default watchlist), RES_MAX_WAKES (8 a second, idle), RES_MAX_WAKES_MIN (3, minimized), RES_MAX_BTC_CPU (12 %), and the size budget of scripts/size-budget.sh.
+# RES_MAX_REQ_MIN (40, idle: the default watchlist's 16 quotes twice a minute while their markets are open, and the chart's
+# bars; next to nothing while closed), RES_MAX_WAKES (18 a second, idle: 3 without coins in the list, the rest is every
+# trade of its two and their flashes), RES_MAX_WAKES_MIN (3, minimized), RES_MAX_BTC_CPU (12 %), and the size budget of
+# scripts/size-budget.sh.
 # Uses the debug hooks CHARTIZER_NET_LOG (every request the core sends), CHARTIZER_PAINT_LOG (first chart frame) and
 # CHARTIZER_PUSH_EVERY (the hidden copy's own timer, slowed).
 set -uo pipefail
@@ -109,8 +112,8 @@ over "launch to first chart (s)" "$launch" "${RES_MAX_LAUNCH_S:-6}"
 over "memory after launch (MB)" "$mb_launch" "${RES_MAX_MB_LAUNCH:-220}"
 over "memory after 20 symbols (MB)" "$mb_browse" "${RES_MAX_MB_BROWSE:-320}"
 printf '  %-28s %s\n' "memory after ${MINUTES} min idle (MB)" "$mb_idle"
-over "requests/min idle" "$req_min" "${RES_MAX_REQ_MIN:-30}"
-over "wake-ups/s idle" "$wakes" "${RES_MAX_WAKES:-8}"
+over "requests/min idle" "$req_min" "${RES_MAX_REQ_MIN:-40}"
+over "wake-ups/s idle" "$wakes" "${RES_MAX_WAKES:-18}"
 over "wake-ups/s minimized" "$(per "$w0" "$w1" 120)" "${RES_MAX_WAKES_MIN:-3}"
 printf '  %-28s %s KB → %s KB\n' "cache: launch → browsed" "$cache0" "$cache1"
 over "live BTC-USD 1m CPU (%)" "$btc" "${RES_MAX_BTC_CPU:-12}"
