@@ -63,6 +63,8 @@ if [[ ${#missing[@]} -gt 0 ]]; then
 fi
 export ANDROID_NDK_HOME=$NDK ANDROID_HOME=$SDK
 rm -rf apps/android/app/src/main/jniLibs
+# The library's relocations packed, which Android reads from 9 (the app's oldest) on: 1 MB less.
+export RUSTFLAGS="${RUSTFLAGS:-} -C link-arg=-Wl,--pack-dyn-relocs=android+relr,--use-android-relr-tags"
 (cd core && cargo ndk "${abis[@]}" -P 28 -o ../apps/android/app/src/main/jniLibs build --release -p chartizer-ffi)
 # Without symbols (gradle strips only with an NDK of its own).
 find apps/android/app/src/main/jniLibs -name '*.so' -exec "$NDK"/toolchains/llvm/prebuilt/*/bin/llvm-strip --strip-all {} +

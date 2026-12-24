@@ -134,7 +134,7 @@ fun ThemePicker(model: ChartModel) {
                             ThemePreview(model, f.text("light"), Modifier.weight(1f).then(half("lightPicked")))
                             ThemePreview(model, f.text("dark"), Modifier.weight(1f).then(half("darkPicked")))
                         }
-                        Text(f.text("name"), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        Text(f.text("name"), style = MaterialTheme.typography.labelSmall)
                         ThemeMenu(steps, f, menu == id) { menu = null }
                     }
                 }

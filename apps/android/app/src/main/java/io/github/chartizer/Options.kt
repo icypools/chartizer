@@ -384,7 +384,8 @@ private suspend fun PointerInputScope.payoffGestures(density: Float, desk: Desk)
     fun dp(px: Float) = (px / density).toDouble()
     fun send(phase: String, at: Offset, vararg more: Pair<String, Any?>) { desk.act("pointer", "phase" to phase, "x" to dp(at.x), "y" to dp(at.y), "touch" to true, *more) }
     awaitEachGesture {
-        val down = awaitFirstDown().position
+        // (The double tap has taken it already.)
+        val down = awaitFirstDown(requireUnconsumed = false).position
         var last = down
         var moved = false
         var pinched = false

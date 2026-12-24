@@ -29,6 +29,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import org.json.JSONArray
 import org.json.JSONObject
 import androidx.compose.ui.text.AnnotatedString
@@ -75,9 +76,8 @@ fun LegendRows(model: ChartModel) {
     val plot = remember(model.version, drawn, model.active) { model.ask("parts")?.optJSONArray("plot") } ?: return
     val f = model.frames.getOrNull(model.active)
     val (x, y) = (f?.get(0) ?: 0f) to (f?.get(1) ?: 0f)
-    // How far in `lines` rows at `top` of the chart start, clear of the drawing tools, and how wide they are up to the price axis.
-    fun left(top: Float, lines: Int) = model.ask("legendInset", "base" to 4.0, "top" to top.toDouble(), "height" to lines * 22.0)
-        ?.optDouble("left")?.toFloat() ?: 0f
+    // How far in `lines` rows at `top` of the chart start, and how wide they are up to the price axis.
+    fun left(top: Float, lines: Int) = besideTools(model.chart, 4f, top, lines * 22f)
     fun width(left: Float) = Modifier.widthIn(max = (plot.optDouble(2).toFloat() - left - 4f).coerceAtLeast(60f).dp)
     val rows = v.optJSONArray("rows").objects()
     val fold = v.optJSONObject("fold")
@@ -92,13 +92,18 @@ fun LegendRows(model: ChartModel) {
     }) {
         // The first line: the prices of the bar (the symbol and timeframe too where there is room).
         val head = v.optJSONObject("head")?.optJSONArray("runs") ?: JSONArray()
-        Text(buildAnnotatedString {
+        val line = buildAnnotatedString {
             for (i in 0 until head.length()) {
                 val r = head.getJSONArray(i)
                 val c = if (!r.isNull(1)) hexColor(r.optString(1)) else if (r.optBoolean(2)) MaterialTheme.colorScheme.onSurfaceVariant else Color.Unspecified
                 withStyle(SpanStyle(color = c)) { append((if (i > 0) "  " else "") + r.optString(0)) }
             }
-        }, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = most.padding(horizontal = 4.dp, vertical = 2.dp))
+        }
+        // Down to 80% before it is cut, as the core reckons (legend_rows.rs `legend_head`).
+        var small by remember(line.length, start) { mutableFloatStateOf(1f) }
+        val style = MaterialTheme.typography.labelMedium
+        Text(line, style = style.copy(fontSize = style.fontSize * small, letterSpacing = 0.sp), maxLines = 1, overflow = TextOverflow.Ellipsis,
+            onTextLayout = { if (it.hasVisualOverflow && small > 0.8f) small -= 0.05f }, modifier = most.padding(horizontal = 4.dp, vertical = 2.dp))
         for (r in rows) LegendRow(model, r, most)
         if (fold != null) {
             val folded = fold.optBoolean("folded")

@@ -87,7 +87,7 @@ fn pricing_matches_swift() {
 }
 
 #[test]
-fn strategies_match_swift() {
+fn strategies_match_swift() { // (but for what the strikes make exact: the samples next to them, profit, loss, breakevens, chance)
     let g = golden("options.json");
     for c in g["strategies"].as_array().unwrap() {
         let mut st = OptionStrategy::new("X");

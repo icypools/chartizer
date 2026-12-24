@@ -314,12 +314,13 @@ fun ChartScreen(model: ChartModel, popup: String? = null, drawDemo: Boolean = fa
                 }
             }
             // The data source, bottom left of the price chart: above its indicator panes and time axis and the lowest row
-            // of event bubbles (the core's sourceLabelBottom), right of the drawing tools' edge; the time zone in the
+            // of event bubbles (the core's sourceLabelBottom), clear of the drawing tools; the time zone in the
             // corner. In a grid they are the active chart's; the others draw their source themselves (drawCellSource).
             val labelBottom = remember(model.version) { model.ask("parts")?.optDouble("sourceLabelBottom") ?: 0.0 }
             val frame = model.frames.getOrNull(model.active)
+            val labelLeft = remember(model.version, model.toolsBox, frame) { besideTools(model.chart, 14f, (frame?.get(3) ?: 0f) - labelBottom.toFloat() - 22f, 22f) }
             Box(if (frame == null) Modifier.matchParentSize() else Modifier.offset(frame[0].dp, frame[1].dp).size(frame[2].dp, frame[3].dp)) {
-                SourceLabel(model, Modifier.align(Alignment.BottomStart).padding(start = 14.dp, end = 96.dp, bottom = labelBottom.dp), popup == "index-feed")
+                SourceLabel(model, Modifier.align(Alignment.BottomStart).padding(start = labelLeft.dp, end = if (model.frames.size > 1) 14.dp else 96.dp, bottom = labelBottom.dp), popup == "index-feed")
                 ZoneCorner(model, Modifier.align(Alignment.BottomEnd), onZone)
             }
             if (model.version >= 0) LegendRows(model)

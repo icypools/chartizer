@@ -20,7 +20,7 @@ case $APP in
     check "chartizer-mcp" "$(kb "$APP/Contents/MacOS/chartizer-mcp")" 512 ;;
   # As installed: the archive's files unpacked.
   *.ipa) check "iPhone app" "$(( $(unzip -l "$APP" | tail -1 | awk '{print $1}') / 1024 ))" "${SIZE_BUDGET_KB:-11392}" ;;
-  *.apk) check "Android app (arm64)" "$(kb "$APP")" "${SIZE_BUDGET_KB:-14848}" ;;
+  *.apk) check "Android app (arm64)" "$(kb "$APP")" "${SIZE_BUDGET_KB:-14080}" ;;
   *[!0-9]*) check "Linux app" "$(kb "$APP")" "${SIZE_BUDGET_KB:-13824}" ;;
   *) check "Windows app (folder)" "$APP" "${SIZE_BUDGET_KB:-106496}" ;;
 esac

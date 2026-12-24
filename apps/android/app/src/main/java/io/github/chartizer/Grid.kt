@@ -23,6 +23,10 @@ fun keepClear(chart: Long, f: FloatArray, boxes: List<Rect>) {
     chartText(chart, "keepouts", "boxes" to JSONArray(boxes.map { JSONArray(listOf((it.left - f[0]).toDouble(), (it.top - f[1]).toDouble(), it.width.toDouble(), it.height.toDouble())) }))
 }
 
+/** How far in what is `height` tall at `top` of a chart starts: `base`, or clear of the drawing tools beside it. */
+fun besideTools(chart: Long, base: Float, top: Float, height: Float): Float =
+    chartAsk(chart, "legendInset", "base" to base.toDouble(), "top" to top.toDouble(), "height" to height.toDouble())?.optDouble("left")?.toFloat() ?: base
+
 /** Every chart at its frame; the active one outlined in `accent` when there are several. The core is told the charts' area
  *  and where the drawing tools are on it, which the legends keep clear of. */
 fun DrawScope.drawCharts(model: ChartModel, accent: androidx.compose.ui.graphics.Color) {
@@ -46,7 +50,7 @@ fun DrawScope.drawCharts(model: ChartModel, accent: androidx.compose.ui.graphics
         if (i != model.active) {
             drawCellLegend(nc, chart, f, density, text)
             val bottom = chartAsk(chart, "parts")?.optDouble("sourceLabelBottom")?.toFloat() ?: 0f
-            model.sources.getOrNull(i)?.text("label")?.ifEmpty { null }?.let { drawCellSource(nc, it, f[2], f[3], bottom, density, text, hexColor(model.theme.text("background"))) }
+            model.sources.getOrNull(i)?.text("label")?.ifEmpty { null }?.let { drawCellSource(nc, it, f[2], f[3], besideTools(chart, 14f, f[3] - bottom - 20f, 20f), bottom, density, text, hexColor(model.theme.text("background"))) }
         }
         nc.restore()
     }

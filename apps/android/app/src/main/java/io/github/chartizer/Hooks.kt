@@ -30,12 +30,12 @@ fun openCore(ctx: Context, extra: (String) -> String?, demo: Boolean) {
     if (popup.startsWith("theme-")) Os.setenv("CHARTIZER_THEME_DEMO", "1", true)
     // popup=financials-<tab>, or financials-annual: its cards by year.
     popup.removePrefix("financials-").takeIf { it != popup }?.let { Os.setenv(if (it == "annual") "CHARTIZER_FIN_ANNUAL" else "CHARTIZER_FIN_TAB", it, true) }
-    // sync_demo=1: the settings sync on, with a plain folder in the app's cache.
+    // sync_demo=1: the settings sync on, its folder still to be picked.
     val syncDemo = extra("sync_demo") != null
     val r = core("open", "dir" to ctx.filesDir.path, "cacheDir" to ctx.cacheDir.path, "demo" to demo, "readsPlace" to true, "phone" to true,
         "syncDemo" to true.takeIf { syncDemo })
     r.optJSONObject("restore")?.let { restoreFiles(ctx, it) }
-    if (syncDemo) core("syncSet", "enabled" to true, "folder" to File(ctx.cacheDir, "sync-demo").apply { mkdirs() }.path)
+    if (syncDemo) core("syncSet", "enabled" to true)
 }
 
 /** `rail_folded`: the drawing tools start folded. */

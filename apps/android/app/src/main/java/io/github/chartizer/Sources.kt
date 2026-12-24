@@ -25,8 +25,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 import java.security.KeyStore
@@ -130,7 +128,7 @@ fun DataSourcesEffect(model: ChartModel, popup: String?) {
         if (popup == "data-sources" || popup == "cache") dataSourcesOpen.value = true
     }
     // Drawn here (always composed) rather than in the Settings list, whose rows exist only while scrolled into view.
-    if (dataSourcesOpen.value) DataSourcesDialog(model, atEnd = popup == "cache") { dataSourcesOpen.value = false }
+    if (dataSourcesOpen.value) DataSourcesSheet(model, atEnd = popup == "cache") { dataSourcesOpen.value = false }
 }
 
 /** "Reconnect <broker>" over the top of the chart while a broker has ended a sign-in (closed: until its next end).
@@ -200,43 +198,38 @@ private fun DamagedFilesEntry() {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun DataSourcesDialog(model: ChartModel, atEnd: Boolean, onDismiss: () -> Unit) {
+private fun DataSourcesSheet(model: ChartModel, atEnd: Boolean, onDismiss: () -> Unit) {
     val list = remember(model.revision("sources")) { core("brokerList") }
     var open by remember { mutableStateOf<String?>(null) }
     val scroll = rememberScrollState()
     if (atEnd) LaunchedEffect(scroll.maxValue) { if (scroll.maxValue < Int.MAX_VALUE) scroll.scrollTo(scroll.maxValue) }
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
-            Column(Modifier.fillMaxSize()) {
-                Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(w("data.title"), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
-                    TextButton(onClick = { core("brokerResetOrder") }) { Text(w("resetOrder")) }
-                    TextButton(onClick = onDismiss) { Text(w("done")) }
-                }
-                Column(Modifier.weight(1f).verticalScroll(scroll).padding(bottom = 24.dp)) {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(w("data.title"), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
+            TextButton(onClick = { core("brokerResetOrder") }) { Text(w("resetOrder")) }
+        }
+        Column(Modifier.weight(1f).verticalScroll(scroll).padding(bottom = 24.dp)) {
+            Text(
+                w("data.footer"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            )
+            for (r in list.optJSONArray("sources").objects()) {
+                if (!r.isNull("heading")) {
                     Text(
-                        w("data.footer"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        r.optString("heading"), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 2.dp),
                     )
-                    for (r in list.optJSONArray("sources").objects()) {
-                        if (!r.isNull("heading")) {
-                            Text(
-                                r.optString("heading"), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 2.dp),
-                            )
-                        }
-                        key(r.optString("id")) {
-                            BrokerCard(model, r, list, open == r.optString("id")) { open = if (open == r.optString("id")) null else r.optString("id") }
-                        }
-                    }
-                    Text(w("data.freeTitle"), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 2.dp))
-                    Text(w("data.free"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
-                    FredKeyCard()
-                    Text(w("data.cache"), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 2.dp))
-                    CacheEntry()
-                    DamagedFilesEntry()
+                }
+                key(r.optString("id")) {
+                    BrokerCard(model, r, list, open == r.optString("id")) { open = if (open == r.optString("id")) null else r.optString("id") }
                 }
             }
+            Text(w("data.freeTitle"), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 2.dp))
+            Text(w("data.free"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+            FredKeyCard()
+            Text(w("data.cache"), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 2.dp))
+            CacheEntry()
+            DamagedFilesEntry()
         }
     }
 }

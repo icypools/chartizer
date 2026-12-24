@@ -338,30 +338,43 @@ impl OptionStrategy {
         let hi0 = max2(if strikes.is_empty() { spot } else { max_of(&strikes) }, spot);
         let pad = max2((hi0 - lo0) * 0.6, spot * 0.15);
         let (rl, ru) = range.unwrap_or((max2(lo0 - pad, 0.0), hi0 + pad));
-        let xs: Vec<f64> = (0..points).map(|i| rl + (ru - rl) * i as f64 / (points - 1) as f64).collect();
+        let mut xs: Vec<f64> = (0..points).map(|i| rl + (ru - rl) * i as f64 / (points - 1) as f64).collect();
+        // The sample next to a strike is the strike: the curve has its corners there.
+        for k in strikes.iter().filter(|k| **k > rl && **k < ru) {
+            xs[((k - rl) / (ru - rl) * (points - 1) as f64).round() as usize] = *k;
+        }
         let at_exp: Vec<f64> = xs.iter().map(|x| self.pnl(*x, exp, iv_shift)).collect();
         let now = min2(date, exp);
         let at_date: Vec<f64> = xs.iter().map(|x| self.pnl(*x, now, iv_shift)).collect();
 
-        // Extremes over a wide range; a slope at the far ends means unlimited.
-        let top = max2(hi0, spot);
-        let wide: Vec<f64> = (0..=400).map(|i| i as f64 / 400.0 * top * 4.0).collect();
-        let vals: Vec<f64> = wide.iter().map(|x| self.pnl(*x, exp, iv_shift)).collect();
+        // Extremes over a wide range, the strikes among its prices: the curve has its corners there. A slope at the far
+        // end means unlimited.
+        let far = max2(hi0, spot) * 4.0;
+        let mut wide: Vec<f64> = (0..=2000).map(|i| i as f64 / 2000.0 * far).chain(strikes).collect();
+        wide.sort_by(f64::total_cmp);
+        wide.dedup();
+        let at = |x: f64| self.pnl(x, exp, iv_shift);
+        let vals: Vec<f64> = wide.iter().map(|x| at(*x)).collect();
         let n = wide.len();
         let slope_hi = (vals[n - 1] - vals[n - 2]) / (wide[n - 1] - wide[n - 2]);
         let max_p = if slope_hi > 1e-6 { None } else { Some(max_of(&vals)) };
         let max_l = if slope_hi < -1e-6 { None } else { Some(min_of(&vals)) };
 
-        // Breakevens: where the expiry curve crosses zero.
+        // Breakevens: where the expiry curve crosses zero, each halved in on between two prices of the range.
         let mut be = vec![];
         for i in 1..n {
-            if (vals[i - 1] < 0.0) != (vals[i] < 0.0) {
-                let (a, b, fa, fb) = (wide[i - 1], wide[i], vals[i - 1], vals[i]);
-                be.push(a + (b - a) * (-fa) / if fb - fa == 0.0 { 1.0 } else { fb - fa });
+            let below = vals[i - 1] < 0.0;
+            if below != (vals[i] < 0.0) {
+                let (mut a, mut b) = (wide[i - 1], wide[i]);
+                for _ in 0..60 {
+                    let m = (a + b) / 2.0;
+                    if (at(m) < 0.0) == below { a = m } else { b = m }
+                }
+                be.push(b);
             }
         }
 
-        // Probability of profit: log-normal at expiry.
+        // Probability of profit: the log-normal chance, at expiry, of each stretch between breakevens that has one.
         let ivs: Vec<f64> = self.legs.iter().filter(|l| l.kind != LegKind::Underlying).map(|l| l.iv).collect();
         let t = years(exp, date);
         let mut pop = None;
@@ -369,18 +382,10 @@ impl OptionStrategy {
             let vol = max2(ivs.iter().fold(0.0, |a, b| a + b) / ivs.len() as f64 * (1.0 + iv_shift), 0.001);
             let (rate, q) = (self.rate, self.carry());
             let cdf = |x: f64| if x <= 0.0 { 0.0 } else { ncdf(((x / spot).ln() - (rate - q - vol * vol / 2.0) * t) / (vol * t.sqrt())) };
-            let fine: Vec<f64> = (0..=2000).map(|i| i as f64 / 2000.0 * top * 4.0).collect();
-            let mut p = 0.0;
-            for i in 1..fine.len() {
-                let m = (fine[i - 1] + fine[i]) / 2.0;
-                if self.pnl(m, exp, iv_shift) > 0.0 {
-                    p += cdf(fine[i]) - cdf(fine[i - 1]);
-                }
-            }
-            let last = fine[fine.len() - 1];
-            if self.pnl(last * 1.01, exp, iv_shift) > 0.0 {
-                p += 1.0 - cdf(last);
-            }
+            let ends: Vec<f64> = [0.0].into_iter().chain(be.iter().copied()).chain([far]).collect();
+            let p = ends.windows(2).filter(|e| at((e[0] + e[1]) / 2.0) > 0.0).fold(0.0, |p, e| {
+                p + if e[1] == far { 1.0 } else { cdf(e[1]) } - cdf(e[0])
+            });
             pop = Some(min2(max2(p, 0.0), 1.0));
         }
         StrategyAnalysis {

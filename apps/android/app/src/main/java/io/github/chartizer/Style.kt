@@ -8,7 +8,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import org.json.JSONObject
@@ -31,7 +30,7 @@ fun Segments(names: List<String>, picked: Int, modifier: Modifier = Modifier.fil
 fun Steps(text: String, value: Double, range: ClosedFloatingPointRange<Double>, step: Double, set: (Double) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         TextButton(onClick = { set(value - step) }, enabled = value > range.start) { Text("−") }
-        Text(text, fontFamily = FontFamily.Monospace)
+        Text(text)
         TextButton(onClick = { set(value + step) }, enabled = value < range.endInclusive) { Text("+") }
     }
 }
@@ -41,7 +40,7 @@ private fun PercentSlider(title: String, value: Float, range: ClosedFloatingPoin
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(title, maxLines = 1, modifier = Modifier.widthIn(min = 110.dp))
         Slider(value, onValue, valueRange = range, modifier = Modifier.weight(1f).padding(horizontal = 8.dp))
-        Text(text, fontFamily = FontFamily.Monospace, modifier = Modifier.width(48.dp))
+        Text(text, modifier = Modifier.width(48.dp))
     }
 }
 

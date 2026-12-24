@@ -1,7 +1,7 @@
 use chartizer_core::chart::Op;
 use chartizer_core::futures::Now;
 use chartizer_core::option_chain::{self as oc, OptionVenue};
-use chartizer_core::options::{LegKind, OptionModel, OptionRight};
+use chartizer_core::options::{LegKind, OptionLeg, OptionModel, OptionRight, OptionStrategy};
 use chartizer_core::options_view::{self as ov, ChainOptions};
 use chartizer_core::presets;
 use serde_json::json;
@@ -147,6 +147,14 @@ fn preset_shapes() {
     assert!(a.cost < 0.0, "credit");
     assert!(a.max_profit.is_some() && a.max_loss.is_some());
     assert_eq!(a.breakevens.len(), 2);
+
+    // Exact whatever the strikes: a butterfly narrower than a hundredth of the price.
+    let mut fly = OptionStrategy::new("AAPL");
+    let leg = |quantity, strike, price| OptionLeg { kind: LegKind::Call, quantity, strike, expiry: NOW + 30.0 * 86400.0, price, iv: 0.2 };
+    fly.legs = vec![leg(1, 341.0, 9.0), leg(-2, 342.0, 8.4), leg(1, 343.0, 8.0)];
+    let a = fly.analyze(342.43, NOW, 0.0, None, 241);
+    assert!((a.max_profit.unwrap() - 80.0).abs() < 1e-6 && (a.max_loss.unwrap() + 20.0).abs() < 1e-6, "{:?} {:?}", a.max_profit, a.max_loss);
+    assert!(a.breakevens.len() == 2 && (a.breakevens[0] - 341.2).abs() < 1e-9 && (a.breakevens[1] - 342.8).abs() < 1e-9, "{:?}", a.breakevens);
 
     let cc = build("Covered Call");
     assert_eq!(cc.legs[0].kind, LegKind::Underlying);

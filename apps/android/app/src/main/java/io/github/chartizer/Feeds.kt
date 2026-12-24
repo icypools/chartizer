@@ -41,7 +41,7 @@ fun SourceLabel(model: ChartModel, modifier: Modifier = Modifier, openAtStart: B
             Surface(shape = MaterialTheme.shapes.extraLarge, tonalElevation = 3.dp, color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
                 modifier = if (picks) Modifier.clickable { open = true } else Modifier) {
                 Row(Modifier.padding(horizontal = 10.dp, vertical = 3.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    // A broker whose reconnect prompt was closed: the red mark, to the Data sources dialog.
+                    // A broker whose reconnect prompt was closed: the red mark, to the Data Sources sheet.
                     source.text("warning").ifEmpty { null }?.let { w ->
                         Text("\u26A0 $w", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error, maxLines = 1,
                             modifier = Modifier.clickable { dataSourcesOpen.value = true })
@@ -64,16 +64,16 @@ fun SourceLabel(model: ChartModel, modifier: Modifier = Modifier, openAtStart: B
 }
 
 /** One grid chart's source label where the single chart's sits: bottom left, above the time axis and the lowest row
- *  of event bubbles (`bottom` dp: the core's sourceLabelBottom, above indicator panes too), right of the drawing tools'
- *  edge (14 dp), as far short of the chart's right edge; a capsule like SourceLabel's. `w`, `h`: the chart's size in dp,
+ *  of event bubbles (`bottom` dp: the core's sourceLabelBottom, above indicator panes too), `left` dp in, as far short of
+ *  the chart's right edge; a capsule like SourceLabel's. `w`, `h`: the chart's size in dp,
  *  the canvas already at its corner. */
-fun drawCellSource(nc: android.graphics.Canvas, text: String, w: Float, h: Float, bottom: Float, density: Float, ink: Color, ground: Color) {
+fun drawCellSource(nc: android.graphics.Canvas, text: String, w: Float, h: Float, left: Float, bottom: Float, density: Float, ink: Color, ground: Color) {
     val paint = android.text.TextPaint().apply {
         textSize = 11 * density; isAntiAlias = true
         color = ink.toArgb()
     }
-    val left = 14f; val height = 20f
-    val maxW = (w - 2 * left - 20f) * density
+    val height = 20f
+    val maxW = (w - left - 14f - 20f) * density
     val top = h - bottom - height
     if (maxW < 30 * density || top < 0) return
     val shown = android.text.TextUtils.ellipsize(text, paint, maxW, android.text.TextUtils.TruncateAt.END).toString()
