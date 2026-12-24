@@ -184,11 +184,11 @@ fn add_bars(screen: &Screen, rows: &mut [Row]) {
 }
 
 /// A sector basket as a portfolio's holdings, `{"name", "holdings": [{symbol, weight}]}`: weighted by market cap from
-/// the members' quotes, equally when there are none (offline, demo).
+/// the members' quotes, equally when there are none (offline). `demo`: the made-up market's stocks.
 pub fn basket_holdings(id: &str, demo: bool) -> Result<Value, String> {
     use chartizer_core::baskets;
     let id = baskets::find(id).filter(|b| baskets::BASKETS.iter().any(|x| x.0 == *b && x.2)).ok_or("from_basket: a sector fund (xlc, xly, xlp, xle, xlf, xlv, xli, xlb, xlre, xlk, xlu)")?;
-    let syms = baskets::symbols(id);
+    let syms = if demo { DEMO.iter().map(|r| r.0.to_string()).collect() } else { crate::members::of(id).map_err(|e| e.to_string())? };
     let caps: HashMap<String, f64> = if demo { HashMap::new() } else { list_rows(&syms).unwrap_or_default().into_iter().filter_map(|r| r.v.get("market_cap").map(|c| (r.symbol, *c))).collect() };
     let hs = chartizer_core::portfolios::cap_holdings(&syms, &caps);
     Ok(json!({"name": baskets::label(id), "holdings": hs.into_iter().map(|(s, w)| json!({"symbol": s, "weight": w})).collect::<Vec<_>>()}))
@@ -203,7 +203,7 @@ pub fn run(screen: &Screen, watchlist: Option<&[String]>, limit: usize, demo: bo
     let limit = if limit == 0 { DEFAULT_LIMIT } else { limit.min(MAX_LIMIT) };
     let mut notes: Vec<String> = vec![];
     let mut server_total = None;
-    let basket = screen.basket();
+    let basket = screen.basket().map(crate::members::of).transpose()?;
     let list = match screen.watchlist() {
         Some(name) => Some(watchlist.ok_or_else(|| DataError::BadResponse(format!("No watchlist named {name}")))?),
         None => basket.as_deref(),
@@ -261,25 +261,26 @@ pub fn run(screen: &Screen, watchlist: Option<&[String]>, limit: usize, demo: bo
     Ok(t)
 }
 
+/// The made-up market: symbol, name, exchange, price, change %, volume, 3-month volume, market cap, P/E, yield, from 52-week high, 1-year change
+const DEMO: [(&str, &str, &str, f64, f64, f64, f64, f64, f64, f64, f64, f64); 12] = [
+    ("AAPL", "Apple Inc.", "NMS", 232.4, 1.42, 61e6, 52e6, 3.52e12, 35.1, 0.44, -2.1, 24.0),
+    ("MSFT", "Microsoft Corporation", "NMS", 431.9, 0.63, 22e6, 20e6, 3.21e12, 36.4, 0.72, -4.8, 15.5),
+    ("NVDA", "NVIDIA Corporation", "NMS", 138.2, 4.85, 410e6, 250e6, 3.39e12, 54.0, 0.03, -1.2, 171.0),
+    ("AMD", "Advanced Micro Devices, Inc.", "NMS", 164.7, 6.2, 98e6, 44e6, 266e9, 120.0, 0.0, -9.5, 58.0),
+    ("TSLA", "Tesla, Inc.", "NMS", 251.3, -5.4, 142e6, 88e6, 802e9, 70.2, 0.0, -18.0, 3.2),
+    ("JPM", "JPMorgan Chase & Co.", "NYQ", 221.6, 0.35, 8.4e6, 9.1e6, 630e9, 12.3, 2.25, -1.9, 44.0),
+    ("XOM", "Exxon Mobil Corporation", "NYQ", 117.8, -0.92, 14e6, 15e6, 518e9, 14.1, 3.3, -6.3, 8.9),
+    ("KO", "The Coca-Cola Company", "NYQ", 70.5, 0.11, 12e6, 13e6, 304e9, 28.6, 2.75, -4.0, 21.0),
+    ("PLTR", "Palantir Technologies Inc.", "NMS", 43.1, 8.9, 120e6, 55e6, 96e9, 215.0, 0.0, -0.4, 162.0),
+    ("F", "Ford Motor Company", "NYQ", 10.9, -1.8, 51e6, 49e6, 43e9, 11.2, 5.5, -25.0, -9.0),
+    ("PFE", "Pfizer Inc.", "NYQ", 28.7, -4.6, 66e6, 38e6, 163e9, 9.8, 5.85, -10.2, -11.0),
+    ("SMCI", "Super Micro Computer, Inc.", "NMS", 47.3, 12.4, 95e6, 40e6, 27.7e9, 23.0, 0.0, -61.0, 75.0),
+];
+
 /// A made-up market for demo mode (CI captures, no network): the same checks, sort and table on fixed rows.
 fn run_demo(screen: &Screen, limit: usize) -> Value {
-    // symbol, name, exchange, price, change %, volume, 3-month volume, market cap, P/E, yield, from 52-week high, 1-year change
-    const ROWS: [(&str, &str, &str, f64, f64, f64, f64, f64, f64, f64, f64, f64); 12] = [
-        ("AAPL", "Apple Inc.", "NMS", 232.4, 1.42, 61e6, 52e6, 3.52e12, 35.1, 0.44, -2.1, 24.0),
-        ("MSFT", "Microsoft Corporation", "NMS", 431.9, 0.63, 22e6, 20e6, 3.21e12, 36.4, 0.72, -4.8, 15.5),
-        ("NVDA", "NVIDIA Corporation", "NMS", 138.2, 4.85, 410e6, 250e6, 3.39e12, 54.0, 0.03, -1.2, 171.0),
-        ("AMD", "Advanced Micro Devices, Inc.", "NMS", 164.7, 6.2, 98e6, 44e6, 266e9, 120.0, 0.0, -9.5, 58.0),
-        ("TSLA", "Tesla, Inc.", "NMS", 251.3, -5.4, 142e6, 88e6, 802e9, 70.2, 0.0, -18.0, 3.2),
-        ("JPM", "JPMorgan Chase & Co.", "NYQ", 221.6, 0.35, 8.4e6, 9.1e6, 630e9, 12.3, 2.25, -1.9, 44.0),
-        ("XOM", "Exxon Mobil Corporation", "NYQ", 117.8, -0.92, 14e6, 15e6, 518e9, 14.1, 3.3, -6.3, 8.9),
-        ("KO", "The Coca-Cola Company", "NYQ", 70.5, 0.11, 12e6, 13e6, 304e9, 28.6, 2.75, -4.0, 21.0),
-        ("PLTR", "Palantir Technologies Inc.", "NMS", 43.1, 8.9, 120e6, 55e6, 96e9, 215.0, 0.0, -0.4, 162.0),
-        ("F", "Ford Motor Company", "NYQ", 10.9, -1.8, 51e6, 49e6, 43e9, 11.2, 5.5, -25.0, -9.0),
-        ("PFE", "Pfizer Inc.", "NYQ", 28.7, -4.6, 66e6, 38e6, 163e9, 9.8, 5.85, -10.2, -11.0),
-        ("SMCI", "Super Micro Computer, Inc.", "NMS", 47.3, 12.4, 95e6, 40e6, 27.7e9, 23.0, 0.0, -61.0, 75.0),
-    ];
     let limit = if limit == 0 { DEFAULT_LIMIT } else { limit.min(MAX_LIMIT) };
-    let mut rows: Vec<Row> = ROWS
+    let mut rows: Vec<Row> = DEMO
         .iter()
         .enumerate()
         .filter_map(|(i, r)| {

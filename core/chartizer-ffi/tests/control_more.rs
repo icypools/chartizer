@@ -370,6 +370,7 @@ fn date_presets_call() {
 #[test]
 fn futures_contracts() {
     let _serial = serial();
+    chartizer_core::futures::note_made_up(chartizer_core::unix_now());
     let state = json!({"demo": true, "prefsFile": "{}", "watchlists": "", "symbol": "GC1!"});
     let r = run(None, &json!({"command": "list_contracts", "args": {}, "state": state}));
     let c = r["result"]["choices"].as_array().unwrap_or_else(|| panic!("{r}"));

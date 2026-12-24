@@ -892,6 +892,7 @@ pub(super) fn entries() -> Vec<(&'static str, &'static str, String, bool)> {
         ("appearance", "dark_theme", format!("Theme used in dark mode ({})", themes(true)), true),
         ("chart", "time_zone", "exchange, utc, local or an IANA zone id".into(), true),
         ("chart", "show_local_time", "Also show this device's time zone on the time axis (true/false)".into(), true),
+        ("chart", "time_format", "How times read everywhere: 24h (14:30) or 12h (2:30 PM)".into(), true),
         ("chart", "right_margin", "Empty bars between the last candle and the price axis (0–50)".into(), true),
         ("chart", "extended_price_line", "Extended-hours price line: on daily and longer charts, the pre-market / after-hours / overnight price as a dotted line with its own tag (true/false)".into(), true),
         ("chart", "event_bubbles", "Earnings and dividend bubbles on the chart (true/false)".into(), true),
@@ -916,6 +917,7 @@ fn setting_value(ctx: &Ctx, key: &str) -> Value {
         "dark_theme" => json!(p.dark_theme),
         "time_zone" => json!(p.time_zone),
         "show_local_time" => json!(p.show_local_time),
+        "time_format" => json!(if p.clock12 { "12h" } else { "24h" }),
         "right_margin" => json!(p.right_margin),
         "extended_price_line" => json!(p.ext_price_line),
         "event_bubbles" => json!(p.events),
@@ -991,6 +993,10 @@ fn settings(ctx: &mut Ctx, name: &str, a: &Args) -> R {
             let raw = a.need("value")?;
             let z = chartizer_core::timezones::setting(&raw).ok_or("value: exchange, utc, local or an IANA id like Europe/London")?;
             p["chart.timeZone"] = json!(z);
+        }
+        "time_format" => {
+            let v = a.str("value").filter(|v| ["24h", "12h"].contains(&v.as_str())).ok_or("value: 24h or 12h")?;
+            p["clock"] = json!(v[..2]);
         }
         "right_margin" => {
             let n = a.f64("value").filter(|n| (0.0..=50.0).contains(n)).ok_or("value: 0 to 50")?;

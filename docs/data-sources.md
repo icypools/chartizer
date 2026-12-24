@@ -5,14 +5,15 @@ financial advice. Respect each source's terms of use.
 
 | Source | What |
 |---|---|
-| Yahoo Finance | stock, ETF, index, futures and FX bars and quotes; search; option chains; estimates; dividends |
+| Yahoo Finance | stock, ETF, index, futures and FX bars and quotes; search; option chains; estimates; dividends; which contracts a future has and which is its front month; how late each exchange's prices are; the day's trading hours; the 3-month Treasury yield as the options' interest rate (CNBC when it is down) |
 | Nasdaq Trader | the daily list of US stocks and ETFs, so a search shows them as you type |
+| Wikipedia | the members of the S&P 500, with their sectors, and of the Nasdaq 100 |
 | SEC EDGAR | reported financials, and older earnings dates with their EPS (asked without any personal detail) |
 | Nasdaq | EPS forecasts, and the last four reports with their consensus; each report seen is kept for good, so older earnings bubbles keep their estimate and surprise |
 | CNBC | government bond yields (FRED or Yahoo when it is down), the KOSPI 200 cash index |
 | EIA | the second-month WTI settlement, for Yahoo's front month on its expiry days |
 | FRED | economic series. On the Mac and iPhone free without a key; elsewhere FRED blocks that, so they need its free API key (Settings → Data Sources) |
-| Coinbase, Kraken, OKX, Binance, Hyperliquid | crypto bars and live ticks, perpetuals with funding and open interest |
+| Coinbase, Kraken, OKX, Binance, Hyperliquid | crypto bars and live ticks, perpetuals with funding and open interest; which markets each has |
 | CoinMarketCap, CoinGecko, DefiLlama | crypto market caps and dominance (TOTAL, BTC.D and the like) |
 | Deribit | DVOL, BTC and ETH options |
 | Financial Modeling Prep, Parqet, CoinCap | ticker logos |
@@ -39,8 +40,8 @@ after the session they were loaded in or before has ended.
 
 What was downloaded is kept in the app's cache folder (`~/Library/Caches/Chartizer` on the Mac), only what the app shows
 and 200 MB at most, the least recently used out first. A window shows the last copy at once and refreshes it behind; a
-failed refresh keeps it. The exchanges' market lists and the US listings are fetched once a day and no chart waits for
-them; logos are checked again after a week. **Settings → Data Sources → Cache** shows the size and **Clear Cache** empties
+failed refresh keeps it. The exchanges' market lists, the US listings, the index members and a future's contracts are
+fetched when something first needs them, then again after a few hours or a day; logos are checked again after a week. **Settings → Data Sources → Cache** shows the size and **Clear Cache** empties
 it (settings, layouts, watchlists and the kept earnings reports stay).
 
 ## Brokerage accounts (optional)

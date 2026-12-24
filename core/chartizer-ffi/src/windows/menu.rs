@@ -97,7 +97,7 @@ pub(super) fn run(id: &str, v: &Value) -> Value {
             chart_of(id, v).and_then(|c| command(c, &json!({"cmd": "setTool"})));
             return json!({});
         }
-        "search" | "settings" | "shortcuts" | "studies" => return json!({"open": item}),
+        "search" | "settings" | "shortcuts" | "studies" | "closeTab" => return json!({"open": item}),
         // A panel that doesn't apply to the chart's symbol stays closed.
         "financials" | "options" | "curve" => {
             let symbol = chart_of(id, v).and_then(|c| with(c, |s| s.symbol.clone()));

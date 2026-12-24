@@ -230,6 +230,7 @@ impl PayoffView {
     }
 }
 
+/// The interest rate of made-up chains and of a strategy before it has its market's (chartizer-data `risk_free_rate`).
 pub const DEFAULT_RATE: f64 = 0.04;
 
 #[derive(Clone, Debug, PartialEq)]

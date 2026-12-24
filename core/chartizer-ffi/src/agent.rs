@@ -39,6 +39,9 @@ pub fn control(v: &Value) -> Value {
     let Some(window) = w::target(&args) else { return fail(word("appNotReady")) };
     w::note_all();
     let info = c::info(name);
+    if name == "watchlist_set_contract" && !crate::demo() {
+        chartizer_data::contracts::know(args["symbol"].as_str().unwrap_or(""));
+    }
     let args = match c::basket(name, &args, crate::demo()) {
         Some(Err(e)) => return fail(&e),
         Some(Ok(a)) => a,

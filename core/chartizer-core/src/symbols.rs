@@ -4,9 +4,12 @@
 
 use crate::expr::Expr;
 use crate::futures::{self, FuturesInfo, Now};
+use crate::lock;
 use crate::portfolio::GEO_PREFIX;
-use chrono::{TimeZone, Timelike};
+use chrono::{NaiveDate, TimeZone, Timelike};
 use chrono_tz::America::New_York;
+use std::collections::{BTreeMap, HashMap};
+use std::sync::{LazyLock, Mutex};
 
 // MARK: - String helpers
 
@@ -118,13 +121,8 @@ pub fn price_unit(raw: &str, now: Now, known: Option<&str>) -> Option<String> {
     known.filter(|k| !k.is_empty()).map(|k| if k == "USX" { "US¢".into() } else { k.to_string() })
 }
 
-const CURRENCIES: [&str; 25] = [
-    "USD", "EUR", "JPY", "GBP", "CHF", "CAD", "AUD", "NZD", "CNY", "CNH", "HKD", "SGD", "SEK", "NOK", "DKK", "MXN", "ZAR", "TRY",
-    "INR", "KRW", "BRL", "PLN", "ILS", "TWD", "THB",
-];
-
 pub(crate) fn is_currency(s: &str) -> bool {
-    CURRENCIES.contains(&s)
+    crate::portfolio::CURRENCIES.iter().any(|c| c.0 == s)
 }
 
 /// A commodity's other name as its continuous contract (USOIL → CL1!, SILVER → SI1!, WHEAT → ZW1!; an exchange prefix
@@ -218,6 +216,10 @@ pub fn yahoo(raw: &str, now: Now) -> String {
     }
     if let Some(c) = futures::yahoo_contract(&sym, now) {
         return c; // ZCZ6 -> ZCZ26.CBT, CL2! -> CLG27.NYM
+    }
+    // While its root's contracts aren't known, CL2! is a ticker of its exchange's that Yahoo doesn't have (CL2!.NYM).
+    if let Some(sfx) = futures::counted_root(&sym, now).and_then(futures::root).and_then(|r| futures::yahoo_suffix(r.1)) {
+        return format!("{sym}.{sfx}");
     }
     // Currency pairs: EURUSD, FX:GBPJPY -> EURUSD=X.
     if count(&sym) == 6 && is_currency(&prefix(&sym, 3)) && is_currency(&suffix(&sym, 3)) {
@@ -368,12 +370,12 @@ fn share(raw: &str, now: Now) -> Option<String> {
         || dvol_currency(raw).is_some()
         || Expr::parse(raw).is_some();
     let y = yahoo(raw, now);
-    (!other && !y.starts_with('^') && !y.ends_with("=F") && !y.ends_with("=X")).then_some(y)
+    (!other && !y.starts_with('^') && !y.ends_with("=F") && !y.ends_with("=X") && !y.ends_with('!')).then_some(y)
 }
 
 /// A company (stock/ETF on Yahoo) that can have earnings.
 pub fn has_financials(raw: &str, now: Now) -> bool {
-    !raw.ends_with('!') && FuturesInfo::of(raw, now).is_none() && share(raw, now).is_some_and(|y| !y.contains("-USD"))
+    FuturesInfo::of(raw, now).is_none() && share(raw, now).is_some_and(|y| !y.contains("-USD"))
 }
 
 /// US-listed stock or ETF on Yahoo (has pre/post-market sessions).
@@ -477,6 +479,23 @@ pub fn in_us_overnight(t: f64) -> bool {
     us_overnight_periods(t).iter().any(|(a, b)| t >= *a && t < *b)
 }
 
+/// The US regular sessions that weren't 9:30 to 16:00 (a half day before a holiday), by New York day: from and to which
+/// minute of it.
+static ODD_SESSIONS: LazyLock<Mutex<HashMap<NaiveDate, (u32, u32)>>> = LazyLock::new(Default::default);
+
+const USUAL: (u32, u32) = (570, 960);
+
+/// Remembers the US regular sessions a source gave with its bars or quotes, (start, end) in seconds since 1970.
+pub fn note_us_sessions(regular: &[(f64, f64)]) {
+    let minute = |d: &chrono::DateTime<chrono_tz::Tz>| d.hour() * 60 + d.minute();
+    for (a, b) in regular {
+        let (a, b) = (crate::timezones::ny(*a), crate::timezones::ny(*b));
+        let (day, hours) = (a.date_naive(), (minute(&a), minute(&b)));
+        let mut odd = lock(&ODD_SESSIONS);
+        if hours == USUAL { odd.remove(&day) } else { odd.insert(day, hours) };
+    }
+}
+
 impl UsSession {
     pub fn name(self) -> &'static str {
         match self {
@@ -487,13 +506,15 @@ impl UsSession {
         }
     }
 
-    /// Regular 9:30–16:00 New York time, pre 4:00–9:30, post 16:00–20:00, else overnight. `t`: seconds since 1970.
+    /// Regular 9:30 to 16:00 New York time unless that day's source said otherwise (`note_us_sessions`), pre from 4:00, post
+    /// until 20:00, else overnight. `t`: seconds since 1970.
     pub fn of(t: f64) -> UsSession {
         let d = crate::timezones::ny(t);
+        let (open, close) = lock(&ODD_SESSIONS).get(&d.date_naive()).copied().unwrap_or(USUAL);
         match d.hour() * 60 + d.minute() {
-            570..=959 => UsSession::Regular,
-            240..=569 => UsSession::Pre,
-            960..=1199 => UsSession::Post,
+            m if (open..close).contains(&m) => UsSession::Regular,
+            m if (240..open).contains(&m) => UsSession::Pre,
+            m if (close..1200).contains(&m) => UsSession::Post,
             _ => UsSession::Overnight,
         }
     }
@@ -545,7 +566,8 @@ pub struct IndexFamily {
 impl IndexFamily {
     pub fn symbol(&self, k: IndexKind) -> Option<&'static str> {
         match k {
-            IndexKind::Perp => self.perp,
+            // (One that Hyperliquid no longer lists is none.)
+            IndexKind::Perp => self.perp.filter(|p| lock(&HIP3).as_ref().is_none_or(|m| hip3_base(p).is_none_or(|b| m.contains_key(b)))),
             IndexKind::Futures => self.futures,
             IndexKind::Cash => Some(self.cash).filter(|c| !c.is_empty()),
         }
@@ -574,22 +596,32 @@ impl IndexFamily {
 /// The exchange prefix of a cash index added as a row of its own.
 const PINNED_CASH: &str = "TVC";
 
-/// HIP-3 market -> the base it's listed under (HYPERLIQUID:<base>USD.P).
-pub const HIP3_PERPS: [(&str, &str); 13] = [
-    ("xyz:XYZ100", "XYZ100"), ("xyz:SP500", "SP500"), ("xyz:JP225", "JP225"), ("xyz:KR200", "KR200"),
-    // Commodities (the commodity families below).
-    ("xyz:CL", "CL"), ("xyz:BRENTOIL", "BRENTOIL"), ("xyz:NATGAS", "NATGAS"), ("xyz:GOLD", "GOLD"), ("xyz:SILVER", "SILVER"),
-    ("xyz:COPPER", "COPPER"), ("xyz:PLATINUM", "PLATINUM"), ("xyz:PALLADIUM", "PALLADIUM"), ("xyz:HO", "HO"),
-];
+/// The Hyperliquid market list trade.xyz runs, where the index and commodity names' perpetuals are.
+pub const HIP3_DEX: &str = "xyz";
 
-/// HIP-3 markets that trade only a few times an hour: their quote is the venue's mark price (Hyperliquid's
-/// `markPx`, from its oracle and book), polled, not the last trade, and they're not streamed trade by trade. Their
-/// bars are Hyperliquid's own candles (last trades): the venue serves no mark-price candles.
-pub const HIP3_MARK_QUOTED: [&str; 2] = ["xyz:JP225", "xyz:KR200"];
+/// Those perpetuals by base ("JP225" in HYPERLIQUID:JP225USD.P), as Hyperliquid lists them (`note_hip3`): whether each is
+/// quoted at its mark price. One that trades only a few times an hour is: the venue's `markPx`, from its oracle and book,
+/// polled, not the last trade, and it isn't streamed trade by trade. Their bars are Hyperliquid's own candles (last
+/// trades): the venue serves no mark-price candles.
+static HIP3: Mutex<Option<BTreeMap<String, bool>>> = Mutex::new(None);
+
+pub fn note_hip3(markets: BTreeMap<String, bool>) {
+    *lock(&HIP3) = Some(markets);
+}
+
+/// The bases of the perpetuals the index and commodity names have.
+pub fn hip3_bases() -> impl Iterator<Item = &'static str> {
+    INDEX_FAMILIES.iter().filter_map(|f| hip3_base(f.perp?))
+}
+
+fn hip3_base(perp: &str) -> Option<&str> {
+    perp.strip_prefix("HYPERLIQUID:")?.strip_suffix("USD.P")
+}
 
 /// Whether a Hyperliquid market id ("xyz:JP225") is quoted at its mark price.
 pub fn hip3_mark_quoted(coin: &str) -> bool {
-    HIP3_MARK_QUOTED.contains(&coin)
+    let base = coin.strip_prefix(HIP3_DEX).and_then(|c| c.strip_prefix(':'));
+    base.is_some_and(|b| lock(&HIP3).as_ref().is_some_and(|m| m.get(b) == Some(&true)))
 }
 
 pub const INDEX_FAMILIES: [IndexFamily; 15] = [
@@ -737,8 +769,8 @@ pub const INDEX_FAMILIES: [IndexFamily; 15] = [
 ];
 
 /// Cash indices CNBC serves with their full history where Yahoo keeps only days of it (Yahoo's ^KS200 has
-/// intraday bars but no daily ones): (symbol, CNBC's symbol, minutes late, exchange, name, currency).
-pub const CNBC_INDICES: [(&str, &str, i64, &str, &str, &str); 1] = [("^KS200", ".KS200", 20, "KRX", "KOSPI 200 Index", "KRW")];
+/// intraday bars but no daily ones): (symbol, CNBC's symbol, exchange, name, currency).
+pub const CNBC_INDICES: [(&str, &str, &str, &str, &str); 1] = [("^KS200", ".KS200", "KRX", "KOSPI 200 Index", "KRW")];
 
 /// CNBC's symbol for a cash index it serves (^KS200 → .KS200); not a bond (`cnbc_symbol`).
 pub fn cnbc_index(raw: &str) -> Option<&'static str> {
@@ -817,12 +849,8 @@ pub fn index_row_name(raw: &str) -> Option<&'static str> {
 pub fn index_source_title(f: &IndexFamily, k: IndexKind) -> String {
     match k {
         IndexKind::Perp => {
-            let base = f.perp.and_then(crypto_parts).map(|p| p.1).unwrap_or_default();
-            if HIP3_PERPS.iter().any(|(coin, b)| *b == base && hip3_mark_quoted(coin)) {
-                format!("Hyperliquid perp (trade.xyz {base}, mark price)")
-            } else {
-                format!("Hyperliquid perp (trade.xyz {base})")
-            }
+            let base = f.perp.and_then(hip3_base).unwrap_or_default();
+            format!("Hyperliquid perp (trade.xyz {base}{})", if hip3_mark_quoted(&format!("{HIP3_DEX}:{base}")) { ", mark price" } else { "" })
         }
         IndexKind::Futures => {
             let root = f.futures.map(|s| s.replace("1!", "")).unwrap_or_default();

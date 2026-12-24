@@ -44,7 +44,7 @@ For each: quote, change, extended hours, chart on 1m / 1h / D / W / M, name and 
 - [ ] Events: earnings, dividends, splits bubbles and cards
 - [ ] Drawings: every tool, magnet, select, drag handles, Delete, lock, clear; range labels don't overlap
 - [ ] Visual order, selection and Delete of lines / volume / profiles
-- [ ] Time zone for the time axis (exchange, UTC, local, other)
+- [ ] Time zone for the time axis (exchange, UTC, local, other), 24-hour and AM/PM
 - [ ] Crosshair legend values match the bar
 
 ## 3. Workspace

@@ -53,7 +53,10 @@ format.rs (`NONE` where there is none); colors: `theme::palette`; JSON written i
   strategy builder and the payoff; the math is in options.rs and options_view.rs.
 - **Screener** (screener.rs in both crates, screener_desk.rs): a market screen asks Yahoo with the filters it knows
   (250 rows a page, 2,000 at most) and checks the rest itself, those on price history for the first 300 candidates; a
-  watchlist or basket screen quotes its symbols. baskets.txt comes from `scripts/update-baskets.py`.
+  watchlist or basket screen quotes its symbols; a basket's come from members.rs.
+- **What the world decides** (contracts.rs, delays.rs, crypto.rs `LISTS`, members.rs, listings.rs, router.rs
+  `learn_sessions`): the data crate fetches it when it is first needed and notes it in the core (`note_…` in futures.rs, feeds.rs,
+  symbols.rs, names.rs), which answers without it until then. A list a whole day holds for is a `DayList`.
 - **App icon:** apps/shared/icon-1024.png. `python apps/shared/make_icon.py --install` draws it and writes every platform's
   sizes and formats, which are committed: a build would need an image tool to make them.
 - **Themes:** the built-in ones are core/golden/themes.json; edit them there.
@@ -61,7 +64,8 @@ format.rs (`NONE` where there is none); colors: `theme::palette`; JSON written i
 Tests: the core's results are checked against `core/golden` (fixed reference answers, not regenerated);
 `core/chartizer-ffi/tests/app_calls.rs` checks what the apps ask for against what the core has. The Swift tests cover
 what is Swift's; `CHARTIZER_LIVE=1 … --filter LiveTests` runs the feeds over Apple's networking. Live checks in the core
-are ignored tests: `cargo test -p chartizer-data --test stream_link -- --ignored` (also `screener_live`).
+are ignored tests: `cargo test -p chartizer-data --test stream_link -- --ignored` (also `contracts`,
+`members`, `hyperliquid`, `index_asia`, `screener_live`).
 
 ## Debug hooks
 

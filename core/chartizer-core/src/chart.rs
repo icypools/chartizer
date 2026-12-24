@@ -11,7 +11,7 @@ use crate::ta::{max2, min2};
 use crate::theme::{heikin_ashi, palette, ChartStyle, ChartTheme, ChartType, PriceScale};
 use crate::Bar;
 use crate::timezones::{at, MONTHS};
-use chrono::{Datelike, Timelike};
+use chrono::Datelike;
 use chrono_tz::Tz;
 
 /// The share of the plot the volume bars take, at its bottom.
@@ -190,9 +190,6 @@ pub enum Face {
 /// How a platform measures a text: (text, size, weight, face) to (width, height) in points.
 pub type MeasureFn = dyn Fn(&str, f64, Weight, Face) -> (f64, f64) + Send + Sync;
 
-/// Times on a 12-hour clock without am / pm, as this device writes them (docs_call.rs `open`).
-pub static CLOCK12: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
 static MEASURE: std::sync::RwLock<Option<Box<MeasureFn>>> = std::sync::RwLock::new(None);
 
 /// Sets how texts are measured (each platform with its own fonts); `None` goes back to the estimate.
@@ -322,6 +319,8 @@ pub struct Chart {
     pub stale: bool,
     /// A second row of times under the axis in this zone (the device's, when it differs from the chart's).
     pub second_zone: Option<Tz>,
+    /// Times as 2:30 PM, not 14:30.
+    pub clock12: bool,
     /// The series selected in the legend or by a click ("st:<id>", "ma:<id>", "cmp:<symbol>", "volume"): drawn
     /// stronger.
     pub selected_series: Option<String>,
@@ -480,6 +479,7 @@ impl Chart {
             label_keepouts: None,
             selected_series: None,
             second_zone: None,
+            clock12: false,
             ext_session: None,
             ext_price: None,
             stale: false,
@@ -520,10 +520,8 @@ impl Chart {
         if self.second_zone.is_some() { TIME_AXIS_HEIGHT + 12.0 } else { TIME_AXIS_HEIGHT }
     }
 
-    /// "09:30" (in a 12-hour clock without am / pm: "09:30" for 21:30, "12:05" after midnight).
     fn hm(&self, d: &chrono::DateTime<Tz>) -> String {
-        let h = if CLOCK12.load(std::sync::atomic::Ordering::Relaxed) { (d.hour() + 11) % 12 + 1 } else { d.hour() };
-        format!("{:02}:{:02}", h, d.minute())
+        d.format(crate::timezones::clock(self.clock12)).to_string()
     }
 
     /// The crosshair's second line: the time in this device's zone (with the weekday and day when the day differs).

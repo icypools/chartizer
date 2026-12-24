@@ -1021,6 +1021,9 @@ fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
         "get_price_scale" | "set_price_scale" | "set_visibility" | "get_volume_profile" => chart_extra(ctx, name, a),
         "list_contracts" => {
             let sym = ctx.symbol(a);
+            if !ctx.demo {
+                chartizer_data::contracts::know(&sym);
+            }
             contracts_of(&sym)
         }
         "describe_symbol" => {
@@ -1251,7 +1254,7 @@ fn options(ctx: &mut Ctx, name: &str, a: &Args) -> R {
             (None, Some(e)) => om::years(chartizer_core::option_chain::parse_day(&e).ok_or("Expiry as YYYY-MM-DD")?, now()),
             _ => return Err("Give days or expiry".into()),
         };
-        // The 13-week T-bill unless given (4 % offline or in a demo).
+        // The 3-month T-bill's unless given (4% in a demo).
         let rate = a.f64("rate").unwrap_or_else(|| if ctx.demo { om::DEFAULT_RATE } else { chartizer_data::risk_free_rate() });
         let q = if a.str("model").as_deref() == Some("black76") { rate } else { a.f64("dividend_yield").unwrap_or(0.0) };
         let vol = a.f64("iv").map(|v| if v > 3.0 { v / 100.0 } else { v }).or_else(|| a.f64("price").and_then(|p| om::implied_vol(right, p, spot, k, t, rate, q)));

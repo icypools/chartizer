@@ -56,6 +56,7 @@ public sealed partial class MainWindow
             case "settings": await OpenPrefs(); break;
             case "data": await OpenDataSources(); break;
             case "shortcuts": await OpenShortcuts(); break;
+            case "closeTab": Close(); break;
             case "compare": CompareButton.Flyout.ShowAt(CompareButton); break;
             case "indicators": StudiesFlyout.ShowAt(StudiesButton); break;
             case "style": await OpenChartStyle(); break;

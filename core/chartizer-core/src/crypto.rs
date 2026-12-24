@@ -6,7 +6,7 @@
 
 use crate::symbols::{self, USD_LIKE};
 use serde_json::{json, Map, Value};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Venue {
@@ -78,10 +78,12 @@ fn with_usd(quote: &str) -> Vec<String> {
     std::iter::once(quote).chain(USD_LIKE.into_iter().filter(|q| *q != quote)).map(String::from).collect()
 }
 
-/// What each venue lists: venue → "BASE/QUOTE" (or "BASE/QUOTE.P" for a perpetual) → the venue's REST id.
+/// What each venue lists: venue → "BASE/QUOTE" (or "BASE/QUOTE.P" for a perpetual) → the venue's REST id. `hip3`: the index
+/// and commodity names' perpetuals among Hyperliquid's (symbols.rs `note_hip3`).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Directory {
     pub markets: HashMap<Venue, HashMap<String, String>>,
+    pub hip3: BTreeMap<String, bool>,
 }
 
 impl Directory {

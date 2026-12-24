@@ -21,7 +21,7 @@ fn a_stock_comes_before_its_perpetual_at_once() {
     let mut d = Directory::default();
     d.markets.insert(Venue::Hyperliquid, [("QQQ/USDC".to_string(), "@1".to_string())].into());
     d.markets.insert(Venue::Okx, [("QQQ/USDT.P".to_string(), "QQQ-USDT-SWAP".to_string())].into());
-    std::fs::write(dir.join("crypto-markets.json"), serde_json::json!({"fetched": net::now(), "markets": d.to_json()}).to_string()).unwrap();
+    std::fs::write(dir.join("crypto-markets.json"), serde_json::json!({"fetched": net::now(), "markets": d.to_json(), "hip3": {}}).to_string()).unwrap();
     net::set_cache_dir(dir.to_str().unwrap());
     static DOWNLOADS: AtomicUsize = AtomicUsize::new(0);
     net::set_transport(Some(Box::new(|r: &net::Request| {

@@ -16,6 +16,12 @@ struct DateField: View {
 
     private var time: Bool { row.on("time") }
     private var date: Date { Date(timeIntervalSince1970: row.number("value")) }
+    /// The region's dates with the person's clock (Settings → Time Format).
+    private var locale: Locale {
+        var l = Locale.Components(locale: .current)
+        l.hourCycle = row.on("clock12") ? .oneToTwelve : .zeroToTwentyThree
+        return Locale(components: l)
+    }
 
     var body: some View {
         HStack(spacing: 6) {
@@ -56,14 +62,14 @@ struct DateField: View {
                 #endif
                 .help(W("quickDates"))
         }
-        .onChange(of: row.number("value"), initial: true) { if !focused { show(date) } }
+        .onChange(of: [row.number("value"), row.on("clock12") ? 1 : 0], initial: true) { if !focused { show(date) } }
     }
 
     private var picker: some View {
         let first = (row["min"] as? Double).map(Date.init(timeIntervalSince1970:)) ?? .distantPast
         return DatePicker("", selection: Binding(get: { date }, set: { change(["to": $0.timeIntervalSince1970]) }),
                           in: first...Date(timeIntervalSince1970: row.number("max")), displayedComponents: time ? [.date, .hourAndMinute] : [.date])
-            .labelsHidden()
+            .labelsHidden().environment(\.locale, locale)
     }
 
     private func quick(_ label: String) -> some View {
@@ -88,6 +94,7 @@ struct DateField: View {
     }
     private func format(_ d: Date) -> String {
         let f = DateFormatter()
+        f.locale = locale
         f.dateStyle = .medium
         f.timeStyle = time ? .short : .none
         return f.string(from: d)

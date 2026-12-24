@@ -17,8 +17,10 @@ use std::time::SystemTime;
 pub const DEFAULT_LIMIT: u64 = 200 * 1024 * 1024;
 
 /// What the feeds keep in the cache folder: logos, SEC series, financials, chart events, crypto caps and market
-/// lists, the US listings, EIA's WTI table.
-pub const ENTRIES: [&str; 8] = ["logos", "sec", "fin", "events", "cryptocap", "eia-rclc2.json", "crypto-markets.json", "us-listings.txt"];
+/// lists, the US listings, the indices' members, EIA's WTI table, and what is known of the markets (futures' contracts,
+/// the exchanges' delays, the risk-free rate).
+pub const ENTRIES: [&str; 10] =
+    ["logos", "sec", "fin", "events", "cryptocap", "markets", "eia-rclc2.json", "crypto-markets.json", "us-listings.txt", "index-members.txt"];
 
 static WRITTEN: AtomicU64 = AtomicU64::new(0);
 static LAST_SWEEP: Mutex<f64> = Mutex::new(0.0);

@@ -12,7 +12,9 @@ stands: [parity.md](parity.md)). Names in `code` are the matching AI-control too
 - Time zone of the time axis and crosshair: the exchange's (default), UTC, your local zone or any other, from the corner
   under the price axis or Settings → Chart. Daily and longer bars keep their session's date (`get_time_zone`, `set_time_zone`)
 - "Also show my time zone" (on by default): intraday charts get a second, smaller row of times in your own zone under the
-  exchange's, and the crosshair label shows both ("Fri 12 Dec 14:30 ET" / "11:30 PT"). Hidden when the zones match
+  exchange's, and the crosshair label shows both ("Fri, Dec 12 at 14:30 ET" / "11:30 PT"). Hidden when the zones match
+- Times read 14:30, or 2:30 PM with Settings → Chart → Time Format on AM/PM, on the axis and everywhere else the app
+  shows one (`set_setting` `time_format`)
 - Right margin: empty bars between the last candle and the price axis (6 by default; Settings, `set_zoom`
   `right_margin`). Scrolling sets it: the space you leave is kept for every chart
 - The price axis names its currency or unit at the top (USD, KRW, GBp, US¢, pts, %), as the data source says. A price is
@@ -53,7 +55,7 @@ On the Mac, Linux and Windows (⌘ is Ctrl off the Mac, ⌥ is Alt); ⌘? lists 
 
 | | |
 |---|---|
-| ⌘N, ⌘T | New window, new tab |
+| ⌘N, ⌘T, ⌘W | New window, new tab, close the tab |
 | ⌘Z, ⇧⌘Z (⌘Y) | Undo, redo |
 | ⌘, | Settings |
 | ⌘K, ⇧⌘K | Search, compare a symbol |
@@ -212,10 +214,10 @@ On the Mac, Linux and Windows (⌘ is Ctrl off the Mac, ⌥ is Alt); ⌘? lists 
   symbol, on Android the top bar's contract button), a menu lists Front Month (GC1!), Next Month (GC2!) and 3rd Month,
   then the dated contracts with their months (GCG27, Feb 2027), the chart's own checked; picking one charts it. A
   watchlist row's menu has the same under Contract and changes that row in place (the chart too when it shows that
-  row); undo brings the row back. For the roots with a curve whose contracts Yahoo carries (energy, metals, grains,
-  livestock, softs, index, rate and currency futures, micros included); a commodity's other name (USOIL, SILVER) gets
-  the menu too. The next and third month say which month they chart today. Up to eight dated contracts, four for the
-  quarterly index, rate and currency futures.
+  row); undo brings the row back. Which contracts there are, and which one is the front month, is what Yahoo lists for that
+  future (energy, metals, grains, livestock, softs, index, rate and currency futures, micros included); a commodity's
+  other name (USOIL, SILVER) gets the menu too. The next and third month say which month they chart today. Up to eight
+  dated contracts.
 
 ## Portfolios
 
@@ -240,8 +242,7 @@ On the Mac, Linux and Windows (⌘ is Ctrl off the Mac, ⌥ is Alt); ⌘? lists 
   a weekly screen "above the 50-day average" means the 50-week one. Quarterly and yearly bars use every month of
   history there is, and a long average needs that many bars: a 50-quarter average takes twelve and a half years of
   listing, a 50-year one very few stocks have, and a stock without the number doesn't pass a filter on it. Today's change, gap and volume are always the session's, and
-  performance over a week to a year keeps its calendar meaning. The index and sector members are a list that ships
-  with the app (`scripts/update-baskets.py` renews it). Filters, each a minimum, a
+  performance over a week to a year keeps its calendar meaning. The index and sector members are today's. Filters, each a minimum, a
   maximum or both (amounts as 1.5B, 500M, 20K): price, change, gap, volume, average and relative volume, dollar
   volume, market cap, P/E, forward P/E, price to book, EPS, dividend yield, EPS and revenue growth, revenue, return on
   equity, margins, debt to equity, short interest, beta, shares, analyst rating, days to earnings, distance from the

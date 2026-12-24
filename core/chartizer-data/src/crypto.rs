@@ -111,6 +111,7 @@ pub fn parse_okx_instruments(spot: &Value, swap: &Value) -> HashMap<String, Stri
 }
 
 fn fetch_lists(old: Option<&Directory>) -> Directory {
+    let hyperliquid = std::thread::spawn(crate::hyperliquid::markets);
     let jobs: Vec<(Venue, std::thread::JoinHandle<HashMap<String, String>>)> = vec![
         (Venue::Coinbase, std::thread::spawn(|| get("https://api.exchange.coinbase.com/products").map(|v| parse_coinbase_products(&v)).unwrap_or_default())),
         (Venue::Kraken, std::thread::spawn(|| get(&format!("{KRAKEN}/AssetPairs")).map(|v| parse_kraken_pairs(&v)).unwrap_or_default())),
@@ -126,11 +127,11 @@ fn fetch_lists(old: Option<&Directory>) -> Directory {
                 parse_okx_instruments(&spot, &swap)
             }),
         ),
-        (Venue::Hyperliquid, std::thread::spawn(crate::hyperliquid::markets)),
     ];
     let mut d = Directory::default();
-    for (v, h) in jobs {
-        let m = h.join().unwrap_or_default();
+    let (coins, hip3) = hyperliquid.join().unwrap_or_default();
+    d.hip3 = if hip3.is_empty() { old.map(|o| o.hip3.clone()).unwrap_or_default() } else { hip3 };
+    for (v, m) in jobs.into_iter().map(|(v, h)| (v, h.join().unwrap_or_default())).chain([(Venue::Hyperliquid, coins)]) {
         // Keep yesterday's list for a venue whose download failed.
         let m = if m.is_empty() { old.and_then(|o| o.markets.get(&v).cloned()).unwrap_or_default() } else { m };
         d.markets.insert(v, m);
@@ -145,8 +146,8 @@ static LISTS: DayList<Directory> = DayList::new(
     read_lists,
     |old, t| {
         let d = fetch_lists(old);
-        let file = json!({"fetched": t, "markets": d.to_json()}).to_string();
-        d.is_loaded().then_some((d, file))
+        let file = json!({"fetched": t, "markets": d.to_json(), "hip3": d.hip3}).to_string();
+        noted(d).map(|d| (d, file))
     },
     // What was charted without the lists came from Coinbase.
     crate::shelf::sources_changed,
@@ -155,14 +156,16 @@ static LISTS: DayList<Directory> = DayList::new(
 fn read_lists(file: &str) -> Option<(Directory, f64)> {
     let v: Value = serde_json::from_str(file).ok()?;
     let mut d = Directory::from_json(&v["markets"]);
-    // The HIP-3 perpetuals the index names use are listed whatever the cached list (one saved before a market was
-    // added there still has them).
-    if let Some(m) = d.markets.get_mut(&Venue::Hyperliquid).filter(|m| !m.is_empty()) {
-        for (coin, base) in chartizer_core::symbols::HIP3_PERPS {
-            m.entry(format!("{base}/USD.P")).or_insert_with(|| coin.to_string());
-        }
+    d.hip3 = v["hip3"].as_object()?.iter().filter_map(|(k, x)| Some((k.clone(), x.as_bool()?))).collect();
+    Some((noted(d)?, v["fetched"].as_f64().unwrap_or(0.0)))
+}
+
+/// Lists worth keeping, the core told of the perpetuals in them.
+fn noted(d: Directory) -> Option<Directory> {
+    if !d.hip3.is_empty() {
+        chartizer_core::symbols::note_hip3(d.hip3.clone());
     }
-    d.is_loaded().then(|| (d, v["fetched"].as_f64().unwrap_or(0.0)))
+    d.is_loaded().then_some(d)
 }
 
 /// The exchanges' market lists, downloaded when missing or a day old (blocks then; run off the UI thread). Offline with

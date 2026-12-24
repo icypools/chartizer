@@ -14,6 +14,8 @@ pub mod defaults {
     pub const DARK_THEME: &str = "paper-dark";
     pub const TIME_ZONE: &str = "exchange";
     pub const SHOW_LOCAL_TIME: bool = true;
+    /// "24" (14:30) or "12" (2:30 PM).
+    pub const CLOCK: &str = "24";
     pub const RIGHT_MARGIN: i64 = 6;
     pub const EXTENDED_HOURS: bool = true;
     pub const EXT_HOURS_COLOR: &str = "";
@@ -104,6 +106,7 @@ pub static KEYS: LazyLock<Vec<(&'static str, Kind, Value)>> = LazyLock::new(|| {
         ("chart.showLocalTime", Kind::Bool, json!(SHOW_LOCAL_TIME)),
         ("chart.timeZone", Kind::Str, json!(TIME_ZONE)),
         ("chart.timeZoneRecents", Kind::Strings, json!([])),
+        ("clock", Kind::Str, json!(CLOCK)),
         ("crypto.feeds", Kind::StrMap, json!({})),
         ("curve.overlays", Kind::Str, json!(CURVE_OVERLAYS)),
         ("darkTheme", Kind::Str, json!(DARK_THEME)),
@@ -322,6 +325,8 @@ pub struct Prefs {
     pub time_zone_recents: Vec<String>,
     /// Also show this device's time under the chart's (intraday).
     pub show_local_time: bool,
+    /// Times as 2:30 PM, not 14:30.
+    pub clock12: bool,
     /// Empty bars past the last one (0–50).
     pub right_margin: i64,
     /// Pre- and post-market bars on intraday stock charts.
@@ -371,6 +376,7 @@ impl Default for Prefs {
             time_zone: TIME_ZONE.into(),
             time_zone_recents: vec![],
             show_local_time: SHOW_LOCAL_TIME,
+            clock12: CLOCK == "12",
             right_margin: RIGHT_MARGIN,
             extended_hours: EXTENDED_HOURS,
             ext_hours_color: EXT_HOURS_COLOR.into(),
@@ -425,6 +431,9 @@ impl Prefs {
         }
         if let Some(x) = b("chart.showLocalTime") {
             self.show_local_time = x;
+        }
+        if let Some(c) = s("clock") {
+            self.clock12 = c == "12";
         }
         if let Some(m) = n("chart.rightMargin") {
             self.right_margin = (m.round() as i64).clamp(0, 50);
@@ -611,6 +620,7 @@ impl Prefs {
             "chart.timeZone": self.time_zone,
             "chart.timeZoneRecents": self.time_zone_recents,
             "chart.showLocalTime": self.show_local_time,
+            "clock": if self.clock12 { "12" } else { "24" },
             "chart.rightMargin": self.right_margin,
             "chart.eth": self.extended_hours,
             "chart.extHoursColor": self.ext_hours_color,

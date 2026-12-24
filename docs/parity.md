@@ -23,7 +23,7 @@ Notes say only where a platform differs; the details of a feature are in [featur
 | Log, %, invert, auto scale, extended hours | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-13 | iPhone: Invert is in the chart menu |
 | Price axis: its currency or unit, decimals by size, shortened only where it doesn't fit | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-22 | |
 | 24 timeframes, starred ones as chips, your own ones, foldable groups | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-13 | Nothing shorter than a minute: no source here has second bars |
-| Time zone of the axis with your own beside it, the zone's name in the corner, right margin set by scrolling | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-13 | Android: the corner opens Settings, where the zone is picked |
+| Time zone of the axis with your own beside it, the zone's name in the corner, 24-hour or AM/PM times, right margin set by scrolling | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-13 | Android: the corner opens Settings, where the zone is picked |
 | Extended-hours shading and price line, the US overnight session | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-15 | |
 | Earnings and dividend bubbles with cards, the next earnings and declared dividends ahead; switched like an indicator | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-19 | Linux, Windows, Android: the card closes when the chart is panned |
 | Source label at the chart's bottom left, which is also the source menu | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-15 | |

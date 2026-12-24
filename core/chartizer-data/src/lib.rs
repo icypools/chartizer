@@ -16,9 +16,11 @@ pub mod broker;
 pub mod cache;
 pub mod cap;
 pub mod cnbc;
+pub mod contracts;
 pub mod crypto;
 pub mod day_list;
 pub mod days;
+pub mod delays;
 pub mod dvol;
 pub mod extras;
 pub mod fred;
@@ -27,6 +29,7 @@ pub mod hyperliquid;
 pub mod index;
 pub mod listings;
 pub mod logos;
+pub mod members;
 mod memo;
 pub mod net;
 pub mod overnight;
@@ -199,6 +202,7 @@ pub(crate) fn chart(symbol: &str, range: &str, interval: &str, pre_post: bool) -
 }
 
 fn chart_with(symbol: &str, range: &str, interval: &str, pre_post: bool, extra: &str) -> Result<Value, DataError> {
+    contracts::ready(symbol);
     let ys = symbols::yahoo(symbol, now());
     let span = if range == "max" {
         // range=max is silently downsampled; explicit periods return the interval asked for.
@@ -215,6 +219,9 @@ fn chart_with(symbol: &str, range: &str, interval: &str, pre_post: bool, extra: 
     if r.is_null() {
         let msg = v["chart"]["error"]["description"].as_str().map(String::from);
         return Err(DataError::BadResponse(msg.unwrap_or_else(|| format!("No data for {symbol}"))));
+    }
+    if let Some(m) = r["meta"].as_object().filter(|_| symbols::has_extended_session(symbol, now())) {
+        symbols::note_us_sessions(&pace::yahoo_hours(m, false).regular);
     }
     Ok(r.clone())
 }
@@ -1124,14 +1131,22 @@ pub fn forget_cached() {
 
 // MARK: Options (OptionsProvider)
 
-/// Annual risk-free rate: the 13-week T-bill (^IRX), else 4%. Kept for an hour.
+/// Annual risk-free rate: the 3-month T-bill's, from Yahoo (^IRX) or CNBC, asked for once an hour; without an answer the
+/// last one known (0 before the first).
 pub fn risk_free_rate() -> f64 {
     static KEPT: Memo<(), f64> = Memo::new(1);
     let load = || {
-        let q = quote("^IRX")?;
-        if q.price > 0.0 && q.price < 20.0 { Ok(q.price / 100.0) } else { Err(DataError::BadResponse("No rate".into())) }
+        let file = cache::file("markets", "rate");
+        let bill = quote("^IRX").ok().or_else(|| cnbc::quotes(&["US03MY".into()]).into_values().next());
+        match bill.filter(|q| q.price > 0.0 && q.price < 20.0) {
+            Some(q) => {
+                cache::keep(&file, now().t, serde_json::json!({"rate": q.price / 100.0}));
+                Ok(q.price / 100.0)
+            }
+            None => cache::kept(&file, |v| v["rate"].as_f64()).map(|k| k.0).ok_or_else(|| DataError::BadResponse("No rate".into())),
+        }
     };
-    KEPT.get((), 3600.0, load).unwrap_or(chartizer_core::options::DEFAULT_RATE)
+    KEPT.get((), 3600.0, load).unwrap_or(0.0)
 }
 
 fn yahoo_options(symbol: &str, ticker: &str, expiry: Option<f64>, rate: f64) -> Result<chartizer_core::option_chain::OptionChain, DataError> {
@@ -1267,7 +1282,8 @@ pub fn curve_contract(symbol: &str, month: f64, now: f64) -> Option<chartizer_co
     parse_curve_contract(&v, symbol, month, now)
 }
 
-/// A curve's contracts, kept five minutes; `again` takes what is loaded, however old (a redraw never waits for the network).
+/// A curve's contracts, those that trade, kept five minutes; `again` takes what is loaded, however old (a redraw never
+/// waits for the network).
 pub fn curve(spec: &chartizer_core::futures::CurveSpec, again: bool) -> Vec<chartizer_core::curve_view::CurveContract> {
     static KEPT: Memo<&'static str, Vec<chartizer_core::curve_view::CurveContract>> = Memo::new(16);
     KEPT.get_if(spec.root, |_, age| again || age < 300.0, || {
@@ -1280,8 +1296,9 @@ pub fn curve(spec: &chartizer_core::futures::CurveSpec, again: bool) -> Vec<char
 
 fn load_curve(spec: &chartizer_core::futures::CurveSpec) -> Vec<chartizer_core::curve_view::CurveContract> {
     use chartizer_core::curve_view::CurveContract;
+    contracts::load(spec.root);
     let t = now().t;
-    let list = spec.contracts(t);
+    let list = chartizer_core::futures::contracts(spec.root).map(|c| spec.contracts(&c)).unwrap_or_default();
     let mut out: Vec<CurveContract> = vec![];
     for part in list.chunks(6) {
         let got: Vec<Option<CurveContract>> = std::thread::scope(|s| {
@@ -1291,6 +1308,5 @@ fn load_curve(spec: &chartizer_core::futures::CurveSpec) -> Vec<chartizer_core::
         out.extend(got.into_iter().flatten());
     }
     out.sort_by(|a, b| a.month.total_cmp(&b.month));
-    out.truncate(spec.count);
     out
 }

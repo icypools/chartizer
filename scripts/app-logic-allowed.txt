@@ -25,9 +25,6 @@ file windows/Chartizer/App.xaml.cs *
 file windows/Chartizer/Ci.cs *
 file windows/Chartizer/MainWindow.xaml.cs *
 
-# The time of day in the system's own clock (12 or 24 hours); the words around it are the core's.
-format apple/Sources/ChartizerCore/Store.swift let hour = DateFormatter
-
 # Which of the app's own views, styles or saved keys one of the core's ids goes to.
 list apple/Sources/ChartizerCore/ChartTypes.swift let inGrid = ["columns", "part", "colors"
 list linux/src/feeds.rs let look = ["scale-capsule", "source-label", "caption"
@@ -203,10 +200,8 @@ file android/app/src/main/java/io/github/chartizer/Sync.kt *
 file android/app/src/main/java/io/github/chartizer/Themes.kt *
 
 # The system's own stores and settings: iCloud's file coordination, secrets (the keychain, Android's key store; a test
-# copy's file), the desktop's clock and its light or dark look.
+# copy's file) and the desktop's light or dark look.
 file apple/Sources/ChartizerCore/SharedPlace.swift *
 file apple/Sources/ChartizerCore/Secrets.swift *
 file apple/Sources/ChartizerCore/Platform.swift *
 file android/app/src/main/java/io/github/chartizer/Sources.kt x2 BROKER_STORE_PREFS
-file linux/src/app.rs x2 DESKTOP
-rule linux/src/app.rs string("clock-format") == "12h"

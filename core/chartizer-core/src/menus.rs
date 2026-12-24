@@ -121,9 +121,12 @@ pub fn contract_items(sym: &str) -> Vec<Value> {
     if choices.is_empty() {
         return vec![];
     }
-    let mut items: Vec<Value> = choices.iter().filter(|c| c.continuous).map(pick).collect();
-    items.push(sep());
-    items.extend(choices.iter().filter(|c| !c.continuous).map(pick));
+    let (counted, dated): (Vec<_>, Vec<_>) = choices.iter().partition(|c| c.continuous);
+    let mut items: Vec<Value> = counted.into_iter().map(pick).collect();
+    if !dated.is_empty() {
+        items.push(sep());
+    }
+    items.extend(dated.into_iter().map(pick));
     items
 }
 
@@ -424,7 +427,7 @@ pub fn index_feed(v: &Value) -> Value {
     let mut rows = vec![];
     for f in i["feeds"].as_array().into_iter().flatten() {
         let (feed, source) = (f["feed"].as_str().unwrap_or(""), f["source"].as_str().unwrap_or(""));
-        out.push(choice(format!("indexFeed:{feed}"), format!("{source} · {}", f["freshness"].as_str().unwrap_or("")), on == feed));
+        out.push(choice(format!("indexFeed:{feed}"), f["freshness"].as_str().filter(|x| !x.is_empty()).map_or(source.to_string(), |x| format!("{source} · {x}")), on == feed));
         if let Some(r) = f["row"].as_str().filter(|r| !r.is_empty()) {
             rows.push((source.to_string(), r.to_string()));
         }

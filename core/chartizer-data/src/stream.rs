@@ -631,6 +631,14 @@ pub fn tick_charts() {
     s.bump();
 }
 
+/// Something these symbols show beside their price is known now (a delay, a future's contracts): their rows and charts are
+/// read again.
+pub fn told(symbols: &[String]) {
+    let mut s = lock(&SHARED);
+    s.chart_ticks.extend(symbols.iter().cloned());
+    s.bump();
+}
+
 /// Something else the apps wait for happened: `wait` answers now.
 pub fn poke() {
     let mut s = lock(&SHARED);

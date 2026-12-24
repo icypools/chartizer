@@ -4,7 +4,8 @@
 //! What an answer says about names and currencies goes to chartizer_core::names.
 
 use chartizer_core::lock;
-use crate::{broker, cap, cnbc, crypto, dvol, fred, fresh, index, wti, yahoo_bars, yahoo_quote_meta, DataError, Quote};
+use crate::memo::Memo;
+use crate::{broker, cap, cnbc, contracts, crypto, delays, dvol, fred, fresh, index, stream, wti, yahoo_bars, yahoo_quote_meta, DataError, Quote};
 use chartizer_core::bars::{clean, resample};
 use chartizer_core::{symbols, Bar, Interval};
 use std::collections::HashMap;
@@ -123,9 +124,27 @@ fn stocks_bars(symbol: &str, interval: Interval, r: Route) -> Result<Vec<Bar>, D
     Ok(b)
 }
 
+/// The US sessions' hours for bars a broker gave (a chart of Yahoo's brings them along: half days shade as they were):
+/// asked for once a day behind the caller, as every US stock has the same.
+fn learn_sessions(symbol: &str) {
+    static ASKED: Memo<(), ()> = Memo::new(1);
+    const DAY: f64 = 86_400.0;
+    if ASKED.peek(&()).is_none_or(|k| k.1 >= DAY) {
+        let symbol = symbol.to_string();
+        std::thread::spawn(move || {
+            if ASKED.get((), DAY, || crate::chart(&symbol, "3mo", "60m", true).map(|_| ())).is_ok() {
+                stream::told(&[symbol]);
+            }
+        });
+    }
+}
+
 fn source_bars(symbol: &str, interval: Interval, r: Route) -> Result<Vec<Bar>, DataError> {
     if r.brokers {
         if let Some(b) = broker::route_bars(symbol, interval) {
+            if r.extended && interval.is_intraday() && chartizer_core::symbols::has_extended_session(symbol, crate::now()) {
+                learn_sessions(symbol);
+            }
             return Ok(b);
         }
     }
@@ -173,6 +192,8 @@ pub fn leaf_quotes(symbols0: &[String], r: Route) -> HashMap<String, Quote> {
         fill_fallbacks(symbols0, &mut out, &tried, r);
         return out;
     }
+    contracts::learn(symbols0);
+    delays::learn(symbols0);
     let mut by: HashMap<Source, Vec<String>> = HashMap::new();
     for s in symbols0 {
         by.entry(source(s)).or_default().push(s.clone());
@@ -200,7 +221,7 @@ pub fn leaf_quotes(symbols0: &[String], r: Route) -> HashMap<String, Quote> {
     // The cash indices CNBC serves: their names, as Yahoo's quotes would note them.
     for i in symbols::CNBC_INDICES {
         for s in symbols0.iter().filter(|s| symbols::cnbc_index(s) == Some(i.1)) {
-            chartizer_core::names::note_currency(s, i.5);
+            chartizer_core::names::note_currency(s, i.4);
         }
     }
     for part in parts {

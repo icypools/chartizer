@@ -19,14 +19,7 @@ pub fn open() {
     if env("CHARTIZER_SCREENSHOT").is_some() {
         std::env::set_var("CHARTIZER_DEMO_FALLBACK", "1");
     }
-    chartizer_ffi::call(&json!({"fn": "open", "dir": crate::config_dir(), "demo": demo(), "clock12": clock12()}));
-}
-
-/// Whether the desktop's clock shows 12 hours.
-fn clock12() -> bool {
-    const DESKTOP: &str = "org.gnome.desktop.interface";
-    let known = gio::SettingsSchemaSource::default().and_then(|s| s.lookup(DESKTOP, true)).is_some_and(|s| s.has_key("clock-format"));
-    known && gio::Settings::new(DESKTOP).string("clock-format") == "12h"
+    chartizer_ffi::call(&json!({"fn": "open", "dir": crate::config_dir(), "demo": demo()}));
 }
 
 /// Tells the core whether the app is light or dark, now and whenever that changes.
@@ -97,6 +90,7 @@ impl Ui {
             "search" => crate::toolbar::search(self, name),
             "settings" => _ = crate::prefs::open(self),
             "shortcuts" => crate::shortcuts::window(&self.window).present(),
+            "closeTab" => self.tabs.close_page(&self.page()),
             "financials" => crate::financials::open(self),
             "curve" => crate::curve::open(self),
             "options" => crate::options::open(self, how["builder"] == true),

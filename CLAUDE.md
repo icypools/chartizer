@@ -27,7 +27,7 @@ the answer.
   quotes, lists, open windows and everything else that outlives a view.
 - In an app, only: the system's controls, layout, fonts, icons, animation; reading touch, mouse and keys and handing them
   on; windows, pickers, dialogs; the system's services (secure storage, access to a file the person picked, Apple's network
-  session, the clock's 12 or 24 hours); the call to the core and the drawing.
+  session); the call to the core and the drawing.
 - An app keeps no copy of what the core has, beyond the last answer it is drawing, and hands nothing back to the core
   that came from it. It keeps no list of what to save, reload or tell others: the core does that and says what changed.
 - The test: would another app need the same lines, or could two apps answer differently? Then it isn't UI.
@@ -51,6 +51,8 @@ The owner's rules (2026-12-20 to 2026-12-23): prune, don't append.
 - **One way for each kind of thing** (asking the core, keeping something in memory, a request, a file, a window's state),
   the same in every module and app. What is used now is open to change: a better way (faster, less work, fewer mistakes)
   replaces every use of the old one in the same piece of work. Never one that is clumsier or slower.
+- **Fetched, not built in** (2026-12-23): what the world decides and can change (contracts, members, markets, trading
+  hours, delays, rates) is fetched by the core when it is needed. Only what no source says stays in the code, such as names.
 - **Small apps:** weigh what a change adds to the download. No new dependency, asset or runtime where a little code or the
   system's own does; no size saved at the cost of speed or an easy install. A size budget is raised only on purpose, with
   the reason in the commit (`scripts/size-budget.sh`).

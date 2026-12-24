@@ -249,7 +249,8 @@ fun ChartScreen(model: ChartModel, popup: String? = null, drawDemo: Boolean = fa
             actions = {
                 if (!searching) {
                 // A future: its other contracts (front, next, third month and the dated ones).
-                val contracts = remember(model.symbol) { model.listMenu("contract", "symbol" to model.symbol) }
+                // (Asked for again as it opens: the months come from the exchange's list, which may arrive after the symbol.)
+                val contracts = remember(model.symbol, contractMenu) { model.listMenu("contract", "symbol" to model.symbol) }
                 if (contracts.length() > 0) {
                     Box {
                         IconButton(onClick = { contractMenu = true }) { Icon(Icons.Filled.UnfoldMore, w("switchContract")) }

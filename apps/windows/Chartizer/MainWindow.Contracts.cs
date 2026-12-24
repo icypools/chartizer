@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
 
 namespace Chartizer;
 
@@ -9,9 +10,12 @@ public sealed partial class MainWindow
 {
     private void ShowContractButton()
     {
-        var items = Here(new { fn = "listMenu", menu = "contract", symbol })?["items"] as JsonArray;
-        var any = items is { Count: > 0 };
-        ContractButton.Visibility = any ? Visibility.Visible : Visibility.Collapsed;
-        ContractButton.Flyout = any ? CoreMenu(items, id => Does(new { op = "symbol", symbol = id })) : null;
+        JsonArray? Items() => Here(new { fn = "listMenu", menu = "contract", symbol })?["items"] as JsonArray;
+        ContractButton.Visibility = Items() is { Count: > 0 } ? Visibility.Visible : Visibility.Collapsed;
+        if (ContractButton.Flyout != null) return;
+        // (Its months come from the exchange's list, which may arrive after the symbol.)
+        var menu = new MenuFlyout();
+        menu.Opening += (_, _) => { menu.Items.Clear(); AddCoreItems(menu.Items, Items(), id => Does(new { op = "symbol", symbol = id })); };
+        ContractButton.Flyout = menu;
     }
 }

@@ -27,8 +27,7 @@ import SwiftUI
     private init() {
         Transport.install()
         DrawListPainter.install()
-        let hour = DateFormatter.dateFormat(fromTemplate: "j", options: 0, locale: .current) ?? ""
-        var how: [String: Any] = ["dir": Platform.supportDir.path, "cacheDir": Platform.cacheDir.path, "ownNames": true, "readsPlace": true, "clock12": hour.contains("a"), "phone": !Platform.isMac]
+        var how: [String: Any] = ["dir": Platform.supportDir.path, "cacheDir": Platform.cacheDir.path, "ownNames": true, "readsPlace": true, "phone": !Platform.isMac]
         how["syncPlace"] = SharedPlace.shipped
         let restore = RustCore.answer("open", how).object("restore")
         if !restore.isEmpty { SharedPlace.restore(restore) }

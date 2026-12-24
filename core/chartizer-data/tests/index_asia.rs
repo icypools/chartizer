@@ -16,6 +16,7 @@ fn v(dir: &str, n: &str) -> Value {
 /// One test: the picks are shared state.
 #[test]
 fn picks_labels_and_undo_text() {
+    common::note_markets();
     chartizer_data::crypto::load_feeds("{}");
     assert_eq!(index::effective("JP225"), Some("HYPERLIQUID:JP225USD.P"));
     assert_eq!(index::effective("KR200"), Some("HYPERLIQUID:KR200USD.P"));
@@ -53,7 +54,8 @@ fn picks_labels_and_undo_text() {
 #[test]
 fn hyperliquid_markets_and_mark_quotes() {
     let mut d = Directory::default();
-    d.markets.insert(Venue::Hyperliquid, hl::parse_markets(None, None));
+    common::note_markets();
+    d.markets.insert(Venue::Hyperliquid, ["JP225", "KR200", "XYZ100"].map(|b| (format!("{b}/USD.P"), format!("xyz:{b}"))).into());
     let jp = d.resolve("HYPERLIQUID:JP225USD.P").unwrap();
     assert_eq!((jp.rest.as_str(), jp.perp), ("xyz:JP225", true));
     let kr = d.resolve("HYPERLIQUID:KR200USD.P").unwrap();

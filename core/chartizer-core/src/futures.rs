@@ -1,11 +1,16 @@
-//! Futures symbols: the table of roots with their names and exchanges, contract
-//! codes (ZC1!, ZCZ6, ZCZ26, ZC=F), the Yahoo ticker of the Nth nearest contract, contract multipliers, the curve
-//! specs with their listed months, and the curve shape. The clock is passed in as `Now`.
+//! Futures symbols: the table of roots with their names and exchanges, contract codes (ZC1!, ZCZ6, ZCZ26, ZC=F), each
+//! root's listed contracts as its source names them (`note_contracts`: which one the front month is, which ones trade),
+//! the Yahoo ticker of the Nth nearest contract, contract multipliers, and the curve with its shape. The clock is passed
+//! in as `Now`.
 
+use crate::lock;
 use crate::symbols::{self, count, drop_first, drop_last, prefix, split, trim_ws};
 use crate::timezones::{at, utc, MONTHS};
 use chrono::{Datelike, NaiveDate, TimeZone, Utc};
 use chrono_tz::Tz;
+use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::sync::{Arc, LazyLock, Mutex};
 
 /// The clock and the device's zone, passed in.
 #[derive(Clone, Copy, Debug)]
@@ -177,8 +182,8 @@ fn full_year(y: i64, digits: i64, now: Now) -> i64 {
     }
 }
 
-/// Yahoo's suffix for dated contracts of each exchange (ZCZ26.CBT).
-fn yahoo_suffix(exchange: &str) -> Option<&'static str> {
+/// Yahoo's suffix for dated contracts of each exchange (ZCZ26.CBT); None for one Yahoo doesn't carry.
+pub fn yahoo_suffix(exchange: &str) -> Option<&'static str> {
     Some(match exchange {
         "CBOT" => "CBT",
         "CME" => "CME",
@@ -190,7 +195,7 @@ fn yahoo_suffix(exchange: &str) -> Option<&'static str> {
     })
 }
 
-/// A micro or mini contract's full-size root (MES → ES), which lists the same months; any other root as it is.
+/// A micro or mini contract's full-size root (MES → ES); any other root as it is.
 pub fn full_size(r: &str) -> &str {
     match r {
         "MES" => "ES",
@@ -217,25 +222,39 @@ pub fn full_size(r: &str) -> &str {
 }
 
 /// The Yahoo ticker of a dated contract (ZCZ6 -> ZCZ26.CBT) or of the Nth nearest contract (CL2! -> CLG27.NYM); None
-/// for front months (Yahoo's ZC=F) and for exchanges Yahoo doesn't carry.
+/// for front months (Yahoo's ZC=F), for exchanges Yahoo doesn't carry and while the root's contracts aren't known.
 pub fn yahoo_contract(raw: &str, now: Now) -> Option<String> {
     let f = FuturesInfo::of(raw, now)?;
     let sfx = yahoo_suffix(f.exchange)?;
-    if let Some(month) = f.contract {
-        return Some(format!("{}.{sfx}", code(&f.root, month, 2)));
-    }
-    let n = f.nth?;
-    if n < 2 {
-        return None;
-    }
-    let spec = CurveSpec::of(&format!("{}1!", full_size(&f.root)), now)?;
-    let live: Vec<(String, f64)> = spec.contracts(now.t).into_iter().filter(|c| !expired(spec.root, c.1, now.t)).collect();
-    if (live.len() as i64) < n {
-        return None;
-    }
-    // Same month as the full-size curve, with this root and its exchange.
-    let code = prefix(&drop_first(&live[n as usize - 1].0, count(spec.root)), 3);
-    Some(format!("{}{code}.{sfx}", f.root))
+    let month = match f.contract {
+        Some(m) => m,
+        None => *contracts(&f.root)?.traded().get(usize::try_from(f.nth?).ok().filter(|n| *n > 1)? - 1)?,
+    };
+    Some(format!("{}.{sfx}", code(&f.root, month, 2)))
+}
+
+/// The root whose contracts must be known before `raw` can be charted: one counted from the front past the first (CL2!).
+pub fn counted_root(raw: &str, now: Now) -> Option<&'static str> {
+    let f = FuturesInfo::of(raw, now).filter(|f| f.nth.is_some_and(|n| n > 1))?;
+    listed_root(&f.root)
+}
+
+/// The root of a future whose contracts Yahoo lists: a contract (CL1!, CLZ26, CL=F) or a commodity's other name (USOIL).
+pub fn root_of(raw: &str, now: Now) -> Option<&'static str> {
+    listed_root(&info_of(raw, now)?.root)
+}
+
+fn listed_root(r: &str) -> Option<&'static str> {
+    ROOTS.iter().find(|x| x.0 == r && yahoo_suffix(x.2).is_some()).map(|x| x.0)
+}
+
+/// `FuturesInfo::of`, a commodity's other name (USOIL, SILVER) as its front month.
+fn info_of(raw: &str, now: Now) -> Option<FuturesInfo> {
+    FuturesInfo::of(raw, now).or_else(|| {
+        let u = raw.trim().to_uppercase();
+        let root = symbols::yahoo_alias(u.rsplit(':').next().unwrap_or(""))?.strip_suffix("=F")?;
+        FuturesInfo::of(&format!("{root}1!"), now)
+    })
 }
 
 fn utc_ymd(t: f64) -> (i64, i64, i64) {
@@ -243,20 +262,72 @@ fn utc_ymd(t: f64) -> (i64, i64, i64) {
     (d.year() as i64, d.month() as i64, d.day() as i64)
 }
 
-/// Whether a contract month is no longer the one traded, matching when Yahoo's front month (=F) rolls: energy expires
-/// late in the month before delivery; index and currency futures trade into mid-month of their own; the rest roll
-/// before their month begins.
-fn expired(root: &str, month: f64, now: f64) -> bool {
-    let (y, m, day) = utc_ymd(now);
-    let (cy, cm, _) = utc_ymd(month);
-    let ahead = (cy - y) * 12 + (cm - m);
-    if ["CL", "BZ", "NG", "RB", "HO"].contains(&root) {
-        return ahead <= 0 || (ahead == 1 && day >= 19);
+// MARK: - Listed contracts
+
+/// A contract as its source lists it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Listed {
+    /// (month, year)
+    pub month: (i64, i64),
+    pub open_interest: f64,
+    /// When it last traded, seconds since 1970.
+    pub traded: f64,
+}
+
+/// A root's contracts, nearest first, from the one its front month (CL1!, Yahoo's CL=F) charts.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Contracts(pub Vec<Listed>);
+
+impl Contracts {
+    /// A month counts when it trades: not one that few hold (under a twentieth of the most held of the three after it:
+    /// gold's March beside April and June), nor one whose last trade is ten days older than the newest here.
+    const HELD: f64 = 0.05;
+    const QUIET: f64 = 10.0 * 86_400.0;
+
+    /// The months that trade, the front one first: what "next month" and the curve count through.
+    pub fn traded(&self) -> Vec<(i64, i64)> {
+        let newest = self.0.iter().map(|c| c.traded).fold(0.0, f64::max);
+        let held = |i: usize| self.0.iter().skip(i + 1).take(3).map(|c| c.open_interest).fold(0.0, f64::max) * Self::HELD;
+        self.0.iter().enumerate().filter(|(i, c)| *i == 0 || (c.open_interest >= held(*i) && newest - c.traded <= Self::QUIET)).map(|(_, c)| c.month).collect()
     }
-    if ["ES", "NQ", "RTY", "YM", "6E", "6J", "6B"].contains(&root) {
-        return ahead < 0 || (ahead == 0 && day >= 14);
+
+    /// Two years of months from the next one on, for the demo and offline pictures.
+    pub fn made_up(now: f64) -> Contracts {
+        let (y, m, _) = utc_ymd(now);
+        Contracts((m..m + 24).map(|k| Listed { month: (k % 12 + 1, y + k / 12), open_interest: 1.0, traded: now }).collect())
     }
-    ahead <= 0
+
+    /// `[["G27", open interest, last trade], …]`, for the cache.
+    pub fn to_json(&self) -> Value {
+        self.0.iter().map(|c| json!([code("", c.month, 2), c.open_interest, c.traded])).collect()
+    }
+
+    pub fn from_json(v: &Value) -> Option<Contracts> {
+        let one = |c: &Value| Some(Listed { month: month_year(c[0].as_str()?)?, open_interest: c[1].as_f64()?, traded: c[2].as_f64()? });
+        v.as_array()?.iter().map(one).collect::<Option<_>>().map(Contracts)
+    }
+}
+
+/// A contract code's month and year: "G27" → (2, 2027).
+pub fn month_year(code: &str) -> Option<(i64, i64)> {
+    Some((month_code(code.chars().next()?)?, 2000 + code.get(1..).filter(|y| y.len() == 2)?.parse::<i64>().ok()?))
+}
+
+static CONTRACTS: LazyLock<Mutex<HashMap<String, Arc<Contracts>>>> = LazyLock::new(Default::default);
+
+/// Remembers a root's contracts as its source lists them.
+pub fn note_contracts(root: &str, c: Contracts) {
+    lock(&CONTRACTS).insert(root.to_string(), Arc::new(c));
+}
+
+/// Made-up contracts for every root (the demo).
+pub fn note_made_up(now: f64) {
+    ROOTS.iter().for_each(|r| note_contracts(r.0, Contracts::made_up(now)));
+}
+
+/// A root's contracts; None while they aren't known.
+pub fn contracts(root: &str) -> Option<Arc<Contracts>> {
+    lock(&CONTRACTS).get(root).cloned()
 }
 
 /// Contract multiplier of a future (dollars per point of its quoted price); 1 when unknown.
@@ -277,72 +348,24 @@ pub fn multiplier(s: &str, now: Now) -> f64 {
 
 // MARK: - Curves
 
-/// A futures curve: Yahoo per-contract tickers (CLF27.NYM) for the listed months.
+/// A future with a curve: its contracts are Yahoo's (CLF27.NYM).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CurveSpec {
     pub root: &'static str,
-    /// Yahoo suffix: NYM, CMX, CBT, CME, NYB.
+    /// Yahoo's suffix: NYM, CMX, CBT, CME, NYB.
     pub exchange: &'static str,
     pub name: &'static str,
-    /// Listed contract months (1…12).
-    pub months: &'static [i64],
-    /// How many contracts to show.
-    pub count: usize,
-}
-
-const ALL: &[i64] = &[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
-const QUARTERLY: &[i64] = &[3, 6, 9, 12];
-
-const fn spec(root: &'static str, exchange: &'static str, name: &'static str, months: &'static [i64], count: usize) -> CurveSpec {
-    CurveSpec { root, exchange, name, months, count }
-}
-
-pub const CURVES: &[CurveSpec] = &[
-    spec("CL", "NYM", "WTI Crude Oil", ALL, 24),
-    spec("BZ", "NYM", "Brent Crude Oil", ALL, 24),
-    spec("NG", "NYM", "Natural Gas", ALL, 24),
-    spec("RB", "NYM", "RBOB Gasoline", ALL, 18),
-    spec("HO", "NYM", "Heating Oil", ALL, 18),
-    spec("GC", "CMX", "Gold", &[2, 4, 6, 8, 10, 12], 12),
-    spec("SI", "CMX", "Silver", &[3, 5, 7, 9, 12], 10),
-    spec("HG", "CMX", "Copper", &[3, 5, 7, 9, 12], 10),
-    spec("PL", "NYM", "Platinum", &[1, 4, 7, 10], 6),
-    spec("PA", "NYM", "Palladium", QUARTERLY, 5),
-    spec("ZC", "CBT", "Corn", &[3, 5, 7, 9, 12], 10),
-    spec("ZW", "CBT", "Wheat", &[3, 5, 7, 9, 12], 10),
-    spec("ZS", "CBT", "Soybeans", &[1, 3, 5, 7, 8, 9, 11], 12),
-    spec("ZL", "CBT", "Soybean Oil", &[1, 3, 5, 7, 8, 9, 10, 12], 12),
-    spec("ZM", "CBT", "Soybean Meal", &[1, 3, 5, 7, 8, 9, 10, 12], 12),
-    spec("KC", "NYB", "Coffee", &[3, 5, 7, 9, 12], 10),
-    spec("SB", "NYB", "Sugar", &[3, 5, 7, 10], 8),
-    spec("CC", "NYB", "Cocoa", &[3, 5, 7, 9, 12], 10),
-    spec("CT", "NYB", "Cotton", &[3, 5, 7, 10, 12], 8),
-    spec("LE", "CME", "Live Cattle", &[2, 4, 6, 8, 10, 12], 8),
-    spec("HE", "CME", "Lean Hogs", &[2, 4, 5, 6, 7, 8, 10, 12], 10),
-    spec("ES", "CME", "S&P 500 E-mini", QUARTERLY, 6),
-    spec("NQ", "CME", "Nasdaq-100 E-mini", QUARTERLY, 6),
-    spec("RTY", "CME", "Russell 2000 E-mini", QUARTERLY, 5),
-    spec("YM", "CBT", "Dow E-mini", QUARTERLY, 5),
-    spec("ZN", "CBT", "10-Year T-Note", QUARTERLY, 4),
-    spec("ZB", "CBT", "30-Year T-Bond", QUARTERLY, 4),
-    spec("ZF", "CBT", "5-Year T-Note", QUARTERLY, 4),
-    spec("ZT", "CBT", "2-Year T-Note", QUARTERLY, 4),
-    spec("6E", "CME", "Euro FX", QUARTERLY, 6),
-    spec("6J", "CME", "Japanese Yen", QUARTERLY, 6),
-    spec("6B", "CME", "British Pound", QUARTERLY, 6),
-];
-
-fn curve(root: &str) -> Option<CurveSpec> {
-    CURVES.iter().find(|c| c.root == root).copied()
 }
 
 impl CurveSpec {
-    /// The curve a symbol charts: a root's continuous contract (CL1!, CL2!), a spot / CFD alias (USOIL, XAUUSD), or
-    /// whatever maps to a Yahoo front month (=F).
+    /// How many contracts a curve shows at most.
+    pub const MOST: usize = 24;
+
+    /// The curve a symbol charts: a future's (CL1!, CL2!, CLZ26), a commodity's or spot name's (USOIL, XAUUSD), an index's or
+    /// currency pair's of the same name (SPX, EURUSD). None when its source lists no contracts.
     pub fn of(raw: &str, now: Now) -> Option<CurveSpec> {
         let up = raw.to_uppercase();
-        let sym = split(&up, ':').last().copied().unwrap_or("");
-        let alias = match sym {
+        let alias = match split(&up, ':').last().copied().unwrap_or("") {
             "BRENT" => Some("BZ"),
             "NATGAS" | "NGAS" => Some("NG"),
             "XAUUSD" => Some("GC"),
@@ -354,44 +377,15 @@ impl CurveSpec {
             "EURUSD" => Some("6E"),
             _ => None,
         };
-        if let Some(a) = alias {
-            return curve(a);
-        }
-        // ^([A-Z0-9]{1,3}?)[12]!$
-        let c: Vec<char> = sym.chars().collect();
-        let n = c.len();
-        if (3..=5).contains(&n) && c[n - 1] == '!' && (c[n - 2] == '1' || c[n - 2] == '2')
-            && c[..n - 2].iter().all(|x| x.is_ascii_uppercase() || x.is_ascii_digit())
-        {
-            return curve(&c[..n - 2].iter().collect::<String>());
-        }
-        let y = symbols::yahoo(raw, now);
-        if y.ends_with("=F") {
-            return curve(&drop_last(&y, 2));
-        }
-        None
+        let root = alias.or_else(|| root_of(raw, now)).filter(|r| contracts(r).is_none_or(|c| c.0.len() > 1))?;
+        let (name, exchange) = self::root(root)?;
+        Some(CurveSpec { root, exchange: yahoo_suffix(exchange)?, name })
     }
 
-    /// Contract months from the current month (UTC) forward, e.g. CLF27.NYM, with the first of each month (UTC).
-    pub fn contracts(&self, now: f64) -> Vec<(String, f64)> {
-        let (mut y, mut m, _) = utc_ymd(now);
-        let mut out = vec![];
-        for _ in 0..60 {
-            if out.len() >= self.count + 2 {
-                break; // +2: the nearest may have just expired
-            }
-            if self.months.contains(&m) {
-                let sym = format!("{}.{}", code(self.root, (m, y), 2), self.exchange);
-                let first = NaiveDate::from_ymd_opt(y as i32, m as u32, 1).unwrap().and_hms_opt(0, 0, 0).unwrap();
-                out.push((sym, Utc.from_utc_datetime(&first).timestamp() as f64));
-            }
-            m += 1;
-            if m > 12 {
-                m = 1;
-                y += 1;
-            }
-        }
-        out
+    /// The contracts of `c` the curve shows, CLF27.NYM with the first of its month (UTC).
+    pub fn contracts(&self, c: &Contracts) -> Vec<(String, f64)> {
+        let first = |(m, y): (i64, i64)| Some(Utc.from_utc_datetime(&NaiveDate::from_ymd_opt(y as i32, m as u32, 1)?.and_hms_opt(0, 0, 0)?).timestamp() as f64);
+        c.traded().into_iter().take(Self::MOST).filter_map(|m| Some((format!("{}.{}", code(self.root, m, 2), self.exchange), first(m)?))).collect()
     }
 }
 
@@ -460,71 +454,55 @@ pub struct ContractChoice {
     pub current: bool,
 }
 
-/// How many dated contracts the menu lists at most (crude oil has 24 on its curve); the quarterly index, rate and
-/// currency futures get four, as far out as Yahoo carries them.
+/// How many dated contracts the menu lists at most (crude oil has 24 on its curve).
 pub const CONTRACT_CHOICES_DATED: usize = 8;
 
 /// The contracts a futures symbol can be switched to: the front month (GC1!), the next (GC2!) and the third, then the
-/// live dated contracts in order (GCG27, "Feb 2027"), the symbol's own marked. A continuous contract further out
-/// (GC5!) gets its own entry after the third. Takes continuous and dated symbols, Yahoo's =F and a commodity's other
-/// name (USOIL, SILVER). Empty for anything else and for roots without a curve or a Yahoo exchange suffix, whose
-/// other contracts can't be charted.
+/// dated contracts that trade in order (GCG27, "Feb 2027"), the symbol's own marked. A continuous contract further out
+/// (GC5!) gets its own entry after the third, a listed one that hardly trades its own when the symbol is it. Takes
+/// continuous and dated symbols, Yahoo's =F and a commodity's other name (USOIL, SILVER). While the root's contracts
+/// aren't known, the first three without their months. Empty for anything else and for roots without a Yahoo exchange
+/// suffix, whose other contracts can't be charted.
 pub fn contract_choices(raw: &str, now: Now) -> Vec<ContractChoice> {
-    let Some(f) = FuturesInfo::of(raw, now).or_else(|| {
-        let u = raw.trim().to_uppercase();
-        let root = symbols::yahoo_alias(u.rsplit(':').next().unwrap_or(""))?.strip_suffix("=F")?;
-        FuturesInfo::of(&format!("{root}1!"), now)
-    }) else {
-        return vec![];
-    };
-    if yahoo_suffix(f.exchange).is_none() {
-        return vec![];
-    }
-    let Some(spec) = curve(full_size(&f.root)) else { return vec![] };
-    // (month, year) of each live contract, nearest first.
-    let live: Vec<(i64, i64)> = spec
-        .contracts(now.t)
-        .into_iter()
-        .filter(|c| !expired(spec.root, c.1, now.t))
-        .map(|c| {
-            let (y, m, _) = utc_ymd(c.1);
-            (m, y)
-        })
-        .collect();
+    let Some(f) = info_of(raw, now).filter(|f| listed_root(&f.root).is_some()) else { return vec![] };
+    let known = contracts(&f.root);
+    let trade = known.as_ref().map(|c| c.traded()).unwrap_or_default();
     let month = |(m, y): (i64, i64)| format!("{} {y}", &MONTHS[m as usize - 1][..3]);
-    let mut nths = vec![1, 2, 3];
-    if let Some(n) = f.nth.filter(|n| *n > 3) {
-        nths.push(n);
-    }
     let mut out = vec![];
-    for n in nths {
-        let Some(c) = live.get(n as usize - 1) else { continue };
+    for n in [1, 2, 3].into_iter().chain(f.nth.filter(|n| *n > 3)) {
+        let c = trade.get(n as usize - 1);
+        if known.is_some() && c.is_none() {
+            continue;
+        }
         let label = match n {
             1 => "Front Month".to_string(),
             2 => "Next Month".to_string(),
             _ => format!("{} Month", ordinal(n)),
         };
-        let detail = (n > 1).then(|| month(*c));
+        let detail = c.filter(|_| n > 1).map(|c| month(*c));
         out.push(ContractChoice { symbol: format!("{}{n}!", f.root), label, detail, continuous: true, current: f.nth == Some(n) });
     }
-    let dated = if spec.months == QUARTERLY { 4 } else { spec.count.min(CONTRACT_CHOICES_DATED) };
-    for c in live.iter().take(dated) {
-        let symbol = code(&f.root, *c, 2);
-        out.push(ContractChoice { symbol, label: month(*c), detail: None, continuous: false, current: f.contract == Some(*c) });
+    let mut dated: Vec<(i64, i64)> = trade.into_iter().take(CONTRACT_CHOICES_DATED).collect();
+    if let Some(own) = f.contract.filter(|c| !dated.contains(c) && known.is_some_and(|k| k.0.iter().any(|x| x.month == *c))) {
+        dated.push(own);
+        dated.sort_by_key(|(m, y)| (*y, *m));
+    }
+    for c in dated {
+        out.push(ContractChoice { symbol: code(&f.root, c, 2), label: month(c), detail: None, continuous: false, current: f.contract == Some(c) });
     }
     out
 }
 
 /// `contract_choices` as JSON for AI control: `{"symbol","root","name","choices":[{"symbol","label",
 /// "detail"?,"continuous","current"}]}`; `choices` empty where there is nothing to switch to.
-pub fn contract_choices_json(raw: &str, now: Now) -> serde_json::Value {
+pub fn contract_choices_json(raw: &str, now: Now) -> Value {
     let choices = contract_choices(raw, now);
     let root = choices.first().map(|c| drop_last(&c.symbol, 2)).unwrap_or_default();
-    serde_json::json!({
+    json!({
         "symbol": raw.trim(),
         "root": root,
         "name": self::root(&root).map(|r| r.0).unwrap_or(""),
-        "choices": choices.iter().map(|c| serde_json::json!({
+        "choices": choices.iter().map(|c| json!({
             "symbol": c.symbol, "label": c.label, "detail": c.detail, "continuous": c.continuous, "current": c.current,
         })).collect::<Vec<_>>(),
     })

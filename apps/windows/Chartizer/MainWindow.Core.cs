@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.UI.Xaml;
@@ -70,7 +69,6 @@ public sealed partial class MainWindow
         Call(new
         {
             fn = "open", dir = Folder(Environment.SpecialFolder.ApplicationData), cacheDir = Folder(Environment.SpecialFolder.LocalApplicationData), demo,
-            clock12 = CultureInfo.CurrentCulture.DateTimeFormat.ShortTimePattern.Contains('t'),
         });
         TellSystemDark();
         system.ColorValuesChanged += (_, _) => TellSystemDark();

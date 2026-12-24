@@ -1,5 +1,5 @@
 mod common;
-use chartizer_core::futures::{self, CurveSpec, CurveStructure, FuturesInfo, Now};
+use chartizer_core::futures::{self, CurveStructure, FuturesInfo, Now};
 use chartizer_core::instrument::{
     occ_parse, swift_description, translators, ETradeTranslator, IbkrTranslator, Instrument,
 };
@@ -48,11 +48,6 @@ fn fut(f: Option<FuturesInfo>) -> Value {
            "contract": f.contract.map(|(m, y)| json!([m, y])).unwrap_or(Value::Null), "label": f.label()})
 }
 
-fn curve(c: Option<CurveSpec>) -> Value {
-    let Some(c) = c else { return Value::Null };
-    json!({"root": c.root, "exchange": c.exchange, "name": c.name, "months": c.months, "count": c.count})
-}
-
 fn check(tag: &str, got: Value, want: &Value) {
     assert_eq!(&got, want, "{tag}");
 }
@@ -69,7 +64,11 @@ fn symbols_match_swift() {
         check(&t("is_perp"), json!(sm::is_perp(raw)), &r["is_perp"]);
         check(&t("crypto_parts"), sm::crypto_parts(raw).map(|(a, b, c)| json!([a, b, c])).unwrap_or(Value::Null), &r["crypto_parts"]);
         check(&t("crypto_product"), opt(sm::crypto_product(raw)), &r["crypto_product"]);
-        check(&t("yahoo"), json!(sm::yahoo(raw, now)), &r["yahoo"]);
+        // (A contract counted from the front needs its root's list: tests/contract_choices.rs.)
+        if let Some(y) = r.get("yahoo") {
+            check(&t("yahoo"), json!(sm::yahoo(raw, now)), y);
+            check(&t("yahoo_contract"), opt(futures::yahoo_contract(raw, now)), &r["yahoo_contract"]);
+        }
         check(&t("fred"), opt(sm::fred_series(raw)), &r["fred"]);
         check(&t("cnbc"), opt(sm::cnbc_symbol(raw)), &r["cnbc"]);
         check(&t("dvol"), opt(sm::dvol_currency(raw)), &r["dvol"]);
@@ -80,15 +79,13 @@ fn symbols_match_swift() {
         check(&t("multiplier"), json!(hex(futures::multiplier(raw, now))), &r["multiplier"]);
         check(&t("cap"), opt(sm::cap_series(raw)), &r["cap"]);
         check(&t("futures"), fut(FuturesInfo::of(raw, now)), &r["futures"]);
-        check(&t("yahoo_contract"), opt(futures::yahoo_contract(raw, now)), &r["yahoo_contract"]);
-        check(&t("curve"), curve(CurveSpec::of(raw, now)), &r["curve"]);
         check(&t("index_family"), opt(sm::index_family(raw).map(|f| f.name)), &r["index_family"]);
         check(&t("occ"), inst(occ_parse(raw).as_ref()), &r["occ"]);
         let i = Instrument::parse(raw, now);
         check(&t("instrument"), inst(i.as_ref()), &r["instrument"]);
         check(&t("reparsed"), inst(i.as_ref().and_then(|i| Instrument::parse(&i.symbol(), now)).as_ref()), &r["reparsed"]);
         for tr in translators() {
-            let w = &r["translators"][tr.provider()];
+            let Some(w) = r["translators"].get(tr.provider()) else { continue };
             let tt = |k: &str| format!("{raw:?}: {} {k}", tr.provider());
             let read = tr.provider() != "Yahoo";
             if read {
@@ -108,20 +105,6 @@ fn symbols_match_swift() {
                 check(&tt("key"), IbkrTranslator.search_key(i).map(|k| json!(k)).unwrap_or(Value::Null), &w["key"]);
             }
         }
-    }
-
-    for c in g["contracts"].as_array().unwrap() {
-        let raw = c["raw"].as_str().unwrap();
-        let t = num(&c["t"]);
-        check(&format!("yahoo_contract({raw}, {t})"), opt(futures::yahoo_contract(raw, Now::new(t, tz))), &c["out"]);
-    }
-
-    for c in g["curves"].as_array().unwrap() {
-        let root = c["root"].as_str().unwrap();
-        let t = num(&c["t"]);
-        let spec = CurveSpec::of(&format!("{root}1!"), now).unwrap();
-        let got: Vec<Value> = spec.contracts(t).into_iter().map(|(s, m)| json!([s, hex(m)])).collect();
-        check(&format!("contracts({root}, {t})"), Value::Array(got), &c["out"]);
     }
 
     for s in g["sessions"].as_array().unwrap() {

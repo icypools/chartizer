@@ -380,9 +380,9 @@ impl Screen {
         v
     }
 
-    /// The basket's members, for a screen on one (baskets.rs).
-    pub fn basket(&self) -> Option<Vec<String>> {
-        Some(crate::baskets::symbols(&self.universe)).filter(|s| !s.is_empty())
+    /// The basket a screen runs on, when it does (baskets.rs).
+    pub fn basket(&self) -> Option<&'static str> {
+        crate::baskets::BASKETS.iter().find(|b| b.0 == self.universe).map(|b| b.0)
     }
 
     /// Whether the screen runs on a list of symbols (a watchlist or a basket) rather than the whole market.
@@ -419,8 +419,7 @@ impl Screen {
         match self.watchlist() {
             Some(w) => format!("Watchlist: {w}"),
             None if self.universe == US_ETFS => "US ETFs".into(),
-            None if self.basket().is_some() => crate::baskets::label(&self.universe).into(),
-            None => "US Stocks".into(),
+            None => self.basket().map_or("US Stocks", crate::baskets::label).into(),
         }
     }
 

@@ -4,15 +4,18 @@
 use chrono::{DateTime, Datelike, NaiveDate, TimeZone, Timelike};
 use serde_json::{json, Value};
 
-/// A field's row: {"kind": "date","id","label","value": Unix seconds,"text","time": whether it takes a time of day,"min"?,"max"}.
-/// `text` is ISO; an app whose system writes dates its own way shows that instead.
+/// A field's row: {"kind": "date","id","label","value": Unix seconds,"text","time": whether it takes a time of day,"clock":
+/// that time as text,"clock12": whether it says AM / PM,"min"?,"max"}. `text` is ISO; an app whose system writes dates its
+/// own way shows that with the `clock` instead.
 pub fn row(id: &str, label: &str, value: f64, time: bool, min: Option<f64>, max: f64) -> Value {
-    json!({"kind": "date", "id": id, "label": label, "value": value, "text": text(value as i64, time, &crate::timezones::local_zone()), "time": time, "min": min, "max": max})
+    json!({"kind": "date", "id": id, "label": label, "value": value, "text": text(value as i64, time, &crate::timezones::local_zone()), "time": time,
+        "clock": time.then(|| crate::timezones::time_of_day(value, false)), "clock12": crate::timezones::clock12(), "min": min, "max": max})
 }
 
 fn text<T: TimeZone>(t: i64, time: bool, tz: &T) -> String {
     let at = tz.timestamp_opt(t, 0).earliest().map(|d| d.naive_local()).unwrap_or_default();
-    at.format(if time { "%Y-%m-%d %H:%M" } else { "%Y-%m-%d" }).to_string()
+    let day = at.format("%Y-%m-%d").to_string();
+    if time { format!("{day} {}", at.format(crate::timezones::clock(crate::timezones::clock12()))) } else { day }
 }
 
 /// What a person did in the field `row`: typed "text" (a day alone keeps the time of day; "dayFirst": 3/4 is 3 April, as the

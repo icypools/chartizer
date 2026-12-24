@@ -330,9 +330,8 @@ pub fn view(spec: Option<&CurveSpec>, cs: &[CurveContract], overlays: &[Overlay]
 
 /// A generated contango curve (crude-like, with a year of closes per contract) for offline screenshots.
 pub fn demo(spec: &CurveSpec, now: f64) -> Vec<CurveContract> {
-    spec.contracts(now)
+    spec.contracts(&crate::futures::Contracts::made_up(now))
         .into_iter()
-        .take(spec.count)
         .enumerate()
         .map(|(i, (symbol, month))| {
             let base = 64.0 + i as f64 * 0.42 - (i as f64 * 0.35).sin() * 0.6;

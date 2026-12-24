@@ -41,6 +41,22 @@ fn a_session_draws_the_second_row() {
     assert_eq!(s.chart.time_axis_height(), 36.0);
     let one_row = texts(&ops).len();
 
+    // Every time on the axis, in both rows and at the crosshair reads one way: 14:30, or 2:30 PM once that is picked.
+    let clocks = |s: &mut Session| {
+        s.chart.hover = Some((400.0, 100.0));
+        let all: Vec<String> = texts(&s.render(900.0, 500.0)).into_iter().filter(|t| t.contains(':')).collect();
+        s.chart.hover = None;
+        assert!(all.len() > 8, "{all:?}");
+        let marked = all.iter().filter(|t| t.contains(" AM") || t.contains(" PM")).count();
+        (marked, all.len())
+    };
+    assert_eq!(clocks(&mut s).0, 0);
+    s.apply_prefs(&json!({"clock": "12"}));
+    let (marked, all) = clocks(&mut s);
+    assert_eq!(marked, all);
+    s.apply_prefs(&json!({"clock": "24"}));
+    assert_eq!(clocks(&mut s).0, 0);
+
     // Off: one row.
     s.apply_prefs(&json!({"chart.showLocalTime": false}));
     let ops = s.render(900.0, 500.0);

@@ -102,7 +102,7 @@ fn editor_view() {
     assert_eq!(v["portfolios"][0]["gain"], 4.2);
     assert_eq!(v["portfolios"][0]["summary"], "SPY, TLT, VOD.L");
     assert!(v["portfolios"][1]["gain"].is_null());
-    assert_eq!(v["currencies"].as_array().unwrap().len(), 23);
+    assert_eq!(v["currencies"].as_array().unwrap().len(), 25);
     // The other one: problems, no series.
     let e = view(&f, &f.portfolios[1], None, &cur, &|_| None);
     assert_eq!(e["problems"], json!(["Add at least one holding."]));

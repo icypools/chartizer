@@ -7,6 +7,3 @@ goes away with the change that settles it.
   instead of the server's ETag or Last-Modified (a changed image is still caught by the hash).
 - **Sync:** with a paid Apple Developer account it could move to CloudKit between Apple devices: no folder to pick on the
   iPhone, and push updates instead of polling.
-- **Front month:** `expired` (futures.rs) is a calendar rule for when Yahoo's front month (=F) rolls, and Yahoo doesn't
-  follow one: on 2026-12-20, 23 of 32 roots matched (`front_month_is_yahoos_live`). On the days they differ, N! and the
-  curve start one contract off. The fix is to ask the feed which contract =F is.

@@ -31,6 +31,8 @@ pub const GROUPS: &[(&str, &[Shortcut])] = &[
     ("general", &[
         key("newWindow", &["mod+n"], "newWindow", At::Window),
         key("newTab", &["mod+t"], "newTab", At::Window),
+        // (The system's own on the Mac.)
+        key("closeTab", &["mod+w"], "closeTab", At::Window),
         key("undo", &["mod+z"], "undo", At::Window),
         key("redo", &["mod+shift+z", "mod+y"], "redo", At::Window),
         key("settings", &["mod+,"], "settings", At::Window),

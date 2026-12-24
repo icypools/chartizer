@@ -37,16 +37,19 @@ pub fn local_zone() -> Tz {
     iana_time_zone::get_timezone().ok().and_then(|id| id.parse().ok()).unwrap_or(chrono_tz::America::New_York)
 }
 
-/// The time of day at `t` as this device writes it: "14:05", or "2:05 PM" on a 12-hour clock.
+/// How a time of day is written, everywhere (chrono's format): "14:05", or "2:05 PM" with the person's `clock12`.
+pub fn clock(clock12: bool) -> &'static str {
+    if clock12 { "%-I:%M %p" } else { "%H:%M" }
+}
+
+/// The setting behind it ("clock"), for what has no chart's `Prefs` at hand.
+pub fn clock12() -> bool {
+    crate::docs::pref("clock") == "12"
+}
+
+/// The time of day at `t` on this device's clock.
 pub fn time_of_day(t: f64, seconds: bool) -> String {
-    let twelve = crate::chart::CLOCK12.load(std::sync::atomic::Ordering::Relaxed);
-    let f = match (twelve, seconds) {
-        (true, true) => "%-I:%M:%S %p",
-        (true, false) => "%-I:%M %p",
-        (false, true) => "%H:%M:%S",
-        (false, false) => "%H:%M",
-    };
-    at(t, local_zone()).format(f).to_string()
+    at(t, local_zone()).format(&clock(clock12()).replace(":%M", if seconds { ":%M:%S" } else { ":%M" })).to_string()
 }
 
 /// The moment in `to` whose clock reads what `t`'s does in `from`: a date field shows the device's clock, so a date of the

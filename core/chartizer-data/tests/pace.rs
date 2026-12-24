@@ -30,6 +30,21 @@ fn periods_from_yahoo() {
     assert!(h.open_at(pre) && h.open_at(post_end + CLOSE_GRACE - 1.0) && !h.open_at(post_end + CLOSE_GRACE));
 }
 
+/// The day after Thanksgiving 2026 ends at 1 PM, as NVDA's answer says (its regular sessions of that week).
+#[test]
+fn a_half_day_shades_as_it_was() {
+    use chartizer_core::symbols::{note_us_sessions, UsSession};
+    let day = |a: f64, b: f64| serde_json::json!([{"start": a, "end": b}]);
+    let meta = serde_json::json!({"tradingPeriods": {"regular": [day(1795617000.0, 1795640400.0), day(1795789800.0, 1795802400.0), day(1796049000.0, 1796072400.0)]}});
+    note_us_sessions(&yahoo_hours(meta.as_object().unwrap(), false).regular);
+    let (close, half) = (1795802400.0, 13.0 * 3600.0);
+    assert_eq!([close - 60.0, close, close + 3.0 * 3600.0].map(UsSession::of), [UsSession::Regular, UsSession::Post, UsSession::Post]);
+    // The days around it, and one nobody told of, are the usual ones.
+    for d in [1795617000.0, 1796049000.0, 1794839400.0] {
+        assert_eq!([d - 60.0, d, d + half - 9.5 * 3600.0, d + 6.5 * 3600.0].map(UsSession::of), [UsSession::Pre, UsSession::Regular, UsSession::Regular, UsSession::Post]);
+    }
+}
+
 #[test]
 fn open_markets_keep_the_cadence() {
     let h = aapl();

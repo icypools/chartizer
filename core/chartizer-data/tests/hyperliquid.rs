@@ -1,5 +1,4 @@
-//! Hyperliquid as the Swift app read it (CryptoVenues.swift, recorded in tests/fixtures/hyperliquid/
-//! swift-answers.json): the market list from spotMeta + meta (saved answers, plus odd rows: whole-number floats and
+//! Hyperliquid's answers, read as recorded in tests/fixtures/hyperliquid/swift-answers.json: the market list from spotMeta + meta (saved answers, plus odd rows: whole-number floats and
 //! booleans as token indexes, delisted flags as numbers), candles, and the market contexts behind quotes and
 //! perpetual stats (perpetuals by position, the xyz deployer's merged in; spot matched on "coin").
 
@@ -32,14 +31,7 @@ fn as_swift_did() {
     let a = v("swift-answers.json").unwrap();
     for (s, m) in [("spotMeta.json", "meta.json"), ("spotMeta-edge.json", "meta-edge.json"), ("meta.json", "spotMeta.json")] {
         let got: Map<String, Value> = hl::parse_markets(v(s).as_ref(), v(m).as_ref()).into_iter().map(|(k, id)| (k, json!([id, id]))).collect();
-        // Added after the recording: the Nikkei 225 and KOSPI 200 perpetuals and the commodity ones (HIP3_PERPS),
-        // listed whatever the answers.
-        let mut want = a[format!("markets:{s}+{m}")].as_object().unwrap().clone();
-        for (id, base) in &chartizer_core::symbols::HIP3_PERPS[2..] {
-            let k = format!("{base}/USD.P");
-            assert!(want.insert(k.clone(), json!([id, id])).is_none(), "{k} recorded");
-        }
-        assert_eq!(Value::Object(got), Value::Object(want), "{s}+{m}");
+        assert_eq!(Value::Object(got), a[format!("markets:{s}+{m}")], "{s}+{m}");
     }
     for n in ["candles-1h.json", "candles-1d.json", "candles-edge.json", "candles-bad.json", "meta.json"] {
         let got = hl::parse_candles(&v(n).unwrap()).map(|b| json!(hexes(&b))).unwrap_or(Value::Null);
@@ -56,10 +48,34 @@ fn as_swift_did() {
     }
 }
 
+/// trade.xyz's markets as listed on Dec 23 2026 (cut to the names' own, three others and two delisted ones).
+#[test]
+fn the_index_perpetuals() {
+    let m = hl::parse_hip3(&v("hip3.json").unwrap());
+    let quoted = |thin: bool| m.iter().filter(|x| *x.1 == thin).map(|x| x.0.as_str()).collect::<Vec<_>>();
+    assert_eq!(quoted(false), ["BRENTOIL", "CL", "COPPER", "GOLD", "NATGAS", "PALLADIUM", "PLATINUM", "SILVER", "SP500", "XYZ100"]);
+    assert_eq!(quoted(true), ["HO", "JP225", "KR200"], "under a million dollars a day: at the mark price");
+}
+
+/// A bridged coin is the coin it stands for, by the name Hyperliquid's perpetual of it has.
+#[test]
+fn bridged_coins() {
+    let token = |i: i64, name: &str, full: Value| json!({"index": i, "name": name, "fullName": full});
+    let spot = json!({"tokens": [token(0, "USDC", Value::Null), token(1, "UBTC", json!("Unit Bitcoin")), token(2, "UFART", json!("Unit Fartcoin")), token(3, "UPUMP", json!("Unit Pump Fun")),
+        token(4, "UBONK", json!("Unit Bonk")), token(5, "UP", Value::Null), token(6, "USDT0", json!("USDT0"))],
+        "universe": (1..=6).map(|i| json!({"name": format!("@{i}"), "tokens": [i, 0]})).collect::<Vec<_>>()});
+    let meta = json!({"universe": [{"name": "BTC"}, {"name": "FARTCOIN"}, {"name": "PUMP"}, {"name": "P"}]});
+    let mut got: Vec<String> = hl::parse_markets(Some(&spot), Some(&meta)).into_keys().filter(|k| k.ends_with("/USDC")).collect();
+    got.sort();
+    assert_eq!(got, ["BTC/USDC", "FARTCOIN/USDC", "PUMP/USDC", "UBONK/USDC", "UP/USDC", "USDT/USDC"]);
+}
+
 #[test]
 fn routing_and_requests() {
     let mut d = Directory::default();
-    d.markets.insert(Venue::Hyperliquid, hl::parse_markets(v("spotMeta.json").as_ref(), v("meta.json").as_ref()));
+    let mut m = hl::parse_markets(v("spotMeta.json").as_ref(), v("meta.json").as_ref());
+    m.insert("XYZ100/USD.P".into(), "xyz:XYZ100".into());
+    d.markets.insert(Venue::Hyperliquid, m);
     d.markets.insert(Venue::Okx, [("BTC/USDT.P".to_string(), "BTC-USDT-SWAP".to_string())].into());
     // Perpetuals go to Hyperliquid first, OKX when named.
     let p = d.resolve("CRYPTO:BTCUSD.P").unwrap();
@@ -77,7 +93,8 @@ fn routing_and_requests() {
 #[test]
 #[ignore]
 fn live() {
-    let m = hl::markets();
+    let (m, hip3) = hl::markets();
+    assert!(hip3.contains_key("XYZ100") && m["XYZ100/USD.P"] == "xyz:XYZ100");
     assert!(m.len() > 300 && m.contains_key("HYPE/USDC") && m.contains_key("BTC/USD.P"));
     let p = Pair { venue: Venue::Hyperliquid, base: "BTC".into(), quote: "USD".into(), rest: "BTC".into(), perp: true };
     assert!(hl::bars(&p, chartizer_core::Interval::H1).unwrap().len() > 4000);

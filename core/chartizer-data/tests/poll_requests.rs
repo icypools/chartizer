@@ -37,6 +37,7 @@ fn one_request_for_one_thing() {
         Ok((200, common::fixture("hyperliquid", file)))
     })));
     let _ = chartizer_data::crypto::directory();
+    contexts.store(0, Ordering::SeqCst);
     let syms = |s: &[&str]| -> Vec<String> { s.iter().map(|x| x.to_string()).collect() };
 
     // Three perpetuals in one poll: the perpetuals' contexts (the main list and the xyz deployer's) downloaded once.

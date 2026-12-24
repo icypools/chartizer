@@ -91,6 +91,8 @@ fn page(section: &str, platform: &str) -> Value {
                  "help": "The zone the chart's times are in: the exchange's, UTC, this device's or any other"},
                 {"key": "chart.showLocalTime", "kind": "toggle", "label": crate::timezones::also_mine(),
                  "help": "A second row on the time axis and crosshair with the same times in this device's zone (intraday)"},
+                {"key": "clock", "kind": "choice", "label": "Time Format", "choices": [["24", "24-Hour"], ["12", "AM/PM"]],
+                 "help": "How times read on the chart and everywhere else: 14:30 or 2:30 PM"},
                 {"key": "chart.rightMargin", "kind": "stepper", "label": "Right Margin", "min": 0, "max": 50, "unit": "bars",
                  "help": "Empty space between the last candle and the price axis when a chart opens or goes back to the latest bar. Scrolling the chart sets it too"},
                 {"key": "chart.events", "kind": "toggle", "label": "Earnings and Dividend Bubbles",
@@ -305,8 +307,8 @@ mod tests {
         assert_eq!((a[0]["value"].clone(), a[0]["text"].clone()), (json!("dark"), json!("Always Dark")));
         assert_eq!((a[1]["enabled"].clone(), a[2]["enabled"].clone()), (json!(false), json!(true)));
         let c = &of("linux", r#"{"chart.rightMargin": 6}"#)[2]["rows"];
-        assert_eq!((c[0]["text"].clone(), c[2]["value"].clone()), (json!("New York"), json!(6)));
-        assert_eq!((c[2]["text"].clone(), stepper_label(&c[2], 1)), (json!("Right Margin: 6 bars"), "Right Margin: 1 bar".to_string()));
+        assert_eq!((c[0]["text"].clone(), c[2]["text"].clone(), c[3]["value"].clone()), (json!("New York"), json!("24-Hour"), json!(6)));
+        assert_eq!((c[3]["text"].clone(), stepper_label(&c[3], 1)), (json!("Right Margin: 6 bars"), "Right Margin: 1 bar".to_string()));
         let w = of("windows", "{}");
         assert!(w[0]["footer"].as_str().unwrap().contains("AppData") && w[3]["rows"].is_null());
     }

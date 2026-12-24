@@ -1,6 +1,7 @@
 //! Index names on the other platforms: the pick from prefs.json, else automatic (no broker here: the perpetual where
 //! there is one, else the cash index), and the delay badge of the market shown.
 
+mod common;
 use chartizer_core::feeds::FeedDelay;
 use chartizer_data::index;
 
@@ -14,6 +15,7 @@ fn serial() -> std::sync::MutexGuard<'static, ()> {
 #[test]
 fn picks_and_badges() {
     let _serial = serial();
+    common::note_markets();
     chartizer_data::crypto::load_feeds(r#"{"index.feeds": {"US500": "cash", "US30": "perp"}}"#);
     assert_eq!(index::effective("NAS100"), Some("HYPERLIQUID:XYZ100USD.P"));
     assert_eq!(index::effective("us500"), Some("SPX"));

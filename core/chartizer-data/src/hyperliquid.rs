@@ -4,10 +4,10 @@
 
 use crate::{memo::Memo, net, DataError, Quote};
 use chartizer_core::crypto::Pair;
-use chartizer_core::symbols::HIP3_PERPS;
+use chartizer_core::symbols::{hip3_bases, HIP3_DEX};
 use chartizer_core::{Bar, Interval};
 use serde_json::{json, Map, Value};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 const INFO: &str = "https://api.hyperliquid.xyz/info";
@@ -27,32 +27,36 @@ fn swift_int(v: &Value) -> Option<i64> {
 
 use crate::net::bool_like;
 
-/// The market list: spot pairs from `spotMeta` ("@107" is HYPE/USDC; wrapped coins such as UBTC count as BTC; where a
-/// wrapped and a native token make the same pair the first, oldest, wins), perpetuals from `meta` (USDC-margined,
-/// shown as USD: "BTC/USD.P"), and only the HIP-3 perpetuals IndexCFD names (every builder market would put TSLA,
-/// NVDA … perps in crypto search). "BASE/QUOTE" → the market's id.
+/// Under this much traded in a day (dollars) a market has a trade only every few minutes or hours: it is quoted at its mark
+/// price (symbols.rs `hip3_mark_quoted`).
+const THIN: f64 = 1_000_000.0;
+
+/// The coin a token stands for: a bridged one's own ("Unit Bitcoin" UBTC is BTC, "Unit Fartcoin" UFART is FARTCOIN: the
+/// name without its U, or the full name, when Hyperliquid has a perpetual of it), Tether's USDT0 USDT, any other itself.
+fn coin_of(token: &str, full: &str, perps: &HashSet<&str>) -> String {
+    if token == "USDT0" {
+        return "USDT".into();
+    }
+    let Some(unit) = full.strip_prefix("Unit ") else { return token.into() };
+    let own = [token.strip_prefix('U').unwrap_or(token).to_string(), unit.to_uppercase()];
+    own.into_iter().find(|c| perps.contains(c.as_str())).unwrap_or_else(|| token.into())
+}
+
+/// The market list: spot pairs from `spotMeta` ("@107" is HYPE/USDC; bridged coins such as UBTC count as BTC; where a
+/// bridged and a native token make the same pair the first, oldest, wins), perpetuals from `meta` (USDC-margined,
+/// shown as USD: "BTC/USD.P"). "BASE/QUOTE" → the market's id.
 pub fn parse_markets(spot_meta: Option<&Value>, meta: Option<&Value>) -> HashMap<String, String> {
     let mut m = HashMap::new();
+    let perps = meta.map(listed).unwrap_or_default();
     if let Some(o) = spot_meta.and_then(Value::as_object) {
         if let (Some(tokens), Some(uni)) = (o.get("tokens").and_then(net::objects), o.get("universe").and_then(net::objects)) {
+            let known: HashSet<&str> = perps.iter().copied().collect();
             let mut names: HashMap<i64, String> = HashMap::new();
             for t in tokens {
                 if let (Some(i), Some(n)) = (t.get("index").and_then(swift_int), t.get("name").and_then(Value::as_str)) {
-                    names.insert(i, n.to_string());
+                    names.insert(i, coin_of(n, t.get("fullName").and_then(Value::as_str).unwrap_or(""), &known));
                 }
             }
-            let unwrap = |s: &str| -> String {
-                match s {
-                    "UBTC" => "BTC",
-                    "UETH" => "ETH",
-                    "USOL" => "SOL",
-                    "UFART" => "FARTCOIN",
-                    "UPUMP" => "PUMP",
-                    "USDT0" => "USDT",
-                    s => s,
-                }
-                .to_string()
-            };
             for u in uni {
                 let Some(name) = u.get("name").and_then(Value::as_str) else { continue };
                 let Some(tk) = u.get("tokens").and_then(Value::as_array).and_then(|a| a.iter().map(swift_int).collect::<Option<Vec<i64>>>()) else { continue };
@@ -60,35 +64,40 @@ pub fn parse_markets(spot_meta: Option<&Value>, meta: Option<&Value>) -> HashMap
                     continue;
                 }
                 let (Some(b0), Some(q0)) = (names.get(&tk[0]), names.get(&tk[1])) else { continue };
-                let key = format!("{}/{}", unwrap(b0), unwrap(q0));
-                m.entry(key).or_insert_with(|| name.to_string());
+                m.entry(format!("{b0}/{q0}")).or_insert_with(|| name.to_string());
             }
         }
     }
-    if let Some(uni) = meta.and_then(|v| v.get("universe")).and_then(net::objects) {
-        for u in uni {
-            if u.get("isDelisted").and_then(bool_like) == Some(true) {
-                continue;
-            }
-            if let Some(n) = u.get("name").and_then(Value::as_str) {
-                m.insert(format!("{n}/USD.P"), n.to_string());
-            }
-        }
-    }
-    for (coin, base) in HIP3_PERPS {
-        m.insert(format!("{base}/USD.P"), coin.to_string());
-    }
+    m.extend(perps.into_iter().map(|n| (format!("{n}/USD.P"), n.to_string())));
     m
 }
 
-/// Downloads the market list (empty when Hyperliquid can't be reached).
-pub fn markets() -> HashMap<String, String> {
-    let spot = post(json!({"type": "spotMeta"})).ok();
-    let meta = post(json!({"type": "meta"})).ok();
-    if spot.is_none() && meta.is_none() {
-        return HashMap::new();
+/// The perpetuals a `meta` answer lists, the delisted ones left out.
+fn listed(meta: &Value) -> Vec<&str> {
+    let uni = meta.get("universe").and_then(net::objects).unwrap_or_default();
+    uni.into_iter().filter(|u| u.get("isDelisted").and_then(bool_like) != Some(true)).filter_map(|u| u.get("name").and_then(Value::as_str)).collect()
+}
+
+/// trade.xyz's perpetuals that the index and commodity names use, from its `metaAndAssetCtxs` answer (all of its markets
+/// would put TSLA, NVDA … perps in the crypto search): base → whether it is quoted at its mark price.
+pub fn parse_hip3(v: &Value) -> BTreeMap<String, bool> {
+    let (listed, ctx) = (listed(&v[0]), parse_contexts(v));
+    let thin = |coin: &str| ctx.get(coin).and_then(|c| c.get("dayNtlVlm")).and_then(net::num).is_some_and(|d| d < THIN);
+    hip3_bases().map(|b| (b, format!("{HIP3_DEX}:{b}"))).filter(|(_, coin)| listed.contains(&coin.as_str())).map(|(b, coin)| (b.to_string(), thin(&coin))).collect()
+}
+
+/// Downloads the market list and the index and commodity names' perpetuals (both empty when a part of them can't be reached).
+pub fn markets() -> (HashMap<String, String>, BTreeMap<String, bool>) {
+    let [spot, meta, xyz] = [json!({"type": "spotMeta"}), json!({"type": "meta"}), json!({"type": "metaAndAssetCtxs", "dex": HIP3_DEX})].map(post);
+    match (spot, meta, xyz) {
+        (Ok(spot), Ok(meta), Ok(xyz)) => {
+            let hip3 = parse_hip3(&xyz);
+            let mut m = parse_markets(Some(&spot), Some(&meta));
+            m.extend(hip3.keys().map(|b| (format!("{b}/USD.P"), format!("{HIP3_DEX}:{b}"))));
+            (m, hip3)
+        }
+        _ => Default::default(),
     }
-    parse_markets(spot.as_ref(), meta.as_ref())
 }
 
 /// The candleSnapshot request for a market and timeframe at `now_ms`: the latest 5000 candles (all Hyperliquid
@@ -153,8 +162,8 @@ fn load(kind: &str, dex: Option<&str>) -> HashMap<String, Map<String, Value>> {
     post(body).map(|v| parse_contexts(&v)).unwrap_or_default()
 }
 
-/// A market's context, every market's fetched in one request and kept 5 seconds (perpetuals: the main list and each
-/// HIP-3 deployer's).
+/// A market's context, every market's fetched in one request and kept 5 seconds (perpetuals: the main list and
+/// trade.xyz's).
 pub fn context(p: &Pair) -> Option<Map<String, Value>> {
     static KEPT: Memo<bool, Arc<HashMap<String, Map<String, Value>>>> = Memo::new(2);
     let all = KEPT.get(p.perp, 5.0, || {
@@ -162,13 +171,8 @@ pub fn context(p: &Pair) -> Option<Map<String, Value>> {
             return Ok(Arc::new(load("spotMetaAndAssetCtxs", None)));
         }
         let mut all = load("metaAndAssetCtxs", None);
-        let mut dexes: Vec<&str> = HIP3_PERPS.iter().map(|(c, _)| c.split(':').next().unwrap_or(c)).collect();
-        dexes.sort();
-        dexes.dedup();
-        for d in dexes {
-            for (k, v) in load("metaAndAssetCtxs", Some(d)) {
-                all.entry(k).or_insert(v);
-            }
+        for (k, v) in load("metaAndAssetCtxs", Some(HIP3_DEX)) {
+            all.entry(k).or_insert(v);
         }
         Ok(Arc::new(all))
     });

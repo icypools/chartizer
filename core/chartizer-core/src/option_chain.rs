@@ -7,7 +7,7 @@ use crate::futures::Now;
 use crate::options::{self, Greeks, OptionModel, OptionRight};
 use crate::symbols;
 use crate::timezones::ny;
-use chrono::{Datelike, NaiveDate, TimeZone, Timelike};
+use chrono::{Datelike, NaiveDate, TimeZone};
 use chrono_tz::America::New_York;
 use serde_json::Value;
 
@@ -219,10 +219,9 @@ pub fn dte(t: f64, now: f64) -> i64 {
     (ny(t).date_naive() - ny(now).date_naive()).num_days().max(0)
 }
 
-/// "16:05", New York time.
+/// The time of day in New York.
 pub fn time_label(t: f64) -> String {
-    let d = ny(t);
-    format!("{:02}:{:02}", d.hour(), d.minute())
+    ny(t).format(crate::timezones::clock(crate::timezones::clock12())).to_string()
 }
 
 /// The expiry nearest `days` days out (the panel opens on the one about a month away, not this week's).

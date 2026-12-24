@@ -7,7 +7,15 @@ use chartizer_core::futures::Now;
 use chartizer_core::logo::{self, LogoKind};
 use chartizer_core::symbols::{self as sm, IndexKind, INDEX_FAMILIES};
 
+/// With what the feeds would have told the core: Hyperliquid's markets, the thin ones among them, and Yahoo's delays.
 fn now() -> Now {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        sm::note_hip3(sm::hip3_bases().map(|b| (b.to_string(), ["JP225", "KR200"].contains(&b))).collect());
+        for (key, minutes, exchange) in [("^N225", 20, "Osaka"), ("^KS11", 20, "KSE"), ("^KS200", 20, "KSE"), (".CME", 10, "CME")] {
+            feeds::note_delay(key, feeds::YahooDelay { minutes, exchange: exchange.into() });
+        }
+    });
     Now::new(1_797_400_000.0, chrono_tz::America::New_York)
 }
 
@@ -44,7 +52,7 @@ fn plain_names_keep_their_meaning() {
         assert_eq!(feeds::index_effective(raw, Some("perp"), false), None, "{raw} has no picker");
     }
     assert_eq!(feeds::feed_delay("NIKKEI", None, n), Some(FeedDelay::Delayed { minutes: 20, source: "Yahoo/Osaka".into() }));
-    assert_eq!(feeds::feed_delay("KOSPI", None, n), Some(FeedDelay::Delayed { minutes: 20, source: "Yahoo/KRX".into() }));
+    assert_eq!(feeds::feed_delay("KOSPI", None, n), Some(FeedDelay::Delayed { minutes: 20, source: "Yahoo/KSE".into() }));
     assert_eq!(logo::kind("NIKKEI", n), LogoKind::Flag("🇯🇵".into()));
     assert_eq!(logo::kind("KOSPI", n), LogoKind::Flag("🇰🇷".into()));
     // KOSPI Composite stays on Yahoo; only KOSPI 200's cash symbol goes to CNBC.
@@ -73,8 +81,8 @@ fn sources_in_order() {
     assert_eq!(feeds::index_effective("JP225", Some("cash"), false), Some("^N225"));
     assert_eq!(feeds::index_effective("KR200", Some("futures"), false), Some("HYPERLIQUID:KR200USD.P"), "no future: automatic");
     assert_eq!(feeds::index_effective("KOSPI200", Some("cash"), false), Some("^KS200"));
-    // The perpetuals are listed Hyperliquid markets, quoted at their mark price.
-    assert!(sm::HIP3_PERPS.contains(&("xyz:JP225", "JP225")) && sm::HIP3_PERPS.contains(&("xyz:KR200", "KR200")));
+    // The thin perpetuals are quoted at their mark price.
+    now();
     assert!(sm::hip3_mark_quoted("xyz:JP225") && sm::hip3_mark_quoted("xyz:KR200"));
     assert!(!sm::hip3_mark_quoted("xyz:XYZ100") && !sm::hip3_mark_quoted("xyz:SP500") && !sm::hip3_mark_quoted("BTC"));
 }
@@ -134,7 +142,7 @@ fn commodities_have_a_future_and_a_perpetual() {
         }
         assert_eq!(feeds::index_effective(raw, Some("perp"), false), Some(perp), "{raw} picked");
         assert_eq!(feeds::index_effective(raw, Some("cash"), false), Some(fut), "{raw} has no cash market");
-        assert!(sm::HIP3_PERPS.iter().any(|(_, b)| perp == format!("HYPERLIQUID:{b}USD.P")), "{perp} listed");
+        assert!(sm::hip3_bases().any(|b| perp == format!("HYPERLIQUID:{b}USD.P")), "{perp} listed");
     }
     // Not commodities with sources: other contracts, the soybean future (no perpetual), stocks (GOLD is Gold.com).
     for raw in ["GOLD", "CL2!", "CLZ6", "SOYBEAN", "ZS1!", "AAPL", "HYPERLIQUID:CLUSD.P", "NYMEX:CL1!"] {

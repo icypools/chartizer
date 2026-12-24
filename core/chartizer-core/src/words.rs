@@ -167,6 +167,7 @@ const TABLE: &[(&str, &str)] = &[
     ("renameLayout", "Rename Layout"),
     ("chartsInWindow", "Charts in This Window"),
     ("newTab", "New Tab"),
+    ("closeTab", "Close Tab"),
     ("newWindow", "New Window"),
     ("keyboardShortcuts", "Keyboard Shortcuts"),
     // Panels

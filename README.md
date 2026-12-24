@@ -33,7 +33,7 @@ to one button. [docs/parity.md](docs/parity.md) has the full table, [docs/featur
 - Pan, zoom, crosshair and OHLC legend; zoom kept per chart
 - Several charts per window (up to 32), each with its own timeframe if you like; saved layouts
 - Several windows and window tabs
-- Time axis in the exchange's, UTC, your own or any time zone, with your own zone as a second row
+- Time axis in the exchange's, UTC, your own or any time zone, with your own zone as a second row, in 24-hour or AM/PM form
 - Extended-hours bars and shading for US stocks, including the overnight session (8 PM–4 AM ET, Sun–Thu), with its
   own shading opacity
 - Extended-hours price line on daily and longer charts

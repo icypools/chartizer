@@ -293,8 +293,9 @@ impl Session {
     }
 
     /// The chart's time zone for the current symbol and timeframe: daily and longer bars keep their session's date, so
-    /// they are labelled in the exchange's zone whatever the setting.
+    /// they are labelled in the exchange's zone whatever the setting. And how its times read.
     fn apply_time_zone(&mut self) {
+        self.chart.clock12 = self.prefs.clock12;
         let setting = if self.interval.is_intraday() { self.prefs.time_zone.as_str() } else { crate::timezones::EXCHANGE };
         self.chart.tz = crate::timezones::zone(setting, &self.symbol);
     }

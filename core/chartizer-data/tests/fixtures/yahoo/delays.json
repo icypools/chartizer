@@ -1,0 +1,16 @@
+{"quoteResponse": {"result": [
+{"symbol": "CL=F", "exchangeDataDelayedBy": 10, "fullExchangeName": "NY Mercantile", "quoteSourceName": "Delayed Quote"},
+{"symbol": "KC=F", "exchangeDataDelayedBy": 10, "fullExchangeName": "ICE Futures", "quoteSourceName": "Delayed Quote"},
+{"symbol": "ES=F", "exchangeDataDelayedBy": 10, "fullExchangeName": "CME", "quoteSourceName": "Delayed Quote"},
+{"symbol": "7203.T", "exchangeDataDelayedBy": 20, "fullExchangeName": "Tokyo", "quoteSourceName": "Delayed Quote"},
+{"symbol": "ASML.AS", "exchangeDataDelayedBy": 0, "fullExchangeName": "Amsterdam", "quoteSourceName": "Delayed Quote"},
+{"symbol": "SHOP.TO", "exchangeDataDelayedBy": 15, "fullExchangeName": "Toronto", "quoteSourceName": "Delayed Quote"},
+{"symbol": "D05.SI", "exchangeDataDelayedBy": 10, "fullExchangeName": "SES", "quoteSourceName": "Delayed Quote"},
+{"symbol": "AAPL", "exchangeDataDelayedBy": 15, "fullExchangeName": "NasdaqGS", "quoteSourceName": "Nasdaq Real Time Price"},
+{"symbol": "BRK-B", "exchangeDataDelayedBy": 20, "fullExchangeName": "NYSE", "quoteSourceName": "Nasdaq Real Time Price"},
+{"symbol": "^N225", "exchangeDataDelayedBy": 20, "fullExchangeName": "Osaka", "quoteSourceName": "Delayed Quote"},
+{"symbol": "^STOXX50E", "exchangeDataDelayedBy": 0, "fullExchangeName": "Zurich", "quoteSourceName": "Delayed Quote"},
+{"symbol": "^GSPC", "exchangeDataDelayedBy": 0, "fullExchangeName": "SNP", "quoteSourceName": "Delayed Quote"},
+{"symbol": "^RUT", "exchangeDataDelayedBy": 15, "fullExchangeName": "Chicago Options", "quoteSourceName": "Delayed Quote"},
+{"symbol": "^VIX", "exchangeDataDelayedBy": 15, "fullExchangeName": "Cboe Indices"},
+{"symbol": "EURUSD=X", "exchangeDataDelayedBy": 0, "fullExchangeName": "CCY", "quoteSourceName": "Delayed Quote"}]}}
