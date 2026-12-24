@@ -152,7 +152,6 @@ public sealed partial class MainWindow
                 FontWeight = on ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal,
             };
             ToolTipService.SetToolTip(tab, W("rowHelp"));
-            tab.ContextFlyout = WatchMenu("tab", new { list = id });
             ListStrip.Items.Add(tab);
             if (!on) continue;
             ListStrip.SelectedItem = tab;
@@ -163,6 +162,15 @@ public sealed partial class MainWindow
     private void ListStrip_ItemClick(object sender, ItemClickEventArgs e)
     {
         if (e.ClickedItem is TextBlock { Tag: string id }) _ = RunWatchItem("list:" + id, new { });
+    }
+
+    private void ListStrip_ContextRequested(UIElement sender, ContextRequestedEventArgs e)
+    {
+        var on = (DependencyObject)e.OriginalSource;
+        if (ListStrip.Items.FirstOrDefault(t => IsInside(on, ListStrip.ContainerFromItem(t))) is not TextBlock { Tag: string id } tab) return;
+        var menu = WatchMenu("tab", new { list = id });
+        if (e.TryGetPosition(tab, out var at)) menu.ShowAt(tab, at); else menu.ShowAt(tab);
+        e.Handled = true;
     }
 
     private void ListStrip_DragItemsCompleted(ListViewBase sender, DragItemsCompletedEventArgs e)

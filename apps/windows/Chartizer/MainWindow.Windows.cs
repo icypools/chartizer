@@ -19,7 +19,7 @@ public sealed partial class MainWindow
     /// <summary>The open windows, in the core's order (AI control's window numbers).</summary>
     private static readonly List<MainWindow> OpenWindows = new();
     /// <summary>The first window of a start: the debug hooks are for it.</summary>
-    private static MainWindow? first;
+    private readonly bool first;
     /// <summary>The window last in front.</summary>
     private static MainWindow? lastActive;
     private static MainWindow? Front => lastActive ?? OpenWindows.FirstOrDefault();
@@ -90,38 +90,54 @@ public sealed partial class MainWindow
     /// screen), and whether it is in front and on the screen.</summary>
     private void TrackWindow()
     {
-        void Tell(object o)
-        {
-            var q = Body(o);
-            q["fn"] = "windowPlace";
-            Here(q);
-        }
-        Activated += (_, e) =>
-        {
-            var front = e.WindowActivationState != WindowActivationState.Deactivated;
-            if (front) lastActive = this;
-            Tell(new { front });
-        };
-        AppWindow.Changed += (_, e) =>
-        {
-            if (closed) return;
-            var shown = AppWindow.IsVisible && !Minimized;
-            if (e.DidVisibilityChange || e.DidPresenterChange || e.DidSizeChange) Tell(new { visible = shown });
-            if (shown && (e.DidSizeChange || e.DidPositionChange))
-                Tell(new { frame = new[] { AppWindow.Position.X, AppWindow.Position.Y, AppWindow.Size.Width, AppWindow.Size.Height } });
-        };
-        Closed += (_, _) =>
-        {
-            speakSoon.Stop();
-            OpenWindows.Remove(this);
-            if (lastActive == this) lastActive = null;
-            // (Closed by the core's word: it knows.)
-            if (!closed) Here(new { fn = "windowClose" });
-            closed = true;
-            if (OpenWindows.Count > 0) return;
-            Call(new { fn = "flush" });
-            Application.Current.Exit();
-        };
+        Activated += Fronted;
+        AppWindow.Changed += Moved;
+        Closed += Gone;
+    }
+
+    private void Fronted(object _, WindowActivatedEventArgs e)
+    {
+        var front = e.WindowActivationState != WindowActivationState.Deactivated;
+        if (front) lastActive = this;
+        Tell(new { front });
+        TakeKeys();
+    }
+
+    private void Tell(object o)
+    {
+        var q = Body(o);
+        q["fn"] = "windowPlace";
+        Here(q);
+    }
+
+    private void Moved(AppWindow _, AppWindowChangedEventArgs e)
+    {
+        if (closed) return;
+        if (e.DidSizeChange) Inset();
+        var shown = AppWindow.IsVisible && !Minimized;
+        if (e.DidVisibilityChange || e.DidPresenterChange || e.DidSizeChange) Tell(new { visible = shown });
+        if (shown && (e.DidSizeChange || e.DidPositionChange))
+            Tell(new { frame = new[] { AppWindow.Position.X, AppWindow.Position.Y, AppWindow.Size.Width, AppWindow.Size.Height } });
+    }
+
+    private void Gone(object _, WindowEventArgs e)
+    {
+        speakSoon.Stop();
+        OpenWindows.Remove(this);
+        if (lastActive == this) lastActive = null;
+        // A closed window is freed with all in it, unless what the framework can't see into points back at it: the window's
+        // own events, the watchlist's rows, and the canvas for as long as the window has it (late work finds an empty one).
+        Activated -= Fronted;
+        Closed -= Gone;
+        Watchlist.ItemsSource = null;
+        Canvas.RemoveFromVisualTree();
+        Canvas = new();
+        // (Closed by the core's word: it knows.)
+        if (!closed) Here(new { fn = "windowClose" });
+        closed = true;
+        if (OpenWindows.Count > 0) return;
+        Call(new { fn = "flush" });
+        Application.Current.Exit();
     }
 
     private bool closed;
@@ -154,10 +170,13 @@ public sealed partial class MainWindow
         foreach (var c in Root.Children.OfType<FrameworkElement>())
             if (Grid.GetRow(c) is >= 1 and var r) Grid.SetRow(c, r + 1);
         tabStrip.AddTabButtonClick += (_, _) => Run("newTab");
-        tabStrip.TabCloseRequested += (_, e) => (e.Tab.Tag as MainWindow)?.Close();
+        tabStrip.TabCloseRequested += (_, e) => OpenWindows.First(w => w.windowId == (string)e.Tab.Tag).Close();
         tabStrip.SelectionChanged += (_, _) =>
         {
-            if (!syncingTabs && tabStrip.SelectedItem is TabViewItem { Tag: MainWindow w } && w != this) w.Here(new { fn = "windowShow" });
+            if (syncingTabs || tabStrip.SelectedItem is not TabViewItem { Tag: string id } || id == windowId) return;
+            Call(new { fn = "windowShow", window = id });
+            // (Another window shows now: this one's strip marks its own tab when it comes back.)
+            SelectOwnTab();
         };
         Grid.SetRow(tabStrip, 1);
         Grid.SetColumnSpan(tabStrip, 2);
@@ -174,13 +193,15 @@ public sealed partial class MainWindow
         shownTabs = now;
         syncingTabs = true;
         tabStrip.TabItems.Clear();
-        foreach (var t in tabs)
-        {
-            var item = new TabViewItem { Header = t.AppWindow.Title, Tag = t };
-            tabStrip.TabItems.Add(item);
-            if (t == this) tabStrip.SelectedItem = item;
-        }
+        foreach (var t in tabs) tabStrip.TabItems.Add(new TabViewItem { Header = t.AppWindow.Title, Tag = t.windowId });
         tabStrip.Visibility = tabs.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
+        SelectOwnTab();
+    }
+
+    private void SelectOwnTab()
+    {
+        syncingTabs = true;
+        tabStrip.SelectedItem = tabStrip.TabItems.First(t => (string)((TabViewItem)t).Tag == windowId);
         syncingTabs = false;
     }
 }

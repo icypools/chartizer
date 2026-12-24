@@ -16,7 +16,6 @@ public sealed partial class MainWindow
     {
         Root.PreviewKeyDown += (_, e) => { if (HandleShortcut(e)) e.Handled = true; };
         Root.CharacterReceived += TypeToSearch;
-        Activated += (_, _) => TakeKeys();
         Root.Loaded += (_, _) => TakeKeys();
         Root.AddHandler(UIElement.PointerReleasedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler((_, _) => TakeKeys()), handledEventsToo: true);
     }

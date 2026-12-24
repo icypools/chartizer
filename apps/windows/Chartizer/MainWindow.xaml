@@ -126,7 +126,7 @@
                 </Button>
             </Grid>
         <!-- The lists side by side as tabs (click to open, drag to reorder, right-click for more); hidden with one list. -->
-        <ListView x:Name="ListStrip" Grid.Row="1" Margin="10,0,8,6" SelectionMode="Single" IsItemClickEnabled="True" ItemClick="ListStrip_ItemClick"
+        <ListView x:Name="ListStrip" Grid.Row="1" Margin="10,0,8,6" SelectionMode="Single" IsItemClickEnabled="True" ItemClick="ListStrip_ItemClick" ContextRequested="ListStrip_ContextRequested"
                   CanDragItems="True" CanReorderItems="True" AllowDrop="True" DragItemsCompleted="ListStrip_DragItemsCompleted"
                   ScrollViewer.HorizontalScrollMode="Enabled" ScrollViewer.HorizontalScrollBarVisibility="Hidden"
                   ScrollViewer.VerticalScrollMode="Disabled" ScrollViewer.VerticalScrollBarVisibility="Disabled">

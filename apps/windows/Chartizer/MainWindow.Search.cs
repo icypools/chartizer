@@ -217,7 +217,7 @@ public sealed partial class MainWindow
             LeaveSearch();
         };
         // Debug hook: CHARTIZER_SEARCH=text shows the results for it (CI screenshots).
-        if (this == first && Debug("SEARCH") is { } q)
+        if (first && Debug("SEARCH") is { } q)
         {
             SymbolBox.Loaded += async (_, _) =>
             {

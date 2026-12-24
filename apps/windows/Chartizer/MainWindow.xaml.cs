@@ -85,7 +85,7 @@ public sealed partial class MainWindow : Window
     private MainWindow(string id)
     {
         windowId = id;
-        first ??= this;
+        first = OpenWindows.Count == 0;
         OpenWindows.Add(this);
         InitializeComponent();
         // The open list's tab, in the accent color.
@@ -96,9 +96,7 @@ public sealed partial class MainWindow : Window
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(TitleBar);
         // Keep the header's controls clear of the caption buttons (minimize, maximize, close).
-        void Inset() => TitleBar.Padding = new Thickness(0, 0, AppWindow.TitleBar.RightInset / (Root.XamlRoot?.RasterizationScale ?? 1.0), 0);
         Root.Loaded += (_, _) => Inset();
-        AppWindow.Changed += (_, e) => { if (e.DidSizeChange) Inset(); };
         PlaceWindow();
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "chartizer.ico"));
         TrackWindow();
@@ -140,7 +138,7 @@ public sealed partial class MainWindow : Window
         ApplyAppearance();
         ShowWatchlist();
         Show(view);
-        if (this != first) return;
+        if (!first) return;
 
         // The app's own, and the debug hooks.
         if (Debug("POPUP") != null)
@@ -153,6 +151,8 @@ public sealed partial class MainWindow : Window
         Ci.ReadyHook();
     }
 
+    private void Inset() => TitleBar.Padding = new Thickness(0, 0, AppWindow.TitleBar.RightInset / (Root.XamlRoot?.RasterizationScale ?? 1.0), 0);
+
     private bool IsDark => Root.ActualTheme == ElementTheme.Dark
         || (Root.ActualTheme == ElementTheme.Default && Application.Current.RequestedTheme == ApplicationTheme.Dark);
 
@@ -163,7 +163,7 @@ public sealed partial class MainWindow : Window
     /// <summary>No chart waits for its bars. The first time, the debug hooks for the chart run (CI's captures).</summary>
     private async void Loaded()
     {
-        if (loaded || this != first) return;
+        if (loaded || !first) return;
         loaded = true;
         do await Ci.Delay(300); while (Canvas.ActualWidth == 0);
         DrawDemoIfAsked(); ScaleDebug(); FlashDebug(); ChartDebug(); KeysDebug();

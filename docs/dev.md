@@ -23,6 +23,10 @@ platform has in [parity.md](parity.md), the features in [features.md](features.m
   means for the chart, the lists and the files too (effects.rs).
 - **Who holds what on Linux.** Handlers hold a tab's or a panel's state and its widgets weakly (`glib::clone!`); the open
   tabs (windows.rs) and `main.rs keep` own them, so a closed one leaves memory.
+- **Who holds what on Windows.** XAML frees a closed window with all in it only while nothing it can't see into points
+  back at it: the window's own events, the watchlist's rows and the canvas (let go of in MainWindow.Windows.cs `Gone`), an
+  item put into a list's `Items`, or a `Tag`. Such an item carries an id and no handler of the window's; the list handles
+  its clicks and menus.
 - **Words** are one table (words.rs), each window's under its name (`options.chain`); an app asks with `W` / `w`.
 - **AI control and undo** are the core's: it listens (serve.rs), and runs the commands on the open windows (agent.rs,
   control.rs). `wait` asks an app only for what needs its own windows ("asks", by what they `do`: a screenshot, a panel or Settings opened, the open one closed).

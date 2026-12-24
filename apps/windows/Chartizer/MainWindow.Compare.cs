@@ -34,7 +34,7 @@ public sealed partial class MainWindow
             Content = new StackPanel { Spacing = 8, Width = 380, Children = { box, hint, compareList, compareClear } },
         };
         // Debug hook: CHARTIZER_COMPARE=QQQ,AAPL/MSFT adds compares (CI screenshots).
-        if (this == first) foreach (var s in Debug("COMPARE")?.Split(',') ?? []) Add(s);
+        if (first) foreach (var s in Debug("COMPARE")?.Split(',') ?? []) Add(s);
     }
 
     /// <summary>Rebuilds the flyout's list from the core, and syncs the scale switches (a compare turns % on).</summary>
