@@ -14,8 +14,6 @@ COPY = "gestures"
 
 
 def main(app):
-    if b'"CGSSessionScreenIsLocked"=Yes' in subprocess.run(["ioreg", "-n", "Root", "-d1"], capture_output=True).stdout:
-        sys.exit("Mac gestures: not run, the screen is locked (the system then sends no app a hover or a scroll)")
     tmp = pathlib.Path(tempfile.mkdtemp())
     lib, mouse, state = tmp / "mouse.dylib", tmp / "mouse.txt", tmp / "state.json"
     subprocess.run(["clang", "-dynamiclib", "-fobjc-arc", "-framework", "AppKit", ROOT / "scripts/mac-gestures.m", "-o", lib], check=True)

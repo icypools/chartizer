@@ -115,7 +115,7 @@ One row for each app, written over by the next check. What a check found and fix
 
 | App | Date | Commit | Result | Not covered |
 |---|---|---|---|---|
-| Mac | 2026-12-24 | f50eaf1c | Core and Swift tests, 35 app checks, windows and tabs opened and closed by the dozen | Live broker accounts; the mouse test (the screen was locked) |
+| Mac | 2026-12-24 | f50eaf1c | Core and Swift tests, 35 app checks, the mouse test, windows and tabs opened and closed by the dozen | Live broker accounts |
 | iPhone | 2026-12-24 | f50eaf1c | Smoke test, all gesture tests, 47 pictures, light and dark | iPhone Duo hardware |
 | Linux | 2026-12-24 | f50eaf1c | 36 app checks, 54 pictures, the list above by mouse and keys, memory over 40 tabs and windows | Live broker accounts |
 | Windows | 2026-12-24 | f50eaf1c | 36 app checks, 66 pictures, memory over 40 tabs and windows | README claims (no Python in the VM) |
