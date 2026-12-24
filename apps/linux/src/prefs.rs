@@ -32,6 +32,8 @@ pub fn open_zone(ui: &Rc<Ui>) {
 thread_local! {
     /// The Settings window while it is open: there is one, whichever chart it was opened from.
     static OPEN: RefCell<Option<adw::PreferencesDialog>> = const { RefCell::new(None) };
+    /// Its pages, to take away when they are made anew.
+    static PAGES: RefCell<Vec<adw::PreferencesPage>> = const { RefCell::new(Vec::new()) };
     /// While its pages are made anew: what shows meanwhile isn't a section the person went to.
     static FILLING: Cell<bool> = const { Cell::new(false) };
 }
@@ -58,6 +60,7 @@ pub fn open(ui: &Rc<Ui>) -> adw::PreferencesDialog {
     OPEN.set(Some(dialog.clone()));
     dialog.connect_closed(|_| {
         OPEN.take();
+        PAGES.take();
     });
     dialog.present(Some(&ui.window));
     dialog
@@ -71,9 +74,7 @@ pub fn refill(d: &adw::PreferencesDialog, ui: &Rc<Ui>) {
 
 fn fill(dialog: &adw::PreferencesDialog, ui: &Rc<Ui>) {
     FILLING.set(true);
-    while let Some(p) = dialog.visible_page() {
-        dialog.remove(&p);
-    }
+    PAGES.take().iter().for_each(|p| dialog.remove(p));
     let core = ui.here(json!({"fn": "settingsUi"}));
     for s in list(&core, "sections") {
         let id = text(s, "id");
@@ -88,6 +89,7 @@ fn fill(dialog: &adw::PreferencesDialog, ui: &Rc<Ui>) {
             _ => {}
         }
         dialog.add(&page);
+        PAGES.with_borrow_mut(|p| p.push(page));
     }
     dialog.set_visible_page_name(text(&core, "section"));
     FILLING.set(false);
