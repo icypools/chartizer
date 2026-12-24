@@ -7,7 +7,7 @@
 use crate::widgets::{list, text};
 use crate::{app, lists, menus, w, Ui};
 use adw::prelude::*;
-use gtk::pango;
+use gtk::{glib::{self, clone}, pango};
 use serde_json::{json, Value};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -98,24 +98,16 @@ pub fn open(ui: &Rc<Ui>, screen: Option<&str>) {
         last: RefCell::new(Value::Null),
         syncing: Cell::new(false),
     });
-    {
-        let d = desk.clone();
-        list.connect_row_activated(move |_, row| d.act("pick", json!({"id": row.widget_name().as_str()})));
-    }
+    list.connect_row_activated(clone!(#[weak] desk, move |_, row| desk.act("pick", json!({"id": row.widget_name().as_str()}))));
     for (b, op) in [(&run_btn, "run"), (&new_btn, "new")] {
-        let d = desk.clone();
-        b.connect_clicked(move |_| d.act(op, json!({})));
+        b.connect_clicked(clone!(#[weak] desk, move |_| desk.act(op, json!({}))));
     }
     // The core asks for a name or a yes first, or says why a built-in screen isn't renamed or deleted.
-    let (d, r) = (desk.clone(), desk.clone());
-    menus::hang(&more, move || d.last.borrow()["actions"].clone(), move |it| r.act("menu", json!({"item": it["id"]})));
-    {
-        let ui = ui.clone();
-        win.connect_closed(move |_| _ = ui.here(json!({"fn": "screenerDo", "op": "close"})));
-    }
+    menus::hang(&more, clone!(#[weak] desk, #[upgrade_or_default] move || { let items = desk.last.borrow()["actions"].clone(); items }), clone!(#[weak] desk, move |it| desk.act("menu", json!({"item": it["id"]}))));
     win.present(Some(&ui.window));
     desk.act("open", json!({"name": screen}));
-    app::follow(&tb, &format!("screener/{}", ui.id), move || desk.act("", json!({})));
+    app::follow(&tb, &format!("screener/{}", ui.id), clone!(#[weak] desk, move || desk.act("", json!({}))));
+    crate::keep(ui, &win, desk, "screenerDo");
 }
 
 fn fill_side(desk: &Rc<Desk>, r: &Value) {
@@ -130,8 +122,8 @@ fn fill_side(desk: &Rc<Desk>, r: &Value) {
             b.append(&gtk::Label::builder().label(text(s, "summary")).xalign(0.0).ellipsize(pango::EllipsizeMode::End).css_classes(["caption", "dim-label"]).build());
             let row = gtk::ListBoxRow::builder().child(&b).tooltip_text(text(s, "summary")).build();
             row.set_widget_name(text(s, "id"));
-            let (d, items, id) = (desk.clone(), s["menu"].clone(), s["id"].clone());
-            menus::on(&row, move || items.clone(), move |it| d.act("menu", json!({"item": it["id"], "id": id})));
+            let (items, id) = (s["menu"].clone(), s["id"].clone());
+            menus::on(&row, move || items.clone(), clone!(#[weak] desk, move |it| desk.act("menu", json!({"item": it["id"], "id": id}))));
             side.append(&row);
             if s["selected"] == true {
                 side.select_row(Some(&row));
@@ -145,12 +137,9 @@ fn choice(d: &Rc<Desk>, e: &Value, all: &str, key: &'static str) -> gtk::DropDow
     let items: Vec<(String, String)> = list(e, all).map(|u| (text(u, "id").to_string(), text(u, "label").to_string())).collect();
     let dd = gtk::DropDown::from_strings(&items.iter().map(|u| u.1.as_str()).collect::<Vec<_>>());
     dd.set_selected(items.iter().position(|u| e[key] == u.0.as_str()).unwrap_or(0) as u32);
-    let d = d.clone();
-    dd.connect_selected_notify(move |dd| {
-        if let Some(u) = items.get(dd.selected() as usize) {
-            d.act("set", json!({key: u.0}));
-        }
-    });
+    dd.connect_selected_notify(clone!(#[weak] d, move |dd| if let Some(u) = items.get(dd.selected() as usize) {
+        d.act("set", json!({key: u.0}));
+    }));
     dd
 }
 
@@ -175,10 +164,7 @@ fn fill_form(desk: &Rc<Desk>, e: &Value) {
     order.append(&choice(desk, e, "sorts", "sort"));
     let dir = gtk::DropDown::from_strings(&[w("screener.highest"), w("screener.lowest")]);
     dir.set_selected(if e["desc"] == false { 1 } else { 0 });
-    {
-        let d = desk.clone();
-        dir.connect_selected_notify(move |s| d.act("set", json!({"desc": s.selected() == 0})));
-    }
+    dir.connect_selected_notify(clone!(#[weak] desk, move |s| desk.act("set", json!({"desc": s.selected() == 0}))));
     order.append(&dir);
     for group in [&what, &order] {
         top.append(&gtk::FlowBoxChild::builder().child(group).focusable(false).build());
@@ -197,16 +183,14 @@ fn fill_form(desk: &Rc<Desk>, e: &Value) {
             let pb = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(2).margin_top(6).margin_bottom(6).margin_start(6).margin_end(6).build();
             for c in list(f, "choices") {
                 let cb = gtk::CheckButton::builder().label(text(c, "label")).active(c["on"] == true).build();
-                let (d, mb, c) = (desk.clone(), mb.downgrade(), c["label"].clone());
-                cb.connect_toggled(move |b| {
-                    d.act("choice", json!({"i": i, "v": c, "on": b.is_active()}));
-                    let f = d.last.borrow()["editor"]["filters"][i].clone();
-                    if let Some(mb) = mb.upgrade() {
-                        mb.set_label(text(&f, "text"));
-                    }
+                let c = c["label"].clone();
+                cb.connect_toggled(clone!(#[weak] desk, #[weak] mb, move |b| {
+                    desk.act("choice", json!({"i": i, "v": c, "on": b.is_active()}));
+                    let f = desk.last.borrow()["editor"]["filters"][i].clone();
+                    mb.set_label(text(&f, "text"));
                     // The last one stays on.
                     b.set_active(list(&f, "choices").any(|x| x["label"] == c && x["on"] == true));
-                });
+                }));
                 pb.append(&cb);
             }
             mb.set_popover(Some(&gtk::Popover::builder().child(&pb).build()));
@@ -216,10 +200,8 @@ fn fill_form(desk: &Rc<Desk>, e: &Value) {
             let bounds = gtk::Box::new(gtk::Orientation::Horizontal, 8);
             for (key, word, help) in [("min", "screener.min", "screener.minHelp"), ("max", "screener.max", "screener.maxHelp")] {
                 let entry = gtk::Entry::builder().text(text(f, key)).placeholder_text(w(word)).width_chars(7).max_width_chars(9).tooltip_text(w(help)).build();
-                let d = desk.clone();
-                entry.connect_changed(move |t| d.act(key, json!({"i": i, "v": t.text().as_str()})));
-                let d = desk.clone();
-                entry.connect_activate(move |_| d.act("run", json!({})));
+                entry.connect_changed(clone!(#[weak] desk, move |t| desk.act(key, json!({"i": i, "v": t.text().as_str()}))));
+                entry.connect_activate(clone!(#[weak] desk, move |_| desk.act("run", json!({}))));
                 bounds.append(&entry);
                 if key == "min" {
                     bounds.append(&gtk::Label::builder().label(w("screener.to")).css_classes(["dim-label"]).build());
@@ -230,8 +212,7 @@ fn fill_form(desk: &Rc<Desk>, e: &Value) {
             rows.attach(&gtk::Label::builder().label(hint).xalign(0.0).ellipsize(pango::EllipsizeMode::End).tooltip_text(hint).css_classes(["caption", "dim-label"]).build(), 2, at, 1, 1);
         }
         let rm = gtk::Button::builder().icon_name("list-remove-symbolic").css_classes(["flat"]).tooltip_text(w("screener.removeFilter")).hexpand(true).halign(gtk::Align::End).build();
-        let d = desk.clone();
-        rm.connect_clicked(move |_| d.act("removeFilter", json!({"i": i})));
+        rm.connect_clicked(clone!(#[weak] desk, move |_| desk.act("removeFilter", json!({"i": i}))));
         rows.attach(&rm, 3, at, 1, 1);
     }
     if n == 0 {
@@ -256,13 +237,10 @@ fn fill_form(desk: &Rc<Desk>, e: &Value) {
 /// A row of a popover: a step of the desk's.
 fn menu_row(pb: &gtk::Box, pop: &gtk::Popover, desk: &Rc<Desk>, label: &str, op: &'static str, args: Value) {
     let b = gtk::Button::builder().css_classes(["flat"]).child(&gtk::Label::builder().label(label).xalign(0.0).build()).build();
-    let (d, pop) = (desk.clone(), pop.downgrade());
-    b.connect_clicked(move |_| {
-        if let Some(p) = pop.upgrade() {
-            p.popdown();
-        }
-        d.act(op, args.clone());
-    });
+    b.connect_clicked(clone!(#[weak] desk, #[weak] pop, move |_| {
+        pop.popdown();
+        desk.act(op, args.clone());
+    }));
     pb.append(&b);
 }
 
@@ -280,8 +258,8 @@ fn fill_status(desk: &Rc<Desk>, r: &Value) {
         status.append(&gtk::Label::builder().label(text(r, "note")).xalign(0.0).ellipsize(pango::EllipsizeMode::End).css_classes(["dim-label"]).build());
     }
     let to_list = gtk::MenuButton::builder().label(w("addToWatchlist")).hexpand(true).halign(gtk::Align::End).sensitive(list(r, "addTo").next().is_some()).tooltip_text(w("screener.addToHelp")).build();
-    let (d, items) = (desk.clone(), r["addTo"].clone());
-    menus::hang(&to_list, move || items.clone(), move |it| d.act("menu", json!({"item": it["id"]})));
+    let items = r["addTo"].clone();
+    menus::hang(&to_list, move || items.clone(), clone!(#[weak] desk, move |it| desk.act("menu", json!({"item": it["id"]}))));
     status.append(&to_list);
 }
 
@@ -309,8 +287,8 @@ fn fill_results(desk: &Rc<Desk>, r: &Value) {
         let l = cell(&format!("{}{arrow}", text(c, "label")), CELL_W - 8, 1.0);
         l.add_css_class("caption-heading");
         let b = gtk::Button::builder().child(&l).css_classes(["flat"]).width_request(CELL_W).tooltip_text(text(c, "help")).build();
-        let (d, id) = (desk.clone(), c["id"].clone());
-        b.connect_clicked(move |_| d.act("sortBy", json!({"id": id})));
+        let id = c["id"].clone();
+        b.connect_clicked(clone!(#[weak] desk, move |_| desk.act("sortBy", json!({"id": id}))));
         head.append(&b);
     }
     // The headers and rows scroll sideways together when the columns need more than the window has.

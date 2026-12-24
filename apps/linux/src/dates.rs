@@ -3,7 +3,7 @@
 
 use crate::widgets::text;
 use adw::prelude::*;
-use gtk::glib;
+use gtk::glib::{self, clone};
 use serde_json::{json, Value};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -18,11 +18,11 @@ fn presets_button(pick: impl Fn(Value) + 'static) -> gtk::MenuButton {
         if let Some(l) = b.child().and_downcast::<gtk::Label>() {
             l.set_xalign(0.0);
         }
-        let (pick, pop, to) = (pick.clone(), pop.clone(), json!({"to": p["date"]}));
-        b.connect_clicked(move |_| {
+        let to = json!({"to": p["date"]});
+        b.connect_clicked(clone!(#[strong] pick, #[weak] pop, move |_| {
             pop.popdown();
             pick(to.clone());
-        });
+        }));
         body.append(&b);
     }
     let button = gtk::MenuButton::builder().icon_name("document-open-recent-symbolic").tooltip_text(crate::w("quickDates")).popover(&pop).css_classes(["flat"]).valign(gtk::Align::Center).build();
@@ -42,18 +42,14 @@ fn calendar_button(now: impl Fn() -> i64 + 'static, pick: impl Fn(Value) + 'stat
     let cal = gtk::Calendar::new();
     let pop = gtk::Popover::builder().child(&cal).build();
     let showing = Rc::new(Cell::new(false));
-    let (c, s) = (cal.clone(), showing.clone());
-    pop.connect_show(move |_| {
-        if let Ok(d) = glib::DateTime::from_unix_local(now()) {
-            s.set(true);
-            c.select_day(&d);
-            s.set(false);
-        }
-    });
-    let p = pop.downgrade();
+    pop.connect_show(clone!(#[weak] cal, #[strong] showing, move |_| if let Ok(d) = glib::DateTime::from_unix_local(now()) {
+        showing.set(true);
+        cal.select_day(&d);
+        showing.set(false);
+    }));
     // Turning to another month or year selects a day there too: only a click on a day is a pick.
     let turned = Cell::new(None::<(i32, i32)>);
-    cal.connect_day_selected(move |c| {
+    cal.connect_day_selected(clone!(#[weak] pop, move |c| {
         let d = c.date();
         let month = (d.year(), d.month());
         let same = turned.replace(Some(month)) == Some(month);
@@ -63,10 +59,8 @@ fn calendar_button(now: impl Fn() -> i64 + 'static, pick: impl Fn(Value) + 'stat
         if let Ok(day) = d.format("%Y-%m-%d") {
             pick(json!({"text": day.as_str()}));
         }
-        if let Some(p) = p.upgrade() {
-            p.popdown();
-        }
-    });
+        pop.popdown();
+    }));
     gtk::MenuButton::builder().icon_name("x-office-calendar-symbolic").tooltip_text(crate::w("pickDate")).popover(&pop).css_classes(["flat"]).valign(gtk::Align::Center).build()
 }
 
@@ -75,24 +69,20 @@ fn calendar_button(now: impl Fn() -> i64 + 'static, pick: impl Fn(Value) + 'stat
 pub fn row(of: &Value, changed: impl Fn(&Value) + 'static) -> adw::EntryRow {
     let row = adw::EntryRow::builder().use_markup(false).title(text(of, "label")).text(text(of, "text")).show_apply_button(true).build();
     let of = Rc::new(RefCell::new(of.clone()));
-    let set: Rc<dyn Fn(Value)> = {
-        let (r, of) = (row.downgrade(), of.clone());
-        Rc::new(move |mut to: Value| {
-            let Some(r) = r.upgrade() else { return };
-            (to["fn"], to["row"]) = (json!("dateChange"), of.borrow().clone());
-            let now = chartizer_ffi::call(&to);
-            let ok = now.is_object();
-            if ok { r.remove_css_class("error") } else { r.add_css_class("error") }
-            r.set_tooltip_text((!ok).then_some(crate::w("notADate")));
-            if ok {
-                for k in ["value", "text"] {
-                    of.borrow_mut()[k] = now[k].clone();
-                }
-                r.set_text(text(&now, "text"));
-                changed(&now["value"]);
+    let set: Rc<dyn Fn(Value)> = Rc::new(clone!(#[weak] row, #[strong] of, move |mut to: Value| {
+        (to["fn"], to["row"]) = (json!("dateChange"), of.borrow().clone());
+        let now = chartizer_ffi::call(&to);
+        let ok = now.is_object();
+        if ok { row.remove_css_class("error") } else { row.add_css_class("error") }
+        row.set_tooltip_text((!ok).then_some(crate::w("notADate")));
+        if ok {
+            for k in ["value", "text"] {
+                of.borrow_mut()[k] = now[k].clone();
             }
-        })
-    };
+            row.set_text(text(&now, "text"));
+            changed(&now["value"]);
+        }
+    }));
     let s = set.clone();
     row.connect_apply(move |r| s(json!({"text": r.text().as_str(), "dayFirst": day_first()})));
     let s = set.clone();

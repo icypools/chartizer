@@ -60,6 +60,11 @@ pub fn loaded(ui: &Rc<Ui>) {
     chart_menu(ui);
     for s in env("CHARTIZER_COMPARE").iter().flat_map(|c| c.split(',')) {
         ui.cmd(json!({"cmd": "addCompare", "symbol": s}));
+        // (Its bars are awaited.)
+        later(4000, |_| {});
+    }
+    if let Some(s) = env("CHARTIZER_FLASH") {
+        chartizer_ffi::call(&json!({"fn": "streamFlash", "symbol": s, "up": true}));
     }
     if let Some((x, y)) = env("CHARTIZER_HOVER").and_then(|h| h.split_once(',').and_then(|(x, y)| Some((x.trim().parse().ok()?, y.trim().parse().ok()?)))) {
         pointer::act(ui, "move", (x, y));
@@ -104,35 +109,38 @@ fn chart_menu(ui: &Rc<Ui>) {
     });
 }
 
-/// Saves the window as a PNG and quits. A capture that comes back empty (the window not mapped or not sized yet, no
-/// render node, no renderer) is said on stderr and tried again, 250 ms apart.
+/// Saves the window as a PNG and quits.
 async fn screenshot(ui: Rc<Ui>, path: String) {
-    for left in (0..20).rev() {
-        match capture(&ui.window).await.and_then(|t| t.save_to_png(&path).map_err(|e| e.to_string())) {
-            Ok(()) => println!("saved {path}"),
-            Err(why) if left > 0 => {
-                eprintln!("screenshot {path}: {why}; trying again");
-                glib::timeout_future(Duration::from_millis(250)).await;
-                continue;
-            }
-            Err(why) => eprintln!("screenshot failed: {path}: {why}"),
-        }
-        break;
+    match capture(&ui.window).await.and_then(|t| t.save_to_png(&path).map_err(|e| e.to_string())) {
+        Ok(()) => println!("saved {path}"),
+        Err(why) => eprintln!("screenshot failed: {path}: {why}"),
     }
     if let Some(app) = ui.window.application() {
         app.quit();
     }
 }
 
-/// The window as it is drawn. (The paintable has content once the window drew a frame while it watched.)
+/// The window as it is drawn. The paintable has content once the window drew a frame while it watched, which takes a
+/// while for one that is just opening or busy with a panel: asked for up to 4 s.
 pub async fn capture(w: &adw::ApplicationWindow) -> Result<gtk::gdk::Texture, String> {
+    let picture = gtk::WidgetPaintable::new(Some(w));
+    let mut got = Err(String::new());
+    for _ in 0..40 {
+        w.queue_draw();
+        glib::timeout_future(Duration::from_millis(100)).await;
+        got = drawn(w, &picture);
+        if got.is_ok() {
+            break;
+        }
+    }
+    got
+}
+
+fn drawn(w: &adw::ApplicationWindow, picture: &gtk::WidgetPaintable) -> Result<gtk::gdk::Texture, String> {
     let (width, height) = (w.width() as f64, w.height() as f64);
     if !w.is_mapped() || width < 1.0 || height < 1.0 {
         return Err(format!("window not shown yet ({width}x{height})"));
     }
-    let picture = gtk::WidgetPaintable::new(Some(w));
-    w.queue_draw();
-    glib::timeout_future(Duration::from_millis(100)).await;
     let snap = gtk::Snapshot::new();
     picture.snapshot(&snap, width, height);
     let node = snap.to_node().ok_or("nothing drawn")?;

@@ -8,6 +8,7 @@
 use crate::{env, Ui};
 use adw::prelude::*;
 use chartizer_core::chart::{AXIS_WIDTH, TIME_AXIS_HEIGHT};
+use gtk::glib::{self, clone};
 use serde_json::{json, Value};
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -59,7 +60,7 @@ pub fn place(ui: &Ui) {
     let (right, bottom) = ((size.0 - f.0 - f.2).max(0.0), (size.1 - f.1 - f.3).max(0.0));
     let c = ui.scale.clone();
     if (c.zone.margin_end(), c.zone.margin_bottom()) != (right as i32 + 2, bottom as i32 + 2) {
-        gtk::glib::idle_add_local_once(move || put(&c, right, bottom));
+        glib::idle_add_local_once(move || put(&c, right, bottom));
     }
 }
 
@@ -73,27 +74,21 @@ fn put(c: &Capsule, right: f64, bottom: f64) {
 
 pub fn install(ui: &Rc<Ui>) {
     let c = &ui.scale;
-    {
-        let ui = ui.clone();
-        c.zone.connect_clicked(move |_| crate::prefs::open_zone(&ui));
-    }
+    c.zone.connect_clicked(clone!(#[weak] ui, move |_| crate::prefs::open_zone(&ui)));
     refresh(ui);
 }
 
 /// One of the core's chips as a toggle in the capsule.
 fn chip(ui: &Rc<Ui>, x: &Value) -> gtk::ToggleButton {
     let b = gtk::ToggleButton::builder().label(x["label"].as_str().unwrap_or("")).tooltip_text(x["tip"].as_str().unwrap_or("")).css_classes(["flat"]).build();
-    let (ui, key) = (ui.clone(), x["key"].as_str().unwrap_or("").to_string());
+    let key = x["key"].as_str().unwrap_or("").to_string();
     ui.scale.widget.append(&b);
-    b.connect_toggled(move |b| {
-        if !ui.syncing.get() {
-            let mut v = json!({"cmd":"setScale"});
-            v[key.as_str()] = json!(b.is_active());
-            // After the click: a chip that goes with the change isn't removed under it.
-            let ui = ui.clone();
-            gtk::glib::idle_add_local_once(move || _ = ui.cmd(v));
-        }
-    });
+    b.connect_toggled(clone!(#[weak] ui, move |b| if !ui.syncing.get() {
+        let mut v = json!({"cmd":"setScale"});
+        v[key.as_str()] = json!(b.is_active());
+        // After the click: a chip that goes with the change isn't removed under it.
+        glib::idle_add_local_once(move || _ = ui.cmd(v));
+    }));
     b
 }
 

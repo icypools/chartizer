@@ -117,6 +117,7 @@ keep linux/src/financials.rs drawn: RefCell<Value>
 keep linux/src/financials.rs names: RefCell<Value>
 keep linux/src/themes.rs id: RefCell<String>
 keep linux/src/themes.rs shown: RefCell<Value>
+keep linux/src/timeframes.rs shown: RefCell<Value>
 keep linux/src/options.rs last: RefCell<Value>
 keep linux/src/portfolios.rs last: RefCell<Value>
 keep linux/src/screener.rs last: RefCell<Value>

@@ -6,7 +6,7 @@
 use crate::search::Matches;
 use crate::Ui;
 use adw::prelude::*;
-use gtk::glib;
+use gtk::glib::{self, clone};
 use serde_json::{json, Value};
 use std::rc::Rc;
 
@@ -58,19 +58,13 @@ pub fn suggest(entry: &gtk::SearchEntry, current: Option<&str>, pick: impl Fn(St
         caption.set_visible(!note.is_empty());
         shown(any);
     });
-    {
-        let matches = matches.clone();
-        entry.connect_search_changed(move |e| {
-            // Text put in by the app (a saved holding's) asks for nothing.
-            if e.text().is_empty() || e.state_flags().contains(gtk::StateFlags::FOCUS_WITHIN) {
-                matches.look(&e.text());
-            }
-        });
-    }
-    {
-        let (matches, pick) = (matches.clone(), pick.clone());
-        entry.connect_activate(move |e| if let Some(s) = matches.choice(&e.text()) { pick(s) });
-    }
+    entry.connect_search_changed(clone!(#[strong] matches, move |e| {
+        // Text put in by the app (a saved holding's) asks for nothing.
+        if e.text().is_empty() || e.state_flags().contains(gtk::StateFlags::FOCUS_WITHIN) {
+            matches.look(&e.text());
+        }
+    }));
+    entry.connect_activate(clone!(#[strong] matches, #[strong] pick, move |e| if let Some(s) = matches.choice(&e.text()) { pick(s) }));
     matches.arrow_keys(entry);
     results.connect_row_activated(move |_, r| {
         // After the click: the pick may empty the list.
@@ -94,17 +88,14 @@ pub fn switcher(ui: &Rc<Ui>, symbol: &str, label: &impl IsA<gtk::Widget>, pick: 
     let body = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(8).margin_top(10).margin_bottom(10).margin_start(10).margin_end(10).build();
     let pop = gtk::Popover::builder().child(&body).build();
     let button = gtk::MenuButton::builder().child(&inner).popover(&pop).css_classes(["flat"]).tooltip_text(crate::w("switchSymbol")).build();
-    let (list, matches) = {
-        let (ui, pop) = (ui.clone(), pop.clone());
-        let pick = move |s: String| {
-            pop.popdown();
-            if ui.symbol() != s {
-                ui.does(json!({"op": "symbol", "symbol": s}));
-            }
-            pick(s);
-        };
-        suggest(&entry, Some(symbol), pick, |_| ())
-    };
+    let switch = clone!(#[strong] ui, #[weak] pop, move |s: String| {
+        pop.popdown();
+        if ui.symbol() != s {
+            ui.does(json!({"op": "symbol", "symbol": s}));
+        }
+        pick(s);
+    });
+    let (list, matches) = suggest(&entry, Some(symbol), switch, |_| ());
     body.append(&entry);
     body.append(&list);
     pop.connect_show(move |_| {

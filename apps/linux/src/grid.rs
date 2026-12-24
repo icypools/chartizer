@@ -6,7 +6,8 @@ use crate::{menus, paint, Ui};
 use adw::prelude::*;
 use chartizer_core::layouts::GridPreset;
 use chartizer_ffi::{charts, windows::command};
-use gtk::{cairo, glib};
+use gtk::glib::{self, clone};
+use gtk::cairo;
 use serde_json::{json, Value};
 use std::rc::Rc;
 
@@ -41,12 +42,7 @@ fn fill_pins(ui: &Rc<Ui>) {
         face.append(&gtk::Label::new(m["label"].as_str()));
         let b = gtk::Button::builder().child(&face).tooltip_text(m["tooltip"].as_str().unwrap_or("")).css_classes(["grid-pin", "accent"]).halign(gtk::Align::Start).valign(gtk::Align::End).build();
         // Back to the timeframe the charts share, after the click: the button goes with it.
-        let u = ui.clone();
-        let share = move || {
-            let u = u.clone();
-            glib::idle_add_local_once(move || _ = u.does(json!({"op": "interval", "cell": k})));
-        };
-        b.connect_clicked(move |_| share());
+        b.connect_clicked(clone!(#[weak] ui, move |_| _ = glib::idle_add_local_once(move || _ = ui.does(json!({"op": "interval", "cell": k})))));
         over.add_overlay(&b);
         pins.1.push((k, b));
     }
@@ -232,9 +228,7 @@ pub fn sync_ui(ui: &Rc<Ui>) {
     crate::style::sync_type(ui);
     crate::compare::refresh(ui);
     crate::lists::select_current(ui);
-    if let Some(f) = ui.refresh_tools.borrow().as_ref() {
-        f();
-    }
+    crate::draw_tools::refresh(ui);
     if let Some(f) = ui.refresh_studies.borrow().as_ref() {
         f();
     }
@@ -248,8 +242,7 @@ pub fn grid_button(ui: &Rc<Ui>) -> gtk::MenuButton {
     let face = gtk::Box::builder().spacing(4).build();
     face.append(&gtk::Image::from_icon_name("view-grid-symbolic"));
     face.append(&ui.bar.charts);
-    let u = ui.clone();
-    pop.connect_show(move |pop| fill_panel(&u, &body, pop));
+    pop.connect_show(clone!(#[weak] ui, move |pop| fill_panel(&ui, &body, pop)));
     gtk::MenuButton::builder().child(&face).popover(&pop).tooltip_text(crate::w("chartsInWindow")).build()
 }
 
@@ -257,19 +250,13 @@ fn fill_panel(ui: &Rc<Ui>, body: &gtk::Box, pop: &gtk::Popover) {
     crate::widgets::clear(body);
     let m = ui.reads(json!({"op": "panel"}));
     let text = |v: &Value| v.as_str().unwrap_or("").to_string();
-    let edit: Rc<dyn Fn(Value)> = {
-        let (ui, body, pop) = (ui.clone(), body.clone(), pop.clone());
-        Rc::new(move |op| {
-            ui.does(op);
-            // After the control that asked is done with its own signal.
-            let (ui, body, pop) = (ui.clone(), body.clone(), pop.clone());
-            glib::idle_add_local_once(move || {
-                if pop.is_visible() {
-                    fill_panel(&ui, &body, &pop);
-                }
-            });
-        })
-    };
+    let edit: Rc<dyn Fn(Value)> = Rc::new(clone!(#[weak] ui, #[weak] body, #[weak] pop, move |op| {
+        ui.does(op);
+        // After the control that asked is done with its own signal.
+        glib::idle_add_local_once(move || if pop.is_visible() {
+            fill_panel(&ui, &body, &pop);
+        });
+    }));
     let flow = gtk::Grid::builder().row_spacing(4).column_spacing(4).build();
     for (row, r) in m["presets"].as_array().into_iter().flatten().enumerate() {
         flow.attach(&gtk::Label::builder().label(r["count"].to_string()).css_classes(["dim-label"]).width_chars(3).build(), 0, row as i32, 1, 1);
@@ -301,17 +288,13 @@ fn fill_panel(ui: &Rc<Ui>, body: &gtk::Box, pop: &gtk::Popover) {
     let many = gtk::Label::builder().label(text(&cu["tooMany"])).xalign(0.0).css_classes(["caption", "error"]).visible(false).build();
     body.append(&many);
     for sp in [&rows, &cols] {
-        let (rows, cols, go, many) = (rows.clone(), cols.clone(), go.clone(), many.clone());
-        sp.connect_value_changed(move |_| {
+        sp.connect_value_changed(clone!(#[weak] rows, #[weak] cols, #[weak] go, #[weak] many, move |_| {
             let fits = GridPreset::custom_fitting(rows.value_as_int() as usize, cols.value_as_int() as usize).is_some();
             go.set_sensitive(fits);
             many.set_visible(!fits);
-        });
+        }));
     }
-    {
-        let edit = edit.clone();
-        go.connect_clicked(move |_| edit(json!({"op": "preset", "preset": GridPreset::custom(rows.value_as_int() as usize, cols.value_as_int() as usize).to_json()})));
-    }
+    go.connect_clicked(clone!(#[strong] edit, move |_| edit(json!({"op": "preset", "preset": GridPreset::custom(rows.value_as_int() as usize, cols.value_as_int() as usize).to_json()}))));
     body.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
     // What the charts follow.
     body.append(&gtk::Label::builder().label(text(&m["sync"]["title"])).xalign(0.0).css_classes(["heading"]).build());
@@ -370,8 +353,7 @@ fn preset_icon(p: &GridPreset) -> gtk::DrawingArea {
 /// The Layouts menu (the core's, menus.rs `layouts`): switch, save, save as, rename, revert, delete, include the symbol and compares.
 pub fn layout_button(ui: &Rc<Ui>) -> gtk::MenuButton {
     let b = gtk::MenuButton::builder().child(&ui.bar.labelled(&crate::toolbar::icon("layout"), crate::w("layout"), 2)).always_show_arrow(true).tooltip_text(crate::w("savedLayouts")).build();
-    let (u, r) = (ui.clone(), ui.clone());
-    menus::hang(&b, move || u.here(json!({"fn": "windowMenu", "menu": "layouts"}))["items"].take(), move |it| r.run(text(it, "id"), Value::Null));
+    menus::hang(&b, clone!(#[weak] ui, #[upgrade_or_default] move || ui.here(json!({"fn": "windowMenu", "menu": "layouts"}))["items"].take()), clone!(#[weak] ui, move |it| ui.run(text(it, "id"), Value::Null)));
     b
 }
 

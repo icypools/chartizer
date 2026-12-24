@@ -8,6 +8,7 @@
 use crate::{esc, menus, Ui};
 use adw::prelude::*;
 use chartizer_ffi::windows::command;
+use gtk::glib::{self, clone};
 use serde_json::{json, Value};
 use std::rc::Rc;
 
@@ -116,23 +117,16 @@ fn line(ui: &Rc<Ui>) -> gtk::Box {
     row.append(&label);
     row.append(&buttons);
     let motion = gtk::EventControllerMotion::new();
-    let b = buttons.clone();
-    motion.connect_enter(move |_, _, _| b.set_visible(b.first_child().is_some()));
-    let b = buttons.downgrade();
-    motion.connect_leave(move |_| {
-        if let Some(b) = b.upgrade() {
-            b.set_visible(b.has_css_class("stay"));
-        }
-    });
+    motion.connect_enter(clone!(#[weak] buttons, move |_, _, _| buttons.set_visible(buttons.first_child().is_some())));
+    motion.connect_leave(clone!(#[weak] buttons, move |_| buttons.set_visible(buttons.has_css_class("stay"))));
     row.add_controller(motion);
     // A click selects what the line shows (drawn stronger), as on the Mac; a right-click opens its menu.
     let click = gtk::GestureClick::builder().button(0).build();
-    let (r, u) = (row.downgrade(), Rc::downgrade(ui));
-    click.connect_pressed(move |g, _, x, y| {
-        let (Some(row), Some(ui), Some(label)) = (r.upgrade(), u.upgrade(), g.widget()) else { return };
+    click.connect_pressed(clone!(#[weak] row, #[weak] ui, move |g, _, x, y| {
+        let Some(label) = g.widget() else { return };
         g.set_state(gtk::EventSequenceState::Claimed);
         pick(&ui, &row, (g.current_button() == 3).then_some((&label, x, y)));
-    });
+    }));
     label.add_controller(click);
     row
 }
@@ -145,8 +139,7 @@ fn pick(ui: &Rc<Ui>, row: &gtk::Box, menu: Option<(&gtk::Widget, f64, f64)>) {
     let Some((on, x, y)) = menu else { return };
     let at = on.compute_point(&ui.area, &gtk::graphene::Point::new(x as f32, y as f32)).map_or((x, y), |p| (p.x() as f64, p.y() as f64));
     let items = ui.here(json!({"fn": "windowMenu", "menu": "legend", "key": key}))["items"].take();
-    let u = ui.clone();
-    menus::popup(&ui.area, &items, at, move |it| u.run(crate::widgets::text(it, "id"), json!({"key": key})));
+    menus::popup(&ui.area, &items, at, clone!(#[weak] ui, move |it| ui.run(crate::widgets::text(it, "id"), json!({"key": key}))));
 }
 
 /// Puts one of the core's rows on a line, touching only what changed (the crosshair moves them many times a second).
@@ -177,8 +170,8 @@ fn fill(ui: &Rc<Ui>, row: &gtk::Box, v: &Value) {
             let button = gtk::Button::builder().css_classes(["flat"]).tooltip_text(tip).focus_on_click(false)
                 .child(&gtk::Image::builder().icon_name(icon(b["icon"].as_str().unwrap_or(""))).pixel_size(12).build()).build();
             button.update_property(&[gtk::accessible::Property::Label(tip)]);
-            let (u, id, key) = (Rc::downgrade(ui), b["id"].as_str().unwrap_or("").to_string(), key.to_string());
-            button.connect_clicked(move |_| if let Some(ui) = u.upgrade() { ui.run(&id, json!({"key": key})) });
+            let (id, key) = (b["id"].as_str().unwrap_or("").to_string(), key.to_string());
+            button.connect_clicked(clone!(#[weak] ui, move |_| ui.run(&id, json!({"key": key}))));
             buttons.append(&button);
         }
     }
@@ -276,7 +269,7 @@ pub fn place_panes(ui: &Ui) {
             continue;
         }
         let row = row.clone();
-        gtk::glib::idle_add_local_once(move || {
+        glib::idle_add_local_once(move || {
             row.set_margin_start(m.0);
             row.set_margin_end(m.1);
             row.set_margin_top(m.2);
@@ -287,8 +280,7 @@ pub fn place_panes(ui: &Ui) {
 /// The lines' look.
 pub fn install(ui: &Rc<Ui>) {
     crate::widgets::css(CSS);
-    let u = ui.clone();
-    ui.legend_fold.connect_clicked(move |_| u.run("foldLegend", Value::Null));
+    ui.legend_fold.connect_clicked(clone!(#[weak] ui, move |_| ui.run("foldLegend", Value::Null)));
 }
 
 /// The chart in words as its accessible label, a second after the first of the changes (new bars, the crosshair).
@@ -296,9 +288,8 @@ pub fn speak(ui: &Rc<Ui>) {
     if ui.speaking.replace(true) {
         return;
     }
-    let ui = ui.clone();
-    gtk::glib::timeout_add_local_once(std::time::Duration::from_secs(1), move || {
+    glib::timeout_add_local_once(std::time::Duration::from_secs(1), clone!(#[weak] ui, move || {
         ui.speaking.set(false);
         ui.area.update_property(&[gtk::accessible::Property::Label(&ui.with(|s| s.spoken()).unwrap_or_default())]);
-    });
+    }));
 }

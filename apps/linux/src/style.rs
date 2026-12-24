@@ -5,6 +5,7 @@
 use crate::settings::color_button;
 use crate::Ui;
 use adw::prelude::*;
+use gtk::glib::{self, clone};
 use serde_json::{json, Value};
 use std::rc::Rc;
 
@@ -24,8 +25,7 @@ pub fn button(ui: &Rc<Ui>) -> gtk::MenuButton {
     let scroll = gtk::ScrolledWindow::builder().child(&body).hscrollbar_policy(gtk::PolicyType::Never).propagate_natural_height(true).propagate_natural_width(true).max_content_height(560).build();
     let pop = gtk::Popover::builder().child(&scroll).build();
     let btn = gtk::MenuButton::builder().icon_name("applications-graphics-symbolic").tooltip_text(crate::w("chartStyleSettings")).popover(&pop).build();
-    let ui = ui.clone();
-    pop.connect_show(move |_| fill(&body, &ui));
+    pop.connect_show(clone!(#[weak] ui, move |_| fill(&body, &ui)));
     btn
 }
 
@@ -38,13 +38,7 @@ fn row(title: &str) -> gtk::Box {
 fn fill(body: &gtk::Box, ui: &Rc<Ui>) {
     crate::widgets::clear(body);
     let page = ui.cmd(json!({"cmd": "stylePage"}));
-    let again: Rc<dyn Fn()> = {
-        let (b, ui) = (body.clone(), ui.clone());
-        Rc::new(move || {
-            let (b, ui) = (b.clone(), ui.clone());
-            gtk::glib::idle_add_local_once(move || fill(&b, &ui));
-        })
-    };
+    let again: Rc<dyn Fn()> = Rc::new(clone!(#[weak] body, #[weak] ui, move || _ = glib::idle_add_local_once(move || fill(&body, &ui))));
     // The theme first, as in the Mac's style settings; a pick fills the popover again (the colors below follow).
     body.append(&crate::themes::picker(ui, again.clone()));
     body.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
@@ -56,13 +50,10 @@ fn fill(body: &gtk::Box, ui: &Rc<Ui>) {
     }
     body.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
     let reset = gtk::Button::builder().label(page["reset"].as_str().unwrap_or_default()).halign(gtk::Align::End).build();
-    {
-        let ui = ui.clone();
-        reset.connect_clicked(move |_| {
-            edit(&ui, "reset", Value::Null);
-            again();
-        });
-    }
+    reset.connect_clicked(clone!(#[weak] ui, move |_| {
+        edit(&ui, "reset", Value::Null);
+        again();
+    }));
     body.append(&reset);
 }
 
@@ -77,14 +68,14 @@ fn style_row(body: &gtk::Box, grid: &gtk::Grid, line: &mut i32, ui: &Rc<Ui>, r: 
     let (id, label) = (r["id"].as_str().unwrap_or_default().to_string(), r["label"].as_str().unwrap_or_default());
     let redraw = r["redraw"] == true;
     let send = |row: &str| {
-        let (ui, row, again) = (ui.clone(), row.to_string(), again.clone());
-        move |v: Value| {
+        let row = row.to_string();
+        clone!(#[weak] ui, #[strong] again, #[upgrade_or_default] move |v: Value| {
             let text = edit(&ui, &row, v);
             if redraw {
                 again();
             }
             text
-        }
+        })
     };
     let swatch = |c: &Value| {
         let set = send(c["id"].as_str().unwrap_or_default());
@@ -167,8 +158,8 @@ fn style_row(body: &gtk::Box, grid: &gtk::Grid, line: &mut i32, ui: &Rc<Ui>, r: 
             scale.set_value(n("value"));
             scale.set_width_request(150);
             let pct = gtk::Label::builder().label(r["text"].as_str().unwrap_or_default()).width_chars(4).xalign(1.0).css_classes(["numeric"]).build();
-            let (set, pct2) = (send(&id), pct.clone());
-            scale.connect_value_changed(move |s| pct2.set_label(&set(json!(s.value()))));
+            let set = send(&id);
+            scale.connect_value_changed(clone!(#[weak] pct, move |s| pct.set_label(&set(json!(s.value())))));
             b.append(&scale);
             b.append(&pct);
             body.append(&b);

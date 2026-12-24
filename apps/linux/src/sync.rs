@@ -5,7 +5,7 @@
 use crate::widgets::{json_files, text};
 use crate::{menus, w, Ui};
 use adw::prelude::*;
-use gtk::{gio, glib};
+use gtk::{gio, glib::{self, clone}};
 use serde_json::{json, Value};
 use std::rc::Rc;
 
@@ -29,19 +29,16 @@ pub fn page(ui: &Rc<Ui>) -> adw::PreferencesPage {
     let line = adw::ActionRow::builder().use_markup(false).title(w("sync.status")).build();
     let now = gtk::Button::builder().label(w("sync.now")).valign(gtk::Align::Center).build();
     line.add_suffix(&now);
-    let show: Rc<dyn Fn(&Value)> = {
-        let (line, folder, now, on) = (line.clone(), folder.clone(), now.clone(), on.clone());
-        Rc::new(move |s: &Value| {
-            line.set_subtitle(text(s, "text"));
-            folder.set_subtitle(text(s, "folderText"));
-            folder.set_tooltip_text(s["folderTip"].as_str());
-            now.set_sensitive(s["canSync"] == true);
-            // Where and how it stands, while it is on.
-            let enabled = s["enabled"] == true;
-            [&folder, &line].iter().for_each(|r| r.set_visible(enabled));
-            on.set_active(enabled);
-        })
-    };
+    let show: Rc<dyn Fn(&Value)> = Rc::new(clone!(#[weak] line, #[weak] folder, #[weak] now, #[weak] on, move |s: &Value| {
+        line.set_subtitle(text(s, "text"));
+        folder.set_subtitle(text(s, "folderText"));
+        folder.set_tooltip_text(s["folderTip"].as_str());
+        now.set_sensitive(s["canSync"] == true);
+        // Where and how it stands, while it is on.
+        let enabled = s["enabled"] == true;
+        [&folder, &line].iter().for_each(|r| r.set_visible(enabled));
+        on.set_active(enabled);
+    }));
     show(&s);
     let again = show.clone();
     crate::app::follow(&group, "sync", move || again(&status()));
@@ -106,30 +103,22 @@ fn file_group(ui: &Rc<Ui>) -> adw::PreferencesGroup {
     let import = gtk::Button::builder().label(w("sync.import")).valign(gtk::Align::Center).build();
     row.add_suffix(&export);
     row.add_suffix(&import);
-    {
-        let (ui, row) = (ui.clone(), row.clone());
-        export.connect_clicked(move |_| {
-            let fd = gtk::FileDialog::builder().title(w("sync.exportTitle")).initial_name(format!("{}.json", w("sync.fileName"))).filters(&json_files(w("sync.fileName"))).modal(true).build();
-            let row = row.clone();
-            fd.save(Some(&ui.window), gio::Cancellable::NONE, move |res| {
-                if let Some(p) = res.ok().and_then(|f| f.path()) {
-                    row.set_subtitle(&export_to(&p));
-                }
-            });
+    export.connect_clicked(clone!(#[strong] ui, #[weak] row, move |_| {
+        let fd = gtk::FileDialog::builder().title(w("sync.exportTitle")).initial_name(format!("{}.json", w("sync.fileName"))).filters(&json_files(w("sync.fileName"))).modal(true).build();
+        fd.save(Some(&ui.window), gio::Cancellable::NONE, move |res| {
+            if let Some(p) = res.ok().and_then(|f| f.path()) {
+                row.set_subtitle(&export_to(&p));
+            }
         });
-    }
-    {
-        let (ui, row) = (ui.clone(), row.clone());
-        import.connect_clicked(move |_| {
-            let fd = gtk::FileDialog::builder().title(w("sync.importTitle")).filters(&json_files(w("sync.fileName"))).modal(true).build();
-            let row = row.clone();
-            fd.open(Some(&ui.window), gio::Cancellable::NONE, move |res| {
-                if let Some(p) = res.ok().and_then(|f| f.path()) {
-                    row.set_subtitle(&import_from(&p));
-                }
-            });
+    }));
+    import.connect_clicked(clone!(#[strong] ui, #[weak] row, move |_| {
+        let fd = gtk::FileDialog::builder().title(w("sync.importTitle")).filters(&json_files(w("sync.fileName"))).modal(true).build();
+        fd.open(Some(&ui.window), gio::Cancellable::NONE, move |res| {
+            if let Some(p) = res.ok().and_then(|f| f.path()) {
+                row.set_subtitle(&import_from(&p));
+            }
         });
-    }
+    }));
     group.add(&row);
     group
 }

@@ -6,7 +6,8 @@ use crate::{control, env, lists, logos, menus, windows, Ui};
 use adw::prelude::*;
 use chartizer_core::session::Session;
 use chartizer_ffi::{charts, windows::command};
-use gtk::{gio, glib};
+use gtk::gio;
+use gtk::glib::{self, clone};
 use serde_json::{json, Value};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -117,8 +118,7 @@ impl Ui {
         t.set_timeout(notice["seconds"].as_u64().unwrap_or(0) as u32);
         if notice["undo"] == true {
             t.set_button_label(Some(crate::w("undo")));
-            let ui = self.clone();
-            t.connect_button_clicked(move |_| ui.run("undo", Value::Null));
+            t.connect_button_clicked(clone!(#[weak(rename_to = ui)] self, move |_| ui.run("undo", Value::Null)));
         }
         self.toast.add_toast(t);
     }

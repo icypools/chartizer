@@ -4,6 +4,7 @@
 use crate::widgets::{list, text};
 use crate::{app, paint, Ui};
 use adw::prelude::*;
+use gtk::glib::{self, clone};
 use serde_json::{json, Value};
 use std::cell::Cell;
 use std::rc::Rc;
@@ -22,35 +23,29 @@ pub fn open(ui: &Rc<Ui>) {
     let header = adw::HeaderBar::new();
     // Click the title to switch the curve to another symbol.
     let title = adw::WindowTitle::new(&chartizer_core::symbols::display(&symbol), "");
-    let switch = {
-        let (ui, win) = (ui.clone(), win.clone());
-        crate::panel_symbol::switcher(&ui.clone(), &symbol, &title, move |_| {
-            win.close();
-            open(&ui);
-        })
-    };
+    let switch = crate::panel_symbol::switcher(ui, &symbol, &title, clone!(#[strong] ui, #[weak] win, move |_| {
+        win.close();
+        open(&ui);
+    }));
     header.set_title_widget(Some(&switch));
     tb.add_top_bar(&header);
     tb.set_content(Some(&gtk::Spinner::builder().spinning(true).width_request(32).height_request(32).halign(gtk::Align::Center).valign(gtk::Align::Center).build()));
     win.set_child(Some(&tb));
-    let read = {
-        let tb = tb.downgrade();
-        move || {
-            let (v, Some(tb)) = (ask(860.0, None), tb.upgrade()) else { return };
-            if v["title"].is_string() {
-                title.set_title(text(&v, "title"));
-                title.set_subtitle(text(&v, "subtitle"));
-            }
-            // Null contracts are on their way: "curve" tells when they are in.
-            if v["loading"] != true {
-                match v["empty"].as_str() {
-                    // (Switched to a symbol without one: the window says so, and switches back.)
-                    Some(none) => tb.set_content(Some(&adw::StatusPage::builder().icon_name("view-continuous-symbolic").title(none).build())),
-                    None => tb.set_content(Some(&content(&v, &ask))),
-                }
+    let read = clone!(#[weak] tb, move || {
+        let v = ask(860.0, None);
+        if v["title"].is_string() {
+            title.set_title(text(&v, "title"));
+            title.set_subtitle(text(&v, "subtitle"));
+        }
+        // Null contracts are on their way: "curve" tells when they are in.
+        if v["loading"] != true {
+            match v["empty"].as_str() {
+                // (Switched to a symbol without one: the window says so, and switches back.)
+                Some(none) => tb.set_content(Some(&adw::StatusPage::builder().icon_name("view-continuous-symbolic").title(none).build())),
+                None => tb.set_content(Some(&content(&v, &ask))),
             }
         }
-    };
+    });
     read();
     app::follow(&tb, "curve", read);
     win.present(Some(&ui.window));
@@ -71,11 +66,10 @@ fn content(v: &Value, ask: &Ask) -> gtk::ScrolledWindow {
         c.connect_toggled(move |c| if shown() != c.is_active() {
             chartizer_ffi::call(&json!({"fn": "curveToggle", "id": id}));
         });
-        let (check, area) = (c.downgrade(), area.clone());
-        app::follow(&c, "prefs", move || if let Some(c) = check.upgrade() {
+        app::follow(&c, "prefs", clone!(#[weak] c, #[weak] area, move || {
             c.set_active(on());
             area.queue_draw();
-        });
+        }));
         row.append(&c);
     }
     root.append(&row);
@@ -86,18 +80,15 @@ fn content(v: &Value, ask: &Ask) -> gtk::ScrolledWindow {
         area.set_draw_func(move |_, cr, w, _| paint::text(cr, &ask(w as f64, hover.get())["ops"]));
     }
     let motion = gtk::EventControllerMotion::new();
-    let point = {
-        let (ask, area) = (ask.clone(), area.downgrade());
-        move |x: Option<f64>| if let Some(area) = area.upgrade() {
-            hover.set(x);
-            let v = ask(area.width() as f64, x);
-            let tip = v["tip"]["text"].as_str();
-            if area.tooltip_text().as_deref() != tip {
-                area.set_tooltip_text(tip);
-                area.queue_draw();
-            }
+    let point = clone!(#[strong] ask, #[weak] area, move |x: Option<f64>| {
+        hover.set(x);
+        let v = ask(area.width() as f64, x);
+        let tip = v["tip"]["text"].as_str();
+        if area.tooltip_text().as_deref() != tip {
+            area.set_tooltip_text(tip);
+            area.queue_draw();
         }
-    };
+    });
     let left = point.clone();
     motion.connect_motion(move |_, x, _| point(Some(x)));
     motion.connect_leave(move |_| left(None));

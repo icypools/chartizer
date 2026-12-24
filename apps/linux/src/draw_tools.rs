@@ -3,6 +3,7 @@
 
 use crate::{menus, settings, Ui};
 use adw::prelude::*;
+use gtk::glib::{self, clone};
 use serde_json::{json, Value};
 use std::rc::Rc;
 
@@ -39,12 +40,14 @@ fn glyph(path: &str) -> gtk::DrawingArea {
     a
 }
 
-pub struct Tools {
-    pub widget: gtk::Box,
-    pub refresh: Rc<dyn Fn()>,
+/// The strip as the core has it now.
+pub fn refresh(ui: &Ui) {
+    if let Some(f) = ui.refresh_tools.borrow().as_ref() {
+        f();
+    }
 }
 
-pub fn build(ui: &Rc<Ui>) -> Tools {
+pub fn build(ui: &Rc<Ui>) -> gtk::Box {
     let (tools, icons) = (ui.cmd(json!({"cmd": "tools"})), ui.cmd(json!({"cmd": "icons"})));
     let tools = tools.as_array().cloned().unwrap_or_default();
     let outer = gtk::Box::builder().orientation(gtk::Orientation::Vertical).halign(gtk::Align::Start).valign(gtk::Align::Center).margin_start(8).build();
@@ -53,8 +56,7 @@ pub fn build(ui: &Rc<Ui>) -> Tools {
     let show = gtk::Button::builder().icon_name("document-edit-symbolic").tooltip_text(crate::w("showDrawingTools")).css_classes(["circular", "card"]).build();
     let hide = gtk::Button::builder().icon_name("go-previous-symbolic").tooltip_text(crate::w("hideDrawingTools")).css_classes(["flat"]).build();
     for b in [&show, &hide] {
-        let ui = ui.clone();
-        b.connect_clicked(move |_| ui.run("foldTools", Value::Null));
+        b.connect_clicked(clone!(#[weak] ui, move |_| ui.run("foldTools", Value::Null)));
     }
     bar.append(&hide);
     outer.append(&show);
@@ -70,53 +72,37 @@ pub fn build(ui: &Rc<Ui>) -> Tools {
             })
             .collect(),
     );
-    // The strip's refresh, for handlers built before it.
-    let lock_refresh: Rc<std::cell::RefCell<Option<Rc<dyn Fn()>>>> = Rc::default();
-    let set_tool = {
-        let (ui, later) = (ui.clone(), lock_refresh.clone());
-        Rc::new(move |tool: Option<String>| {
-            // The tool already in hand is put down by the core.
-            ui.cmd(json!({"cmd": "setTool", "tool": tool}));
-            ui.area.queue_draw();
-            ui.area.grab_focus();
-            // The other tools and the cursor follow.
-            if let Some(f) = later.borrow().clone() {
-                f();
-            }
-        })
-    };
+    let set_tool = Rc::new(clone!(#[weak] ui, move |tool: Option<String>| {
+        // The tool already in hand is put down by the core.
+        ui.cmd(json!({"cmd": "setTool", "tool": tool}));
+        ui.area.queue_draw();
+        ui.area.grab_focus();
+        // The other tools and the cursor follow.
+        refresh(&ui);
+    }));
     // Guards re-entry while refresh() sets the toggles.
     let syncing = Rc::new(std::cell::Cell::new(false));
     // The cursor: lit while no tool is being placed; a click puts the tool down.
     let cursor = gtk::ToggleButton::builder().child(&glyph(icons["cursor"].as_str().unwrap_or(""))).tooltip_text(crate::w("cursor")).css_classes(["flat"]).build();
-    {
-        let (set_tool, syncing) = (set_tool.clone(), syncing.clone());
-        cursor.connect_toggled(move |_| {
-            if syncing.get() {
-                return;
-            }
-            set_tool(None);
-        });
-    }
+    cursor.connect_toggled(clone!(#[strong] set_tool, #[strong] syncing, move |_| if !syncing.get() {
+        set_tool(None);
+    }));
     bar.append(&cursor);
     bar.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
     for (name, b) in buttons.iter() {
-        let (set_tool, name, syncing) = (set_tool.clone(), name.clone(), syncing.clone());
-        b.connect_toggled(move |_| {
-            if !syncing.get() {
-                set_tool(Some(name.clone()));
-            }
-        });
+        b.connect_toggled(clone!(#[strong] set_tool, #[strong] syncing, #[strong] name, move |_| if !syncing.get() {
+            set_tool(Some(name.clone()));
+        }));
         bar.append(b);
     }
     // More tools.
     let more = gtk::MenuButton::builder().icon_name("view-more-symbolic").tooltip_text(crate::w("moreDrawingTools")).css_classes(["flat"]).direction(gtk::ArrowType::Right).build();
-    let (u, others) = (ui.clone(), tools.iter().filter(|t| t["favorite"] != true).cloned().collect::<Vec<_>>());
-    let items = move || {
+    let others: Vec<Value> = tools.iter().filter(|t| t["favorite"] != true).cloned().collect();
+    let items = clone!(#[weak] ui, #[upgrade_or_default] move || {
         // The one being placed is marked.
-        let tool = u.cmd(json!({"cmd": "drawState"}))["tool"].take();
+        let tool = ui.cmd(json!({"cmd": "drawState"}))["tool"].take();
         others.iter().map(|t| json!({"id": t["name"], "label": t["title"], "checked": t["name"] == tool, "choice": true})).collect()
-    };
+    });
     menus::hang(&more, items, move |it| set_tool(it["id"].as_str().map(String::from)));
     bar.append(&more);
     bar.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
@@ -124,34 +110,22 @@ pub fn build(ui: &Rc<Ui>) -> Tools {
         .child(&glyph(icons["magnet"].as_str().unwrap_or("")))
         .css_classes(["flat"])
         .build();
-    {
-        let (ui, syncing) = (ui.clone(), syncing.clone());
-        magnet.connect_toggled(move |b| if !syncing.get() {
-            ui.cmd(json!({"cmd": "magnet", "on": b.is_active()}));
-        });
-    }
+    magnet.connect_toggled(clone!(#[weak] ui, #[strong] syncing, move |b| if !syncing.get() {
+        ui.cmd(json!({"cmd": "magnet", "on": b.is_active()}));
+    }));
     bar.append(&magnet);
     // Lock chart in place: no moving, zooming or drawing by hand until unlocked (the core refuses the gestures).
     let lock = gtk::ToggleButton::builder().icon_name("changes-allow-symbolic").css_classes(["flat"]).build();
-    {
-        let (ui, syncing, refresh) = (ui.clone(), syncing.clone(), lock_refresh.clone());
-        lock.connect_toggled(move |b| {
-            if syncing.get() {
-                return;
-            }
-            ui.cmd(json!({"cmd": "lock", "on": b.is_active()}));
-            if let Some(f) = refresh.borrow().clone() {
-                f();
-            }
-        });
-    }
+    lock.connect_toggled(clone!(#[weak] ui, #[strong] syncing, move |b| if !syncing.get() {
+        ui.cmd(json!({"cmd": "lock", "on": b.is_active()}));
+        refresh(&ui);
+    }));
     bar.append(&lock);
     // The selected drawing: its color, and delete.
-    let (u, own) = (ui.clone(), syncing.clone());
-    let color = settings::color_button("", move |hex| if !own.get() {
-        u.cmd(json!({"cmd": "setDrawingColor", "color": hex}));
-        u.area.queue_draw();
-    });
+    let color = settings::color_button("", clone!(#[weak] ui, #[strong] syncing, move |hex| if !syncing.get() {
+        ui.cmd(json!({"cmd": "setDrawingColor", "color": hex}));
+        ui.area.queue_draw();
+    }));
     color.set_tooltip_text(Some(crate::w("drawingColor")));
     color.set_visible(false);
     bar.append(&color);
@@ -159,48 +133,37 @@ pub fn build(ui: &Rc<Ui>) -> Tools {
     bar.append(&delete);
     let clear = gtk::Button::builder().icon_name("edit-clear-all-symbolic").tooltip_text(crate::w("removeDrawings")).css_classes(["flat"]).build();
     bar.append(&clear);
-    let refresh: Rc<dyn Fn()> = {
-        let strip = bar.clone();
-        let (ui, buttons, cursor, magnet, lock, color, delete, clear, syncing) = (ui.clone(), buttons.clone(), cursor.clone(), magnet.clone(), lock.clone(), color.clone(), delete.clone(), clear.clone(), syncing.clone());
-        Rc::new(move || {
-            let ds: Value = ui.cmd(json!({"cmd":"drawState"}));
-            show.set_visible(ds["folded"] == true);
-            strip.set_visible(ds["folded"] != true);
-            syncing.set(true);
-            for (name, b) in buttons.iter() {
-                b.set_active(ds["tool"].as_str() == Some(name.as_str()));
-            }
-            cursor.set_active(!ds["tool"].is_string());
-            magnet.set_active(ds["magnet"] == true);
-            magnet.set_tooltip_text(ds["magnetTip"].as_str());
-            let locked = ds["locked"] == true;
-            lock.set_active(locked);
-            lock.set_icon_name(if locked { "changes-prevent-symbolic" } else { "changes-allow-symbolic" });
-            lock.set_tooltip_text(ds["lockTip"].as_str());
-            let sel = ds["selected"].is_string();
-            color.set_visible(sel);
-            delete.set_visible(sel);
-            clear.set_sensitive(ds["canClear"] == true);
-            if let Some(c) = ds["color"].as_str() {
-                color.set_rgba(&settings::rgba(c));
-            }
-            syncing.set(false);
-        })
-    };
-    {
-        let ui = ui.clone();
-        delete.connect_clicked(move |_| ui.run("deleteDrawing", Value::Null));
-    }
-    {
-        let (ui, refresh) = (ui.clone(), refresh.clone());
-        clear.connect_clicked(move |_| {
-            ui.cmd(json!({"cmd": "clearDrawings"}));
-            refresh();
-            ui.area.queue_draw();
-        });
-    }
-    *lock_refresh.borrow_mut() = Some(refresh.clone());
-    refresh();
+    delete.connect_clicked(clone!(#[weak] ui, move |_| ui.run("deleteDrawing", Value::Null)));
+    clear.connect_clicked(clone!(#[weak] ui, move |_| {
+        ui.cmd(json!({"cmd": "clearDrawings"}));
+        refresh(&ui);
+        ui.area.queue_draw();
+    }));
+    ui.refresh_tools.replace(Some(Rc::new(clone!(#[weak] ui, move || {
+        let ds: Value = ui.cmd(json!({"cmd":"drawState"}));
+        show.set_visible(ds["folded"] == true);
+        bar.set_visible(ds["folded"] != true);
+        syncing.set(true);
+        for (name, b) in buttons.iter() {
+            b.set_active(ds["tool"].as_str() == Some(name.as_str()));
+        }
+        cursor.set_active(!ds["tool"].is_string());
+        magnet.set_active(ds["magnet"] == true);
+        magnet.set_tooltip_text(ds["magnetTip"].as_str());
+        let locked = ds["locked"] == true;
+        lock.set_active(locked);
+        lock.set_icon_name(if locked { "changes-prevent-symbolic" } else { "changes-allow-symbolic" });
+        lock.set_tooltip_text(ds["lockTip"].as_str());
+        let sel = ds["selected"].is_string();
+        color.set_visible(sel);
+        delete.set_visible(sel);
+        clear.set_sensitive(ds["canClear"] == true);
+        if let Some(c) = ds["color"].as_str() {
+            color.set_rgba(&settings::rgba(c));
+        }
+        syncing.set(false);
+    }))));
+    refresh(ui);
     outer.set_widget_name("drawing-tools");
-    Tools { widget: outer, refresh }
+    outer
 }

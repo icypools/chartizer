@@ -4,7 +4,7 @@
 use crate::widgets::{list, text};
 use crate::{app, flags, logos, menus, Ui};
 use adw::prelude::*;
-use gtk::glib;
+use gtk::glib::{self, clone};
 use serde_json::{json, Value};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -76,15 +76,14 @@ pub fn show(ui: &Rc<Ui>) {
     let rows: Vec<Row> = list(&v, "rows").map(|r| if r["section"].is_string() { header(ui, r) } else { ticker(r) }).collect();
     for (k, r) in rows.iter().enumerate() {
         ui.list.append(&r.row);
-        let u = ui.clone();
-        menus::pressed(&r.row, move |_, at| open_row_menu(&u, k, at));
+        menus::pressed(&r.row, clone!(#[weak] ui, move |_, at| open_row_menu(&ui, k, at)));
         // The Portfolios list follows the saved portfolios: its rows have a menu (Edit Portfolio…) but don't move.
         if v["readOnly"] != true {
-            let (u, row) = (ui.clone(), r.row.clone());
-            movable(&r.row, "row", k, move |from, y| {
+            let row = &r.row;
+            movable(row, "row", k, clone!(#[weak] ui, #[weak] row, move |from, y| {
                 let below = y > row.height() as f64 / 2.0;
-                run_item(&u, json!("moveRows"), &json!({"from": [from], "to": k + below as usize}));
-            });
+                run_item(&ui, json!("moveRows"), &json!({"from": [from], "to": k + below as usize}));
+            }));
         }
     }
     ui.rows.replace(rows);
@@ -100,8 +99,8 @@ fn header(ui: &Rc<Ui>, r: &Value) -> Row {
     hb.append(&gtk::Label::builder().label(text(r, "title")).xalign(0.0).css_classes(["caption-heading", "dim-label"]).build());
     let row = gtk::ListBoxRow::builder().child(&hb).activatable(false).selectable(false).tooltip_text(crate::w(if hidden { "expandSection" } else { "collapseSection" })).build();
     let click = gtk::GestureClick::builder().button(1).build();
-    let (u, s) = (ui.clone(), sec.clone());
-    click.connect_released(move |_, _, _, _| _ = run_item(&u, json!("toggle"), &json!({"section": s})));
+    let s = sec.clone();
+    click.connect_released(clone!(#[weak] ui, move |_, _, _, _| _ = run_item(&ui, json!("toggle"), &json!({"section": s}))));
     row.add_controller(click);
     let l = gtk::Label::default;
     Row { symbol: String::new(), section: Some(sec), row, price: l(), change: l(), subtitle: l(), ext: l(), delay: l() }
@@ -235,12 +234,11 @@ pub fn run_item(ui: &Rc<Ui>, id: Value, about: &Value) -> bool {
     (v["fn"], v["id"]) = (json!("listRun"), id.clone());
     let r = ui.here(v);
     if r["ask"].is_object() {
-        let (u, about) = (ui.clone(), about.clone());
-        menus::ask_name(&ui.window, &r["ask"], move |n| {
+        menus::ask_name(&ui.window, &r["ask"], clone!(#[weak] ui, #[strong] about, move |n| {
             let mut about = about.clone();
             about["name"] = json!(n);
-            run_item(&u, id.clone(), &about);
-        });
+            run_item(&ui, id.clone(), &about);
+        }));
         return true;
     }
     if let Some(why) = r["problem"].as_str() {
@@ -280,14 +278,12 @@ fn show_tabs(ui: &Rc<Ui>, v: &Value) {
         if on {
             b.add_css_class("current");
         }
-        let (u, id) = (ui.clone(), format!("list:{}", ids[k]));
-        b.connect_clicked(move |_| _ = run_item(&u, json!(id), &json!({})));
-        let (u, r, of) = (ui.clone(), ui.clone(), json!({"list": ids[k]}));
-        let about = of.clone();
-        menus::on(&b, move || menu_items(&u, "tab", &of), move |it| _ = run_item(&r, it["id"].clone(), &about));
+        let id = format!("list:{}", ids[k]);
+        b.connect_clicked(clone!(#[weak] ui, move |_| _ = run_item(&ui, json!(id), &json!({}))));
+        let of = json!({"list": ids[k]});
+        menus::on(&b, clone!(#[weak] ui, #[strong] of, #[upgrade_or_default] move || menu_items(&ui, "tab", &of)), clone!(#[weak] ui, move |it| _ = run_item(&ui, it["id"].clone(), &of)));
         // Drag sideways onto another tab: the list moves to its place.
-        let (u, all) = (ui.clone(), ids.clone());
-        movable(&b, "list", k, move |from, _| _ = run_item(&u, json!("moveList"), &json!({"list": all.get(from), "to": k})));
+        movable(&b, "list", k, clone!(#[weak] ui, #[strong] ids, move |from, _| _ = run_item(&ui, json!("moveList"), &json!({"list": ids.get(from), "to": k}))));
         ui.list_tabs.append(&b);
         if on {
             // The shown list's tab scrolled into view.
@@ -319,47 +315,36 @@ fn movable(on: &impl IsA<gtk::Widget>, kind: &'static str, index: usize, moved: 
 
 /// The list's clicks and keys, and its menus.
 pub fn install(ui: &Rc<Ui>) {
-    let (u, r) = (ui.clone(), ui.clone());
-    menus::hang(&ui.list_button, move || menu_items(&u, "lists", &json!({})), move |it| _ = run_item(&r, it["id"].clone(), &json!({})));
+    let run = clone!(#[weak] ui, move |it: &Value| _ = run_item(&ui, it["id"].clone(), &json!({})));
+    menus::hang(&ui.list_button, clone!(#[weak] ui, #[upgrade_or_default] move || menu_items(&ui, "lists", &json!({}))), run.clone());
     // Right-click below the rows: the list's own menu.
-    let u = ui.clone();
-    menus::pressed(&ui.list, move |on, at| {
-        if u.list.row_at_y(at.1 as i32).is_none() {
-            let r = u.clone();
-            menus::popup(on, &menu_items(&u, "area", &json!({})), at, move |it| _ = run_item(&r, it["id"].clone(), &json!({})));
+    menus::pressed(&ui.list, clone!(#[weak] ui, move |on, at| if ui.list.row_at_y(at.1 as i32).is_none() {
+        menus::popup(on, &menu_items(&ui, "area", &json!({})), at, run.clone());
+    }));
+    ui.list.connect_row_activated(clone!(#[weak] ui, move |_, row| if let Some(s) = symbol_of(&ui, row) {
+        ui.does(json!({"op": "symbol", "symbol": s}));
+    }));
+    // After the key: the rows may be made anew.
+    crate::shortcuts::at(&ui.list, chartizer_core::shortcuts::At::List, clone!(#[weak] ui, move |id| _ = glib::idle_add_local_once(move || {
+        let symbol = ui.list.selected_row().and_then(|r| symbol_of(&ui, &r));
+        run_item(&ui, json!(id), &json!({"symbol": symbol}));
+        ui.show_now();
+        if let Some(r) = ui.list.selected_row() {
+            r.grab_focus();
         }
-    });
-    let u = ui.clone();
-    ui.list.connect_row_activated(move |_, row| {
-        if let Some(s) = symbol_of(&u, row) {
-            u.does(json!({"op": "symbol", "symbol": s}));
-        }
-    });
-    let u = ui.clone();
-    crate::shortcuts::at(&ui.list, chartizer_core::shortcuts::At::List, move |id| {
-        // After the key: the rows may be made anew.
-        let u = u.clone();
-        glib::idle_add_local_once(move || {
-            let symbol = u.list.selected_row().and_then(|r| symbol_of(&u, &r));
-            run_item(&u, json!(id), &json!({"symbol": symbol}));
-            u.show_now();
-            if let Some(r) = u.list.selected_row() {
-                r.grab_focus();
-            }
-        });
-    });
+    })));
     // The + button: what the core gives it for the shown list, a symbol to add (the popover) or a new portfolio.
     let pop = add_popover(ui);
     pop.set_parent(&ui.add_button);
-    let u = ui.clone();
-    ui.add_button.connect_clicked(move |_| {
-        let id = u.list_view.borrow()["add"]["id"].clone();
+    ui.add_button.connect_destroy(clone!(#[weak] pop, move |_| pop.unparent()));
+    ui.add_button.connect_clicked(clone!(#[weak] ui, move |_| {
+        let id = ui.list_view.borrow()["add"]["id"].clone();
         if id == "addSymbol" {
             pop.popup();
         } else {
-            run_item(&u, id, &json!({}));
+            run_item(&ui, id, &json!({}));
         }
-    });
+    }));
 }
 
 /// The menu of a row, the core's (list_ui.rs): a ticker's or a section header's.
@@ -368,8 +353,7 @@ pub fn open_row_menu(ui: &Rc<Ui>, k: usize, at: (f64, f64)) {
         Some(s) => (r.row.clone(), "section", json!({"section": s})),
         None => (r.row.clone(), "row", json!({"symbol": r.symbol})),
     }) else { return };
-    let u = ui.clone();
-    menus::popup(&row, &menu_items(ui, menu, &about), at, move |it| _ = run_item(&u, it["id"].clone(), &about));
+    menus::popup(&row, &menu_items(ui, menu, &about), at, clone!(#[weak] ui, move |it| _ = run_item(&ui, it["id"].clone(), &about)));
 }
 
 /// The + button's popover: a symbol field and, when the list has sections, where to put it.
@@ -384,25 +368,21 @@ fn add_popover(ui: &Rc<Ui>) -> gtk::Popover {
     vb.append(&sections);
     vb.append(&add);
     pop.set_child(Some(&vb));
-    let (u, to) = (ui.clone(), sections.clone());
-    pop.connect_show(move |_| {
-        let v = u.list_view.borrow();
+    pop.connect_show(clone!(#[weak] ui, #[weak] sections, move |_| {
+        let v = ui.list_view.borrow();
         let labels: Vec<&str> = list(&v, "places").map(|p| text(p, "label")).collect();
-        to.set_model(Some(&gtk::StringList::new(&labels)));
-        to.set_selected(0);
-        to.set_visible(labels.len() > 1);
+        sections.set_model(Some(&gtk::StringList::new(&labels)));
+        sections.set_selected(0);
+        sections.set_visible(labels.len() > 1);
+    }));
+    let pick = clone!(#[weak] ui, #[weak] field, #[weak] pop, move |sym: String| {
+        let id = ui.list_view.borrow()["places"][sections.selected() as usize]["id"].clone();
+        if run_item(&ui, id, &json!({"symbol": sym})) {
+            field.set_text("");
+            pop.popdown();
+        }
     });
-    let matches = {
-        let (u, entry, pop) = (ui.clone(), field.clone(), pop.clone());
-        let pick = move |sym: String| {
-            let id = u.list_view.borrow()["places"][sections.selected() as usize]["id"].clone();
-            if run_item(&u, id, &json!({"symbol": sym})) {
-                entry.set_text("");
-                pop.popdown();
-            }
-        };
-        crate::panel_symbol::suggest(&field, None, pick, |_| ()).0
-    };
+    let (matches, _) = crate::panel_symbol::suggest(&field, None, pick, |_| ());
     vb.insert_child_after(&matches, Some(&field));
     add.connect_clicked(move |_| field.emit_by_name::<()>("activate", &[]));
     pop

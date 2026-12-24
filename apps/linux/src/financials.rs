@@ -4,7 +4,7 @@
 use crate::widgets::{clear, list, text};
 use crate::{app, paint, w, Ui};
 use adw::prelude::*;
-use gtk::pango::EllipsizeMode;
+use gtk::{glib::{self, clone}, pango::EllipsizeMode};
 use serde_json::{json, Value};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -34,11 +34,10 @@ pub fn open(ui: &Rc<Ui>) {
     let who = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).spacing(8).build();
     who.append(&crate::logos::widget(&symbol, 20));
     who.append(&gtk::Label::builder().label(chartizer_core::symbols::display(&symbol)).css_classes(["heading"]).build());
-    let (u, d) = (ui.clone(), win.clone());
-    header.pack_start(&crate::panel_symbol::switcher(ui, &symbol, &who, move |_| {
-        d.close();
-        open(&u);
-    }));
+    header.pack_start(&crate::panel_symbol::switcher(ui, &symbol, &who, clone!(#[strong] ui, #[weak] win, move |_| {
+        win.close();
+        open(&ui);
+    })));
     // While a fresh copy loads: a small spinner in the header (the kept one shows meanwhile) or the big one.
     let refreshing = gtk::Spinner::builder().spinning(true).tooltip_text(w("fin.refreshing")).visible(false).build();
     header.pack_end(&refreshing);
@@ -60,12 +59,10 @@ pub fn open(ui: &Rc<Ui>) {
     }
     stack.set_visible_child_name(text(&v, "tab"));
     let me = Rc::new(Window { ui: ui.clone(), symbol, win: win.clone(), body: body.clone(), refreshing, stack: stack.clone(), shown: RefCell::default(), cards: RefCell::default() });
-    let m = me.clone();
-    stack.connect_visible_child_name_notify(move |s| m.show(s.visible_child_name().as_deref()));
+    stack.connect_visible_child_name_notify(clone!(#[weak] me, move |s| me.show(s.visible_child_name().as_deref())));
     me.show(None);
-    app::follow(&body, "financials", move || me.show(None));
-    let ui2 = ui.clone();
-    win.connect_closed(move |_| _ = ui2.here(json!({"fn": "finClose"})));
+    app::follow(&body, "financials", clone!(#[weak] me, move || me.show(None)));
+    crate::keep(ui, &win, me, "finClose");
     win.present(Some(&ui.window));
 }
 
@@ -229,8 +226,8 @@ impl Card {
         bar.append(&me.choice.root);
         bar.append(&gtk::Box::builder().hexpand(true).build());
         for (b, way) in &me.steps {
-            let (c, way) = (Rc::downgrade(&me), *way);
-            b.connect_clicked(move |_| if let Some(c) = c.upgrade() { c.pick(json!({"step": way})) });
+            let way = *way;
+            b.connect_clicked(clone!(#[weak] me, move |_| me.pick(json!({"step": way}))));
             bar.append(b);
         }
         bar.append(&me.periods.root);
@@ -238,20 +235,16 @@ impl Card {
         for part in [bar.upcast_ref::<gtk::Widget>(), me.empty.upcast_ref(), me.legend.upcast_ref(), me.chart.upcast_ref(), me.table.upcast_ref(), me.note.upcast_ref()] {
             inner.append(part);
         }
-        let c = Rc::downgrade(&me);
-        me.area.set_draw_func(move |_, cr, width, _| {
-            let Some(c) = c.upgrade() else { return };
-            if c.width.replace(width) != width {
-                c.drawn.replace(c.ask(json!({})));
+        me.area.set_draw_func(clone!(#[weak] me, move |_, cr, width, _| {
+            if me.width.replace(width) != width {
+                me.drawn.replace(me.ask(json!({})));
             }
-            paint::text(cr, &c.drawn.borrow()["ops"]);
-        });
+            paint::text(cr, &me.drawn.borrow()["ops"]);
+        }));
         // The column under the pointer shows its numbers in a bubble.
         let motion = gtk::EventControllerMotion::new();
-        let c = Rc::downgrade(&me);
-        motion.connect_motion(move |_, x, _| if let Some(c) = c.upgrade() { c.hover(json!(x)) });
-        let c = Rc::downgrade(&me);
-        motion.connect_leave(move |_| if let Some(c) = c.upgrade() { c.hover(Value::Null) });
+        motion.connect_motion(clone!(#[weak] me, move |_, x, _| me.hover(json!(x))));
+        motion.connect_leave(clone!(#[weak] me, move |_| me.hover(Value::Null)));
         me.area.add_controller(motion);
         me.show(&me.ask(json!({})));
         me
@@ -383,8 +376,7 @@ impl Choice {
                     Some(f) => b.set_group(Some(f)),
                     None => first = Some(b.clone()),
                 }
-                let card = Rc::downgrade(card);
-                b.connect_toggled(move |b| if let Some(c) = card.upgrade().filter(|_| b.is_active()) { c.pick(json!({op: k})) });
+                b.connect_toggled(clone!(#[weak] card, move |b| if b.is_active() { card.pick(json!({op: k})) }));
                 self.root.append(&b);
             }
         }

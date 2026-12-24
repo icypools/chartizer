@@ -5,7 +5,7 @@
 use crate::widgets::text;
 use crate::Ui;
 use adw::prelude::*;
-use gtk::glib;
+use gtk::glib::{self, clone};
 use serde_json::{json, Value};
 use std::rc::Rc;
 
@@ -72,8 +72,7 @@ pub fn place(ui: &Ui) {
 
 /// The menu of sources, loaded when it opens (an exchange may have to be asked first).
 pub fn install(ui: &Rc<Ui>) {
-    let u = ui.clone();
-    ui.source.warning.connect_clicked(move |_| u.run("settings:data", Value::Null));
-    let (u, r) = (ui.clone(), ui.clone());
-    crate::menus::hang_loaded(&ui.source.menu, "feedLoading", move || json!({"fn": "feedMenu", "chart": u.chart()}), move |it| _ = r.here(json!({"fn": "feedPick", "chart": r.chart(), "id": it["id"]})));
+    ui.source.warning.connect_clicked(clone!(#[weak] ui, move |_| ui.run("settings:data", Value::Null)));
+    crate::menus::hang_loaded(&ui.source.menu, "feedLoading", clone!(#[weak] ui, #[upgrade_or_default] move || json!({"fn": "feedMenu", "chart": ui.chart()})),
+        clone!(#[weak] ui, move |it| _ = ui.here(json!({"fn": "feedPick", "chart": ui.chart(), "id": it["id"]}))));
 }

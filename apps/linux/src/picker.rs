@@ -4,6 +4,7 @@
 
 use crate::Ui;
 use gtk::prelude::*;
+use gtk::glib::{self, clone};
 use serde_json::{json, Value};
 use std::rc::Rc;
 
@@ -37,13 +38,12 @@ fn row(it: &Value, pop: &gtk::Popover, ui: &Rc<Ui>) -> gtk::Button {
     b.append(&gtk::Label::builder().label(it["detail"].as_str().unwrap_or("")).css_classes(["caption", "dim-label"]).build());
     let btn = gtk::Button::builder().child(&b).css_classes(["flat"]).build();
     let (id, key) = (crate::widgets::text(it, "id").to_string(), it["key"].clone());
-    let (pop, ui) = (pop.clone(), ui.clone());
-    btn.connect_clicked(move |_| {
+    btn.connect_clicked(clone!(#[weak] pop, #[weak] ui, move |_| {
         // (Its settings open over the window: the menu makes way.)
         if key.is_string() {
             pop.popdown();
         }
         ui.run(&id, json!({"key": key}));
-    });
+    }));
     btn
 }

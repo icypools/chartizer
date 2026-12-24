@@ -21,6 +21,8 @@ platform has in [parity.md](parity.md), the features in [features.md](features.m
 - **Pages.** Settings, themes, options, screener, portfolios, financials, the curve and search answer at once with what is known and are
   told when more came (pages.rs). A step on one (`optionsDo`, `screenerDo`, `portfolioDo`, `listRun`) does what it
   means for the chart, the lists and the files too (effects.rs).
+- **Who holds what on Linux.** Handlers hold a tab's or a panel's state and its widgets weakly (`glib::clone!`); the open
+  tabs (windows.rs) and `main.rs keep` own them, so a closed one leaves memory.
 - **Words** are one table (words.rs), each window's under its name (`options.chain`); an app asks with `W` / `w`.
 - **AI control and undo** are the core's: it listens (serve.rs), and runs the commands on the open windows (agent.rs,
   control.rs). `wait` asks an app only for what needs its own windows ("asks", by what they `do`: a screenshot, a panel or Settings opened, the open one closed).

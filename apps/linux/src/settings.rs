@@ -4,7 +4,7 @@
 use crate::widgets::{list, text};
 use crate::{w, Ui};
 use adw::prelude::*;
-use gtk::{gdk, glib};
+use gtk::{gdk, glib::{self, clone}};
 use serde_json::{json, Value};
 use std::rc::Rc;
 
@@ -33,7 +33,9 @@ pub fn open(ui: &Rc<Ui>, page: &str) {
     let dialog = adw::PreferencesDialog::builder().search_enabled(false).build();
     let body = adw::PreferencesPage::new();
     dialog.add(&body);
-    fill(ui, &dialog, &body, &Rc::default(), Some(page).filter(|p| *p != "studies"));
+    let groups = Groups::default();
+    fill(ui, &dialog, &body, &groups, Some(page).filter(|p| *p != "studies"));
+    dialog.connect_closed(move |_| groups.borrow_mut().clear());
     dialog.present(Some(&ui.window));
 }
 
@@ -48,10 +50,8 @@ fn fill(ui: &Rc<Ui>, dialog: &adw::PreferencesDialog, body: &adw::PreferencesPag
         body.add(g);
         groups.borrow_mut().push(g.clone());
     };
-    let refill = {
-        let (ui, dialog, body, groups, only) = (ui.clone(), dialog.clone(), body.clone(), groups.clone(), only.map(str::to_string));
-        later(move || fill(&ui, &dialog, &body, &groups, only.as_deref()))
-    };
+    let one = only.map(str::to_string);
+    let refill = later(clone!(#[strong] ui, #[weak] dialog, #[weak] body, #[strong] groups, move || fill(&ui, &dialog, &body, &groups, one.as_deref())));
     let v = ui.cmd(json!({"cmd": "studyPages", "only": only}));
     dialog.set_title(text(&v, "title"));
     for pg in list(&v, "pages") {

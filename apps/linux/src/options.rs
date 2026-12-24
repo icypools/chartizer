@@ -6,7 +6,7 @@
 use crate::widgets::{list, text};
 use crate::{app, env, menus, paint, w, Ui};
 use adw::prelude::*;
-use gtk::glib;
+use gtk::glib::{self, clone};
 use serde_json::{json, Value};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -144,19 +144,13 @@ fn fill_columns(d: &Rc<Desk>, body: &gtk::Box) {
     let set = d.last.borrow()["settings"].clone();
     let check = |label: &str, on: bool, op: &'static str, args: Value| {
         let b = gtk::CheckButton::builder().label(label).active(on).build();
-        let (d, body) = (d.clone(), body.downgrade());
-        b.connect_toggled(move |b| {
+        b.connect_toggled(clone!(#[weak] d, #[weak] body, move |b| {
             let mut a = args.clone();
             a["on"] = json!(b.is_active());
             d.act(op, a);
             // The last column can't be turned off.
-            let (d, body) = (d.clone(), body.clone());
-            glib::idle_add_local_once(move || {
-                if let Some(b) = body.upgrade() {
-                    fill_columns(&d, &b);
-                }
-            });
-        });
+            glib::idle_add_local_once(move || fill_columns(&d, &body));
+        }));
         b
     };
     body.append(&gtk::Label::builder().label(w("options.columnsTitle")).css_classes(["heading"]).xalign(0.0).build());
@@ -172,16 +166,15 @@ fn fill_columns(d: &Rc<Desk>, body: &gtk::Box) {
     body.append(&gtk::Label::builder().label(w("options.emptyColumns")).css_classes(["caption", "dim-label"]).wrap(true).max_width_chars(36).xalign(0.0).build());
     body.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
     let reset = gtk::Button::builder().label(w("resetToDefaults")).halign(gtk::Align::Start).build();
-    let (d, b) = (d.clone(), body.clone());
-    reset.connect_clicked(move |_| {
+    reset.connect_clicked(clone!(#[weak] d, #[weak] body, move |_| {
         d.act("resetChain", json!({}));
-        fill_columns(&d, &b);
-    });
+        fill_columns(&d, &body);
+    }));
     body.append(&reset);
 }
 
 /// The Saved menu: each saved strategy (name · symbol · first expiry) with Load and Delete.
-fn fill_saved(d: &Rc<Desk>, body: &gtk::Box, pop: &glib::WeakRef<gtk::Popover>) {
+fn fill_saved(d: &Rc<Desk>, body: &gtk::Box, pop: &gtk::Popover) {
     crate::widgets::clear(body);
     let list = d.last.borrow()["saved"].as_array().cloned().unwrap_or_default();
     if list.is_empty() {
@@ -193,13 +186,11 @@ fn fill_saved(d: &Rc<Desk>, body: &gtk::Box, pop: &glib::WeakRef<gtk::Popover>) 
         let load = gtk::Button::builder().label(w("options.load")).css_classes(["flat"]).build();
         let delete = gtk::Button::builder().icon_name("user-trash-symbolic").tooltip_text(w("delete")).css_classes(["flat"]).build();
         for (b, op) in [(load, "load"), (delete, "delete")] {
-            let (d, id, pop) = (d.clone(), s["id"].clone(), pop.clone());
-            b.connect_clicked(move |_| {
+            let id = s["id"].clone();
+            b.connect_clicked(clone!(#[weak] d, #[weak] pop, move |_| {
                 d.act(op, json!({"id": id}));
-                if let Some(p) = pop.upgrade() {
-                    p.popdown();
-                }
-            });
+                pop.popdown();
+            }));
             row.append(&b);
         }
         body.append(&row);
@@ -207,10 +198,10 @@ fn fill_saved(d: &Rc<Desk>, body: &gtk::Box, pop: &glib::WeakRef<gtk::Popover>) 
 }
 
 /// A button whose popover is filled when it opens.
-fn filled_button(label: &str, tip: &str, fill: impl Fn(&gtk::Box, &glib::WeakRef<gtk::Popover>) + 'static) -> gtk::MenuButton {
+fn filled_button(label: &str, tip: &str, fill: impl Fn(&gtk::Box, &gtk::Popover) + 'static) -> gtk::MenuButton {
     let body = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(4).margin_top(10).margin_bottom(10).margin_start(12).margin_end(12).build();
     let pop = gtk::Popover::builder().child(&body).build();
-    pop.connect_show(move |p| fill(&body, &p.downgrade()));
+    pop.connect_show(move |p| fill(&body, p));
     gtk::MenuButton::builder().label(w(label)).tooltip_text(w(tip)).popover(&pop).build()
 }
 
@@ -354,31 +345,15 @@ pub fn open(ui: &Rc<Ui>, builder: bool) {
             move || tb.set_content(Some(&paned))
         }))),
     });
-    {
-        // The window keeps its desk alive, and nothing else does once it closes.
-        let keep = RefCell::new(Some(d.clone()));
-        win.connect_closed(move |_| if let Some(d) = keep.take() { d.act("close", json!({})) });
-    }
+    crate::keep(ui, &win, d.clone(), "optionsDo");
     // Click the title to switch the window to another symbol in place (its chain; the strategy starts over).
-    {
-        let d = d.clone();
-        title_slot.append(&crate::panel_symbol::switcher(ui, &symbol, &titled, move |s| d.act("symbol", json!({"symbol": s}))));
-    }
-    let saved = {
-        let d = d.clone();
-        filled_button("options.saved", "options.savedHint", move |body, pop| fill_saved(&d, body, pop))
-    };
+    title_slot.append(&crate::panel_symbol::switcher(ui, &symbol, &titled, clone!(#[weak] d, move |s| d.act("symbol", json!({"symbol": s})))));
+    let saved = filled_button("options.saved", "options.savedHint", clone!(#[weak] d, move |body, pop| fill_saved(&d, body, pop)));
     header.pack_end(&saved);
-    let cols = {
-        let d = d.clone();
-        filled_button("options.columns", "options.columnsHint", move |body, _| fill_columns(&d, body))
-    };
-    {
-        let save = gtk::Button::builder().label(w("options.save")).css_classes(["flat"]).halign(gtk::Align::End).build();
-        let (d, w) = (d.clone(), win.clone());
-        save.connect_clicked(move |_| save_dialog(&d, &w));
-        legs_head.insert_child_after(&save, legs_head.first_child().as_ref());
-    }
+    let cols = filled_button("options.columns", "options.columnsHint", clone!(#[weak] d, move |body, _| fill_columns(&d, body)));
+    let save = gtk::Button::builder().label(w("options.save")).css_classes(["flat"]).halign(gtk::Align::End).build();
+    save.connect_clicked(clone!(#[weak] d, move |b| save_dialog(&d, b)));
+    legs_head.insert_child_after(&save, legs_head.first_child().as_ref());
     // ±N Strikes with − and +, or all of them.
     let steps = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).css_classes(["linked"]).build();
     steps.append(&fewer);
@@ -389,48 +364,35 @@ pub fn open(ui: &Rc<Ui>, builder: bool) {
     chain_bar.append(&gtk::Box::builder().hexpand(true).build());
     chain_bar.append(&cols);
     for (b, op, args) in [(&fewer, "strikes", json!({"d": -1})), (&more, "strikes", json!({"d": 1})), (&reload, "reload", json!({})), (&clear, "clear", json!({}))] {
-        let d = d.clone();
-        b.connect_clicked(move |_| d.act(op, args.clone()));
+        b.connect_clicked(clone!(#[weak] d, move |_| d.act(op, args.clone())));
     }
-    {
-        let d = d.clone();
-        all.connect_toggled(move |b| d.act("allStrikes", json!({"on": b.is_active()})));
-    }
+    all.connect_toggled(clone!(#[weak] d, move |b| d.act("allStrikes", json!({"on": b.is_active()}))));
     presets.set_popover(Some(&presets_popover(&d)));
-    let (from, run) = (d.clone(), d.clone());
-    menus::hang(&add_leg, move || from.last.borrow()["strategy"]["addLeg"].clone(), move |it| run.act("add", json!({"id": it["id"]})));
-    {
-        let d = d.clone();
-        expiry.connect_selected_notify(move |x| {
-            let t = d.expiries.borrow().get(x.selected() as usize).cloned();
-            if let Some(t) = t {
-                d.act("expiry", json!({"t": t}));
-            }
-        });
-    }
+    menus::hang(&add_leg, clone!(#[weak] d, #[upgrade_or_default] move || { let items = d.last.borrow()["strategy"]["addLeg"].clone(); items }), clone!(#[weak] d, move |it| d.act("add", json!({"id": it["id"]}))));
+    expiry.connect_selected_notify(clone!(#[weak] d, move |x| {
+        let t = d.expiries.borrow().get(x.selected() as usize).cloned();
+        if let Some(t) = t {
+            d.act("expiry", json!({"t": t}));
+        }
+    }));
     for (scale, op) in [(&days, "days"), (&iv, "ivShift")] {
-        let d = d.clone();
-        scale.connect_value_changed(move |s| d.act(op, json!({"v": s.value()})));
+        scale.connect_value_changed(clone!(#[weak] d, move |s| d.act(op, json!({"v": s.value()}))));
     }
     install_payoff(&d, &payoff);
     // Debug hooks: CHARTIZER_OPTIONS_PRESET=<name> builds that strategy; for CI's screenshots, once loaded,
     // CHARTIZER_OPTIONS_SAVE=<name> saves it and opens the Saved menu, CHARTIZER_OPTIONS_COLUMNS opens the columns.
     let later = |ms: u64, f: Box<dyn FnOnce()>| crate::ci::after(std::time::Duration::from_millis(ms), f);
     if let Some(name) = env("CHARTIZER_OPTIONS_SAVE") {
-        let d = d.clone();
-        later(4000, Box::new(move || {
+        later(4000, Box::new(clone!(#[weak] d, move || {
             d.act("save", json!({"name": name}));
             saved.popup();
-        }));
+        })));
     }
     if env("CHARTIZER_OPTIONS_COLUMNS").is_some() {
         later(2500, Box::new(move || cols.popup()));
     }
     d.act("open", json!({"symbol": symbol, "builder": builder, "preset": env("CHARTIZER_OPTIONS_PRESET"), "w": 440.0, "h": 260.0}));
-    let again = || {
-        let d = Rc::downgrade(&d);
-        move || if let Some(d) = d.upgrade() { d.act("", json!({})) }
-    };
+    let again = || clone!(#[weak] d, move || d.act("", json!({})));
     app::follow(&tb, &format!("options/{}", ui.id), again());
     app::follow(&tb, "strategies", again());
     let (split, read) = (paned.downgrade(), again());
@@ -452,13 +414,10 @@ fn presets_popover(d: &Rc<Desk>) -> gtk::Popover {
         for p in g["presets"].as_array().into_iter().flatten() {
             let name = text(p, "name").to_string();
             let row = adw::ActionRow::builder().title(crate::esc(&name)).subtitle(crate::esc(text(p, "blurb"))).activatable(true).build();
-            let (d, pop) = (d.clone(), pop.downgrade());
-            row.connect_activated(move |_| {
+            row.connect_activated(clone!(#[weak] d, #[weak] pop, move |_| {
                 d.act("preset", json!({"name": name}));
-                if let Some(p) = pop.upgrade() {
-                    p.popdown();
-                }
-            });
+                pop.popdown();
+            }));
             list.append(&row);
         }
         body.append(&list);
@@ -469,32 +428,18 @@ fn presets_popover(d: &Rc<Desk>) -> gtk::Popover {
 /// The payoff chart: the core draws it, and its gestures go to the core as they come (scroll, drag, pinch, a
 /// double-click fits it again), as the main chart's do.
 fn install_payoff(d: &Rc<Desk>, payoff: &gtk::DrawingArea) {
-    {
-        let d = Rc::downgrade(d);
-        payoff.set_draw_func(move |_, cr, _, _| {
-            if let Some(d) = d.upgrade() {
-                paint::text(cr, &d.last.borrow()["payoff"]["ops"]);
-            }
-        });
-    }
-    {
-        let d = d.clone();
-        payoff.connect_resize(move |_, w, h| {
-            let d = d.clone();
-            // After this layout pass.
-            glib::idle_add_local_once(move || d.act("", json!({"w": w, "h": h})));
-        });
-    }
+    payoff.set_draw_func(clone!(#[weak] d, move |_, cr, _, _| { paint::text(cr, &d.last.borrow()["payoff"]["ops"]); }));
+    // After this layout pass.
+    payoff.connect_resize(clone!(#[weak] d, move |_, w, h| _ = glib::idle_add_local_once(move || d.act("", json!({"w": w, "h": h})))));
     // A step of the pointer on it (options_desk.rs "pointer").
     let at = Rc::new(Cell::new((0.0, 0.0)));
     let step = {
-        let (d, at) = (d.clone(), at.clone());
-        Rc::new(move |phase: &str, to: Option<(f64, f64)>, mut more: Value| {
+        Rc::new(clone!(#[weak] d, #[strong] at, move |phase: &str, to: Option<(f64, f64)>, mut more: Value| {
             let (x, y) = to.unwrap_or(at.get());
             at.set((x, y));
             (more["phase"], more["x"], more["y"]) = (json!(phase), json!(x), json!(y));
             d.act("pointer", more);
-        })
+        }))
     };
     let motion = gtk::EventControllerMotion::new();
     let (s, last) = (step.clone(), at.clone());
@@ -576,8 +521,7 @@ fn apply_legs(d: &Rc<Desk>, v: &Value) {
         let top = gtk::Box::new(gtk::Orientation::Horizontal, 6);
         let small = |icon: &str, tip: &str, op: &'static str, e: Value| {
             let b = gtk::Button::builder().icon_name(icon).tooltip_text(tip).valign(gtk::Align::Center).css_classes(["flat", "circular"]).build();
-            let d = d.clone();
-            b.connect_clicked(move |_| d.act(op, e.clone()));
+            b.connect_clicked(clone!(#[weak] d, move |_| d.act(op, e.clone())));
             b
         };
         top.append(&small("list-remove-symbolic", w("options.fewer"), "bump", json!({"i": i, "d": -1})));
@@ -596,10 +540,10 @@ fn apply_legs(d: &Rc<Desk>, v: &Value) {
             let names: Vec<&str> = items.iter().map(|x| x[1].as_str().unwrap_or("")).collect();
             let dd = gtk::DropDown::builder().model(&gtk::StringList::new(&names)).valign(gtk::Align::Center).tooltip_text(text(k, "tip")).build();
             dd.set_selected(k["picked"].as_u64().map_or(gtk::INVALID_LIST_POSITION, |n| n as u32));
-            let (d, op, values) = (d.clone(), text(k, "op").to_string(), items.iter().map(|x| x[0].clone()).collect::<Vec<_>>());
-            dd.connect_selected_notify(move |dd| if let Some(v) = values.get(dd.selected() as usize) {
+            let (op, values) = (text(k, "op").to_string(), items.iter().map(|x| x[0].clone()).collect::<Vec<_>>());
+            dd.connect_selected_notify(clone!(#[weak] d, move |dd| if let Some(v) = values.get(dd.selected() as usize) {
                 d.act(&op, json!({"i": i, "v": v}));
-            });
+            }));
             top.append(&dd);
         }
         top.append(&small("user-trash-symbolic", w("options.removeLeg"), "remove", json!({"i": i})));
@@ -611,28 +555,19 @@ fn apply_legs(d: &Rc<Desk>, v: &Value) {
             let e = gtk::Entry::builder().text(&text).width_chars(8).max_width_chars(8).xalign(1.0).input_purpose(gtk::InputPurpose::Number).css_classes(["numeric"]).build();
             e.set_widget_name(&format!("leg-{op}-{i}"));
             e.update_property(&[gtk::accessible::Property::Label(&title)]);
-            let d = d.clone();
             // Return, or leaving the field; the core reads what was typed (and leaves the leg as it was if it can't).
-            let commit = Rc::new(move |e: &gtk::Entry| {
+            let commit = Rc::new(clone!(#[weak] d, move |e: &gtk::Entry| {
                 let now = e.text().to_string();
                 if now != text {
                     e.set_text(&text);
                     d.act(&op, json!({"i": i, "v": now}));
                 }
-            });
-            {
-                let commit = commit.clone();
-                e.connect_activate(move |e| commit(e));
-            }
+            }));
+            e.connect_activate(clone!(#[strong] commit, move |e| commit(e)));
             let focus = gtk::EventControllerFocus::new();
-            {
-                let e = e.downgrade();
-                focus.connect_leave(move |_| {
-                    if let Some(e) = e.upgrade().filter(|e| e.root().is_some()) {
-                        commit(&e);
-                    }
-                });
-            }
+            focus.connect_leave(clone!(#[weak] e, move |_| if e.root().is_some() {
+                commit(&e);
+            }));
             e.add_controller(focus);
             values.append(&gtk::Label::builder().label(title).css_classes(["caption", "dim-label"]).build());
             values.append(&e);
@@ -715,8 +650,8 @@ fn chain_grid(d: &Rc<Desk>, c: &Value) -> (gtk::Grid, gtk::Grid, Option<gtk::Wid
                     l.set_cursor_from_name(Some("pointer"));
                     l.set_tooltip_text(cell["hint"][i].as_str());
                     let click = gtk::GestureClick::new();
-                    let (d, e) = (d.clone(), json!({"kind": kind, "strike": row["strike"], "quantity": tap}));
-                    click.connect_pressed(move |_, _, _, _| d.act("quote", e.clone()));
+                    let e = json!({"kind": kind, "strike": row["strike"], "quantity": tap});
+                    click.connect_pressed(clone!(#[weak] d, move |_, _, _, _| d.act("quote", e.clone())));
                     l.add_controller(click);
                 }
                 widths[if side == "put" { 2 * n as usize - i } else { i }].add_widget(&l);

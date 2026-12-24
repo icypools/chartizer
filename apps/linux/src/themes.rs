@@ -5,7 +5,7 @@
 use crate::widgets::{json_files, list, text};
 use crate::{menus, prefs, w, Ui};
 use adw::prelude::*;
-use gtk::{gio, glib};
+use gtk::{gio, glib::{self, clone}};
 use serde_json::{json, Value};
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -45,8 +45,7 @@ fn step(dialog: &adw::PreferencesDialog, ui: &Rc<Ui>, op: &str, v: Value) {
 /// The Settings window's "Custom Themes" group: each theme (opens its editor), a new one from a family, import.
 pub fn group(dialog: &adw::PreferencesDialog, ui: &Rc<Ui>) -> adw::PreferencesGroup {
     let g = adw::PreferencesGroup::builder().title(w("themes.customThemes")).description(w("themes.customHelp")).build();
-    let u = ui.clone();
-    crate::app::follow(&g, "themes", move || if let Some(d) = prefs::opened() { prefs::refill(&d, &u) });
+    crate::app::follow(&g, "themes", clone!(#[weak] dialog, #[strong] ui, move || prefs::refill(&dialog, &ui)));
     let all = call("themes", json!({}));
     let families: Vec<Value> = list(&all, "families").cloned().collect();
     for f in families.iter().filter(|f| f["custom"] == true) {
@@ -59,8 +58,8 @@ pub fn group(dialog: &adw::PreferencesDialog, ui: &Rc<Ui>) -> adw::PreferencesGr
             row.add_suffix(&sw);
         }
         row.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
-        let (d, ui, of) = (dialog.clone(), ui.clone(), json!({"id": f["id"]}));
-        row.connect_activated(move |_| step(&d, &ui, "edit", of.clone()));
+        let of = json!({"id": f["id"]});
+        row.connect_activated(clone!(#[weak] dialog, #[strong] ui, move |_| step(&dialog, &ui, "edit", of.clone())));
         g.add(&row);
     }
     // New theme from a family (built-in or custom).
@@ -69,15 +68,12 @@ pub fn group(dialog: &adw::PreferencesDialog, ui: &Rc<Ui>) -> adw::PreferencesGr
     from.set_selected(families.iter().position(|f| f["current"] == true).unwrap_or(0) as u32);
     let create = gtk::Button::builder().label(w("create")).valign(gtk::Align::Center).css_classes(["suggested-action"]).build();
     from.add_suffix(&create);
-    let (d, u, at) = (dialog.clone(), ui.clone(), from.downgrade());
-    create.connect_clicked(move |_| {
-        let base = at.upgrade().and_then(|r| families.get(r.selected() as usize)).map(|f| f["id"].clone());
-        step(&d, &u, "new", json!({"from": base}));
-    });
+    create.connect_clicked(clone!(#[weak] dialog, #[strong] ui, #[weak] from, move |_| {
+        step(&dialog, &ui, "new", json!({"from": families.get(from.selected() as usize).map(|f| &f["id"])}));
+    }));
     g.add(&from);
     let import = gtk::Button::builder().label(w("themes.import")).css_classes(["flat"]).build();
-    let (d, ui) = (dialog.clone(), ui.clone());
-    import.connect_clicked(move |_| import_file(&d, &ui));
+    import.connect_clicked(clone!(#[weak] dialog, #[strong] ui, move |_| import_file(&dialog, &ui)));
     g.set_header_suffix(Some(&import));
     g
 }
@@ -106,14 +102,14 @@ fn export_file(dialog: &adw::PreferencesDialog, ui: &Rc<Ui>, file: &Value) {
 
 /// A tile's menu (the core's), on a right click or a long press; its items run in Settings > Appearance.
 fn tile_menu(tile: &gtk::Button, ui: &Rc<Ui>, f: &Value) {
-    let (ui, at, of, items) = (ui.clone(), tile.downgrade(), json!({"id": f["id"]}), f["menu"].clone());
-    menus::on(tile, move || items.clone(), move |it| {
-        if let Some(p) = at.upgrade().and_then(|b| b.ancestor(gtk::Popover::static_type())).and_downcast::<gtk::Popover>() {
+    let (of, items) = (json!({"id": f["id"]}), f["menu"].clone());
+    menus::on(tile, move || items.clone(), clone!(#[weak] ui, #[weak] tile, move |it| {
+        if let Some(p) = tile.ancestor(gtk::Popover::static_type()).and_downcast::<gtk::Popover>() {
             p.popdown();
         }
-        let (ui, of, op) = (ui.clone(), of.clone(), text(it, "id").to_string());
+        let (of, op) = (of.clone(), text(it, "id").to_string());
         glib::idle_add_local_once(move || in_settings(&ui, &op, of));
-    });
+    }));
 }
 
 /// Runs a step in Settings, opened on Appearance. (Debug hook CHARTIZER_POPUP=theme-edit: "edit" without a theme.)
@@ -131,24 +127,23 @@ fn editor(dialog: &adw::PreferencesDialog, ui: &Rc<Ui>, id: &str) {
     let header = adw::HeaderBar::new();
     tb.add_top_bar(&header);
     page.set_child(Some(&tb));
-    let e = Rc::new(Editor { dialog: dialog.clone(), ui: ui.clone(), page: page.clone(), body: tb, id: RefCell::new(id.into()), shown: RefCell::default() });
+    let e = Rc::new(Editor { dialog: dialog.downgrade(), ui: ui.clone(), page: page.downgrade(), body: tb, id: RefCell::new(id.into()), shown: RefCell::default() });
     let more = gtk::MenuButton::builder().icon_name("view-more-symbolic").tooltip_text(w("themes.actions")).build();
-    let (m, r) = (e.clone(), e.clone());
-    menus::hang(&more, move || m.shown.borrow()["menu"].clone(), move |it| r.act(text(it, "id"), json!({})));
+    menus::hang(&more, clone!(#[weak] e, #[upgrade_or_default] move || { let items = e.shown.borrow()["menu"].clone(); items }), clone!(#[weak] e, move |it| e.act(text(it, "id"), json!({}))));
     header.pack_end(&more);
     e.show();
     for of in ["theme", "themes"] {
-        let e = e.clone();
-        crate::app::follow(&page, of, move || e.show());
+        crate::app::follow(&page, of, clone!(#[weak] e, move || e.show()));
     }
+    // (The page keeps its state with this; what is on it refers to it weakly.)
     page.connect_hidden(move |_| _ = call("themeClose", json!({"id": *e.id.borrow()})));
     dialog.push_subpage(&page);
 }
 
 struct Editor {
-    dialog: adw::PreferencesDialog,
+    dialog: glib::WeakRef<adw::PreferencesDialog>,
     ui: Rc<Ui>,
-    page: adw::NavigationPage,
+    page: glib::WeakRef<adw::NavigationPage>,
     body: adw::ToolbarView,
     id: RefCell<String>,
     /// The core's page as it is drawn.
@@ -161,10 +156,11 @@ impl Editor {
     }
 
     fn act(self: &Rc<Self>, op: &str, mut v: Value) {
+        let Some(dialog) = self.dialog.upgrade() else { return };
         v["id"] = json!(*self.id.borrow());
         // A copy made here is the one edited next.
         let e = self.clone();
-        act(&self.dialog, &self.ui, op, v, Rc::new(move |id| {
+        act(&dialog, &self.ui, op, v, Rc::new(move |id| {
             call("themeClose", json!({"id": *e.id.borrow()}));
             e.id.replace(id.into());
             e.show();
@@ -180,7 +176,7 @@ impl Editor {
     fn show(self: &Rc<Self>) {
         let t = self.read();
         if t["gone"].is_string() {
-            self.dialog.pop_subpage();
+            self.dialog.upgrade().inspect(|d| _ = d.pop_subpage());
         } else if *self.shown.borrow() != t {
             self.shown.replace(t.clone());
             self.fill(&t);
@@ -188,38 +184,34 @@ impl Editor {
     }
 
     fn fill(self: &Rc<Self>, t: &Value) {
-        self.page.set_title(text(t, "name"));
+        let Some(page) = self.page.upgrade() else { return };
+        page.set_title(text(t, "name"));
         let p = adw::PreferencesPage::new();
         let top = adw::PreferencesGroup::builder().description(w("themes.note")).build();
         let name = adw::EntryRow::builder().use_markup(false).title(w("name")).text(text(t, "name")).build();
-        let me = self.clone();
-        let rename = Rc::new(move |n: &adw::EntryRow| {
+        let rename = Rc::new(clone!(#[weak(rename_to = me)] self, #[weak] page, move |n: &adw::EntryRow| {
             if n.text() == text(&me.shown.borrow(), "name") {
                 return;
             }
             me.set("rename", json!({"name": n.text().as_str()}));
             let now = text(&me.shown.borrow(), "name").to_string();
             n.set_text(&now);
-            me.page.set_title(&now);
-        });
+            page.set_title(&now);
+        }));
         // Saved with Enter, when the field is left, and when the editor closes.
-        let r = rename.clone();
-        name.connect_entry_activated(move |n| r(n));
+        name.connect_entry_activated(clone!(#[strong] rename, move |n| rename(n)));
         let focus = gtk::EventControllerFocus::new();
-        let (r, n) = (rename.clone(), name.downgrade());
-        focus.connect_leave(move |_| if let Some(n) = n.upgrade() { r(&n) });
+        focus.connect_leave(clone!(#[strong] rename, #[weak] name, move |_| rename(&name)));
         name.add_controller(focus);
         name.connect_unmap(move |n| rename(n));
         top.add(&name);
         let (ids, names): (Vec<Value>, Vec<&str>) = list(t, "variants").map(|v| (v[0].clone(), v[1].as_str().unwrap_or(""))).unzip();
         let which = adw::ComboRow::builder().use_markup(false).title(w("themes.editing")).model(&gtk::StringList::new(&names)).build();
         which.set_selected(ids.iter().position(|v| *v == t["variant"]).unwrap_or(0) as u32);
-        let me = self.clone();
-        which.connect_selected_notify(move |r| me.act("variant", json!({"value": ids.get(r.selected() as usize)})));
+        which.connect_selected_notify(clone!(#[weak(rename_to = me)] self, move |r| me.act("variant", json!({"value": ids.get(r.selected() as usize)}))));
         top.add(&which);
         let mono = adw::SwitchRow::builder().use_markup(false).title(w("themes.monospaced")).active(t["monospaced"] == true).build();
-        let me = self.clone();
-        mono.connect_active_notify(move |r| me.set("monospaced", json!({"on": r.is_active()})));
+        mono.connect_active_notify(clone!(#[weak(rename_to = me)] self, move |r| me.set("monospaced", json!({"on": r.is_active()}))));
         top.add(&mono);
         p.add(&top);
         for grp in list(t, "groups") {
@@ -227,8 +219,8 @@ impl Editor {
             // Moving averages and series: a row of swatches; the named colors: one row each.
             let flow = gtk::FlowBox::builder().selection_mode(gtk::SelectionMode::None).max_children_per_line(8).min_children_per_line(4).column_spacing(6).row_spacing(6).build();
             for k in list(grp, "keys") {
-                let (me, key) = (self.clone(), k["key"].clone());
-                let b = crate::settings::color_button(text(k, "color"), move |c| me.set("color", json!({"key": key, "color": c})));
+                let key = k["key"].clone();
+                let b = crate::settings::color_button(text(k, "color"), clone!(#[weak(rename_to = me)] self, move |c| me.set("color", json!({"key": key, "color": c}))));
                 if grp["swatches"] == true {
                     b.set_tooltip_text(Some(text(k, "title")));
                     flow.insert(&b, -1);
@@ -314,11 +306,10 @@ pub fn picker(ui: &Rc<Ui>, changed: Rc<dyn Fn()>) -> gtk::Box {
     }
     out.append(&grid);
     let reset = gtk::Button::builder().label(w("themes.resetToTheme")).tooltip_text(w("themes.resetToThemeHelp")).css_classes(["flat"]).halign(gtk::Align::Start).build();
-    let ui = ui.clone();
-    reset.connect_clicked(move |_| {
+    reset.connect_clicked(clone!(#[weak] ui, move |_| {
         ui.cmd(json!({"cmd": "resetColors"}));
         changed();
-    });
+    }));
     out.append(&reset);
     out
 }

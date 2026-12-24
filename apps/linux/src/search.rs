@@ -4,7 +4,7 @@
 use crate::widgets::text;
 use crate::{lists, menus, Ui};
 use adw::prelude::*;
-use gtk::glib;
+use gtk::glib::{self, clone};
 use serde_json::{json, Value};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -115,14 +115,13 @@ fn row(ui: &Rc<Ui>, h: &Value) -> gtk::ListBoxRow {
         b.append(&gtk::Image::builder().icon_name("object-select-symbolic").tooltip_text(tip).margin_start(9).margin_end(9).build());
     } else {
         let add = gtk::MenuButton::builder().icon_name("list-add-symbolic").tooltip_text(tip).css_classes(["flat", "circular"]).build();
-        let (u, r, about) = (ui.clone(), ui.clone(), json!({"symbol": symbol}));
-        let of = about.clone();
-        menus::hang(&add, move || lists::menu_items(&u, "add", &of), move |it| _ = lists::run_item(&r, it["id"].clone(), &about));
+        let of = json!({"symbol": symbol});
+        menus::hang(&add, clone!(#[weak] ui, #[strong] of, #[upgrade_or_default] move || lists::menu_items(&ui, "add", &of)), clone!(#[weak] ui, move |it| _ = lists::run_item(&ui, it["id"].clone(), &of)));
         b.append(&add);
     }
     let cmp = gtk::Button::builder().label(crate::w("versus")).tooltip_text(crate::w("compareWithChart")).css_classes(["flat"]).build();
-    let (u, about) = (ui.clone(), json!({"symbol": symbol}));
-    cmp.connect_clicked(move |_| _ = lists::run_item(&u, json!("compare"), &about));
+    let about = json!({"symbol": symbol});
+    cmp.connect_clicked(clone!(#[weak] ui, move |_| _ = lists::run_item(&ui, json!("compare"), &about)));
     b.append(&cmp);
     let r = gtk::ListBoxRow::builder().child(&b).build();
     r.set_widget_name(&symbol);
@@ -143,6 +142,7 @@ pub fn install(ui: &Rc<Ui>) {
     // as the field's popover, not a panel stuck to the window's corner.
     let pop = gtk::Popover::builder().child(&body).autohide(false).has_arrow(true).build();
     pop.set_parent(entry);
+    entry.connect_destroy(clone!(#[weak] pop, move |_| pop.unparent()));
     pop.set_position(gtk::PositionType::Bottom);
     pop.set_halign(gtk::Align::Start);
     // Tickers read best in capitals: what is typed shows in uppercase at once (name searches ignore case).
@@ -155,76 +155,64 @@ pub fn install(ui: &Rc<Ui>) {
             e.set_position(at);
         }
     });
-    let matches = {
-        let (u, pop) = (ui.clone(), pop.clone());
-        Matches::new(&results, Value::Null, move |h| row(&u, h), move |v| {
-            status.set_text(text(v, "note"));
-            // Answers that come after the tab closed (or while it is hidden) show nothing.
-            if !pop.parent().is_some_and(|w| w.is_mapped()) {
-                return;
-            }
-            if pop.is_visible() {
-                pop.present(); // re-size to the new rows
-            } else {
-                pop.popup();
-            }
-            if crate::env("CHARTIZER_SEARCH").is_some() {
-                eprintln!("search: {} hits, popover visible {}", crate::widgets::list(v, "hits").count(), pop.is_visible());
-            }
-        })
-    };
-    {
-        let (matches, pop) = (matches.clone(), pop.clone());
-        entry.connect_search_changed(move |e| {
-            let q = e.text();
-            if crate::env("CHARTIZER_SEARCH").is_some() {
-                eprintln!("search: changed to {:?}", q.as_str());
-            }
-            if q.trim().is_empty() {
-                matches.stop();
-                pop.popdown();
-            } else {
-                matches.look(&q);
-            }
-        });
-    }
+    let make = clone!(#[weak] ui, #[upgrade_or_default] move |h: &Value| row(&ui, h));
+    let matches = Matches::new(&results, Value::Null, make, clone!(#[weak] pop, move |v| {
+        status.set_text(text(v, "note"));
+        // Answers that come while the tab is hidden show nothing.
+        if !pop.parent().is_some_and(|w| w.is_mapped()) {
+            return;
+        }
+        if pop.is_visible() {
+            pop.present(); // re-size to the new rows
+        } else {
+            pop.popup();
+        }
+        if crate::env("CHARTIZER_SEARCH").is_some() {
+            eprintln!("search: {} hits, popover visible {}", crate::widgets::list(v, "hits").count(), pop.is_visible());
+        }
+    }));
+    entry.connect_search_changed(clone!(#[strong] matches, #[weak] pop, move |e| {
+        let q = e.text();
+        if crate::env("CHARTIZER_SEARCH").is_some() {
+            eprintln!("search: changed to {:?}", q.as_str());
+        }
+        if q.trim().is_empty() {
+            matches.stop();
+            pop.popdown();
+        } else {
+            matches.look(&q);
+        }
+    }));
     // The search is over once the core did what was asked: the field empties (lists.rs `run_item`), and with it the matches.
-    let u = ui.clone();
-    results.connect_row_activated(move |_, r| _ = lists::run_item(&u, json!("open"), &json!({"symbol": r.widget_name().as_str()})));
+    results.connect_row_activated(clone!(#[weak] ui, move |_, r| _ = lists::run_item(&ui, json!("open"), &json!({"symbol": r.widget_name().as_str()}))));
     // Enter opens the picked row; the core's shortcuts compare with it, or add it to the shown list.
-    let enter = {
-        let (matches, ui) = (matches.clone(), ui.clone());
-        move |id: &str| if let Some(s) = matches.choice(&ui.search.text()) { lists::run_item(&ui, json!(id), &json!({"symbol": s})); }
-    };
+    let enter = clone!(#[strong] matches, #[weak] ui, move |id: &str| if let Some(s) = matches.choice(&ui.search.text()) {
+        lists::run_item(&ui, json!(id), &json!({"symbol": s}));
+    });
     let e = enter.clone();
     entry.connect_activate(move |_| e("open"));
     crate::shortcuts::at(entry, chartizer_core::shortcuts::At::Search, enter);
     matches.arrow_keys(entry);
-    {
-        let (pop, ui) = (pop.clone(), ui.clone());
-        entry.connect_stop_search(move |e| {
-            pop.popdown();
-            e.set_text("");
-            crate::toolbar::search_done(&ui);
-            ui.area.grab_focus();
-        });
-    }
+    entry.connect_stop_search(clone!(#[weak] pop, #[weak] ui, move |e| {
+        pop.popdown();
+        e.set_text("");
+        crate::toolbar::search_done(&ui);
+        ui.area.grab_focus();
+    }));
     let focus = gtk::EventControllerFocus::new();
-    {
-        let (pop, matches, ui, entry) = (pop.clone(), matches.clone(), ui.clone(), entry.clone());
-        focus.connect_leave(move |_| {
-            // Leaving for one of the popover's own buttons keeps it: those close it themselves.
-            let (pop, matches, t, ui, entry) = (pop.clone(), matches.clone(), matches.turn.get(), ui.clone(), entry.clone());
-            glib::timeout_add_local_once(std::time::Duration::from_millis(250), move || {
-                if matches.turn.get() == t && !pop.has_focus() && pop.focus_child().is_none() {
-                    pop.popdown();
-                    if !entry.has_focus() && entry.focus_child().is_none() {
-                        entry.set_text("");
-                        crate::toolbar::search_done(&ui);
-                    }
+    focus.connect_leave(clone!(#[strong] matches, #[weak] ui, move |_| {
+        // Leaving for one of the popover's own buttons keeps it: those close it themselves.
+        let t = matches.turn.get();
+        glib::timeout_add_local_once(std::time::Duration::from_millis(250), clone!(#[strong] matches, #[weak] ui, #[weak] pop, move || {
+            if matches.turn.get() == t && !pop.has_focus() && pop.focus_child().is_none() {
+                pop.popdown();
+                let entry = &ui.search;
+                if !entry.has_focus() && entry.focus_child().is_none() {
+                    entry.set_text("");
+                    crate::toolbar::search_done(&ui);
                 }
-            });
-        });
-    }
+            }
+        }));
+    }));
     entry.add_controller(focus);
 }

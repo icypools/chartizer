@@ -42,7 +42,8 @@ mod widgets;
 mod windows;
 
 use adw::prelude::*;
-use gtk::{gdk, gio, glib};
+use gtk::glib::{self, clone};
+use gtk::{gdk, gio};
 use serde_json::{json, Value};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -94,6 +95,15 @@ pub(crate) fn close_dialogs_outside(window: &adw::ApplicationWindow) {
         }
     });
     window.add_controller(outside);
+}
+
+/// Keeps a panel's state while the panel is open, and tells the core when it closes (`closed`). Its controls refer to the
+/// state weakly: it has the controls, and the two would keep each other in memory for good.
+pub(crate) fn keep(ui: &Rc<Ui>, win: &adw::Dialog, state: Rc<impl Sized + 'static>, closed: &'static str) {
+    let (ui, state) = (ui.clone(), RefCell::new(Some(state)));
+    win.connect_closed(move |_| if state.take().is_some() {
+        ui.here(json!({"fn": closed, "op": "close"}));
+    });
 }
 
 /// A toast showing `text` as is (toasts read their title as markup by default).
@@ -274,7 +284,7 @@ pub(crate) fn build_tab(id: &str, beside: Option<&Rc<Ui>>) -> Rc<Ui> {
     };
 
     let ui = Rc::new(Ui {
-        id: id.to_string(), view: Default::default(), grid: Default::default(), group: Default::default(), failed: Default::default(),
+        id: id.to_string(), view: view.clone().into(), grid: Default::default(), group: Default::default(), failed: Default::default(),
         speaking: Default::default(), pins: Default::default(), list_view: Default::default(), rows: Default::default(), pane_rows: Default::default(),
         card: Default::default(), syncing: Default::default(), refresh_studies: Default::default(), refresh_tools: Default::default(), popups: Default::default(),
         compare_list: gtk::Box::new(gtk::Orientation::Vertical, 2), bar: toolbar::Toolbar::new(&search), tf: timeframes::widgets(),
@@ -289,11 +299,8 @@ pub(crate) fn build_tab(id: &str, beside: Option<&Rc<Ui>>) -> Rc<Ui> {
     feeds::install(&ui);
     lists::install(&ui);
     search::install(&ui);
-    let tools = draw_tools::build(&ui);
-    overlay.add_overlay(&tools.widget);
-    ui.refresh_tools.replace(Some(tools.refresh));
-    let u = Rc::downgrade(&ui);
-    ui.area.set_draw_func(move |_, cr, w, h| if let Some(ui) = u.upgrade() { grid::paint(&ui, cr, w as f64, h as f64) });
+    overlay.add_overlay(&draw_tools::build(&ui));
+    ui.area.set_draw_func(clone!(#[weak] ui, move |_, cr, w, h| grid::paint(&ui, cr, w as f64, h as f64)));
     ui.show(view);
     lists::show(&ui);
     ui
@@ -341,8 +348,7 @@ fn fill_header(ui: &Rc<Ui>, header: &adw::HeaderBar, ruler: &gtk::DrawingArea) {
     let settings_btn = gtk::Button::builder().icon_name("emblem-system-symbolic").tooltip_text(w("indicatorSettingsHelp")).build();
     // Gone with the chart type in the narrowest header: the Indicators menu's Settings… opens the same page.
     bar.fold_at(&settings_btn, toolbar::TYPE_GONE);
-    let u = ui.clone();
-    settings_btn.connect_clicked(move |_| settings::open(&u, "studies"));
+    settings_btn.connect_clicked(clone!(#[weak] ui, move |_| settings::open(&ui, "studies")));
     let (compare, style, layout, grid, indicators) = (compare::button(ui), style::button(ui), grid::layout_button(ui), grid::grid_button(ui), indicators(ui));
     for part in [type_box.upcast_ref::<gtk::Widget>(), style.upcast_ref(), layout.upcast_ref(), grid.upcast_ref(), bar.watch.upcast_ref(), indicators.upcast_ref(), settings_btn.upcast_ref()] {
         tools_box.append(part);
@@ -352,37 +358,31 @@ fn fill_header(ui: &Rc<Ui>, header: &adw::HeaderBar, ruler: &gtk::DrawingArea) {
     }
     let menus = [("lists", &ui.list_button), ("compare", &compare), ("style", &style), ("feed", &ui.source.menu), ("grid", &grid), ("timeframes", &ui.tf.picker), ("layouts", &layout), ("indicators", &indicators)];
     ui.popups.borrow_mut().extend(menus.map(|(k, b)| (k, b.clone())));
-    let u = ui.clone();
-    ui.type_drop.connect_selected_notify(move |d| {
-        if !u.syncing.get() {
-            u.run(&format!("type:{}", u.types[d.selected() as usize].0), Value::Null);
-        }
-    });
+    ui.type_drop.connect_selected_notify(clone!(#[weak] ui, move |d| if !ui.syncing.get() {
+        ui.run(&format!("type:{}", ui.types[d.selected() as usize].0), Value::Null);
+    }));
     timeframes::install(ui);
     scale::install(ui);
     toolbar::install(ui, ruler);
 
     // Typing anywhere in the tab but in a field starts a symbol search with it.
     let keys = gtk::EventControllerKey::new();
-    let u = ui.clone();
-    keys.connect_key_pressed(move |_, key, _, mods| {
+    keys.connect_key_pressed(clone!(#[weak] ui, #[upgrade_or] glib::Propagation::Proceed, move |_, key, _, mods| {
         let held = mods.intersects(gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK | gdk::ModifierType::SUPER_MASK);
-        let start = key.to_unicode().filter(|_| !held && !shortcuts::typing(&u.root)).and_then(|c| chartizer_core::search::starts(&c.to_string()));
+        let start = key.to_unicode().filter(|_| !held && !shortcuts::typing(&ui.root)).and_then(|c| chartizer_core::search::starts(&c.to_string()));
         let Some(q) = start else { return glib::Propagation::Proceed };
-        toolbar::search(&u, Some(&q));
+        toolbar::search(&ui, Some(&q));
         glib::Propagation::Stop
-    });
+    }));
     // Ctrl turns the magnet the other way while it is down.
-    let u = ui.clone();
-    keys.connect_modifiers(move |_, now| {
-        pointer::snap(&u, now);
+    keys.connect_modifiers(clone!(#[weak] ui, #[upgrade_or] glib::Propagation::Proceed, move |_, now| {
+        pointer::snap(&ui, now);
         glib::Propagation::Proceed
-    });
+    }));
     ui.root.add_controller(keys);
 
     let main = gtk::MenuButton::builder().icon_name("open-menu-symbolic").tooltip_text(w("mainMenu")).primary(true).build();
-    let (u, r) = (ui.clone(), ui.clone());
-    menus::hang(&main, move || u.here(json!({"fn": "windowMenu", "menu": "main"}))["items"].take(), move |it| r.run(widgets::text(it, "id"), Value::Null));
+    menus::hang(&main, clone!(#[weak] ui, #[upgrade_or_default] move || ui.here(json!({"fn": "windowMenu", "menu": "main"}))["items"].take()), clone!(#[weak] ui, move |it| ui.run(widgets::text(it, "id"), Value::Null)));
     header.pack_end(&main);
     header.pack_end(&bar.reload);
     header.pack_end(&bar.quote);
@@ -399,17 +399,12 @@ fn indicators(ui: &Rc<Ui>) -> gtk::MenuButton {
     body.append(&settings);
     body.append(&search);
     body.append(&list);
-    let (u, p) = (ui.clone(), pop.clone());
-    settings.connect_clicked(move |_| {
-        p.popdown();
-        settings::open(&u, "studies");
-    });
-    let fill: Rc<dyn Fn()> = {
-        let (u, pop, search) = (ui.clone(), pop.clone(), search.clone());
-        Rc::new(move || picker::fill(&list, &search.text(), &pop, &u))
-    };
-    let f = fill.clone();
-    search.connect_search_changed(move |_| f());
+    settings.connect_clicked(clone!(#[weak] ui, #[weak] pop, move |_| {
+        pop.popdown();
+        settings::open(&ui, "studies");
+    }));
+    let fill: Rc<dyn Fn()> = Rc::new(clone!(#[weak] ui, #[weak] pop, #[weak] search, move || picker::fill(&list, &search.text(), &pop, &ui)));
+    search.connect_search_changed(clone!(#[strong] fill, move |_| fill()));
     ui.refresh_studies.replace(Some(fill));
     let label = ui.bar.labelled(&toolbar::icon("indicators"), w("indicators"), 2);
     gtk::MenuButton::builder().child(&label).popover(&pop).css_classes(["flat"]).tooltip_text(w("indicatorsHelp")).build()

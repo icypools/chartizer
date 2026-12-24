@@ -5,7 +5,7 @@ use crate::app::set_prefs;
 use crate::widgets::{list, text};
 use crate::{env, Ui};
 use adw::prelude::*;
-use gtk::glib;
+use gtk::glib::{self, clone};
 use serde_json::{json, Value};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -83,7 +83,7 @@ fn fill(dialog: &adw::PreferencesDialog, ui: &Rc<Ui>) {
             _ => settings_page(s, dialog, ui),
         };
         match id {
-            "general" => page.add(&reset_button(&core["reset"], dialog, ui)),
+            "general" => page.add(&reset_button(&core["reset"], ui)),
             "appearance" => page.add(&crate::themes::group(dialog, ui)),
             _ => {}
         }
@@ -124,14 +124,13 @@ fn settings_page(s: &Value, dialog: &adw::PreferencesDialog, ui: &Rc<Ui>) -> adw
 type Row = (gtk::Widget, Box<dyn Fn(&Value)>);
 
 /// Reset to Defaults, once the person said yes.
-fn reset_button(confirm: &Value, dialog: &adw::PreferencesDialog, ui: &Rc<Ui>) -> adw::PreferencesGroup {
+fn reset_button(confirm: &Value, ui: &Rc<Ui>) -> adw::PreferencesGroup {
     let group = adw::PreferencesGroup::new();
     let btn = gtk::Button::builder().label(crate::w("resetToDefaultsMore")).halign(gtk::Align::Center).css_classes(["destructive-action", "pill"]).build();
-    let (d, ui, confirm) = (dialog.clone(), ui.clone(), confirm.clone());
-    btn.connect_clicked(move |_| {
+    btn.connect_clicked(clone!(#[strong] ui, #[strong] confirm, move |b| {
         let ui = ui.clone();
-        crate::menus::ask_confirm(Some(&d), &confirm, move || _ = ui.here(json!({"fn": "reset"})));
-    });
+        crate::menus::ask_confirm(Some(b), &confirm, move || _ = ui.here(json!({"fn": "reset"})));
+    }));
     group.add(&btn);
     group
 }
@@ -176,8 +175,7 @@ fn core_row(r: &Value, dialog: &adw::PreferencesDialog, ui: &Rc<Ui>) -> Option<R
             let w = row.clone();
             let show = move |r: &Value| w.set_subtitle(text(r, "text"));
             show(r);
-            let (d, ui) = (dialog.clone(), ui.clone());
-            row.connect_activated(move |_| zone_page(&d, &ui));
+            row.connect_activated(clone!(#[weak] dialog, #[strong] ui, move |_| zone_page(&dialog, &ui)));
             (row.upcast(), Box::new(show))
         }
         _ => return None,
@@ -210,30 +208,26 @@ fn zone_page(dialog: &adw::PreferencesDialog, ui: &Rc<Ui>) {
     b.append(&scroll);
     tb.set_content(Some(&b));
     page.set_child(Some(&tb));
-    let show: Rc<dyn Fn(&str)> = {
-        let (ui, rows, dialog) = (ui.clone(), rows.clone(), dialog.clone());
-        Rc::new(move |q: &str| {
-            rows.remove_all();
-            for part in list(&ui.cmd(json!({"cmd": "timeZones", "query": q})), "sections") {
-                if let Some(t) = part["title"].as_str() {
-                    rows.append(&gtk::Label::builder().label(t).xalign(0.0).margin_start(12).margin_top(12).margin_bottom(6).css_classes(["heading", "dim-label"]).build());
-                }
-                for z in list(part, "rows") {
-                    let id = text(z, "id").to_string();
-                    let row = adw::ActionRow::builder().use_markup(false).title(text(z, "title")).activatable(true).build();
-                    if z["on"] == true {
-                        row.add_suffix(&gtk::Image::from_icon_name("object-select-symbolic"));
-                    }
-                    let (ui, dialog) = (ui.clone(), dialog.clone());
-                    row.connect_activated(move |_| {
-                        ui.run(&id, Value::Null);
-                        dialog.pop_subpage();
-                    });
-                    rows.append(&row);
-                }
+    let show = clone!(#[strong] ui, #[weak] dialog, move |q: &str| {
+        rows.remove_all();
+        for part in list(&ui.cmd(json!({"cmd": "timeZones", "query": q})), "sections") {
+            if let Some(t) = part["title"].as_str() {
+                rows.append(&gtk::Label::builder().label(t).xalign(0.0).margin_start(12).margin_top(12).margin_bottom(6).css_classes(["heading", "dim-label"]).build());
             }
-        })
-    };
+            for z in list(part, "rows") {
+                let id = text(z, "id").to_string();
+                let row = adw::ActionRow::builder().use_markup(false).title(text(z, "title")).activatable(true).build();
+                if z["on"] == true {
+                    row.add_suffix(&gtk::Image::from_icon_name("object-select-symbolic"));
+                }
+                row.connect_activated(clone!(#[strong] ui, #[weak] dialog, move |_| {
+                    ui.run(&id, Value::Null);
+                    dialog.pop_subpage();
+                }));
+                rows.append(&row);
+            }
+        }
+    });
     show("");
     entry.connect_search_changed(move |e| show(&e.text()));
     dialog.push_subpage(&page);

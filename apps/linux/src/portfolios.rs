@@ -5,7 +5,7 @@
 use crate::widgets::{list, text};
 use crate::{app, menus, Ui};
 use adw::prelude::*;
-use gtk::{glib, pango};
+use gtk::{glib::{self, clone}, pango};
 use serde_json::{json, Value};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -86,12 +86,12 @@ impl Desk {
                 row.add_suffix(&l);
             }
             let edit = gtk::Button::builder().icon_name("document-edit-symbolic").tooltip_text(text(p, "editHelp")).css_classes(["flat"]).valign(gtk::Align::Center).build();
-            let (d, id) = (self.clone(), p["id"].clone());
-            edit.connect_clicked(move |_| d.act("edit", json!({"id": id})));
+            let id = p["id"].clone();
+            edit.connect_clicked(clone!(#[weak(rename_to = d)] self, move |_| d.act("edit", json!({"id": id}))));
             row.add_suffix(&edit);
             row.set_widget_name(text(p, "id"));
-            let (d, items, id) = (self.clone(), p["menu"].clone(), p["id"].clone());
-            menus::on(&row, move || items.clone(), move |it| d.act("menu", json!({"item": it["id"], "id": id})));
+            let (items, id) = (p["menu"].clone(), p["id"].clone());
+            menus::on(&row, move || items.clone(), clone!(#[weak(rename_to = d)] self, move |it| d.act("menu", json!({"item": it["id"], "id": id}))));
             self.side.append(&row);
             if p["selected"] == true {
                 self.side.select_row(Some(&row));
@@ -117,8 +117,8 @@ impl Desk {
                 b.set_tooltip_text(Some(text(it, "label")));
                 self.tools.append(&b);
             }
-            let (d, id) = (self.clone(), it["id"].clone());
-            b.connect_clicked(move |_| d.act("menu", json!({"item": id})));
+            let id = it["id"].clone();
+            b.connect_clicked(clone!(#[weak(rename_to = d)] self, move |_| d.act("menu", json!({"item": id}))));
         }
     }
 
@@ -133,32 +133,27 @@ impl Desk {
         // A row that sends `op` with its text as it is typed.
         let entry = |title: &str, value: &str, key: &'static str| {
             let row = adw::EntryRow::builder().use_markup(false).title(title).text(value).build();
-            let d = self.clone();
-            row.connect_changed(move |r| d.act("set", json!({key: r.text().as_str()})));
+            row.connect_changed(clone!(#[weak(rename_to = d)] self, move |r| d.act("set", json!({key: r.text().as_str()}))));
             row
         };
         about.add(&entry(crate::w("name"), text(e, "name"), "name"));
-        let d = self.clone();
-        about.add(&crate::dates::row(&e["startDate"], move |t| d.act("set", json!({"start": t}))));
+        about.add(&crate::dates::row(&e["startDate"], clone!(#[weak(rename_to = d)] self, move |t| d.act("set", json!({"start": t})))));
         about.add(&entry(crate::w("startingValue"), text(e, "startText"), "startValue"));
         let combo = |title: &str, all: &str, id: &'static str, label: &str, key: &'static str| {
             let items: Vec<(Value, &str)> = list(e, all).map(|o| (o[id].clone(), text(o, label))).collect();
             let row = adw::ComboRow::builder().use_markup(false).title(title).model(&gtk::StringList::new(&items.iter().map(|o| o.1).collect::<Vec<_>>())).build();
             row.set_selected(items.iter().position(|o| o.0 == e[key]).unwrap_or(0) as u32);
-            let (d, ids) = (self.clone(), items.into_iter().map(|o| o.0).collect::<Vec<_>>());
-            row.connect_selected_notify(move |c| {
-                if let Some(v) = ids.get(c.selected() as usize) {
-                    d.act("set", json!({key: v}));
-                }
-            });
+            let ids: Vec<Value> = items.into_iter().map(|o| o.0).collect();
+            row.connect_selected_notify(clone!(#[weak(rename_to = d)] self, move |c| if let Some(v) = ids.get(c.selected() as usize) {
+                d.act("set", json!({key: v}));
+            }));
             row
         };
         about.add(&combo(crate::w("baseCurrency"), "currencies", "id", "label", "base"));
         about.add(&combo(crate::w("rebalance"), "rebalanceOptions", "value", "title", "rebalance"));
         let switch = |title: &str, subtitle: &str, key: &'static str| {
             let row = adw::SwitchRow::builder().use_markup(false).title(title).subtitle(subtitle).active(e[key] == true).build();
-            let d = self.clone();
-            row.connect_active_notify(move |s| d.act("set", json!({key: s.is_active()})));
+            row.connect_active_notify(clone!(#[weak(rename_to = d)] self, move |s| d.act("set", json!({key: s.is_active()}))));
             row
         };
         about.add(&switch(crate::w("reinvest"), crate::w("reinvestHelp"), "dividends"));
@@ -166,16 +161,14 @@ impl Desk {
 
         let hg = adw::PreferencesGroup::builder().title(crate::w("holdings")).build();
         let add = gtk::Button::builder().icon_name("list-add-symbolic").tooltip_text(crate::w("addHolding")).css_classes(["flat"]).build();
-        let d = self.clone();
-        add.connect_clicked(move |_| d.act("addHolding", json!({})));
+        add.connect_clicked(clone!(#[weak(rename_to = d)] self, move |_| d.act("addHolding", json!({}))));
         hg.set_header_suffix(Some(&add));
         let (mut currencies, mut names) = (vec![], vec![]);
         for (i, h) in list(e, "holdings").enumerate() {
             let row = adw::ActionRow::builder().use_markup(false).title_lines(1).build();
             row.add_prefix(&self.symbol_field(i, text(h, "symbol")));
             let weight = gtk::Entry::builder().text(text(h, "weightText")).placeholder_text("%").width_chars(7).max_width_chars(7).valign(gtk::Align::Center).build();
-            let d = self.clone();
-            weight.connect_changed(move |f| d.act("holding", json!({"i": i, "weight": f.text().as_str()})));
+            weight.connect_changed(clone!(#[weak(rename_to = d)] self, move |f| d.act("holding", json!({"i": i, "weight": f.text().as_str()}))));
             gtk::prelude::EntryExt::set_alignment(&weight, 1.0);
             weight.set_tooltip_text(Some(crate::w("weight")));
             row.add_suffix(&weight);
@@ -183,14 +176,12 @@ impl Desk {
             let side = gtk::DropDown::from_strings(&[crate::w("sideLong"), crate::w("sideShort")]);
             side.set_selected((h["short"] == true) as u32);
             side.set_valign(gtk::Align::Center);
-            let d = self.clone();
-            side.connect_selected_notify(move |s| d.act("holding", json!({"i": i, "short": s.selected() == 1})));
+            side.connect_selected_notify(clone!(#[weak(rename_to = d)] self, move |s| d.act("holding", json!({"i": i, "short": s.selected() == 1}))));
             row.add_suffix(&side);
             let cur = gtk::MenuButton::builder().css_classes(["flat"]).valign(gtk::Align::Center).build();
             row.add_suffix(&cur);
             let rm = gtk::Button::builder().icon_name("user-trash-symbolic").tooltip_text(crate::w("removeHolding")).css_classes(["flat"]).valign(gtk::Align::Center).build();
-            let d = self.clone();
-            rm.connect_clicked(move |_| d.act("removeHolding", json!({"i": i})));
+            rm.connect_clicked(clone!(#[weak(rename_to = d)] self, move |_| d.act("removeHolding", json!({"i": i}))));
             row.add_suffix(&rm);
             hg.add(&row);
             currencies.push(cur);
@@ -209,8 +200,7 @@ impl Desk {
         cg.add(&switch(crate::w("showNetVolume"), "", "netVolume"));
         let add_to = adw::ActionRow::builder().use_markup(false).activatable(true).build();
         add_to.add_prefix(&gtk::Image::from_icon_name("list-add-symbolic"));
-        let d = self.clone();
-        add_to.connect_activated(move |_| d.act("addToList", json!({})));
+        add_to.connect_activated(clone!(#[weak(rename_to = d)] self, move |_| d.act("addToList", json!({}))));
         cg.add(&add_to);
         page.add(&cg);
         self.body.append(&page);
@@ -224,8 +214,7 @@ impl Desk {
         f.set_width_chars(12);
         f.set_max_width_chars(12);
         f.set_valign(gtk::Align::Center);
-        let d = self.clone();
-        f.connect_changed(move |f| d.act("holding", json!({"i": i, "symbol": f.text().as_str()})));
+        f.connect_changed(clone!(#[weak(rename_to = d)] self, move |f| d.act("holding", json!({"i": i, "symbol": f.text().as_str()}))));
         // Not autohide: typing stays in the field while the matches show.
         let pop = gtk::Popover::builder().autohide(false).build();
         pop.set_parent(&f);
@@ -290,12 +279,12 @@ impl Desk {
             cur.set_child(Some(&face));
             cur.set_tooltip_text(Some(text(h, "currencyHelp")));
             if h["foreign"] == true { cur.add_css_class("accent") } else { cur.remove_css_class("accent") }
-            let (d, items) = (self.clone(), h["currencies"].clone());
+            let items = h["currencies"].clone();
             // After the click: the step replaces this menu.
-            crate::menus::hang(cur, move || items.clone(), move |it| {
-                let (d, id) = (d.clone(), it["id"].clone());
+            crate::menus::hang(cur, move || items.clone(), clone!(#[weak(rename_to = d)] self, move |it| {
+                let id = it["id"].clone();
                 glib::idle_add_local_once(move || d.act("holding", json!({"i": i, "currency": id})));
-            });
+            }));
         }
         l.add_to.set_visible(e["addToList"].is_string());
         l.add_to.set_title(text(e, "addToList"));
@@ -383,22 +372,14 @@ pub fn open(ui: &Rc<Ui>) {
         live: RefCell::new(None),
         syncing: Cell::new(false),
     });
-    {
-        let d = desk.clone();
-        side.connect_row_activated(move |_, row| d.act("chart", json!({"id": row.widget_name().as_str()})));
-    }
+    side.connect_row_activated(clone!(#[weak] desk, move |_, row| desk.act("chart", json!({"id": row.widget_name().as_str()}))));
     for (button, op) in [(&new_btn, "new"), (&chart, "chart")] {
-        let d = desk.clone();
-        button.connect_clicked(move |_| d.act(op, json!({})));
+        button.connect_clicked(clone!(#[weak] desk, move |_| desk.act(op, json!({}))));
     }
     // From a watchlist (its symbols, equally weighted) or a sector basket (weighted by market cap).
-    let (d, r) = (desk.clone(), desk.clone());
-    menus::hang(&from, move || d.last.borrow()["from"].clone(), move |it| r.act("menu", json!({"item": it["id"]})));
-    {
-        let ui = ui.clone();
-        win.connect_closed(move |_| _ = ui.here(json!({"fn": "portfolioDo", "op": "close"})));
-    }
+    menus::hang(&from, clone!(#[weak] desk, #[upgrade_or_default] move || { let items = desk.last.borrow()["from"].clone(); items }), clone!(#[weak] desk, move |it| desk.act("menu", json!({"item": it["id"]}))));
     win.present(Some(&ui.window));
     desk.act("open", json!({}));
-    app::follow(&tb, &format!("portfolios/{}", ui.id), move || desk.act("", json!({})));
+    app::follow(&tb, &format!("portfolios/{}", ui.id), clone!(#[weak] desk, move || desk.act("", json!({}))));
+    crate::keep(ui, &win, desk, "portfolioDo");
 }

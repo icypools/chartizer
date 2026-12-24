@@ -9,7 +9,7 @@
 use crate::widgets::{list, text};
 use crate::{lists, logos, menus, Ui};
 use adw::prelude::*;
-use gtk::glib;
+use gtk::glib::{self, clone};
 use serde_json::{json, Value};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -177,13 +177,10 @@ impl Toolbar {
         let stack = gtk::Stack::builder().hhomogeneous(false).transition_type(gtk::StackTransitionType::Crossfade).transition_duration(90).valign(gtk::Align::Center).build();
         stack.add_named(&symbol, Some("symbol"));
         stack.add_named(search, Some("search"));
-        {
-            let (stack, search) = (stack.clone(), search.clone());
-            symbol.connect_clicked(move |_| {
-                stack.set_visible_child_name("search");
-                search.grab_focus();
-            });
-        }
+        symbol.connect_clicked(clone!(#[weak] stack, #[weak] search, move |_| {
+            stack.set_visible_child_name("search");
+            search.grab_focus();
+        }));
         let contract = gtk::MenuButton::builder()
             .icon_name("pan-down-symbolic")
             .tooltip_text(crate::w("switchContractHelp"))
@@ -288,39 +285,30 @@ pub fn quote(ui: &Rc<Ui>) {
 
 /// Wires the buttons and follows the header's width.
 pub fn install(ui: &Rc<Ui>, ruler: &gtk::DrawingArea) {
-    let u = ui.clone();
-    ui.bar.reload.connect_clicked(move |_| u.run("reload", Value::Null));
+    ui.bar.reload.connect_clicked(clone!(#[weak] ui, move |_| ui.run("reload", Value::Null)));
     // (It says when prices last came.)
     ui.bar.reload.connect_query_tooltip(|_, _, _, _, tip| {
         tip.set_text(chartizer_ffi::call(&json!({"fn": "reloadTip"}))["text"].as_str());
         true
     });
     for (id, b) in &ui.bar.panel_buttons {
-        let (u, id) = (ui.clone(), id.clone());
-        b.connect_clicked(move |_| u.run(&id, Value::Null));
+        let id = id.clone();
+        b.connect_clicked(clone!(#[weak] ui, move |_| ui.run(&id, Value::Null)));
     }
     // Another contract charts it.
-    let (u, r) = (ui.clone(), ui.clone());
-    menus::hang(&ui.bar.contract, move || lists::menu_items(&u, "contract", &json!({"symbol": u.symbol()})), move |it| _ = r.does(json!({"op": "symbol", "symbol": it["id"]})));
-    let u = ui.clone();
-    ui.bar.watch.connect_toggled(move |b| if u.split.shows_sidebar() != b.is_active() {
-        u.does(json!({"op": "watchlist", "shown": b.is_active()}));
-    });
+    menus::hang(&ui.bar.contract, clone!(#[weak] ui, #[upgrade_or_default] move || lists::menu_items(&ui, "contract", &json!({"symbol": ui.symbol()}))),
+        clone!(#[weak] ui, move |it| _ = ui.does(json!({"op": "symbol", "symbol": it["id"]}))));
+    ui.bar.watch.connect_toggled(clone!(#[weak] ui, move |b| if ui.split.shows_sidebar() != b.is_active() {
+        ui.does(json!({"op": "watchlist", "shown": b.is_active()}));
+    }));
     // (A narrow window's overlay closes by itself too.)
-    let u = ui.clone();
-    ui.split.connect_show_sidebar_notify(move |s| if u.bar.watch.is_active() != s.shows_sidebar() {
-        u.bar.watch.set_active(s.shows_sidebar());
-    });
+    ui.split.connect_show_sidebar_notify(clone!(#[weak] ui, move |s| if ui.bar.watch.is_active() != s.shows_sidebar() {
+        ui.bar.watch.set_active(s.shows_sidebar());
+    }));
     // The ruler is as wide as the header: a new width fits the bar again.
-    {
-        let ui2 = Rc::downgrade(ui);
-        ruler.connect_resize(move |_, w, _| {
-            let Some(ui) = ui2.upgrade() else { return };
-            if ui.bar.width.replace(w) != w {
-                refit(&ui);
-            }
-        });
-    }
+    ruler.connect_resize(clone!(#[weak] ui, move |_, w, _| if ui.bar.width.replace(w) != w {
+        refit(&ui);
+    }));
 }
 
 /// Fits the bar again, once the pending changes are in (a new width, a symbol with a Curve button, the quote).
@@ -328,12 +316,11 @@ pub fn refit(ui: &Rc<Ui>) {
     if ui.bar.queued.replace(true) {
         return;
     }
-    let ui = ui.clone();
-    glib::idle_add_local_once(move || {
+    glib::idle_add_local_once(clone!(#[weak] ui, move || {
         ui.bar.queued.set(false);
         lists::fit_width(&ui.split, None);
         fit(&ui);
-    });
+    }));
 }
 
 /// The roomiest level whose natural width fits the header.

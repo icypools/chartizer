@@ -4,6 +4,7 @@
 use crate::widgets::{list, text};
 use crate::Ui;
 use adw::prelude::*;
+use gtk::glib::{self, clone};
 use serde_json::{json, Value};
 use std::rc::Rc;
 
@@ -24,8 +25,8 @@ pub fn refresh(ui: &Rc<Ui>) {
         // The change over the bars in view (the axis tag's number), "loading…" or "unavailable".
         let change = gtk::Label::builder().label(text(c, "changeText")).css_classes(["numeric"]).hexpand(true).xalign(0.0).build();
         let remove = gtk::Button::builder().icon_name("window-close-symbolic").tooltip_text(text(&c["remove"], "label")).css_classes(["flat", "circular"]).build();
-        let (u, id) = (ui.clone(), text(&c["remove"], "id").to_string());
-        remove.connect_clicked(move |_| u.run(&id, Value::Null));
+        let id = text(&c["remove"], "id").to_string();
+        remove.connect_clicked(clone!(#[weak] ui, move |_| ui.run(&id, Value::Null)));
         row.append(&dot);
         row.append(&label);
         row.append(&change);
@@ -35,8 +36,7 @@ pub fn refresh(ui: &Rc<Ui>) {
     let clear = &v["clear"];
     if let Some(id) = clear["id"].as_str().map(String::from) {
         let clear = gtk::Button::builder().label(text(clear, "label")).css_classes(["flat"]).halign(gtk::Align::End).build();
-        let ui2 = ui.clone();
-        clear.connect_clicked(move |_| ui2.run(&id, Value::Null));
+        clear.connect_clicked(clone!(#[weak] ui, move |_| ui.run(&id, Value::Null)));
         ui.compare_list.append(&clear);
     }
     ui.compare_list.set_visible(ui.compare_list.first_child().is_some());
@@ -46,17 +46,14 @@ pub fn refresh(ui: &Rc<Ui>) {
 pub fn button(ui: &Rc<Ui>) -> gtk::MenuButton {
     let entry = crate::panel_symbol::entry(crate::w("comparePrompt"));
     let hint = gtk::Label::builder().label(crate::w("compareAbout")).wrap(true).max_width_chars(36).xalign(0.0).css_classes(["dim-label", "caption"]).build();
-    let (matches, _) = {
-        let (ui, e, said) = (ui.clone(), entry.clone(), hint.clone());
-        let pick = move |s: String| match ui.here(json!({"fn": "listRun", "id": "compare", "symbol": s}))["problem"].as_str() {
-            Some(why) => {
-                e.add_css_class("error");
-                said.set_label(why);
-            }
-            None => e.set_text(""),
-        };
-        crate::panel_symbol::suggest(&entry, None, pick, |_| ())
-    };
+    let pick = clone!(#[weak] ui, #[weak] entry, #[weak] hint, move |s: String| match ui.here(json!({"fn": "listRun", "id": "compare", "symbol": s}))["problem"].as_str() {
+        Some(why) => {
+            entry.add_css_class("error");
+            hint.set_label(why);
+        }
+        None => entry.set_text(""),
+    });
+    let (matches, _) = crate::panel_symbol::suggest(&entry, None, pick, |_| ());
     let body = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(8).margin_top(8).margin_bottom(8).margin_start(8).margin_end(8).build();
     body.append(&entry);
     body.append(&matches);
