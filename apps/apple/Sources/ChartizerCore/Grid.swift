@@ -283,6 +283,7 @@ struct WindowTracker: NSViewRepresentable {
             closing.insert(id)
             box.w?.close()
         }
+        opening = opening.filter { id in open.contains { $0.id == id } }
         for w in open { show(w.id) }
         for w in open where w["tabGroup"] is String && w.on("tabShown") { front(w.id) }
     }
@@ -348,8 +349,8 @@ struct WindowTracker: NSViewRepresentable {
         func attach(_ w: NSWindow?, _ store: Store) {
             guard let w, tokens.isEmpty else { return }
             let id = store.id
-            // The system can bring up a second window for an id that is already open: close the copy.
-            if let other = WindowTracker.nsWindow(id), other !== w {
+            // One closed while it came up goes, and so does a second one the system brings up for an id that is open.
+            if Core.shared.known(id) !== store || WindowTracker.nsWindow(id).map({ $0 !== w }) == true {
                 DispatchQueue.main.async { w.close() }
                 return
             }

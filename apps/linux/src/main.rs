@@ -216,10 +216,8 @@ fn start(app: &adw::Application) {
     app::listen();
 }
 
-/// The core's window `id` as a chart tab: in a native window of its own, or beside another tab.
-pub(crate) fn build_tab(id: &str, beside: Option<&Rc<Ui>>) -> Rc<Ui> {
-    let view = chartizer_ffi::call(&json!({"fn": "windowOpen", "window": id}));
-
+/// The core's window `id` (its `view`) as a chart tab: in a native window of its own, or beside another tab.
+pub(crate) fn build_tab(id: &str, view: Value, beside: Option<&Rc<Ui>>) -> Rc<Ui> {
     // The chart, with what lies over it.
     let area = gtk::DrawingArea::builder().hexpand(true).vexpand(true).focusable(true).accessible_role(gtk::AccessibleRole::Img).build();
     let overlay = gtk::Overlay::builder().child(&area).build();

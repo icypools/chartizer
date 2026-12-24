@@ -36,7 +36,7 @@ list linux/src/options.rs atm { vec!["heading", "numeric", "accent"
 price android/app/src/main/java/io/github/chartizer/Options.kt (last - down).getDistance() >= viewConfiguration.touchSlop
 math apple/Sources/ChartizerCore/DataSourcesView.swift l.list("sources").reduce(
 math apple/Sources/ChartizerCore/OptionsView.swift = cols.map { $0.width + 4 }.reduce(
-order windows/Chartizer/MainWindow.Windows.cs in open.Zip(order).OrderBy(x => !On(x.First, "tabShown"))
+order windows/Chartizer/MainWindow.Windows.cs in order.OrderBy(x => !On(x.Of, "tabShown"))
 order windows/Chartizer/MainWindow.Timeframes.cs chips.AsEnumerable().Reverse().OrderBy(
 
 # Views named after the moving averages they show.

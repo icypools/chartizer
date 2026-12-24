@@ -6,8 +6,9 @@
 //! - `windowSaved` → {"front","windows": [{"id","frame","tabGroup","tabShown"}]}: the windows to open at start, the first alone
 //!   for a first start (a phone has one), and the id of the one in front last.
 //! - `windowOpen` {"window"?, "from"?, "tab"?, "symbol"?, "start"?} → the view: the saved window with that id, else
-//!   a new one that starts with a copy of the active chart of `from` (`tab`: as a tab beside it). `start` {"symbol",
-//!   "interval","grid","sizes","studies","settings"}: a debug hook for the first window (else CHARTIZER_SYMBOL, …).
+//!   a new one that starts with a copy of the active chart of `from` (`tab`: as a tab beside it). Null for an id that was
+//!   closed before the app came to show it: there is no window to make. `start` {"symbol","interval","grid","sizes",
+//!   "studies","settings"}: a debug hook for the first window (else CHARTIZER_SYMBOL, …).
 //! - `windowClose` {"window"} → {"last", "show"?}: the last one stays saved for the next start; `show` is the tab that
 //!   comes to the front in its place.
 //! - `windowSize` {"width","height": the screen's room, in points} → {"width","height"}: how large a window without a place
@@ -698,6 +699,9 @@ pub(crate) fn open(v: &Value) -> Value {
     let first = all().open.is_empty();
     let id = given.map_or_else(|| if first { saved::MAIN.into() } else { new_id() }, String::from);
     let mut start = saved::parse(&docs::text(Doc::Windows)).into_iter().find(|w| w["id"] == id.as_str()).unwrap_or(Value::Null);
+    if start.is_null() && given.is_some() && !first {
+        return Value::Null;
+    }
     if start.is_null() {
         // A copy of the active chart it came from, a little lower and to the right; a tab in its place.
         let mut a = all();

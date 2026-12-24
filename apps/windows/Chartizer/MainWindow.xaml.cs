@@ -82,9 +82,9 @@ public sealed partial class MainWindow : Window
     private readonly ObservableCollection<Row> rows = new();
 
     /// <summary>The native window of the core's window <paramref name="id"/>.</summary>
-    private MainWindow(string id)
+    private MainWindow(string id, JsonNode view)
     {
-        windowId = id;
+        (windowId, this.view) = (id, view);
         first = OpenWindows.Count == 0;
         OpenWindows.Add(this);
         InitializeComponent();
@@ -92,7 +92,6 @@ public sealed partial class MainWindow : Window
         foreach (var (part, brush) in new[] { ("BackgroundSelected", "AccentFillColorDefaultBrush"), ("BackgroundSelectedPointerOver", "AccentFillColorSecondaryBrush"),
                                               ("BackgroundSelectedPressed", "AccentFillColorTertiaryBrush"), ("ForegroundSelected", "TextOnAccentFillColorPrimaryBrush") })
             ListStrip.Resources["ListViewItem" + part] = Res(brush);
-        view = Here(new { fn = "windowOpen" })!;
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(TitleBar);
         // Keep the header's controls clear of the caption buttons (minimize, maximize, close).

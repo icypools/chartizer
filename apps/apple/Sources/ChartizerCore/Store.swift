@@ -46,8 +46,8 @@ import SwiftUI
 
     /// Window `id` when it is open.
     func known(_ id: String) -> Store? { stores[id] }
-    /// Window `id`, opened in the core when it isn't.
-    @discardableResult func store(_ id: String) -> Store { stores[id] ?? add(id, RustCore.answer("windowOpen", ["window": id])) }
+    /// Window `id`, opened in the core when it isn't; none for one closed before it came up.
+    @discardableResult func store(_ id: String) -> Store? { stores[id] ?? RustCore.call("windowOpen", ["window": id]).map { add(id, $0) } }
     private func add(_ id: String, _ view: [String: Any]) -> Store {
         let s = Store(id, view)
         stores[id] = s

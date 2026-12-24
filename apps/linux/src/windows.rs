@@ -41,16 +41,20 @@ pub fn arrange(open: &[Value]) {
     }
     for o in open {
         let group = o["tabGroup"].as_str().map(String::from);
-        let ui = find(&id(o)).unwrap_or_else(|| {
+        let ui = find(&id(o)).or_else(|| {
+            // (None for one closed since.)
+            let view = Some(chartizer_ffi::call(&json!({"fn": "windowOpen", "window": id(o)}))).filter(|v| !v.is_null())?;
             let beside = all().into_iter().find(|u| group.is_some() && *u.group.borrow() == group);
-            let ui = crate::build_tab(&id(o), beside.as_ref());
+            let ui = crate::build_tab(&id(o), view, beside.as_ref());
             if beside.is_none() {
                 wire(&ui);
             }
             OPEN.with_borrow_mut(|w| w.push(ui.clone()));
-            ui
+            Some(ui)
         });
-        ui.group.replace(group);
+        if let Some(ui) = ui {
+            ui.group.replace(group);
+        }
     }
     OPEN.set(open.iter().filter_map(|o| find(&id(o))).collect());
     for o in open {

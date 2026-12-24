@@ -167,10 +167,22 @@ public sealed partial class MainWindow
     /// <summary>Waits for the core's news (off the UI thread) for as long as the app runs.</summary>
     private static async void Listen()
     {
-        for (var anew = true; OpenWindows.Count > 0; anew = false)
+        var anew = true;
+        while (OpenWindows.Count > 0)
         {
-            var first = anew;
-            if (await Task.Run(() => Call(new { fn = "wait", anew = first })) is JsonObject news) Take(news);
+            var all = anew;
+            try
+            {
+                if (await Task.Run(() => Call(new { fn = "wait", anew = all })) is JsonObject news) Take(news);
+                anew = false;
+            }
+            // (A window the core closed while it is made or read here has no answers left: all there is is told again.)
+            catch (Exception e)
+            {
+                App.Report(e);
+                anew = true;
+                await Task.Delay(500);
+            }
         }
     }
 

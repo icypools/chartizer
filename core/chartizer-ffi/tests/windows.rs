@@ -414,6 +414,9 @@ fn windows_are_the_cores() {
     // Closing: a window is forgotten, the last one stays for the next start, with everything it had.
     assert_eq!(window("windowClose", &id3, json!({}))["last"], false);
     assert_eq!(window("windowClose", &id2, json!({}))["last"], false);
+    // An app that comes to show it only now makes no window, and none is opened anew.
+    assert!(window("windowOpen", &id2, json!({})).is_null());
+    assert_eq!(call(&json!({"fn": "windowSaved"}))["windows"].as_array().unwrap().len(), 1);
     window("windowPlace", &main, json!({"frame": [10.0, 20.0, 1200.0, 800.0]}));
     let was = window("windowView", &main, json!({}));
     assert_eq!(window("windowClose", &main, json!({}))["last"], true);

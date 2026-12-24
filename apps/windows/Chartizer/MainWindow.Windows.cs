@@ -35,7 +35,6 @@ public sealed partial class MainWindow
     {
         var saved = Arr(Call(new { fn = "windowSaved" })?["windows"]);
         if (Debug("SCREENSHOT") != null || Debug("POPUP") != null) saved = new JsonArray(saved[0]!.DeepClone());
-        foreach (var w in saved) new MainWindow(Text(w, "id")).Activate();
         Arrange(saved);
         Listen();
     }
@@ -46,12 +45,14 @@ public sealed partial class MainWindow
     {
         foreach (var w in OpenWindows.Where(w => open.All(o => Text(o, "id") != w.windowId)).ToList()) { w.closed = true; w.Close(); }
         foreach (var o in open)
-            if (OpenWindows.All(w => w.windowId != Text(o, "id"))) new MainWindow(Text(o, "id")).Activate();
-        var order = open.Select(o => OpenWindows.First(w => w.windowId == Text(o, "id"))).ToList();
+            // (None for one closed since.)
+            if (OpenWindows.All(w => w.windowId != Text(o, "id")) && Call(new { fn = "windowOpen", window = Text(o, "id") }) is { } view)
+                new MainWindow(Text(o, "id"), view).Activate();
+        var order = open.Join(OpenWindows, o => Text(o, "id"), w => w.windowId, (o, w) => (Of: o, Window: w)).ToList();
         OpenWindows.Clear();
-        OpenWindows.AddRange(order);
+        OpenWindows.AddRange(order.Select(x => x.Window));
         // (The tab in front first: its group is never without a window.)
-        foreach (var (o, w) in open.Zip(order).OrderBy(x => !On(x.First, "tabShown")))
+        foreach (var (o, w) in order.OrderBy(x => !On(x.Of, "tabShown")))
         {
             w.tabGroup = (string?)o!["tabGroup"];
             if (!On(o, "tabShown")) { w.AppWindow.Hide(); continue; }
@@ -60,7 +61,7 @@ public sealed partial class MainWindow
             w.AppWindow.Show();
             w.Activate();
         }
-        foreach (var w in order) w.ShowTabs();
+        foreach (var w in OpenWindows) w.ShowTabs();
     }
 
     private static RectInt32? Place(JsonNode? frame) =>

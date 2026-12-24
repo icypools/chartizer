@@ -66,6 +66,7 @@ private struct ChartWindow: View {
     let id: String
     /// Kept for the moment a closed window takes to go.
     @StateVar private var store: Store?
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         Group {
@@ -86,6 +87,7 @@ private struct ChartWindow: View {
         .overlay(alignment: .bottom) { ToastView() }
         .onAppear {
             store = Core.shared.store(id)
+            if store == nil { return dismiss() }
             // Test copies (another bundle id) open in the background and never take the keyboard from you.
             if Bundle.main.bundleIdentifier == "local.chartizer", Platform.debug("VALIDATE") == nil { NSApp.activate(ignoringOtherApps: true) }
         }
