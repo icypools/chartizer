@@ -52,7 +52,7 @@ Notes say only where a platform differs; the details of a feature are in [featur
 | A broker's sign-in that ended: a Reconnect bar, then a red mark on the source label | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-15 | |
 | The freshest quote wins between a broker and Yahoo; live quotes and bars, quiet when no chart can be seen | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-14 | |
 | Cache with the last copy at once, 200 MB cap, Clear Cache | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-14 | |
-| Financials: overview, earnings, estimates, dividends, statements; filled in where Yahoo has none | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-19 | The phones scroll the income statement sideways |
+| Financials: overview, earnings, estimates, dividends, statements; filled in where Yahoo has none | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-19 | The phones scroll the income statement sideways. EPS forecasts a few quarters further out on the Mac and iPhone: Nasdaq answers only them |
 | Futures curve | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-13 | |
 | Options: chain, columns, strikes, greeks | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-14 | |
 | Options: strategy builder with presets, legs, payoff with zoom, saved strategies | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-13 | |

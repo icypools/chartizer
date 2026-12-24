@@ -2272,6 +2272,11 @@ pub fn demo_bars(n: usize, seed: u64, interval: Interval) -> Vec<Bar> {
         .collect()
 }
 
+/// A symbol's generated bars: the same walk on every timeframe, so it ends at one price.
+pub fn demo_of(symbol: &str, interval: Interval) -> Vec<Bar> {
+    demo_bars(600, symbol.bytes().fold(7u64, |h, b| h.wrapping_mul(31).wrapping_add(b as u64)) % 1000, interval)
+}
+
 /// Keeps a grid's charts in step before they are drawn. `crosshair`: the others show a line at the time under the
 /// pointer (answered, none without one); `time`: they show the dates the active chart shows.
 pub fn sync_grid(charts: &mut [&mut Session], active: usize, crosshair: bool, time: bool) -> Option<f64> {

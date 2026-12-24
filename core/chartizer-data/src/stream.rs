@@ -479,13 +479,12 @@ pub fn set_symbols(window: &str, symbols: &[String], charts: &[String], active: 
     }
 }
 
-/// Without a network each symbol gets a made-up quote once: the last two closes of generated bars, and for those in
+/// Without a network each symbol gets a made-up quote once: the last two closes of its generated bars, and for those in
 /// `ext` ("AAPL,SPY") a post-market price.
 pub fn demo_quotes(symbols: &[String], ext: &str) {
     let wanted = |s: &&str| !s.is_empty() && !s.starts_with("###") && quote(s).is_none() && crate::router::missing_reason(s).is_none();
     for s in symbols.iter().map(|s| s.trim()).filter(wanted) {
-        let seed = s.bytes().fold(7u64, |h, b| h.wrapping_mul(31).wrapping_add(b as u64)) % 1000;
-        if let [.., prev, last] = &chartizer_core::session::demo_bars(30, seed, chartizer_core::Interval::D1)[..] {
+        if let [.., prev, last] = &chartizer_core::session::demo_of(s, chartizer_core::Interval::D1)[..] {
             inject(s, last.close, Some(prev.close));
             if ext.split(',').any(|x| x.trim() == s) {
                 inject_ext(s, (last.close * 100.42).round() / 100.0, "post");

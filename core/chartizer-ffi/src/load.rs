@@ -126,8 +126,8 @@ fn fetch(p: Plan) -> impl Iterator<Item = Part> {
     std::iter::from_fn(move || Some(rx.try_iter().fold(rx.recv().ok()?, Part::and)))
 }
 
-/// The whole fetch, each part sent as it comes: the bars, then the compares and the extras, asked for beside them; the
-/// events whenever they are known.
+/// The whole fetch, each part sent as it comes: the bars, then the compares and the extras, asked for beside them; or a
+/// symbol's events.
 fn run(p: &Plan, tx: Sender<Part>) {
     let (symbol, interval, route) = (&p.symbol, p.interval, p.route());
     let tz = chartizer_core::timezones::local_zone();
@@ -139,8 +139,7 @@ fn run(p: &Plan, tx: Sender<Part>) {
         }
     }
     if p.events {
-        let (p, tx) = (p.clone(), tx.clone());
-        std::thread::spawn(move || send_events(&p, &tx));
+        return send_events(p, &tx);
     }
     std::thread::scope(|s| {
         let c = s.spawn(|| fetch_compares(&p.compares, interval, p.demo, &|s| get(s, interval).map_err(|e| e.to_string())));
@@ -151,7 +150,7 @@ fn run(p: &Plan, tx: Sender<Part>) {
         // (A part nobody waits for any more goes nowhere.)
         let send = |b: Bars| tx.send(Part { bars: Some(b), ..p.part() });
         if p.bars && p.demo {
-            let _ = send(Ok(session::demo_bars(600, 42, interval)));
+            let _ = send(Ok(session::demo_of(symbol, interval)));
         } else if p.bars {
             let newest = (p.new && shelf::peek(symbol, interval, route).is_none()).then(|| router::newest_bars(symbol, interval)).flatten();
             if let Some(b) = newest {
@@ -160,7 +159,7 @@ fn run(p: &Plan, tx: Sender<Part>) {
             let mut b = get(symbol, interval).map_err(|e| e.to_string());
             // (CI's captures of online charts need bars where the network gives none.)
             if b.as_ref().map_or(true, |b| b.is_empty()) && std::env::var_os("CHARTIZER_DEMO_FALLBACK").is_some() {
-                b = Ok(session::demo_bars(600, 42, interval));
+                b = Ok(session::demo_of(symbol, interval));
             }
             pace::note_load(symbol, interval, b.as_ref().is_ok_and(|b| !b.is_empty()));
             let _ = send(b);
@@ -229,8 +228,7 @@ fn fetch_compares(symbols: &[String], iv: Interval, demo: bool, get: &(dyn Fn(&s
     std::thread::scope(|sc| {
         let jobs: Vec<_> = symbols
             .iter()
-            .enumerate()
-            .map(|(k, s)| (s, sc.spawn(move || if demo { Ok(session::demo_bars(600, 43 + k as u64, iv)) } else { get(s) })))
+            .map(|s| (s, sc.spawn(move || if demo { Ok(session::demo_of(s, iv)) } else { get(s) })))
             .collect();
         // A fetch that failed (several at once can be refused for a moment) is tried once more, alone.
         jobs.into_iter()
@@ -305,7 +303,18 @@ pub(crate) fn again(id: usize, only_due: bool) -> Option<f64> {
     next.filter(|_| !crate::demo())
 }
 
-fn start(id: usize, p: Plan) {
+/// Fetches a plan and puts each part on the chart; false when the chart is gone or moved on.
+fn bring(id: usize, p: Plan) -> bool {
+    fetch(p).all(|part| {
+        let on = with(id, |c| take(c, part)) == Some(true);
+        if on {
+            crate::windows::loaded(id);
+        }
+        on
+    })
+}
+
+fn start(id: usize, mut p: Plan) {
     running(id, |r| {
         r.0 += 1;
         r.1 = p.extras.clone().or(r.1.take());
@@ -313,18 +322,23 @@ fn start(id: usize, p: Plan) {
     if p.new {
         crate::windows::switched(id);
     }
+    // The events on their own: their sources can be slow, and nothing else waits for them.
+    if p.events {
+        let events = Plan { bars: false, new: false, compares: vec![], extras: None, ..p.clone() };
+        std::thread::spawn(move || bring(id, events));
+        p.events = false;
+    }
     std::thread::spawn(move || {
         let mut plan = Some(p);
-        'load: while let Some(p) = plan.take() {
-            for part in fetch(p) {
-                match with(id, |c| take(c, part)) {
-                    Some(true) => crate::windows::loaded(id),
-                    Some(false) => break 'load,
-                    None => return forget(id),
-                }
+        while let Some(p) = plan.take() {
+            if !bring(id, p) {
+                break;
             }
             // Compares added while the bars loaded.
             plan = with(id, |c| Plan::compares(c).filter(|_| !c.loading)).flatten();
+        }
+        if with(id, |_| ()).is_none() {
+            return forget(id);
         }
         running(id, |r| r.0 = r.0.saturating_sub(1));
         see_to(id, true);
@@ -371,6 +385,16 @@ mod tests {
         // The same chart again (Reload) keeps its bars while it loads.
         let again = plan(&mut c, "MSFT", hour);
         assert_eq!((again.new, c.chart.bars.len(), c.loading), (false, 600, false));
+    }
+
+    /// Without a network a chart's bars end at the symbol's made-up price, on every timeframe.
+    #[test]
+    fn a_demo_chart_ends_at_its_quote() {
+        chartizer_data::stream::demo_quotes(&["SPY".into()], "");
+        let price = chartizer_data::stream::quote("SPY").map(|q| q.price);
+        for iv in [Interval::M5, Interval::D1, Interval::W1] {
+            assert_eq!(session::demo_of("SPY", iv).last().map(|b| b.close), price);
+        }
     }
 
     #[test]

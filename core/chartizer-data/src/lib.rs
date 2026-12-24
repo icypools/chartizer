@@ -803,11 +803,24 @@ fn nasdaq_earnings(symbol: &str) -> Vec<chartizer_core::events::ChartEvent> {
     if !chartizer_core::financials::nasdaq_symbol_ok(&sym) {
         return vec![];
     }
-    let url = format!("https://api.nasdaq.com/api/company/{}/earnings-surprise", encode(&sym));
-    match yahoo_session_get(&url, false, true) {
-        Ok((_, body)) => net::json(&body).map(|v| parse_nasdaq_earnings(&v)).unwrap_or_default(),
-        Err(_) => vec![],
+    nasdaq(&format!("company/{}/earnings-surprise", encode(&sym))).map(|v| parse_nasdaq_earnings(&v)).unwrap_or_default()
+}
+
+/// An answer of Nasdaq's API. It keeps clients it doesn't know waiting without a word (it answers Apple's network session,
+/// not the core's own requests on the other platforms), so after a request that ran out of time it isn't asked for an hour.
+fn nasdaq(path: &str) -> Option<Value> {
+    const TIMEOUT: u64 = 5;
+    static SILENT_UNTIL: Mutex<f64> = Mutex::new(0.0);
+    let asked = now().t;
+    if asked < *lock(&SILENT_UNTIL) {
+        return None;
     }
+    let url = format!("https://api.nasdaq.com/api/{path}");
+    let answer = net::send(&net::Request { method: "GET", url: &url, headers: &[("User-Agent", SAFARI_UA), ("Accept", "application/json")], body: None, timeout: TIMEOUT });
+    if answer.is_err() && now().t - asked >= TIMEOUT as f64 - 0.5 {
+        *lock(&SILENT_UNTIL) = now().t + 3600.0;
+    }
+    net::json(&answer.ok()?.1).filter(Value::is_object)
 }
 
 /// The earnings events from SEC's filings (`sec`, no numbers) and
@@ -912,17 +925,13 @@ pub fn fill_reported_eps(events: &mut [chartizer_core::events::ChartEvent], eps:
 const SAFARI_UA: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15";
 
 /// A GET in the Yahoo session with Safari's User-Agent: status and body.
-fn yahoo_session_get(url: &str, reset: bool, accept_json: bool) -> Result<(u16, Vec<u8>), DataError> {
-    let mut headers = vec![("User-Agent", SAFARI_UA)];
-    if accept_json {
-        headers.push(("Accept", "application/json"));
-    }
-    net::send_in("yahoo", reset, &net::Request { method: "GET", url, headers: &headers, body: None, timeout: 15 })
+fn yahoo_session_get(url: &str, reset: bool) -> Result<(u16, Vec<u8>), DataError> {
+    net::send_in("yahoo", reset, &net::Request { method: "GET", url, headers: &[("User-Agent", SAFARI_UA)], body: None, timeout: 15 })
 }
 
 /// A GET in the Yahoo session read as a JSON object (else "HTTP <code> from <host>").
 fn session_json(url: &str) -> Result<Value, DataError> {
-    let (code, body) = yahoo_session_get(url, false, false)?;
+    let (code, body) = yahoo_session_get(url, false)?;
     match net::json(&body) {
         Some(v) if code == 200 && v.is_object() => Ok(v),
         _ => Err(DataError::Http(code, net::host(url).into())),
@@ -935,8 +944,8 @@ fn yahoo_crumb(refused: Option<&str>) -> Result<String, DataError> {
     static KEPT: Memo<(), String> = Memo::new(1);
     let fresh = |c: &String, _| refused != Some(c.as_str());
     KEPT.get_if((), fresh, || {
-        let _ = yahoo_session_get("https://fc.yahoo.com", refused.is_some(), false); // answers 404, but sets the session cookie
-        let (code, body) = yahoo_session_get("https://query1.finance.yahoo.com/v1/test/getcrumb", false, false)?;
+        let _ = yahoo_session_get("https://fc.yahoo.com", refused.is_some()); // answers 404, but sets the session cookie
+        let (code, body) = yahoo_session_get("https://query1.finance.yahoo.com/v1/test/getcrumb", false)?;
         let c = String::from_utf8_lossy(&body).trim().to_string();
         if code != 200 || c.is_empty() || c.contains('<') {
             return Err(DataError::BadResponse(format!("Yahoo refused the session (HTTP {code})")));
@@ -964,7 +973,7 @@ fn yahoo_crumb_send(url: &str, payload: Option<&Value>) -> Result<Value, DataErr
         let r = yahoo_crumb(used.take().as_deref()).and_then(|c| {
             let u = format!("{url}{}crumb={}", if url.contains('?') { "&" } else { "?" }, encode(&c));
             let (code, body) = match payload {
-                None => yahoo_session_get(&u, false, false)?,
+                None => yahoo_session_get(&u, false)?,
                 Some(p) => {
                     let headers = [("User-Agent", SAFARI_UA), ("Content-Type", "application/json")];
                     net::send_in("yahoo", false, &net::Request { method: "POST", url: &u, headers: &headers, body: Some(p.to_string().into_bytes()), timeout: 20 })?
@@ -1023,11 +1032,7 @@ fn nasdaq_forecasts(sym: &str) -> Vec<chartizer_core::financials::Forecast> {
     if !nasdaq_symbol_ok(sym) {
         return vec![];
     }
-    let url = format!("https://api.nasdaq.com/api/analyst/{}/earnings-forecast", encode(sym));
-    match yahoo_session_get(&url, false, true) {
-        Ok((_, body)) => net::json(&body).filter(Value::is_object).map(|v| parse_nasdaq(&v)).unwrap_or_default(),
-        Err(_) => vec![],
-    }
+    nasdaq(&format!("analyst/{}/earnings-forecast", encode(sym))).map(|v| parse_nasdaq(&v)).unwrap_or_default()
 }
 
 /// The compact SEC file: the parsed series only (the ~12 years of revenue, EPS and income lines the Financials window
