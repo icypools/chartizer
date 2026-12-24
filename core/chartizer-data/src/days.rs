@@ -45,7 +45,7 @@ pub(crate) fn completed_for(symbol: &str, days: Vec<Bar>) -> Vec<Bar> {
     if days.len() < 6 || days[days.len() - 1].time - days[days.len() - 6].time > 14.0 * 86_400.0 {
         return days;
     }
-    completed(symbol, days, &Value::Null, chartizer_core::timezones::exchange_zone(symbol))
+    completed(symbol, days, &Value::Null, chartizer_core::timezones::day_zone(symbol))
 }
 
 /// `days` with the sessions they lack. `meta`: what came with them, when they are Yahoo's.

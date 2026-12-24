@@ -293,11 +293,11 @@ impl Session {
     }
 
     /// The chart's time zone for the current symbol and timeframe: daily and longer bars keep their session's date, so
-    /// they are labelled in the exchange's zone whatever the setting. And how its times read.
+    /// they are labelled in the zone their days are in, whatever the setting. And how its times read.
     fn apply_time_zone(&mut self) {
         self.chart.clock12 = self.prefs.clock12;
-        let setting = if self.interval.is_intraday() { self.prefs.time_zone.as_str() } else { crate::timezones::EXCHANGE };
-        self.chart.tz = crate::timezones::zone(setting, &self.symbol);
+        use crate::timezones::{day_zone, zone};
+        self.chart.tz = if self.interval.is_intraday() { zone(&self.prefs.time_zone, &self.symbol) } else { day_zone(&self.symbol) };
     }
 
     /// Applies a prefs object (the keys present).
@@ -1745,8 +1745,7 @@ impl Session {
             }
         }
         self.chart.averages = shown;
-        // 24-hour markets start VWAP sessions at 00:00 UTC (as ChartView asks for them).
-        let utc = self.utc_sessions();
+        let (always, days) = (crate::feeds::around_the_clock(&self.symbol), crate::timezones::day_zone(&self.symbol));
         let mut study_outputs = vec![];
         let mut hidden_outputs = vec![];
         let mut overlays = vec![];
@@ -1774,7 +1773,7 @@ impl Session {
                 let data = self.net_volume.get(&o.data_key(&self.symbol, self.interval));
                 crate::net_volume::output(&o, &s.color, data, bars, self.interval, chrono_tz::America::New_York, &display(&self.symbol))
             } else {
-                let o = s.compute_sessions(bars, intraday, utc);
+                let o = s.compute_sessions(bars, intraday, always, days);
                 if !hidden_now {
                     study_outputs.push((r.id.clone(), o.clone()));
                 }
@@ -1836,11 +1835,6 @@ impl Session {
         format!("{}|{}|{}", self.symbol, self.interval.name(), self.prefs.extended_hours)
     }
 
-    /// 24-hour markets (crypto, market caps, index names on their perpetual): profile periods start at 00:00 UTC.
-    pub fn utc_sessions(&self) -> bool {
-        crate::feeds::around_the_clock(&self.symbol)
-    }
-
     /// The finer timeframe a profile study wants (ChartView.profileSource; None: the chart's own bars).
     pub fn profile_source(&self, r: &StudyRecord) -> Option<Interval> {
         use crate::volume_profile as vp;
@@ -1874,7 +1868,7 @@ impl Session {
     fn profile_layers(&self) -> Vec<crate::chart::ProfileLayer> {
         use crate::volume_profile as vp;
         let same = self.extras_for == self.extras_key();
-        let utc = self.utc_sessions();
+        let days = crate::timezones::day_zone(&self.symbol);
         let bars = &self.chart.bars;
         self.studies
             .iter()
@@ -1893,7 +1887,7 @@ impl Session {
                     width_pct: s.p(2),
                     opacity_pct: s.p(3),
                     opts: r.vp_options(),
-                    fixed: if visible { vec![] } else { vp::fixed(bars, fine.map(|v| &v[..]), self.interval, period, rows, s.p(1), utc) },
+                    fixed: if visible { vec![] } else { vp::fixed(bars, fine.map(|v| &v[..]), self.interval, period, rows, s.p(1), days) },
                     fine: if visible { fine.cloned() } else { None },
                     level_name: vp::level_name(period).to_string(),
                 }
@@ -2222,7 +2216,7 @@ impl Session {
         }
         self.vwap_from = Some(from);
         for r in self.studies.iter().filter(|r| visible(r)) {
-            let out = r.study.styled(crate::vwap::output(crate::vwap::compute(&self.chart.bars, crate::vwap::Anchor::Visible, false, from), &r.study)).0;
+            let out = r.study.styled(crate::vwap::output(crate::vwap::compute(&self.chart.bars, crate::vwap::Anchor::Visible, self.chart.tz, from), &r.study)).0;
             let key = format!("st:{}", r.id);
             if let Some(o) = self.chart.overlay_keys.iter().position(|k| *k == key).and_then(|k| self.chart.overlays.get_mut(k)) {
                 *o = out;

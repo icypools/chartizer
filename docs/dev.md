@@ -37,7 +37,7 @@ static; a chart's bars: shelf.rs, whose `sources_changed` is called by whatever 
 file: `cache::keep` / `cache::kept`; a request: net.rs `send` (`get_json` for JSON), which reuses open connections for
 30 s; a broker's: http.rs `access` and `token_send`, its bars broker/mod.rs `bar`; a live socket: socket.rs; work beside
 the caller: `pages::run`; a setting: `docs::pref` / `docs::setting` to read it, `docs_call::set_prefs` / `set_settings`
-to set it, its key and what ships in prefs.rs `KEYS`; a time as a date: timezones.rs `at`, `utc`, `ny`; numbers as text:
+to set it, its key and what ships in prefs.rs `KEYS`; a time as a date: timezones.rs `at`, `utc`, `ny`, and `day_zone` for the day a daily bar is of; numbers as text:
 format.rs (`NONE` where there is none); colors: `theme::palette`; JSON written into the person's files: swift_json.rs
 (the form the first Mac versions wrote).
 

@@ -44,10 +44,11 @@ fn check_output(tag: &str, o: &chartizer_core::indicators::StudyOutput, want: &V
 fn calendar_vwap_and_profiles_match_swift() {
     let g = golden("calendar.json");
     let series = |name: &str| bars(&g["series"][name]);
+    let zone = |v: &Value| if v["utc"] == true { chrono_tz::UTC } else { chrono_tz::America::New_York };
 
     for s in g["starts"].as_array().unwrap() {
-        let (t, i, utc) = (num(&s["t"]), iv(&s["interval"]), s["utc"].as_bool().unwrap());
-        assert_eq!(calendar::period_start(t, i, utc), num(&s["start"]), "period_start({t}, {}, utc {utc})", i.name());
+        let (t, i, tz) = (num(&s["t"]), iv(&s["interval"]), zone(s));
+        assert_eq!(calendar::period_start(t, i, tz), num(&s["start"]), "period_start({t}, {}, {tz})", i.name());
     }
 
     for c in g["vwap"].as_array().unwrap() {
@@ -63,7 +64,7 @@ fn calendar_vwap_and_profiles_match_swift() {
             });
         }
         let name = c["series"].as_str().unwrap();
-        let o = st.compute_sessions(&series(name), c["intraday"].as_bool().unwrap(), c["utc"].as_bool().unwrap());
+        let o = st.compute_sessions(&series(name), c["intraday"].as_bool().unwrap(), c["utc"] == true, zone(c));
         check_output(&format!("vwap {name} {:?} utc {}", c["anchor"], c["utc"]), &o, &c["out"]);
     }
 
@@ -79,7 +80,7 @@ fn calendar_vwap_and_profiles_match_swift() {
         let chart = series(f["chart"].as_str().unwrap());
         let fine_name = f["fine"].as_str().unwrap();
         let fine = if fine_name.is_empty() { None } else { Some(series(fine_name)) };
-        let ps = vp::fixed(&chart, fine.as_deref(), iv(&f["interval"]), iv(&f["period"]), 24, 70.0, f["utc"].as_bool().unwrap());
+        let ps = vp::fixed(&chart, fine.as_deref(), iv(&f["interval"]), iv(&f["period"]), 24, 70.0, zone(f));
         let want = f["out"].as_array().unwrap();
         let tag = format!("fixed {} {} fine {fine_name} period {} utc {}", f["chart"], f["interval"], f["period"], f["utc"]);
         assert_eq!(ps.len(), want.len(), "{tag}: profile count");

@@ -85,7 +85,7 @@ pub fn run(bars: &[Bar], start: usize, reset: impl Fn(usize) -> bool) -> (Vec<f6
     (vw, sd)
 }
 
-pub fn compute(bars: &[Bar], anchor: Anchor, utc: bool, visible_start: usize) -> (Vec<f64>, Vec<f64>) {
+pub fn compute(bars: &[Bar], anchor: Anchor, tz: chrono_tz::Tz, visible_start: usize) -> (Vec<f64>, Vec<f64>) {
     match anchor {
         Anchor::Visible => run(bars, visible_start, |_| false),
         Anchor::Date(d) => {
@@ -93,7 +93,7 @@ pub fn compute(bars: &[Bar], anchor: Anchor, utc: bool, visible_start: usize) ->
             run(bars, i, |_| false)
         }
         Anchor::Period(iv) => {
-            let starts: Vec<f64> = bars.iter().map(|b| period_start(b.time, iv, utc)).collect();
+            let starts: Vec<f64> = bars.iter().map(|b| period_start(b.time, iv, tz)).collect();
             run(bars, 0, |i| starts[i] != starts[i - 1])
         }
     }

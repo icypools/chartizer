@@ -556,11 +556,11 @@ impl Study {
     }
 
     pub fn compute(&self, bars: &[Bar], intraday: bool) -> StudyOutput {
-        self.compute_sessions(bars, intraday, false)
+        self.compute_sessions(bars, intraday, false, chrono_tz::America::New_York)
     }
 
-    /// `utc_sessions`: 24-hour markets (crypto) start a new VWAP session at 00:00 UTC instead of New York midnight.
-    pub fn compute_sessions(&self, bars: &[Bar], intraday: bool, utc_sessions: bool) -> StudyOutput {
+    /// `always`: a market open around the clock; `tz`: where its days start, and with them the VWAP's sessions.
+    pub fn compute_sessions(&self, bars: &[Bar], intraday: bool, always: bool, tz: chrono_tz::Tz) -> StudyOutput {
         let kind = self.kind;
         let src = if kind.default_source().is_none() { PriceSource::Close } else { self.source().unwrap_or(PriceSource::Close) };
         let c = src.values(bars);
@@ -606,7 +606,7 @@ impl Study {
             Vwap => {
                 let opts = self.vwap_options();
                 let anchor = crate::vwap::Anchor::parse(opts.anchor.as_deref(), intraday);
-                crate::vwap::output(crate::vwap::compute(bars, anchor, utc_sessions, 0), self)
+                crate::vwap::output(crate::vwap::compute(bars, anchor, tz, 0), self)
             }
             NetVolume => {
                 let d: Vec<f64> = bars.iter().map(|b| b.volume * (b.high + b.low + b.close) / 3.0).collect();
@@ -933,7 +933,7 @@ impl Study {
                 let r: Vec<f64> = (0..c.len())
                     .map(|i| if i > 0 && c[i - 1] > 0.0 && c[i] > 0.0 { (c[i] / c[i - 1]).ln() } else { NAN })
                     .collect();
-                let s = bars_a_year(bars, intraday, utc_sessions).sqrt();
+                let s = bars_a_year(bars, intraday, always).sqrt();
                 out(vec![ln("HV %", ta::stdev(&r, n(0)).iter().map(|x| x * s * 100.0).collect())], &[])
             }
             RelVol => {

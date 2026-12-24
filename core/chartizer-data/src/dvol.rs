@@ -49,7 +49,7 @@ pub fn bars(symbol: &str, interval: Interval) -> Result<Vec<Bar>, DataError> {
         60..=1439 => ("3600", 86_400.0 * 180.0),
         _ => ("1D", 86_400.0 * 2000.0),
     };
-    Ok(resample(&candles(cur, res, span)?, interval, chrono_tz::America::New_York))
+    Ok(resample(&candles(cur, res, span)?, interval, chrono_tz::UTC))
 }
 
 /// The latest minute's value against the previous day's close.

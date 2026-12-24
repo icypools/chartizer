@@ -27,7 +27,7 @@ pub(super) fn get(ctx: &mut Ctx, a: &Args) -> R {
     let src = s.profile_source(r);
     let fine: Option<&Vec<Bar>> = src.and_then(|iv| s.fine_bars.get(&iv));
     let profiles: Vec<vp::Profile> = if kind == StudyKind::VpFixed {
-        let mut ps = vp::fixed(bars, fine.map(|v| &v[..]), s.interval, r.profile_period(s.interval), rows, va, s.utc_sessions());
+        let mut ps = vp::fixed(bars, fine.map(|v| &v[..]), s.interval, r.profile_period(s.interval), rows, va, chartizer_core::timezones::day_zone(&s.symbol));
         let n = a.f64("count").map(|c| c.max(1.0) as usize).unwrap_or(1);
         ps.split_off(ps.len().saturating_sub(n))
     } else {

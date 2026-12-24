@@ -186,7 +186,7 @@ fn lower_bound(b: &[Bar], t: f64) -> usize {
 
 /// One profile per period across the chart's bars. `fine`: finer bars, used for every period they fully cover. A period
 /// shorter than the chart's timeframe gives one profile per chart bar.
-pub fn fixed(chart: &[Bar], fine: Option<&[Bar]>, chart_interval: Interval, period: Interval, rows: i64, value_area: f64, utc: bool) -> Vec<Profile> {
+pub fn fixed(chart: &[Bar], fine: Option<&[Bar]>, chart_interval: Interval, period: Interval, rows: i64, value_area: f64, tz: chrono_tz::Tz) -> Vec<Profile> {
     if chart.is_empty() {
         return vec![];
     }
@@ -195,9 +195,9 @@ pub fn fixed(chart: &[Bar], fine: Option<&[Bar]>, chart_interval: Interval, peri
     let mut out = vec![];
     let mut i = 0;
     while i < chart.len() {
-        let s = period_start(chart[i].time, p, utc);
+        let s = period_start(chart[i].time, p, tz);
         let mut j = i;
-        while j + 1 < chart.len() && period_start(chart[j + 1].time, p, utc) == s {
+        while j + 1 < chart.len() && period_start(chart[j + 1].time, p, tz) == s {
             j += 1;
         }
         let end = if j + 1 < chart.len() { chart[j + 1].time } else { chart[j].time + span(chart_interval) * 60.0 };

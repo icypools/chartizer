@@ -4,6 +4,36 @@ use chartizer_core::session::{demo_bars, Session};
 use chartizer_core::timezones as tz;
 use serde_json::json;
 
+/// A daily candle is named by the day its source means: Yahoo stamps a future's at midnight in New York (11 PM in Chicago,
+/// the day before) and a currency's at midnight in London.
+#[test]
+fn days_keep_their_names() {
+    let label = |symbol: &str, t: f64| {
+        let mut s = Session::new(false);
+        s.symbol = symbol.into();
+        s.interval = Interval::D1;
+        s.set_bars(vec![chartizer_core::Bar { time: t, open: 1.0, high: 1.0, low: 1.0, close: 1.0, volume: 1.0 }]);
+        s.apply_prefs(&json!({"chart.timeZone": "exchange"}));
+        s.chart.date_label(t)
+    };
+    // Wed Dec 23 2026 and Fri Jul 10 2026, as each source stamps them.
+    for (symbol, t, want) in [
+        ("CL1!", 1798002000.0, "Wed, Dec 23, 26"), ("CLH27", 1798002000.0, "Wed, Dec 23, 26"), ("ES1!-NQ1!", 1798002000.0, "Wed, Dec 23, 26"), ("AAPL", 1798036200.0, "Wed, Dec 23, 26"),
+        ("EURUSD", 1783638000.0, "Fri, Jul 10, 26"), ("EURUSD", 1797984000.0, "Wed, Dec 23, 26"), ("7203.T", 1797984000.0, "Wed, Dec 23, 26"), ("BTC-USD", 1797984000.0, "Wed, Dec 23, 26"),
+    ] {
+        assert_eq!(label(symbol, t), want, "{symbol}");
+    }
+}
+
+/// A week starts with Monday's candle wherever the exchange is: Tokyo's Monday is still Sunday in New York.
+#[test]
+fn weeks_start_on_the_exchanges_monday() {
+    use chartizer_core::{calendar::period_start, timezones::day_zone};
+    let (friday, monday) = (1797552000.0, 1797811200.0);
+    let week = |t: f64| period_start(t, Interval::W1, day_zone("7203.T"));
+    assert_eq!((week(monday), week(friday) < week(monday), week(monday + 4.0 * 86_400.0)), (monday - 9.0 * 3600.0, true, week(monday)));
+}
+
 #[test]
 fn exchange_zones() {
     assert_eq!(tz::exchange_zone("SPY").name(), "America/New_York");

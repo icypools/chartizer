@@ -79,6 +79,17 @@ pub fn exchange_zone(symbol: &str) -> Tz {
     exchange_zone_at(symbol, Now::new(crate::unix_now(), chrono_tz::America::New_York))
 }
 
+/// The zone a symbol's days are in, by whose midnight its daily bars are dated: its exchange's, but New York for futures
+/// (whose clock is Chicago's) and London for currencies (UTC).
+pub fn day_zone(symbol: &str) -> Tz {
+    let first = symbol.split(|c: char| "+-*/() ".contains(c)).find(|s| !s.is_empty()).filter(|_| crate::expr::Expr::parse(symbol).is_some()).unwrap_or(symbol);
+    match exchange_zone(first) {
+        chrono_tz::America::Chicago => chrono_tz::America::New_York,
+        chrono_tz::UTC if symbols::yahoo(first, crate::names::now()).ends_with("=X") => chrono_tz::Europe::London,
+        zone => zone,
+    }
+}
+
 /// The exchange's zone for a symbol at `now` (futures years are read against it). An index name
 /// shown from a perpetual trades around the clock like crypto.
 pub fn exchange_zone_at(symbol: &str, now: Now) -> Tz {
