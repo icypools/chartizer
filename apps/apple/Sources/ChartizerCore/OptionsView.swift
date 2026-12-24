@@ -67,9 +67,10 @@ struct OptionsView: View {
             PanelCloseButton()
             PanelSymbolSwitcher(symbol: symbol) {
                 TickerLogo(symbol: symbol)
-                Text(o.page.text("title")).font(.title3.weight(.semibold)).lineLimit(1)
+                Text(o.page.text("title")).font(Platform.isPhone ? .headline : .title3.weight(.semibold)).lineLimit(1)
             }
-            Text(o.page.text("subtitle")).font(.callout.monospacedDigit()).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.7)
+            .layoutPriority(1)
+            Text(o.page.text("subtitle")).font((Platform.isPhone ? Font.footnote : .callout).monospacedDigit()).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.7)
             if o.page.on("load") { ProgressView().controlSize(.small) }
             Spacer()
             Button { o.act("reload") } label: { Image(systemName: "arrow.clockwise") }

@@ -3,6 +3,7 @@
 //! for the axis corner. An indicator in a pane of its own has its row at the top of that pane. Every row carries the
 //! buttons it shows under the pointer (hide, move, settings, remove).
 
+use crate::chart::{measure_text, Face, Weight};
 use crate::format::{compact, fmt};
 use crate::session::Session;
 use serde_json::{json, Value};
@@ -37,9 +38,10 @@ impl Session {
     }
 
     /// The first line: `{"runs":[[text, color | null, dim]]}`. A narrow chart has the prices only (its symbol
-    /// is in the header), a grid's (`cell`) the symbol and timeframe too.
+    /// is in the header), a grid's (`cell`) the symbol and timeframe too; one too narrow for four prices has the close.
     fn legend_head(&self, i: Option<usize>, cell: bool) -> Value {
-        let narrow = self.chart.plot_rect(self.size.0, self.size.1).w < NARROW;
+        let room = self.chart.plot_rect(self.size.0, self.size.1).w;
+        let narrow = room < NARROW;
         let symbol = crate::symbols::display(&self.symbol);
         let name = crate::names::legend_label(&self.symbol, crate::names::now()).filter(|_| !narrow);
         let mut runs = vec![];
@@ -51,10 +53,11 @@ impl Session {
             // Bars kept from earlier: no numbers of theirs until the new ones are in.
             runs.push(json!([crate::words::w("loading"), null, true]));
         } else if let Some(b) = i.and_then(|i| self.chart.bars.get(i)) {
-            for (k, x) in [("O", b.open), ("H", b.high), ("L", b.low), ("C", b.close)] {
-                runs.push(json!([k, null, true]));
-                runs.push(json!([fmt(x), null, false]));
-            }
+            let prices = [("O", b.open), ("H", b.high), ("L", b.low), ("C", b.close)].map(|(k, x)| [json!([k, null, true]), json!([fmt(x), null, false])]);
+            // (12 points a letter, 6 between two texts; the apps shrink the line to 80% before they cut it.)
+            let wide = |runs: &[Value]| runs.iter().map(|r| measure_text(r[0].as_str().unwrap_or(""), 12.0, Weight::Regular, Face::Digits).0 + 6.0).sum::<f64>();
+            let fit = (wide(&runs) + wide(prices.as_flattened())) * 0.8 < room - 16.0;
+            runs.extend(prices.into_iter().skip(if fit { 0 } else { 3 }).flatten());
             if !narrow {
                 let (c, pc) = crate::legend::change(&self.chart.bars, i.unwrap_or(0));
                 let (text, dir) = crate::format::move_text(c, pc, b.close);
@@ -387,6 +390,9 @@ mod tests {
         assert_eq!(s.chart.hover, Some((100.0, 50.0)));
         assert_eq!(texts(&v["head"])[0], "O");
         assert_eq!(texts(&v["head"]).len(), 8);
+        // A phone's grid: the close alone, whole.
+        let v = s.command(&serde_json::json!({"cmd": "legendRows", "size": [200, 260]}));
+        assert_eq!((texts(&v["head"]).len(), texts(&v["head"])[0].as_str()), (2, "C"));
         // Another chart of a grid: its symbol too, the rows without buttons, clear of the drawing tools.
         s.add_study(crate::indicators::StudyKind::from_name("RSI").unwrap());
         s.render(400.0, 600.0);

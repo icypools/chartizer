@@ -6,6 +6,8 @@ import SwiftUI
 @main
 struct ChartizerMobileApp: App {
     @Environment(\.scenePhase) private var phase
+    /// A segment as wide as its name needs: Financials' five don't fit in equal parts.
+    init() { UISegmentedControl.appearance().apportionsSegmentWidthsByContent = true }
 
     var body: some Scene {
         WindowGroup {
@@ -338,7 +340,7 @@ struct ChartTab: View {
                 if let name = Platform.debug("SHEET") {
                     try? await Task.sleep(for: .seconds(2))
                     switch name {
-                    case "ma": store.open(name)
+                    case "ma": store.run("builtin:ma"); store.open(name)
                     case "study": store.lineSettings = (store.chart.command(any: ["cmd": "studies"]) as? [[String: Any]])?.first.map { "st:" + $0.id }
                     default: sheet = Page(id: name)
                     }

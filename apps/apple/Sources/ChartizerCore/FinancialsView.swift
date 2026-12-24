@@ -115,13 +115,13 @@ private struct FinStats: View {
     let stats: [[Any]]
     var body: some View {
         let columns = Platform.isMac ? Array(repeating: GridItem(.flexible(), alignment: .leading), count: stats.count > 5 ? 4 : stats.count)
-            : Platform.isPhone && stats.count > 5 ? Array(repeating: GridItem(.flexible(), alignment: .leading), count: 3)
-            : [GridItem(.adaptive(minimum: 108), spacing: 14, alignment: .leading)]
+            : Platform.isPhone && stats.count > 5 ? Array(repeating: GridItem(.flexible(), alignment: .topLeading), count: 3)
+            : [GridItem(.adaptive(minimum: 108), spacing: 14, alignment: .topLeading)]
         LazyVGrid(columns: columns, alignment: .leading, spacing: 12) {
             ForEach(stats.indices, id: \.self) { i in
                 VStack(alignment: .leading, spacing: 2) {
                     Text(stats[i].said(0)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                    Text(stats[i].said(1)).font(.system(size: 15, weight: .semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.75)
+                    Text(stats[i].said(1)).font(.system(size: 15, weight: .semibold)).monospacedDigit().lineLimit(Platform.isMac ? 1 : 2).minimumScaleFactor(0.75)
                 }
             }
         }

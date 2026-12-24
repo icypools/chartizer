@@ -135,7 +135,7 @@ struct GridCellView: View {
             #if os(macOS)
             .padding(.leading, inset(10, bottom: bottom, tall: 22)).padding(.trailing, last ? 240 : 10).padding(.bottom, bottom)
             #else
-            .padding(.leading, 10).padding(.trailing, last ? 170 : 10).padding(.bottom, bottom)
+            .font(.caption2).padding(.leading, 10).padding(.trailing, last ? 170 : 10).padding(.bottom, bottom)
             #endif
     }
 }

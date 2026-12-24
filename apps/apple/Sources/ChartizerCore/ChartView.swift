@@ -396,6 +396,7 @@ struct ChartView: View {
                 }
                 if let note = r["note"] as? String { Text(note).foregroundStyle(.secondary) }
             }
+            .lineLimit(1).minimumScaleFactor(0.8)
             // Why a compare or an indicator has no values.
             .help(r["noteDetail"] as? String ?? "")
             .opacity(isHidden ? 0.4 : 1)

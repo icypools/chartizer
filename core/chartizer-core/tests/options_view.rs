@@ -67,6 +67,14 @@ fn chain_json_rows() {
     assert_eq!(cell["text"][bid], format!("{:.2}", q.bid.unwrap()));
     assert_eq!((v["columns"][bid]["tap"].as_i64(), v["columns"][ask]["tap"].as_i64()), (Some(-1), Some(1)));
     assert_eq!(cell["hint"][ask], format!("Buy 1 call at {:.2}", q.ask.unwrap()));
+    // Overnight, without a bid or an ask: no zeros, and a click takes the last trade's price.
+    let mut night = q.clone();
+    (night.bid, night.ask, night.last) = (Some(0.0), Some(0.0), Some(4.2));
+    assert_eq!((ov::cell_text("bid", &night), ov::cell_text("ask", &night)), ("–".into(), "–".into()));
+    let mut c1 = c.clone();
+    c1.calls.iter_mut().filter(|x| x.strike == night.strike).for_each(|x| *x = night.clone());
+    let v1 = ov::chain(&c1, &ChainOptions::default(), None, false, false, None, NOW);
+    assert_eq!((&v1["rows"][atm]["call"]["hint"][ask], &v1["rows"][atm]["call"]["text"][ask]), (&"Buy 1 call at 4.20".into(), &"–".into()));
     assert_eq!(v["expiries"].as_array().unwrap().iter().filter(|e| e["selected"] == true).count(), 1);
     assert!(v["expiryLabel"].as_str().unwrap().contains(" '2"));
     // The year is marked once, where it turns.

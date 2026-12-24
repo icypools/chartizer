@@ -107,6 +107,8 @@ fn price_text(v: Option<f64>) -> String {
 pub fn cell_text(col: &str, q: &OptionContract) -> String {
     let g = |f: fn(&options::Greeks) -> f64, d: usize| q.greeks.as_ref().map(|x| printf_f(f(x), d, false)).unwrap_or(NONE.into());
     match col {
+        // Nobody bids or offers (Yahoo's zeros overnight): no quote. A bid of nothing under an offer is one.
+        "bid" | "ask" if q.bid.unwrap_or(0.0) + q.ask.unwrap_or(0.0) <= 0.0 => NONE.into(),
         "bid" => price_text(q.bid),
         "ask" => price_text(q.ask),
         "mid" => price_text(q.mid()),
@@ -137,8 +139,8 @@ fn side_json(q: &OptionContract, cols: &[&str], itm: bool, held: bool) -> Value 
             _ => Value::Null,
         }).collect::<Vec<_>>(),
         "hint": cols.iter().map(|k| match *k {
-            "ask" => json!(format!("Buy 1 {what} at {}", cell_text("ask", q))),
-            "bid" => json!(format!("Sell 1 {what} at {}", cell_text("bid", q))),
+            "ask" => json!(format!("Buy 1 {what} at {}", price_text(q.fill(1)))),
+            "bid" => json!(format!("Sell 1 {what} at {}", price_text(q.fill(-1)))),
             _ => Value::Null,
         }).collect::<Vec<_>>(),
         "itm": itm, "held": held,
