@@ -100,10 +100,10 @@ reference. A cell has the date it was last click-tested in the running app; `–
 | Toolbar at 1400, 1100, 900 px and the narrowest window: nothing cut off, what doesn't fit is in a menu | – | n/a | 2026-12-20 | 2026-12-20 | n/a |
 | Watchlist columns (Symbol, Last, Chg%) never cut off, at every window width | – | 2026-12-21 | – | 2026-12-20 | – |
 | Grid: each size (2 to 16 charts), then back to one: legend, scale pill, zone corner and source pill on the active chart | – | – | 2026-12-20 | – | – |
-| Hover: toolbar buttons, watchlist rows, legend rows (eye, move, settings, remove), drawings, axes | – | n/a | – | – | n/a |
+| Hover: toolbar buttons, watchlist rows, legend rows (eye, move, settings, remove), drawings, axes | – | n/a | legend rows 2026-12-24 | legend rows 2026-12-24 | n/a |
 | Focus: symbol search by click, Ctrl/⌘+K and typing; Esc or a choice goes back to the symbol | – | – | 2026-12-20 | 2026-12-20 | – |
 | Keyboard shortcuts (the Mac's menu keys, Ctrl for ⌘ elsewhere) | – | n/a | – | – | n/a |
-| Right-click / long-press menus: chart, legend row, watchlist row, section, tab, drawing | – | watchlist row 2026-12-21 | chart 2026-12-20 | chart 2026-12-20 | chart 2026-12-20 |
+| Right-click / long-press menus: chart, legend row, watchlist row, section, tab, drawing | – | watchlist row 2026-12-21 | chart 2026-12-20 | chart 2026-12-20 | chart 2026-12-20, watchlist row 2026-12-24 |
 | Tick flash: the price only, in a pill (watchlist and the top quote) | – | 2026-12-21 | 2026-12-20 | 2026-12-20 | watchlist 2026-12-21 |
 | Empty states: empty watchlist, no financials, no option chain, no curve, no portfolio, no screener matches | – | no financials 2026-12-21 | no financials 2026-12-20 | – | – |
 | Error states: offline, a broker's sign-in ended, an unknown symbol | – | offline 2026-12-21 | offline, unknown 2026-12-20 | offline 2026-12-20 | – |
@@ -115,8 +115,8 @@ One row for each app, written over by the next check. What a check found and fix
 
 | App | Date | Commit | Result | Not covered |
 |---|---|---|---|---|
-| Mac | 2026-12-23 | 07a41583 | Core and Swift tests, 81 of 81 README claims, chart switching timed (0.1 to 0.2 s) | Live broker accounts |
-| iPhone | 2026-12-22 | 394f9dd0 | Smoke test and gesture tests | iPhone Duo hardware |
-| Linux | 2026-12-22 | 394f9dd0 | Build, AI control, screens, 81 of 81 README claims | The AI Control page of Settings |
-| Windows | 2026-12-23 | 33a2c000 | Build, AI control (147 tools), screens, typing a ticker over the chart | README claims (no Python in the VM) |
-| Android | 2026-12-22 | 394f9dd0 | Build, emulator screens | Sync beyond settings |
+| Mac | 2026-12-24 | f50eaf1c | Core and Swift tests, 35 app checks, windows and tabs opened and closed by the dozen | Live broker accounts; the mouse test (the screen was locked) |
+| iPhone | 2026-12-24 | f50eaf1c | Smoke test, all gesture tests, 47 pictures, light and dark | iPhone Duo hardware |
+| Linux | 2026-12-24 | f50eaf1c | 36 app checks, 54 pictures, the list above by mouse and keys, memory over 40 tabs and windows | Live broker accounts |
+| Windows | 2026-12-24 | f50eaf1c | 36 app checks, 66 pictures, memory over 40 tabs and windows | README claims (no Python in the VM) |
+| Android | 2026-12-24 | f50eaf1c | 55 pictures, then by hand: sync with a picked folder, menus, zoom, drawing, payoff and futures charts | Theme export and import, restoring a damaged file |

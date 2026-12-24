@@ -45,7 +45,7 @@ import androidx.compose.ui.semantics.contentDescription
 // no web view.
 // Debug hook: popup=data-sources (with tab=settings).
 
-/** Opens the Data sources dialog (the Settings entry, or the debug hook). */
+/** Opens the Data Sources sheet (the Settings entry, or the debug hook). */
 val dataSourcesOpen = mutableStateOf(false)
 
 private const val BROKER_STORE_ALIAS = "chartizer.brokers"
@@ -133,7 +133,7 @@ fun DataSourcesEffect(model: ChartModel, popup: String?) {
 
 /** "Reconnect <broker>" over the top of the chart while a broker has ended a sign-in (closed: until its next end).
  *  Reconnect opens the broker's page in the browser, then one paste field (E*TRADE's code, Schwab's address), or the
- *  Data sources dialog for a new key. */
+ *  Data Sources sheet for a new key. */
 @Composable
 fun ReconnectBar(model: ChartModel, modifier: Modifier = Modifier) {
     val ctx = LocalContext.current

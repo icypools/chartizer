@@ -12,9 +12,9 @@ Notes say only where a platform differs; the details of a feature are in [featur
 |---|---|---|---|---|---|---|---|
 | Native look: Liquid Glass on Mac and iPhone, libadwaita on Linux, Fluent with Mica on Windows, Material 3 on Android | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-13 | Older systems than macOS and iOS 26: materials |
 | One toolbar across the window, the watchlist as a panel at its right; it folds in steps in a narrow window | ✓ | n/a | ✓ | ✓ | n/a | 2026-12-20 | n/a: the phones have a tab bar and one chart to a screen |
-| Panels (Financials, Options, Portfolio, Screener, futures curve) open inside the window; a click beside one or Esc closes it | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-20 | Sheets on the phones |
+| Panels (Financials, Options, Portfolio, Screener, futures curve) open inside the window; a click beside one or Esc closes it | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-24 | Sheets on the phones |
 | Watchlist beside the chart on a wide screen (tablet, open foldable) | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-22 | The desktops always have it. Not seen on an iPhone Duo |
-| Several windows and window tabs, opened again at the next launch | ✓ | n/a | ✓ | ✓ | n/a | 2026-12-14 | n/a: a phone app has one window. Windows: tabs keep the order they were opened in |
+| Several windows and window tabs, opened again at the next launch | ✓ | n/a | ✓ | ✓ | n/a | 2026-12-24 | n/a: a phone app has one window. Windows: tabs keep the order they were opened in |
 | Keyboard shortcuts | ✓ | n/a | ✓ | ✓ | n/a | 2026-12-14 | n/a: touch apps, no keyboard expected |
 | The phones' chart menu | n/a | ✓ | n/a | n/a | ✓ | 2026-12-21 | n/a: the desktops have these as toolbar buttons |
 | 13 chart types, volume, last-price tag, chart style settings | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-13 | |
@@ -23,13 +23,13 @@ Notes say only where a platform differs; the details of a feature are in [featur
 | Log, %, invert, auto scale, extended hours | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-13 | iPhone: Invert is in the chart menu |
 | Price axis: its currency or unit, decimals by size, shortened only where it doesn't fit | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-22 | |
 | 24 timeframes, starred ones as chips, your own ones, foldable groups | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-13 | Nothing shorter than a minute: no source here has second bars |
-| Time zone of the axis with your own beside it, the zone's name in the corner, 24-hour or AM/PM times, right margin set by scrolling | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-13 | Android: the corner opens Settings, where the zone is picked |
+| Time zone of the axis with your own beside it, the zone's name in the corner, 24-hour or AM/PM times, right margin set by scrolling | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-24 | Android: the corner opens Settings, where the zone is picked |
 | Extended-hours shading and price line, the US overnight session | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-15 | |
-| Earnings and dividend bubbles with cards, the next earnings and declared dividends ahead; switched like an indicator | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-19 | Linux, Windows, Android: the card closes when the chart is panned |
+| Earnings and dividend bubbles with cards, the next earnings and declared dividends ahead; switched like an indicator | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-24 | Linux, Windows, Android: the card closes when the chart is panned |
 | Source label at the chart's bottom left, which is also the source menu | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-15 | |
-| Legend: a line per indicator, compare and pane with its buttons and menu; its rows fold | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-20 | The phones: a tap opens the settings, a long press the menu |
+| Legend: a line per indicator, compare and pane with its buttons and menu; its rows fold | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-24 | The phones: a tap opens the settings, a long press the menu |
 | Select a line, volume, profile or pane and remove it; visual order; anchor a VWAP and move the price chart from the chart's menu | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-14 | |
-| Grid of charts, per-chart timeframes, Sync Between Charts, saved layouts | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-13 | The phones offer up to 4 charts, on a wide screen 6 |
+| Grid of charts, per-chart timeframes, Sync Between Charts, saved layouts | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-24 | The phones offer up to 4 charts, on a wide screen 6 |
 | Lock chart in place | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-20 | |
 | Indicator picker and every indicator's settings; your own defaults | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-16 | |
 | Moving averages and volume as indicators; the averages' editor | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-13 | |
@@ -52,10 +52,10 @@ Notes say only where a platform differs; the details of a feature are in [featur
 | A broker's sign-in that ended: a Reconnect bar, then a red mark on the source label | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-15 | |
 | The freshest quote wins between a broker and Yahoo; live quotes and bars, quiet when no chart can be seen | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-14 | |
 | Cache with the last copy at once, 200 MB cap, Clear Cache | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-14 | |
-| Financials: overview, earnings, estimates, dividends, statements; filled in where Yahoo has none | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-19 | The phones scroll the income statement sideways. EPS forecasts a few quarters further out on the Mac and iPhone: Nasdaq answers only them |
-| Futures curve | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-13 | |
-| Options: chain, columns, strikes, greeks | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-14 | |
-| Options: strategy builder with presets, legs, payoff with zoom, saved strategies | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-13 | |
+| Financials: overview, earnings, estimates, dividends, statements; filled in where Yahoo has none | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-24 | The phones scroll the income statement sideways. EPS forecasts a few quarters further out on the Mac and iPhone: Nasdaq answers only them |
+| Futures curve | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-24 | |
+| Options: chain, columns, strikes, greeks | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-24 | |
+| Options: strategy builder with presets, legs, payoff with zoom, saved strategies | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-24 | |
 | A panel's title switches its symbol in place | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-14 | |
 | Portfolios as symbols: list, editor, Now table, from a watchlist or a sector basket | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-13 | |
 | Dates typed, from a calendar or a preset | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-14 | |
