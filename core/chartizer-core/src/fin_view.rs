@@ -6,12 +6,11 @@ use crate::chart::{Anchor, Face, Weight, Op, Rect, Rgba, Seg};
 use crate::events::ChartEvent;
 use crate::financials::{fiscal_year_label, quarter_label, FinPeriod, Financials, Split};
 use crate::format::compact;
-use crate::theme::palette::{BLUE, DOWN as RED, UP as GREEN};
+use crate::theme::palette::{BLUE, DOWN as RED, MARK as ORANGE, UP as GREEN};
 use crate::timezones::utc;
 use serde_json::{json, Value};
 
 const GREY: &str = "#B2B5BE";
-const ORANGE: &str = "#FF9800";
 
 const REPORTED: &str = "Reported";
 const ESTIMATE: &str = "Estimate";

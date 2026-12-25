@@ -33,6 +33,19 @@ pub mod palette {
     pub const SERIES: [&str; 15] = [BLUE, ORANGE, PURPLE, TEAL, SKY, MAGENTA, DARK_RED, GREEN, CORAL, PINK, VIOLET, CYAN, ROSE, AQUA, BROWN];
     /// Default moving average colors (EMA 20/50/100/200, SMA 20/50/100/200).
     pub const MOVING_AVERAGES: [&str; 8] = ["#7FE85A", "#EE8E3C", "#80EFF2", "#8E8E8E", "#3A8A26", "#DD3333", "#14147F", "#111111"];
+    /// The colors new averages take in turn.
+    pub const AVERAGES: [&str; 8] = [BLUE, MARK, "#E91E63", "#00BCD4", MAGENTA, "#4CAF50", "#FFC107", "#795548"];
+    /// What a color picker of an app's own offers.
+    pub const SWATCHES: [&str; 16] = [
+        BLUE, "#00BCD4", UP, "#4CAF50", "#8BC34A", "#FFEB3B", MARK, DOWN,
+        "#E91E63", MAGENTA, "#673AB7", "#795548", "#9E9E9E", "#607D8B", "#212121", "#FFFFFF",
+    ];
+    /// Small marks: a delayed feed's "D", a special dividend.
+    pub const MARK: &str = "#FF9800";
+    /// Something that needs a look, such as a broker to sign in to again.
+    pub const WARN: &str = "#E08A00";
+    /// A starred timeframe.
+    pub const STAR: &str = "#F7C600";
     /// Compare lines, in order.
     pub const COMPARES: [&str; 6] = [ORANGE, VIOLET, CYAN, ROSE, AQUA, BROWN];
 }

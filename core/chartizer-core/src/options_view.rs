@@ -14,7 +14,7 @@ use crate::theme::palette::{BLUE as ACCENT, DOWN as RED, UP as GREEN};
 use crate::words::w;
 use serde_json::{json, Value};
 
-pub const ORANGE: &str = "#EE8E3C";
+pub const ORANGE: &str = crate::theme::palette::MOVING_AVERAGES[1];
 /// Calls below the underlying and puts above it are in the money (the table tints those cells).
 pub const ITM_TINT: &str = "#FFF5D1";
 pub const ITM_TINT_DARK: &str = "#3A3420";

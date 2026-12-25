@@ -29,7 +29,7 @@ pub mod defaults {
     /// What adding "Moving Averages" brings (a new chart has none: candles and volume only): one 50 SMA (the owner,
     /// 2026-12-21: "the default should be 1 and then people can add more"), in the palette's second slot, which every
     /// theme maps to its own orange.
-    pub const MOVING_AVERAGES: [(MaKind, usize, &str); 1] = [(MaKind::Sma, 50, "#EE8E3C")];
+    pub const MOVING_AVERAGES: [(MaKind, usize, &str); 1] = [(MaKind::Sma, 50, crate::theme::palette::MOVING_AVERAGES[1])];
 }
 
 /// What a built-in indicator's settings card says under its name.

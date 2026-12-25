@@ -15,16 +15,15 @@ use chartizer_core::lock;
 use crate::socket::{Heard, Socket};
 use crate::{net, Quote};
 use chartizer_core::crypto::{Pair, Venue};
+use chartizer_core::theme::palette;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, Condvar, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
-/// Flash colors and timing (QuoteCell / TickFlash / FlashBackground): the row's background in `UP` or `DOWN` at
+/// How a price that moved flashes: the row's background in the up or down color at
 /// `STRENGTH` opacity, full for `STEP_MS`, then at `HALF` of that for `STEP_MS`, then gone.
 pub mod flash {
-    pub const UP: &str = "#089981";
-    pub const DOWN: &str = "#F23645";
     pub const STRENGTH: f64 = 0.35;
     pub const HALF: f64 = 0.45;
     pub const STEP_MS: u64 = 180;
@@ -692,7 +691,7 @@ fn poll_locked(s: &mut Shared) -> Value {
         "missing": missing,
         "flash": flashes.iter().filter(|(k, _)| s.symbols.contains(k)).map(|(k, up)| (k.clone(), json!(if *up { "up" } else { "down" }))).collect::<serde_json::Map<_, _>>(),
         "charts": chart_ticks,
-        "style": {"up": flash::UP, "down": flash::DOWN, "strength": flash::STRENGTH, "half": flash::HALF, "stepMs": flash::STEP_MS},
+        "style": {"up": palette::UP, "down": palette::DOWN, "strength": flash::STRENGTH, "half": flash::HALF, "stepMs": flash::STEP_MS},
     })
 }
 

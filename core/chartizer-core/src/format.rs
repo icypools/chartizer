@@ -308,30 +308,17 @@ pub fn pane_label(v: f64, precision: Option<usize>) -> String {
     }
 }
 
-/// A move's colors outside the chart: up, down, as hex. A flat one takes the platform's secondary text color, or `flat`.
-/// `mark`: a delayed feed's "D" and a special dividend; `star`: a starred timeframe; `swatches`: the colors a color picker of an app's own offers.
+/// The colors of an app's own controls, as hex (theme::palette): a move's up, down and flat (the text that steps back) and
+/// the small marks'.
 pub fn move_colors() -> serde_json::Value {
-    serde_json::json!({"up": crate::theme::palette::UP, "down": crate::theme::palette::DOWN, "mark": MARK, "star": STAR, "warn": WARN, "flat": {"light": secondary(false), "dark": secondary(true)}, "swatches": SWATCHES})
+    use crate::theme::palette as p;
+    serde_json::json!({"up": p::UP, "down": p::DOWN, "mark": p::MARK, "star": p::STAR, "warn": p::WARN, "flat": {"light": secondary(false), "dark": secondary(true)}, "swatches": p::SWATCHES})
 }
-
-const SWATCHES: [&str; 16] = [
-    "#2962FF", "#00BCD4", "#089981", "#4CAF50", "#8BC34A", "#FFEB3B", "#FF9800", "#F23645",
-    "#E91E63", "#9C27B0", "#673AB7", "#795548", "#9E9E9E", "#607D8B", "#212121", "#FFFFFF",
-];
-
-/// Something that needs a look, such as a broker to sign in to again.
-const WARN: &str = "#E08A00";
-
-/// A starred timeframe.
-const STAR: &str = "#F7C600";
 
 /// Text that steps back: labels, axis numbers, a move that rounds to nothing.
 pub fn secondary(dark: bool) -> &'static str {
     if dark { "#9598A1" } else { "#787B86" }
 }
-
-/// The orange of small marks.
-pub const MARK: &str = "#FF9800";
 
 /// A number a person typed: 10, 12,5, 10,000, $1,234.5, 5 %, 1.5B, 500M, 20K, 2T. One comma that doesn't set off
 /// thousands is a decimal comma. None when it can't be read.

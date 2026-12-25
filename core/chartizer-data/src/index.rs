@@ -83,7 +83,7 @@ pub fn feed_delay(raw: &str) -> Option<FeedDelay> {
 /// A symbol's badge beside its ticker: `{"kind": "delayed" | "eod", "badge": "D" | "EOD", "tooltip", "color" (null: dimmed)}`, or null in real time.
 pub fn delay_json(raw: &str) -> Value {
     let Some(d) = feed_delay(raw) else { return Value::Null };
-    let (kind, badge, color) = if matches!(d, FeedDelay::Delayed { .. }) { ("delayed", "D", Some(chartizer_core::format::MARK)) } else { ("eod", "EOD", None) };
+    let (kind, badge, color) = if matches!(d, FeedDelay::Delayed { .. }) { ("delayed", "D", Some(chartizer_core::theme::palette::MARK)) } else { ("eod", "EOD", None) };
     json!({"kind": kind, "badge": badge, "tooltip": d.tooltip(), "color": color})
 }
 

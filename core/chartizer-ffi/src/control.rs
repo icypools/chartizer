@@ -928,7 +928,7 @@ fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
                 .unwrap_or_default();
             let first = *pts.first().ok_or("Need at least one point with a price")?;
             s.sync_drawings();
-            let color = a.str("color").unwrap_or_else(|| "#2962FF".to_string());
+            let color = a.str("color").unwrap_or_else(|| chartizer_core::theme::palette::BLUE.to_string());
             let d = Drawing { id: watchlist::new_id(), tool, a: first, b: *pts.get(1).unwrap_or(&first), c: pts.get(2).copied(), color };
             let id = d.id.clone();
             s.chart.drawings.push(d);

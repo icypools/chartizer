@@ -7,11 +7,10 @@
 use crate::format::typed_number;
 use crate::indicators::{MaKind, PriceSource};
 use crate::records::MovingAverage;
+use crate::theme::palette::AVERAGES;
 use crate::words::w;
 use serde_json::{json, Value};
 
-/// The colors a new average takes, the first one no average uses yet.
-pub const PALETTE: [&str; 8] = ["#2962FF", "#FF9800", "#E91E63", "#00BCD4", "#9C27B0", "#4CAF50", "#FFC107", "#795548"];
 /// A line's width when it has none of its own.
 pub const WIDTH: f64 = 1.2;
 const LENGTH: f64 = 2000.0;
@@ -124,7 +123,7 @@ pub fn edit(list: &mut [MovingAverage], id: &str, field: &str, value: &Value) ->
 
 /// The first palette color no average uses.
 fn next_color(list: &[MovingAverage]) -> String {
-    PALETTE.iter().find(|c| !list.iter().any(|m| m.color.eq_ignore_ascii_case(c))).unwrap_or(&PALETTE[list.len() % PALETTE.len()]).to_string()
+    AVERAGES.iter().find(|c| !list.iter().any(|m| m.color.eq_ignore_ascii_case(c))).unwrap_or(&AVERAGES[list.len() % AVERAGES.len()]).to_string()
 }
 
 /// A whole set as AI control sends it: `[{"length", "kind"?: "EMA", "color"?, "source"?, "offset"?, "width"?, "dashed"?,
@@ -170,9 +169,9 @@ mod tests {
     #[test]
     fn a_whole_set_keeps_the_ranges() {
         let l = from_list(&[json!({"length": 21}), json!({"kind": "sma", "length": 9000, "width": 40, "offset": 900, "color": "#FF9800"}), json!({"length": 5, "id": "x"})], || "new".into()).unwrap();
-        assert_eq!((l[0].kind, l[0].length, l[0].color.as_str(), l[0].id.as_str()), (MaKind::Ema, 21, PALETTE[0], "new"));
+        assert_eq!((l[0].kind, l[0].length, l[0].color.as_str(), l[0].id.as_str()), (MaKind::Ema, 21, AVERAGES[0], "new"));
         assert_eq!((l[1].kind, l[1].length, l[1].width, l[1].offset), (MaKind::Sma, 2000, Some(6.0), Some(500)));
-        assert_eq!((l[2].color.as_str(), l[2].id.as_str()), (PALETTE[2], "x"));
+        assert_eq!((l[2].color.as_str(), l[2].id.as_str()), (AVERAGES[2], "x"));
         assert_eq!(from_list(&[json!({"length": 5, "kind": "XMA"})], String::new).unwrap_err(), "Unknown average kind XMA");
         assert_eq!(from_list(&[json!({})], String::new).unwrap_err(), "Average 1: length missing");
     }

@@ -6,7 +6,7 @@ use crate::chart::{Anchor, Face, Weight, Op, Rect, Rgba, Seg};
 use crate::fin_view::axis_scale;
 use crate::format::{fmt, printf_f};
 use crate::ta::{max2, max_of, min_of};
-use crate::theme::palette::{BLUE, DOWN as RED, UP as GREEN};
+use crate::theme::palette::{self, BLUE, DOWN as RED, UP as GREEN};
 use crate::futures::{CurveSpec, CurveStructure};
 use serde_json::{json, Value};
 
@@ -70,9 +70,9 @@ impl Overlay {
     pub fn color(self) -> &'static str {
         match self {
             Overlay::W1 => "#9598A1",
-            Overlay::M1 => "#9C27B0",
-            Overlay::M3 => "#00897B",
-            Overlay::Y1 => "#FF9800",
+            Overlay::M1 => palette::MAGENTA,
+            Overlay::M3 => palette::TEAL,
+            Overlay::Y1 => palette::MARK,
         }
     }
     pub fn title(self) -> &'static str {
