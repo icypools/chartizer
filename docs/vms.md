@@ -32,9 +32,9 @@ UTM keeps the VMs in `~/Library/Containers/com.utmapp.UTM/Data/Documents/`. Dele
 
 - **Ubuntu:** `noble-server-cloudimg-arm64.img` with a cloud-init seed disc (label `cidata`, attached as SCSI: a USB CD
   isn't seen early enough). Once it is set up, `sudo touch /etc/cloud/cloud-init.disabled` and detach the disc: UTM
-  doesn't start a VM whose disc file is gone. Packages: build-essential, pkg-config, libgtk-4-dev, libadwaita-1-dev, CI's fonts, xvfb,
-  dbus-x11, imagemagick, openbox, xdotool, ubuntu-desktop-minimal, qemu-guest-agent, spice-vdagent, avahi-daemon, rustup.
-  Release upgrades off, to stay with CI's version.
+  doesn't start a VM whose disc file is gone. Packages: build-essential, pkg-config, libgtk-4-dev, libadwaita-1-dev,
+  CI's fonts, xvfb, dbus-x11, imagemagick, openbox, xdotool, ubuntu-desktop-minimal, qemu-guest-agent, spice-vdagent,
+  avahi-daemon, rustup. Release upgrades off, to stay with CI's version.
 - **Windows:** the Windows 11 Arm64 ISO with an `Autounattend.xml` disc built from UTM's guest tools ISO (it has the
   drivers; display `virtio-ramfb`, disk NVMe). "Press any key to boot from CD" needs a key through the QEMU monitor
   (`-monitor tcp:127.0.0.1:45454,server,nowait`, `sendkey ret`). Then: the guest tools, Win32-OpenSSH (reinstall its MSI

@@ -21,9 +21,9 @@ platform has in [parity.md](parity.md), the features in [features.md](features.m
 - **Changes.** An app waits in `wait` on a thread of its own; the answer names what reads otherwise now (`charts`,
   `rows`, `files`, `pages`, `logos`, …) and the app asks again for what it shows. Nothing in an app polls. A step's own
   answer names them too (`turned`), so that Mac, iPhone and Android show at once what was just set.
-- **Pages.** Settings, themes, options, screener, portfolios, financials, the curve and search answer at once with what is known and are
-  told when more came (pages.rs). A step on one (`optionsDo`, `screenerDo`, `portfolioDo`, `listRun`) does what it
-  means for the chart, the lists and the files too (effects.rs).
+- **Pages.** Settings, themes, options, screener, portfolios, financials, the curve and search answer at once with what
+  is known and are told when more came (pages.rs). A step on one (`optionsDo`, `screenerDo`, `portfolioDo`, `listRun`)
+  does what it means for the chart, the lists and the files too (effects.rs).
 - **Who holds what on Linux.** Handlers hold a tab's or a panel's state and its widgets weakly (`glib::clone!`); the open
   tabs (windows.rs) and `main.rs keep` own them, so a closed one leaves memory.
 - **Who holds what on Windows.** XAML frees a closed window with all in it only while nothing it can't see into points
@@ -62,9 +62,10 @@ format.rs (`NONE` where there is none); colors: `theme::palette`; JSON written i
 - **Screener** (screener.rs in both crates, screener_desk.rs): a market screen asks Yahoo with the filters it knows
   (250 rows a page, 2,000 at most) and checks the rest itself, those on price history for the first 300 candidates; a
   watchlist or basket screen quotes its symbols; a basket's come from members.rs.
-- **What the world decides** (contracts.rs, hours.rs, exchanges.rs, crypto.rs `LISTS`, members.rs, listings.rs, router.rs
-  `learn_sessions`): the data crate fetches it when it is first needed and notes it in the core (`note_…` in futures.rs, exchanges.rs,
-  symbols.rs, names.rs), which answers without it until then. A list a whole day holds for is a `DayList`.
+- **What the world decides** (contracts.rs, hours.rs, exchanges.rs, crypto.rs `LISTS`, members.rs, listings.rs,
+  router.rs `learn_sessions`): the data crate fetches it when it is first needed and notes it in the core (`note_…` in
+  futures.rs, exchanges.rs, symbols.rs, names.rs), which answers without it until then. A list a whole day holds for is
+  a `DayList`.
 - **App icon:** apps/shared/icon-1024.png. `python apps/shared/make_icon.py --install` draws it and writes every platform's
   sizes and formats, which are committed: a build would need an image tool to make them.
 - **Themes:** the built-in ones are core/golden/themes.json; edit them there.
