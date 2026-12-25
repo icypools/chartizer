@@ -1,8 +1,8 @@
-//! The WTI roll fix. Yahoo's CL=F is the raw front month, so on the expiring
-//! contract's last days it shows things like the May 2020 contract's −37 settlement, which a rolled USOIL / CL1!
-//! series never shows. On those days, where the front month dislocates from the second month, the second month's
-//! settlement is used (EIA's "Cushing, OK Crude Oil Future Contract 2", free, daily since 1985), downloaded at most
-//! once a day and kept in the cache folder (eia-rclc2.json).
+//! The WTI roll fix. Yahoo's CL=F is the raw front month, so on the expiring contract's last days it shows things like the
+//! May 2020 contract's −37 settlement, which a rolled USOIL / CL1! series never shows. On those days, where the front month
+//! dislocates from the second month, the second month's settlement is used (EIA's "Cushing, OK Crude Oil Future Contract
+//! 2", free, daily from 1985 to April 2024), asked for at most once a day and kept in the cache folder (eia-rclc2.json).
+//! Without it (the EIA's site refuses some programs) the days stay as Yahoo has them.
 
 use crate::{cache, memo::Memo, net, DataError};
 use chartizer_core::futures::Now;

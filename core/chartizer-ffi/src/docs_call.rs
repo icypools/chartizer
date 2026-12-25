@@ -5,8 +5,7 @@
 //!   folder with the files (`ownNames`: the Mac's and iPhone's names for two of them), and what follows from what they
 //!   hold: the feed picks, the brokers' order, the themes and portfolios the charts draw from; the settings sync begins.
 //!   `demo`: generated bars and prices, no network. `syncPlace`: the shared folder until another is picked. `readsPlace`:
-//!   only the app can read shared places. `phone`: a
-//!   watchlist's rows say in full what they are. The answer's "restore"
+//!   only the app can read shared places. `phone`: a watchlist's rows say in full what they are. The answer's "restore"
 //!   {"place","names"} are files here that didn't read and that place has: the app gives each back with `restore`
 //!   {"name","text"?}.
 //!   Debug hooks (CI's captures): CHARTIZER_PREFS (an object of prefs.json's keys), CHARTIZER_FIN_TAB,

@@ -62,8 +62,7 @@ pub(crate) fn add(s: Session) -> usize {
 
 pub(crate) fn remove(id: usize) {
     let _held = hold();
-    let gone = charts().1.remove(&id);
-    drop(gone);
+    charts().1.remove(&id);
 }
 
 /// The chart with this id, for as long as the caller holds the lock.

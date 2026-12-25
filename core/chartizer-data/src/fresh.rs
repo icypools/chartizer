@@ -8,13 +8,14 @@
 //! - A source that fails, has expired (not connected) or returns nothing has no candidate and loses; one whose
 //!   timestamp stops moving loses as soon as another's moves ahead, and wins again once its own moves ahead.
 //! - A source that says its market is closed gets no tolerance: it wins only when no other source is newer.
-//! - A quote without a timestamp can't be judged: it keeps its place by priority (as before the rule).
+//! - A quote without a timestamp can't be judged: it keeps its place by priority.
 //! - Back-off: a source whose timestamp hasn't advanced over `STALE_POLLS` polls is asked only every 2nd, 4th, …
 //!   up to every `MAX_SKIPPED_POLLS + 1`th poll for that symbol, and its last quote stands in meanwhile; the first
-//!   poll that shows a newer timestamp ends the back-off. A failure doesn't back off (the next poll tries again,
-//!   as before). This never adds requests: it only skips some.
-use chartizer_core::lock;
+//!   poll that shows a newer timestamp ends the back-off. A failure doesn't back off (the next poll tries
+//!   again). This never adds requests: it only skips some.
+
 use crate::Quote;
+use chartizer_core::lock;
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 
@@ -176,6 +177,5 @@ static TRACKER: LazyLock<Mutex<Tracker>> = LazyLock::new(Default::default);
 
 /// The app's tracker (the router's polls).
 pub fn with<R>(f: impl FnOnce(&mut Tracker) -> R) -> R {
-    let mut t = lock(&TRACKER);
-    f(&mut t)
+    f(&mut lock(&TRACKER))
 }

@@ -1,8 +1,8 @@
-//! What a chart fetches beside its bars (`chartizer_core::session::ExtrasRequest`): finer bars for the volume
-//! profiles (Yahoo keeps 1 minute bars for a week, 5 and 15 minute bars for 60 days, hourly bars
-//! for two years), and net dollar volume: each leg's dollar volume (a portfolio's holdings
-//! signed by side, or the symbol), a coin summed across every venue that lists it in USD or a dollar stablecoin
-//! (perpetuals optional) with the wash-trade filter, converted to the portfolio's base currency. Blocks.
+//! What a chart fetches beside its bars (`chartizer_core::session::ExtrasRequest`): finer bars for the volume profiles
+//! (Yahoo keeps 1 minute bars for a week, 5 and 15 minute bars for 60 days, hourly bars for two years), and net dollar
+//! volume: each leg's dollar volume (a portfolio's holdings signed by side, or the symbol), a coin summed across every
+//! venue that lists it in USD or a dollar stablecoin (perpetuals optional) with the wash-trade filter, converted to the
+//! portfolio's base currency. Blocks.
 
 use chartizer_core::expr::bucket;
 use chartizer_core::net_volume::{self as nv, NetVolumeData, NetVolumeOptions, Series, VenueReport};
@@ -135,11 +135,10 @@ fn venues(base: &str, interval: Interval, o: &NetVolumeOptions, tz: chrono_tz::T
         }
         wanted.push((name, p));
     }
-    let fetched: Vec<(String, Vec<Bar>)> = std::thread::scope(|s| {
-        let hs: Vec<_> = wanted.iter().map(|(n, p)| s.spawn(move || (n.clone(), crate::crypto::market_bars(p, interval).unwrap_or_default()))).collect();
+    let fetched: Vec<(String, Option<Vec<Bar>>)> = std::thread::scope(|s| {
+        let hs: Vec<_> = wanted.iter().map(|(n, p)| s.spawn(move || (n.clone(), Some(crate::crypto::market_bars(p, interval).unwrap_or_default())))).collect();
         hs.into_iter().filter_map(|h| h.join().ok()).collect()
     });
-    let fetched: Vec<(String, Option<Vec<Bar>>)> = fetched.into_iter().map(|(n, b)| (n, Some(b))).collect();
     let (sum, counted, dropped) = nv::venue_sum(&fetched, interval, tz, o.drop_outliers);
     report.counted = counted;
     report.filtered = dropped;

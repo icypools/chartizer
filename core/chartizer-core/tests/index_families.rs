@@ -36,7 +36,7 @@ fn names_and_aliases() {
     for raw in ["NIKKEI", "NI225", "^N225", "TVC:NI225", "KOSPI", "^KS11", "KRX:KOSPI", "^KS200", "NKD1!", "HYPERLIQUID:JP225USD.P", "JP225.P", "KRX:KR200"] {
         assert_eq!(fam(raw), "-", "{raw}");
     }
-    // The canonical names (first alias) the owner's watchlist rows use.
+    // The canonical names (first alias) a watchlist's rows use.
     let names: Vec<(&str, &str)> = INDEX_FAMILIES.iter().map(|f| (f.name, f.aliases[0])).collect();
     assert_eq!(&names[4..6], [("Nikkei 225", "JP225"), ("KOSPI 200", "KR200")]);
     // Index names, not crypto pairs.

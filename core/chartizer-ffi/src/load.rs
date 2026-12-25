@@ -6,10 +6,10 @@
 //! newest bars from its own exchange, the bars, the compares, what the studies need beside the bars, and a new symbol's
 //! earnings and dividends, once as they are known and once more with what the company's financials add.
 
-use chartizer_core::lock;
 use crate::charts::with;
 use chartizer_core::events::{fill_reported, ChartEvent};
 use chartizer_core::financials::Financials;
+use chartizer_core::lock;
 use chartizer_core::session::{self, Extras, ExtrasRequest, Session};
 use chartizer_core::{symbols, Bar, Interval};
 use chartizer_data::router::{self, Route};

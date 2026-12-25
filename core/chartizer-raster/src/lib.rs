@@ -1,5 +1,5 @@
 //! Paints a chart draw list (`chartizer_core::chart::Op`) into an RGBA pixel buffer with tiny-skia, text with
-//! ab_glyph. Used for PNG export, visual tests and CI previews; the apps paint with their platform's own 2D API.
+//! ab_glyph, for a look at a drawing without an app (examples/); the apps paint with their platform's own 2D API.
 
 use ab_glyph::{Font, FontRef, PxScale, ScaleFont};
 use chartizer_core::chart::{Anchor, Face, Op, Rgba, Seg, Weight};

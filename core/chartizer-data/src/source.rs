@@ -16,6 +16,7 @@
 //! - a portfolio (PF:, PFGEO:): "Portfolio · from its holdings' prices".
 //!
 //! None for a symbol nothing serves. No network: what the last polls served.
+
 use chartizer_core::crypto::Directory;
 use chartizer_core::symbols;
 use serde_json::Value;
@@ -82,8 +83,7 @@ pub const FEED_CAP: &str = "CoinMarketCap · CoinGecko · DefiLlama";
 
 /// "Coinbase · BTC/USD · spot · live": the market a crypto symbol reads (the Feed pick `feed`, else its own exchange),
 /// or "No exchange lists …" when the exchanges' lists say none does. While the named exchange's list isn't in (not
-/// fetched yet, or its fetch failed) the symbol's own exchange and market, "Hyperliquid · BTC/USD · perp": the BTC
-/// perpetual's label read "No exchange lists BTCUSD.P" on Android before the lists came.
+/// fetched yet, or its fetch failed) the symbol's own exchange and market, "Hyperliquid · BTC/USD · perp".
 pub fn crypto_text(symbol: &str, d: &Directory, feed: Option<&str>) -> String {
     let raw = feed.unwrap_or(symbol);
     if let Some(p) = d.resolve(raw) {

@@ -8,8 +8,7 @@
 //! - What a command leaves to the app comes with `wait`, after the windows it is about: "asks" [{"id","window","do"}]:
 //!   "screenshot"; "close" (every panel over the window and Settings, or its "page"); "open" the "page" as `windowRun`'s
 //!   "open" names it, with the "name" to show in it, "builder": on the strategy just built, "over" false: only when no
-//!   panel is open. The app does it and says so with
-//!   `controlDone` {"id","result"? (the picture), "error"?}.
+//!   panel is open. The app does it and says so with `controlDone` {"id","result"? (the picture), "error"?}.
 
 use crate::{agent, docs_call, windows};
 use chartizer_core::{docs, lock, words::w};

@@ -7,8 +7,8 @@
 //! its dividends when they're on. Series are kept for a minute; quotes and the editor read the latest daily one, however
 //! old (its share counts).
 
+use super::{memo::Memo, DataError, Quote};
 use chartizer_core::lock;
-use super::{memo::Memo, DataError};
 use chartizer_core::portfolio::{self as pf, Dividend, Input, Portfolio, PortfolioResult};
 use chartizer_core::portfolios::{PortfoliosFile, SavedPortfolio};
 use chartizer_core::{Bar, Interval};
@@ -35,8 +35,7 @@ pub trait Leaf: Sync {
 
 static BOOK: LazyLock<Mutex<HashMap<String, SavedPortfolio>>> = LazyLock::new(Default::default);
 
-/// Replaces the portfolios that "PF:" symbols chart. Series
-/// built for a portfolio as it was before an edit are dropped.
+/// Replaces the portfolios that "PF:" symbols chart. Series built for a portfolio as it was before an edit are dropped.
 pub fn set_portfolios(f: &PortfoliosFile) {
     let mut m = HashMap::new();
     for p in &f.portfolios {
@@ -46,7 +45,7 @@ pub fn set_portfolios(f: &PortfoliosFile) {
     crate::shelf::sources_changed();
     chartizer_core::portfolio::set_names(f.portfolios.iter().map(|p| p.name.as_str()));
     let live: HashMap<String, String> = f.portfolios.iter().map(|p| (p.id.clone(), p.fingerprint())).collect();
-    SERIES.retain(|k, _| live.get(&k.0).map_or(true, |fp| *fp == k.1));
+    SERIES.retain(|k, _| live.get(&k.0).is_none_or(|fp| *fp == k.1));
 }
 
 /// The portfolio behind "PF:NAME" or "PFGEO:NAME".
@@ -146,8 +145,8 @@ fn load(p: &Portfolio, interval: Interval, leaf: &dyn Leaf, resume: Option<&dyn 
 }
 
 /// "PF:NAME"'s value now and at the previous close, from the holdings' quotes and the shares its daily series ended with
-/// (built first if nothing has charted it yet). None for "PFGEO:" (as in the Mac app) and portfolios with problems.
-pub fn quote(symbol: &str, quotes: &HashMap<String, super::Quote>, leaf: &dyn Leaf) -> Option<super::Quote> {
+/// (built first if nothing has charted it yet). None for "PFGEO:" and portfolios with problems.
+pub fn quote(symbol: &str, quotes: &HashMap<String, Quote>, leaf: &dyn Leaf) -> Option<Quote> {
     if is_geo(symbol) {
         return None;
     }
@@ -157,5 +156,5 @@ pub fn quote(symbol: &str, quotes: &HashMap<String, super::Quote>, leaf: &dyn Le
         None => series(&p, Interval::D1, leaf).ok()?,
     };
     let qs: HashMap<String, (f64, f64)> = quotes.iter().map(|(k, q)| (k.clone(), (q.price, q.previous_close))).collect();
-    pf::quote(&p.engine(), &r, &qs).map(|(price, previous_close)| super::Quote { price, previous_close, ..Default::default() })
+    pf::quote(&p.engine(), &r, &qs).map(|(price, previous_close)| Quote { price, previous_close, ..Default::default() })
 }

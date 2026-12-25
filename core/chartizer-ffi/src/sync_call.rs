@@ -209,13 +209,17 @@ fn wait(settle: Duration, every: Duration, look: Duration, place: Option<&Path>,
     }
 }
 
+/// A file's time as the app gives it: ms since 1970.
+fn time(ms: &Value) -> SystemTime {
+    SystemTime::UNIX_EPOCH + Duration::from_millis(ms.as_f64().unwrap_or(0.0).max(0.0) as u64)
+}
+
 /// The shared place's files as the app read them: `{name: {"text": or null, "modified": ms since 1970,
 /// "unread"?: it is there but couldn't be read}}`.
 fn shared(v: &Value) -> Option<sync::Shared> {
     Some(v.as_object()?.iter().map(|(k, x)| {
-        let t = SystemTime::UNIX_EPOCH + Duration::from_millis(x["modified"].as_f64().unwrap_or(0.0).max(0.0) as u64);
         let text = if x["unread"] == true { Some(sync::UNREADABLE) } else { x["text"].as_str() };
-        (k.clone(), (text.map(String::from), t))
+        (k.clone(), (text.map(String::from), time(&x["modified"])))
     }).collect())
 }
 
@@ -308,7 +312,7 @@ pub fn call(v: &Value) -> Value {
     }
     let Some(dir) = docs::dir() else { return json!({"error": chartizer_core::words::w("appNotReady")}) };
     if f == "syncTimes" {
-        let mut t: Vec<(&String, SystemTime)> = v["times"].as_object().into_iter().flatten().map(|(k, x)| (k, SystemTime::UNIX_EPOCH + Duration::from_millis(x.as_f64().unwrap_or(0.0).max(0.0) as u64))).collect();
+        let mut t: Vec<(&String, SystemTime)> = v["times"].as_object().into_iter().flatten().map(|(k, x)| (k, time(x))).collect();
         t.sort();
         // (None at all: the place couldn't be read just now.)
         if !t.is_empty() && moved(t.into_iter().map(|t| Some(t.1)).collect()) {

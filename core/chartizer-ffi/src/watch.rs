@@ -11,10 +11,10 @@
 //!   {"error"?}.
 //! - "notices" [text]: about the person's own files.
 
-use chartizer_core::lock;
 use crate::windows::tell;
 use crate::{broker_call, sync_call, windows};
 use chartizer_core::docs::{self, Doc};
+use chartizer_core::lock;
 use chartizer_data::broker;
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicBool, Ordering};

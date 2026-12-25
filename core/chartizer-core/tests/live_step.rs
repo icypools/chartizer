@@ -27,7 +27,7 @@ fn post(price: f64, ext: f64, at: f64) -> LiveQuote {
 
 #[test]
 fn a_stale_last_bar_never_takes_a_later_price() {
-    // The owner's wick: cached 15m bars end at 11:45, the app opens at 9 PM and the first quote is the post price.
+    // Cached 15m bars end at 11:45, the app opens at 9 PM and the first quote is the post price.
     let last = bar(ny(11, 45), 801.0);
     let q = post(809.0, 814.25, ny(19, 58));
     let s = step(&last, Interval::M15, NY, &q, ny(21, 0), 0.0, STOCK);

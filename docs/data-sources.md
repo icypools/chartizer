@@ -11,7 +11,7 @@ financial advice. Respect each source's terms of use.
 | SEC EDGAR | reported financials, and older earnings dates with their EPS (asked without any personal detail) |
 | Nasdaq | EPS forecasts, and the last four reports with their consensus; each report seen is kept for good, so older earnings bubbles keep their estimate and surprise. Mac and iPhone only: it doesn't answer the other platforms, which have the last four reports from Yahoo |
 | CNBC | government bond yields of any country and term, such as ES10Y or DE02Y (FRED or Yahoo when it is down), the KOSPI 200 cash index |
-| EIA | the second-month WTI settlement, for Yahoo's front month on its expiry days |
+| EIA | the second-month WTI settlement (to April 2024), for Yahoo's front month on its expiry days; its site refuses the app at the moment, and those days then stay as Yahoo has them |
 | FRED | economic series. On the Mac and iPhone free without a key; elsewhere FRED blocks that, so they need its free API key (Settings → Data Sources) |
 | Coinbase, Kraken, OKX, Binance, Hyperliquid | crypto bars and live ticks, perpetuals with funding and open interest; which markets each has |
 | CoinMarketCap, CoinGecko, DefiLlama | crypto market caps and dominance (TOTAL, BTC.D and the like) |

@@ -414,7 +414,7 @@ impl BrokerId {
         }
     }
 
-    /// Whether the adapter has run against a live account (the owner's E*TRADE, 2026-12); the others only against
+    /// Whether the adapter has run against a live account; the others only against
     /// the documented API and recorded responses, which Settings says on their rows.
     pub fn tested_live(self) -> bool {
         self == BrokerId::Etrade
