@@ -4,7 +4,7 @@
 //! answer.
 //! Debug hooks: CHARTIZER_POPUP=screener opens it.
 
-use crate::widgets::{list, text};
+use crate::widgets::{list, number, said, text};
 use crate::{app, lists, menus, w, Ui};
 use adw::prelude::*;
 use gtk::{glib::{self, clone}, pango};
@@ -308,8 +308,8 @@ fn fill_results(desk: &Rc<Desk>, r: &Value) {
         for (i, c) in list(row_v, "cells").enumerate() {
             let l = cell("", CELL_W, 1.0);
             l.add_css_class("numeric");
-            let text = crate::esc(c.as_str().unwrap_or(""));
-            match row_v["tones"][i].as_i64().unwrap_or(0) {
+            let text = crate::esc(said(c));
+            match number(&row_v["tones"], i) as i64 {
                 0 => l.set_markup(&text),
                 t => l.set_markup(&format!("<span foreground=\"{}\">{text}</span>", lists::move_color(t, dark))),
             }

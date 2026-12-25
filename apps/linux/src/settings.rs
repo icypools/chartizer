@@ -1,7 +1,7 @@
 //! Indicator settings and the moving-average editor: an adw preferences dialog with a page for each, the core's pages
 //! (study_ui.rs, averages_ui.rs) with GNOME's controls. An edit is a command on the tab's chart.
 
-use crate::widgets::{list, text};
+use crate::widgets::{items, list, number, text};
 use crate::{w, Ui};
 use adw::prelude::*;
 use gtk::{gdk, glib::{self, clone}};
@@ -195,11 +195,11 @@ fn page_row(page: &Rc<Page>, r: &Value, add: &dyn Fn(&gtk::Widget)) {
         })
     };
     let label = text(r, "label");
-    let f = |k: &str| r[k].as_f64().unwrap_or(0.0);
+    let f = |k: &str| number(r, k);
     match text(r, "kind") {
         "number" | "percent" | "stepper" => {
             let adj = gtk::Adjustment::new(f("value"), f("min"), f("max"), r["step"].as_f64().unwrap_or(1.0), 10.0, 0.0);
-            let row = adw::SpinRow::builder().use_markup(false).title(label).adjustment(&adj).digits(r["digits"].as_u64().unwrap_or(0) as u32).build();
+            let row = adw::SpinRow::builder().use_markup(false).title(label).adjustment(&adj).digits(number(r, "digits") as u32).build();
             row.set_subtitle(r["hint"].as_str().unwrap_or(text(r, "help")));
             // "Default 14" comes and goes with the number.
             let id = r["id"].clone();
@@ -294,11 +294,8 @@ fn page_row(page: &Rc<Page>, r: &Value, add: &dyn Fn(&gtk::Widget)) {
 
 /// A combo row over the core's `[{value, title}]` options, showing the titles; `changed` gets the chosen value.
 fn choice_row(title: &str, options: &Value, current: &Value, changed: impl Fn(Value) + 'static) -> adw::ComboRow {
-    let opts = options.as_array().cloned().unwrap_or_default();
-    let titles: Vec<String> = opts.iter().map(|o| o["title"].as_str().unwrap_or_default().to_string()).collect();
-    let values: Vec<Value> = opts.iter().map(|o| o["value"].clone()).collect();
-    let refs: Vec<&str> = titles.iter().map(String::as_str).collect();
-    let row = adw::ComboRow::builder().use_markup(false).title(title).model(&gtk::StringList::new(&refs)).build();
+    let (values, titles): (Vec<Value>, Vec<&str>) = items(options).map(|o| (o["value"].clone(), text(o, "title"))).unzip();
+    let row = adw::ComboRow::builder().use_markup(false).title(title).model(&gtk::StringList::new(&titles)).build();
     row.set_selected(values.iter().position(|v| v == current).unwrap_or(0) as u32);
     row.connect_selected_notify(move |x| {
         if let Some(v) = values.get(x.selected() as usize) {

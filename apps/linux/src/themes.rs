@@ -53,7 +53,7 @@ pub fn group(dialog: &adw::PreferencesDialog, ui: &Rc<Ui>) -> adw::PreferencesGr
         for (k, word) in ["themes.light", "themes.dark"].into_iter().enumerate() {
             let sw = gtk::Box::builder().width_request(16).height_request(16).valign(gtk::Align::Center).tooltip_text(w(word)).build();
             // Its background with an up candle's stripe.
-            let c = |i: usize| f["swatches"][k][i].as_str().unwrap_or("");
+            let c = |i: usize| text(&f["swatches"][k], i);
             crate::widgets::style(&sw, &format!("box {{ background: linear-gradient(90deg, {} 60%, {} 60%); border-radius: 4px; border: 1px solid alpha(currentColor, 0.25); }}", c(0), c(1)));
             row.add_suffix(&sw);
         }
@@ -205,7 +205,7 @@ impl Editor {
         name.add_controller(focus);
         name.connect_unmap(move |n| rename(n));
         top.add(&name);
-        let (ids, names): (Vec<Value>, Vec<&str>) = list(t, "variants").map(|v| (v[0].clone(), v[1].as_str().unwrap_or(""))).unzip();
+        let (ids, names): (Vec<Value>, Vec<&str>) = list(t, "variants").map(|v| (v[0].clone(), text(v, 1))).unzip();
         let which = adw::ComboRow::builder().use_markup(false).title(w("themes.editing")).model(&gtk::StringList::new(&names)).build();
         which.set_selected(ids.iter().position(|v| *v == t["variant"]).unwrap_or(0) as u32);
         which.connect_selected_notify(clone!(#[weak(rename_to = me)] self, move |r| me.act("variant", json!({"value": ids.get(r.selected() as usize)}))));
@@ -261,7 +261,7 @@ pub fn picker(ui: &Rc<Ui>, changed: Rc<dyn Fn()>) -> gtk::Box {
     let mut first: Option<gtk::ToggleButton> = None;
     for a in list(&themes, "appearances") {
         let id = a[0].clone();
-        let b = gtk::ToggleButton::builder().label(a[1].as_str().unwrap_or("")).active(themes["appearance"] == id).build();
+        let b = gtk::ToggleButton::builder().label(text(a, 1)).active(themes["appearance"] == id).build();
         match &first {
             Some(f) => b.set_group(Some(f)),
             None => first = Some(b.clone()),

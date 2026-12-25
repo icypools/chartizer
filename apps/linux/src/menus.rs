@@ -2,7 +2,7 @@
 //! a button (`hang`), and the questions that come with a step. Each item is an action of its own, so it can be greyed
 //! out, ticked or one of several; `run` gets the item picked, once its question is answered.
 
-use crate::widgets::text;
+use crate::widgets::{items, text};
 use crate::w;
 use adw::prelude::*;
 use gtk::{gio, glib};
@@ -21,7 +21,7 @@ struct Build {
 
 impl Build {
     /// A separator starts a section, a titled group is one.
-    fn menu(&self, items: &Value) -> gio::Menu {
+    fn menu(&self, all: &Value) -> gio::Menu {
         let menu = gio::Menu::new();
         let mut section = gio::Menu::new();
         let next = |section: &mut gio::Menu| {
@@ -30,7 +30,7 @@ impl Build {
             }
             *section = gio::Menu::new();
         };
-        for it in items.as_array().into_iter().flatten() {
+        for it in items(all) {
             if it["separator"] == true {
                 next(&mut section);
             } else if let Some(title) = it["section"].as_str() {

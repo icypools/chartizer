@@ -3,6 +3,7 @@
 //! Debug hook: CHARTIZER_POPUP=style opens it.
 
 use crate::settings::color_button;
+use crate::widgets::{list, number, said, text};
 use crate::Ui;
 use adw::prelude::*;
 use gtk::glib::{self, clone};
@@ -11,11 +12,10 @@ use std::rc::Rc;
 
 /// The chart types, (id, name), as the style page of a chart of the window `view` lists them.
 pub fn types(view: &Value) -> Vec<(String, String)> {
-    let chart = view["charts"][0]["chart"].as_u64().unwrap_or(0) as usize;
+    let chart = number(&view["charts"][0], "chart") as usize;
     let page = chartizer_ffi::windows::command(chart, &json!({"cmd": "stylePage"})).unwrap_or_default();
-    let row = page["rows"].as_array().into_iter().flatten().find(|r| r["id"] == "type");
-    let text = |v: &Value| v.as_str().unwrap_or_default().to_string();
-    row.and_then(|r| r["options"].as_array()).into_iter().flatten().map(|o| (text(&o["value"]), text(&o["title"]))).collect()
+    let row = list(&page, "rows").find(|r| r["id"] == "type");
+    row.into_iter().flat_map(|r| list(r, "options")).map(|o| (text(o, "value").to_string(), text(o, "title").to_string())).collect()
 }
 
 /// The header's style button; the popover is filled from the current settings each time it opens.
@@ -45,11 +45,11 @@ fn fill(body: &gtk::Box, ui: &Rc<Ui>) {
     // The candle parts, bars and line share one grid; the rows before and after it are their own.
     let grid = gtk::Grid::builder().column_spacing(12).row_spacing(6).build();
     let mut line = 0;
-    for r in page["rows"].as_array().into_iter().flatten() {
+    for r in list(&page, "rows") {
         style_row(body, &grid, &mut line, ui, r, &again);
     }
     body.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
-    let reset = gtk::Button::builder().label(page["reset"].as_str().unwrap_or_default()).halign(gtk::Align::End).build();
+    let reset = gtk::Button::builder().label(text(&page, "reset")).halign(gtk::Align::End).build();
     reset.connect_clicked(clone!(#[weak] ui, move |_| {
         edit(&ui, "reset", Value::Null);
         again();
@@ -60,12 +60,12 @@ fn fill(body: &gtk::Box, ui: &Rc<Ui>) {
 /// A row's change. Answers the new value's text (a slider's).
 fn edit(ui: &Rc<Ui>, row: &str, value: Value) -> String {
     let e = ui.cmd(json!({"cmd": "styleEdit", "row": row, "value": value}));
-    crate::widgets::text(&e, "text").to_string()
+    text(&e, "text").to_string()
 }
 
 /// One of the core's rows with GTK's controls, in `grid` (at `line`) or under it.
 fn style_row(body: &gtk::Box, grid: &gtk::Grid, line: &mut i32, ui: &Rc<Ui>, r: &Value, again: &Rc<dyn Fn()>) {
-    let (id, label) = (r["id"].as_str().unwrap_or_default().to_string(), r["label"].as_str().unwrap_or_default());
+    let (id, label) = (text(r, "id").to_string(), text(r, "label"));
     let redraw = r["redraw"] == true;
     let send = |row: &str| {
         let row = row.to_string();
@@ -78,14 +78,14 @@ fn style_row(body: &gtk::Box, grid: &gtk::Grid, line: &mut i32, ui: &Rc<Ui>, r: 
         })
     };
     let swatch = |c: &Value| {
-        let set = send(c["id"].as_str().unwrap_or_default());
+        let set = send(text(c, "id"));
         color_button(c["color"].as_str().unwrap_or("#000000"), move |hex| {
             set(json!(hex));
         })
     };
-    let caption = |t: &Value| gtk::Label::builder().label(t.as_str().unwrap_or_default()).css_classes(["caption", "dim-label"]).build();
+    let caption = |t: &Value| gtk::Label::builder().label(said(t)).css_classes(["caption", "dim-label"]).build();
     let name = || gtk::Label::builder().label(label).xalign(0.0).build();
-    match r["kind"].as_str().unwrap_or_default() {
+    match text(r, "kind") {
         "columns" => {
             body.append(grid);
             grid.attach(&caption(&r["up"]), 1, *line, 1, 1);
@@ -128,7 +128,7 @@ fn style_row(body: &gtk::Box, grid: &gtk::Grid, line: &mut i32, ui: &Rc<Ui>, r: 
             width.set_digits(1);
             width.set_value(n("value"));
             width.set_tooltip_text(r["help"].as_str());
-            let set = send(w["id"].as_str().unwrap_or_default());
+            let set = send(text(w, "id"));
             width.connect_value_changed(move |w| {
                 set(json!(w.value()));
             });
@@ -139,25 +139,23 @@ fn style_row(body: &gtk::Box, grid: &gtk::Grid, line: &mut i32, ui: &Rc<Ui>, r: 
         }
         "choice" => {
             let b = row(label);
-            let opts = r["options"].as_array().cloned().unwrap_or_default();
-            let names: Vec<&str> = opts.iter().filter_map(|o| o["title"].as_str()).collect();
+            let (values, names): (Vec<Value>, Vec<&str>) = list(r, "options").map(|o| (o["value"].clone(), text(o, "title"))).unzip();
             let drop = gtk::DropDown::from_strings(&names);
-            drop.set_selected(opts.iter().position(|o| o["value"] == r["value"]).unwrap_or(0) as u32);
+            drop.set_selected(values.iter().position(|v| *v == r["value"]).unwrap_or(0) as u32);
             let set = send(&id);
-            let opts = opts.clone();
             drop.connect_selected_notify(move |d| {
-                set(opts[d.selected() as usize]["value"].clone());
+                set(values[d.selected() as usize].clone());
             });
             b.append(&drop);
             body.append(&b);
         }
         "percent" => {
             let b = row(label);
-            let n = |k: &str| r[k].as_f64().unwrap_or(0.0);
+            let n = |k: &str| number(r, k);
             let scale = gtk::Scale::with_range(gtk::Orientation::Horizontal, n("min"), n("max"), 1.0);
             scale.set_value(n("value"));
             scale.set_width_request(150);
-            let pct = gtk::Label::builder().label(r["text"].as_str().unwrap_or_default()).width_chars(4).xalign(1.0).css_classes(["numeric"]).build();
+            let pct = gtk::Label::builder().label(text(r, "text")).width_chars(4).xalign(1.0).css_classes(["numeric"]).build();
             let set = send(&id);
             scale.connect_value_changed(clone!(#[weak] pct, move |s| pct.set_label(&set(json!(s.value())))));
             b.append(&scale);
@@ -167,7 +165,7 @@ fn style_row(body: &gtk::Box, grid: &gtk::Grid, line: &mut i32, ui: &Rc<Ui>, r: 
         "tint" => {
             let b = row(label);
             if r["custom"] == true {
-                let theme = gtk::Button::builder().label(r["reset"].as_str().unwrap_or_default()).css_classes(["flat", "caption"]).valign(gtk::Align::Center).build();
+                let theme = gtk::Button::builder().label(text(r, "reset")).css_classes(["flat", "caption"]).valign(gtk::Align::Center).build();
                 let set = send(&id);
                 theme.connect_clicked(move |_| {
                     set(json!(""));

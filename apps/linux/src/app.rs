@@ -2,6 +2,7 @@
 //! and its charts; what the person does goes to the core (`does`, `cmd`, a call), which saves, loads and notes it, and
 //! `listen` brings everything that reads otherwise from then on, whoever changed it.
 
+use crate::widgets::{list, number, said, text};
 use crate::{control, env, lists, logos, menus, windows, Ui};
 use adw::prelude::*;
 use chartizer_core::session::Session;
@@ -108,8 +109,8 @@ impl Ui {
 
     /// The core's notice at the window's bottom: for so many seconds, or until it is closed.
     fn say(self: &Rc<Self>, notice: &Value) {
-        let t = crate::toast(notice["text"].as_str().unwrap_or(""));
-        t.set_timeout(notice["seconds"].as_u64().unwrap_or(0) as u32);
+        let t = crate::toast(text(notice, "text"));
+        t.set_timeout(number(notice, "seconds") as u32);
         if notice["undo"] == true {
             t.set_button_label(Some(crate::w("undo")));
             t.connect_button_clicked(clone!(#[weak(rename_to = ui)] self, move |_| ui.run("undo", Value::Null)));
@@ -123,11 +124,11 @@ impl Ui {
     }
 
     pub fn charts(&self) -> Vec<usize> {
-        self.view.borrow()["charts"].as_array().into_iter().flatten().filter_map(|c| c["chart"].as_u64()).map(|c| c as usize).collect()
+        list(&self.view.borrow(), "charts").map(|c| number(c, "chart") as usize).collect()
     }
 
     pub fn active(&self) -> usize {
-        self.view.borrow()["active"].as_u64().unwrap_or(0) as usize
+        number(&self.view.borrow(), "active") as usize
     }
 
     /// What the view says of the active chart ("chart", "symbol", "interval", "loading", "failed").
@@ -140,7 +141,7 @@ impl Ui {
     }
 
     pub fn symbol(&self) -> String {
-        self.now("symbol").as_str().unwrap_or("").to_string()
+        said(&self.now("symbol")).to_string()
     }
 
     /// A command for the active chart.
@@ -156,18 +157,13 @@ impl Ui {
     /// The tab as the core has it now.
     pub fn show(self: &Rc<Self>, v: Value) {
         self.view.replace(v);
-        let (title, list, loading) = {
-            let v = self.view.borrow();
-            (v["title"].as_str().unwrap_or("").to_string(), v["showWatchlist"] == true, v["charts"].as_array().into_iter().flatten().any(|c| c["loading"] == true))
-        };
-        self.page().set_title(&title);
-        if self.split.shows_sidebar() != list {
-            self.split.set_show_sidebar(list);
-        }
+        let v = self.view.borrow().clone();
+        self.page().set_title(text(&v, "title"));
+        self.split.set_show_sidebar(v["showWatchlist"] == true);
         self.show_failed();
         crate::grid::sync_ui(self);
         crate::events::show(self);
-        if !loading {
+        if !list(&v, "charts").any(|c| c["loading"] == true) {
             crate::hooks::loaded(self);
         }
     }
@@ -278,7 +274,7 @@ pub fn listen() {
 fn take(news: &Value) {
     let texts = |k: &str| chartizer_core::texts(&news[k]);
     let (files, pages, ids) = (texts("files"), texts("pages"), texts("windows"));
-    let charts: Vec<usize> = news["charts"].as_array().into_iter().flatten().filter_map(|c| c.as_u64()).map(|c| c as usize).collect();
+    let charts: Vec<usize> = list(news, "charts").filter_map(|c| c.as_u64()).map(|c| c as usize).collect();
     let rows: Vec<String> = news["rows"].as_object().into_iter().flatten().map(|(s, r)| {
         ROWS.with_borrow_mut(|all| all.insert(s.clone(), r.clone()));
         s.clone()
@@ -326,7 +322,7 @@ fn take(news: &Value) {
         changed("brokers");
     }
     // What only the app can do: decode images, keep secrets.
-    crate::widgets::list(news, "images").for_each(logos::keep);
+    list(news, "images").for_each(logos::keep);
     crate::sources::keep_secrets(news);
-    crate::widgets::list(news, "asks").for_each(control::run);
+    list(news, "asks").for_each(control::run);
 }

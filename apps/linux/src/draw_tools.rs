@@ -1,6 +1,7 @@
 //! The drawing tools: a floating toolbar over the chart's left edge (favorites, more tools, magnet, color and
 //! delete for the selected drawing), as on the Mac. Placing, selecting and dragging go through the core.
 
+use crate::widgets::{items, text};
 use crate::{menus, settings, Ui};
 use adw::prelude::*;
 use gtk::glib::{self, clone};
@@ -49,7 +50,6 @@ pub fn refresh(ui: &Ui) {
 
 pub fn build(ui: &Rc<Ui>) -> gtk::Box {
     let (tools, icons) = (ui.cmd(json!({"cmd": "tools"})), ui.cmd(json!({"cmd": "icons"})));
-    let tools = tools.as_array().cloned().unwrap_or_default();
     let outer = gtk::Box::builder().orientation(gtk::Orientation::Vertical).halign(gtk::Align::Start).valign(gtk::Align::Center).margin_start(8).build();
     let bar = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(2).css_classes(["toolbar", "card", "drawing-tools"]).build();
     // Folded: one button that brings the strip back (the Mac's); unfolded, a chevron at its top folds it.
@@ -62,12 +62,11 @@ pub fn build(ui: &Rc<Ui>) -> gtk::Box {
     outer.append(&show);
     outer.append(&bar);
     let buttons: Rc<Vec<(String, gtk::ToggleButton)>> = Rc::new(
-        tools
-            .iter()
-            .filter(|t| t["favorite"].as_bool() == Some(true))
+        items(&tools)
+            .filter(|t| t["favorite"] == true)
             .map(|t| {
-                let name = t["name"].as_str().unwrap_or_default().to_string();
-                let b = gtk::ToggleButton::builder().child(&glyph(t["icon"].as_str().unwrap_or(""))).tooltip_text(t["title"].as_str().unwrap_or_default()).css_classes(["flat"]).build();
+                let name = text(t, "name").to_string();
+                let b = gtk::ToggleButton::builder().child(&glyph(text(t, "icon"))).tooltip_text(text(t, "title")).css_classes(["flat"]).build();
                 (name, b)
             })
             .collect(),
@@ -83,7 +82,7 @@ pub fn build(ui: &Rc<Ui>) -> gtk::Box {
     // Guards re-entry while refresh() sets the toggles.
     let syncing = Rc::new(std::cell::Cell::new(false));
     // The cursor: lit while no tool is being placed; a click puts the tool down.
-    let cursor = gtk::ToggleButton::builder().child(&glyph(icons["cursor"].as_str().unwrap_or(""))).tooltip_text(crate::w("cursor")).css_classes(["flat"]).build();
+    let cursor = gtk::ToggleButton::builder().child(&glyph(text(&icons, "cursor"))).tooltip_text(crate::w("cursor")).css_classes(["flat"]).build();
     cursor.connect_toggled(clone!(#[strong] set_tool, #[strong] syncing, move |_| if !syncing.get() {
         set_tool(None);
     }));
@@ -97,7 +96,7 @@ pub fn build(ui: &Rc<Ui>) -> gtk::Box {
     }
     // More tools.
     let more = gtk::MenuButton::builder().icon_name("view-more-symbolic").tooltip_text(crate::w("moreDrawingTools")).css_classes(["flat"]).direction(gtk::ArrowType::Right).build();
-    let others: Vec<Value> = tools.iter().filter(|t| t["favorite"] != true).cloned().collect();
+    let others: Vec<Value> = items(&tools).filter(|t| t["favorite"] != true).cloned().collect();
     let items = clone!(#[weak] ui, #[upgrade_or_default] move || {
         // The one being placed is marked.
         let tool = ui.cmd(json!({"cmd": "drawState"}))["tool"].take();
@@ -107,7 +106,7 @@ pub fn build(ui: &Rc<Ui>) -> gtk::Box {
     bar.append(&more);
     bar.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
     let magnet = gtk::ToggleButton::builder()
-        .child(&glyph(icons["magnet"].as_str().unwrap_or("")))
+        .child(&glyph(text(&icons, "magnet")))
         .css_classes(["flat"])
         .build();
     magnet.connect_toggled(clone!(#[weak] ui, #[strong] syncing, move |b| if !syncing.get() {

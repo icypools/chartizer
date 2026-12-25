@@ -4,7 +4,7 @@
 //! steps (menus.rs `toolbar_steps`); the main menu has what the folded buttons do, as in GNOME's apps. What still doesn't
 //! fit scrolls sideways.
 
-use crate::widgets::{list, text};
+use crate::widgets::{items, list, number, text};
 use crate::{lists, logos, menus, Ui};
 use adw::prelude::*;
 use gtk::glib::{self, clone};
@@ -185,7 +185,7 @@ impl Toolbar {
         let panels = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).spacing(2).css_classes(["bar-group"]).build();
         // The core's panels in order (menus.rs `panels`).
         let mut panel_buttons = vec![];
-        for p in chartizer_core::menus::panels(&Value::Null).as_array().into_iter().flatten() {
+        for p in items(&chartizer_core::menus::panels(&Value::Null)) {
             let t = |k: &str| text(p, k);
             let (c, l) = content(&icon(t("icon")), t("label"));
             folds.borrow_mut().push((l.upcast(), "labels"));
@@ -246,7 +246,7 @@ pub fn refresh(ui: &Rc<Ui>) {
         crate::widgets::clear(&bar.logo);
         bar.logo.append(&logos::widget(&symbol, 18));
         // A future: its contract menu beside the symbol.
-        bar.contract.set_visible(lists::menu_items(ui, "contract", &json!({"symbol": symbol})).as_array().is_some_and(|i| !i.is_empty()));
+        bar.contract.set_visible(items(&lists::menu_items(ui, "contract", &json!({"symbol": symbol}))).next().is_some());
         apply_panels(ui);
         bar.shown.replace(symbol);
         refit(ui);
@@ -265,7 +265,7 @@ pub fn quote(ui: &Rc<Ui>) {
     bar.quote.set_visible(t["price"].is_string());
     if t["price"].is_string() {
         let dark = adw::StyleManager::default().is_dark();
-        let colored = |words: &str, dir: &str| format!("<span foreground=\"{}\">{words}</span>", lists::move_color(t[dir].as_i64().unwrap_or(0), dark));
+        let colored = |words: &str, dir: &str| format!("<span foreground=\"{}\">{words}</span>", lists::move_color(number(&t, dir) as i64, dark));
         let mut change = if bar.folded("quoteMove") { String::new() } else { colored(text(&t, "move"), "dir") };
         bar.has_ext.set(t["ext"].is_string());
         if bar.has_ext.get() && !bar.folded("quoteExt") {

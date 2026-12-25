@@ -2,6 +2,7 @@
 //! with Alt+Return (chartizer_core::flags). Kept in prefs.json ("watchlist.flags", "watchlist.flagColors": the Mac's
 //! keys), which AI control's flag tools write too.
 
+use crate::widgets::{list, text};
 use crate::Ui;
 use adw::prelude::*;
 use serde_json::{json, Value};
@@ -51,9 +52,9 @@ pub fn colors_dialog(ui: &Rc<Ui>) {
         *fill.borrow_mut() = Some(Box::new(move |refused| {
             crate::widgets::clear(&body);
             let v = view();
-            let list = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::None).css_classes(["boxed-list"]).build();
-            for c in v["colors"].as_array().into_iter().flatten() {
-                let (id, name, hex) = (c["id"].as_str().unwrap_or("").to_string(), c["name"].as_str().unwrap_or(""), c["hex"].as_str().unwrap_or("#888888"));
+            let all = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::None).css_classes(["boxed-list"]).build();
+            for c in list(&v, "colors") {
+                let (id, name, hex) = (text(c, "id").to_string(), text(c, "name"), c["hex"].as_str().unwrap_or("#888888"));
                 let row = adw::ActionRow::builder().title(name).build();
                 row.add_prefix(&marker(hex));
                 if c["custom"] == true {
@@ -62,10 +63,10 @@ pub fn colors_dialog(ui: &Rc<Ui>) {
                     b.connect_clicked(move |_| run(json!({"op": "removeColor", "color": id})));
                     row.add_suffix(&b);
                 }
-                list.append(&row);
+                all.append(&row);
             }
-            body.append(&list);
-            let first = v["newColor"].as_str().unwrap_or("").to_string();
+            body.append(&all);
+            let first = text(&v, "newColor").to_string();
             let pick = Rc::new(RefCell::new(first.clone()));
             let hb = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).spacing(8).build();
             hb.append(&gtk::Label::builder().label(crate::w("newColor")).hexpand(true).xalign(0.0).build());

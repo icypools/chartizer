@@ -1,7 +1,7 @@
 //! The futures curve window (FuturesCurveView): summary tiles, the curve with 1W / 1M / 3M / 1Y ago overlays (hover shows a
 //! contract's numbers), and the contract table: the core's page (`curveView`).
 
-use crate::widgets::{list, text};
+use crate::widgets::{list, said, text};
 use crate::{app, paint, Ui};
 use adw::prelude::*;
 use gtk::glib::{self, clone};
@@ -29,7 +29,7 @@ pub fn open(ui: &Rc<Ui>) {
     }));
     header.set_title_widget(Some(&switch));
     tb.add_top_bar(&header);
-    tb.set_content(Some(&gtk::Spinner::builder().spinning(true).width_request(32).height_request(32).halign(gtk::Align::Center).valign(gtk::Align::Center).build()));
+    tb.set_content(Some(&crate::widgets::spinner()));
     win.set_child(Some(&tb));
     let read = clone!(#[weak] tb, move || {
         let v = ask(860.0, None);
@@ -99,14 +99,14 @@ fn content(v: &Value, ask: &Ask) -> gtk::ScrolledWindow {
     let grid = gtk::Grid::builder().column_spacing(18).row_spacing(3).build();
     let cell = |t: &str, x: f32, css: [&str; 2]| gtk::Label::builder().label(t).xalign(x).css_classes(css).build();
     for (i, c) in list(table, "columns").enumerate() {
-        grid.attach(&cell(c.as_str().unwrap_or(""), if i < 2 { 0.0 } else { 1.0 }, ["caption-heading", "dim-label"]), i as i32, 0, 1, 1);
+        grid.attach(&cell(said(c), if i < 2 { 0.0 } else { 1.0 }, ["caption-heading", "dim-label"]), i as i32, 0, 1, 1);
     }
     for (r, row) in (1..).zip(list(table, "rows")) {
         grid.attach(&cell(text(row, "label"), 0.0, ["caption-heading", ""]), 0, r, 1, 1);
         grid.attach(&cell(text(row, "symbol"), 0.0, ["caption", "dim-label"]), 1, r, 1, 1);
         grid.attach(&cell(text(row, "last"), 1.0, ["caption", "numeric"]), 2, r, 1, 1);
         for (k, vs) in (3..).zip(list(row, "vs")) {
-            let l = cell(vs[0].as_str().unwrap_or(""), 1.0, ["caption", "numeric"]);
+            let l = cell(text(vs, 0), 1.0, ["caption", "numeric"]);
             match vs[1].as_str() {
                 Some(c) => l.set_markup(&format!("<span foreground='{c}'>{}</span>", crate::esc(&l.label()))),
                 None => l.add_css_class("dim-label"),

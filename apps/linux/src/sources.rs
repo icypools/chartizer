@@ -7,7 +7,7 @@
 //! the system browser; nothing here shows a web view.
 //! Debug hook: CHARTIZER_POPUP=data-sources.
 
-use crate::widgets::{list, text};
+use crate::widgets::{list, said, text};
 use crate::{app, w, Ui};
 use adw::prelude::*;
 use gtk::{gio, glib::{self, clone}};
@@ -308,7 +308,7 @@ fn broker_row(r: &Value, l: &Value, ui: &Rc<Ui>, open: &Rc<RefCell<Option<String
 
     // Inputs: plain, masked (never shown again: the core keeps only what the keyring returns) or switches.
     let inputs: Rc<RefCell<Vec<(String, gtk::Widget)>>> = Rc::default();
-    for fl in r["fields"].as_array().into_iter().flatten() {
+    for fl in list(r, "fields") {
         let key = text(fl, "key").to_string();
         let label = text(fl, "label");
         let w: gtk::Widget = match text(fl, "kind") {
@@ -386,8 +386,8 @@ fn help_popover(r: &Value, ui: &Rc<Ui>) -> gtk::Popover {
     let words = |k: &str| text(&r["texts"], k).to_string();
     let b = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(8).margin_start(12).margin_end(12).margin_top(12).margin_bottom(12).width_request(340).build();
     b.append(&gtk::Label::builder().label(words("helpTitle")).xalign(0.0).css_classes(["heading"]).build());
-    for s in r["steps"].as_array().into_iter().flatten() {
-        b.append(&gtk::Label::builder().label(s.as_str().unwrap_or("")).wrap(true).max_width_chars(48).xalign(0.0).build());
+    for s in list(r, "steps") {
+        b.append(&gtk::Label::builder().label(said(s)).wrap(true).max_width_chars(48).xalign(0.0).build());
     }
     let go = gtk::Button::builder().label(words("devPage")).build();
     {

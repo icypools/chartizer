@@ -4,6 +4,7 @@
 //! lists the current watchlist. Compare, the watchlist's + and a portfolio's holdings use it too.
 
 use crate::search::Matches;
+use crate::widgets::{list, text};
 use crate::Ui;
 use adw::prelude::*;
 use gtk::glib::{self, clone};
@@ -38,7 +39,7 @@ pub fn suggest(entry: &gtk::SearchEntry, current: Option<&str>, pick: impl Fn(St
     body.append(&scroll);
     let pick: Rc<dyn Fn(String)> = Rc::new(pick);
     let row = move |h: &Value| {
-        let text = |k: &str| crate::widgets::text(h, k);
+        let text = |k: &str| text(h, k);
         let row = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).spacing(8).margin_top(3).margin_bottom(3).build();
         row.append(&crate::logos::widget(text("symbol"), 18));
         row.append(&gtk::Label::builder().label(text("display")).css_classes(["heading"]).build());
@@ -50,10 +51,10 @@ pub fn suggest(entry: &gtk::SearchEntry, current: Option<&str>, pick: impl Fn(St
         gtk::ListBoxRow::builder().child(&row).name(text("symbol")).build()
     };
     let matches = Matches::new(&results, json!(if listed { "panel" } else { "form" }), row, move |v| {
-        let any = crate::widgets::list(v, "hits").next().is_some();
+        let any = list(v, "hits").next().is_some();
         scroll.set_visible(any || listed);
         // The list's name, what a formula is, or why there are no matches.
-        let note = crate::widgets::text(v, "note");
+        let note = text(v, "note");
         caption.set_text(note);
         caption.set_visible(!note.is_empty());
         shown(any);

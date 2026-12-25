@@ -1,7 +1,7 @@
 //! Earnings and dividend markers: the core draws the E / D bubbles and says which one's card is open (the window's "card");
 //! this is the card, pointing at its bubble on the active chart.
 
-use crate::widgets::{list, text};
+use crate::widgets::{list, said, text};
 use crate::{esc, Ui};
 use adw::prelude::*;
 use gtk::{gdk, glib};
@@ -66,10 +66,10 @@ fn card_body(v: &Value) -> gtk::Box {
         }
         let rows = gtk::Grid::builder().column_spacing(16).row_spacing(4).build();
         for (n, r) in list(s, "rows").enumerate() {
-            let l = line(r[0].as_str().unwrap_or(""), &["dim-label"]);
+            let l = line(text(r, 0), &["dim-label"]);
             l.set_hexpand(true);
             let value = gtk::Label::builder().css_classes(["numeric"]).halign(gtk::Align::End).build();
-            let t = esc(r[1].as_str().unwrap_or(""));
+            let t = esc(text(r, 1));
             value.set_markup(&r[2].as_str().map(|c| format!("<span foreground='{c}'>{t}</span>")).unwrap_or(t));
             rows.attach(&l, 0, n as i32, 1, 1);
             rows.attach(&value, 1, n as i32, 1, 1);
@@ -80,7 +80,7 @@ fn card_body(v: &Value) -> gtk::Box {
         b.append(&gtk::Spinner::builder().spinning(true).halign(gtk::Align::Start).build());
     }
     for n in list(v, "notes") {
-        b.append(&line(n.as_str().unwrap_or(""), &["dim-label", "caption"]));
+        b.append(&line(said(n), &["dim-label", "caption"]));
     }
     b
 }

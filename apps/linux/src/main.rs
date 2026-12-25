@@ -42,6 +42,7 @@ mod widgets;
 mod windows;
 
 use adw::prelude::*;
+use crate::widgets::{number, text};
 use gtk::glib::{self, clone};
 use gtk::{gdk, gio};
 use serde_json::{json, Value};
@@ -55,7 +56,7 @@ const APP_ID: &str = "io.github.chartizer.Chartizer";
 /// A label, tooltip or prompt from the core's table (words.rs), the same words in every app.
 pub(crate) fn w(key: &str) -> &'static str {
     static TABLE: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
-    TABLE.get_or_init(|| chartizer_core::words::all("linux"))[key].as_str().unwrap_or_default()
+    widgets::text(TABLE.get_or_init(|| chartizer_core::words::all("linux")), key)
 }
 
 /// Text for a place GTK reads as Pango markup (preferences group titles and descriptions, a label's `set_markup`):
@@ -310,13 +311,12 @@ fn native_window(frame: &Value) -> (adw::ApplicationWindow, adw::TabView) {
     let body = adw::ToolbarView::new();
     body.add_top_bar(&adw::TabBar::builder().view(&tabs).autohide(true).build());
     body.set_content(Some(&tabs));
-    let side = |v: &Value| v.as_f64().unwrap_or(0.0) as i32;
     let size = if frame.is_array() {
-        (side(&frame[2]), side(&frame[3]))
+        (number(frame, 2) as i32, number(frame, 3) as i32)
     } else {
         let screen = gdk::Display::default().and_then(|d| d.monitors().item(0)).and_downcast::<gdk::Monitor>().map(|m| m.geometry());
         let first = chartizer_ffi::call(&json!({"fn": "windowSize", "width": screen.map(|s| s.width()), "height": screen.map(|s| s.height())}));
-        (side(&first["width"]), side(&first["height"]))
+        (number(&first, "width") as i32, number(&first, "height") as i32)
     };
     // Never narrower than the fully folded toolbar needs (800 px with a crypto feed's button).
     let window = adw::ApplicationWindow::builder().title("Chartizer").default_width(size.0).default_height(size.1).width_request(800).height_request(400).content(&body).build();
@@ -382,7 +382,7 @@ fn fill_header(ui: &Rc<Ui>, header: &adw::HeaderBar, ruler: &gtk::DrawingArea) {
     ui.root.add_controller(keys);
 
     let main = gtk::MenuButton::builder().icon_name("open-menu-symbolic").tooltip_text(w("mainMenu")).primary(true).build();
-    menus::hang(&main, clone!(#[weak] ui, #[upgrade_or_default] move || ui.here(json!({"fn": "windowMenu", "menu": "main"}))["items"].take()), clone!(#[weak] ui, move |it| ui.run(widgets::text(it, "id"), Value::Null)));
+    menus::hang(&main, clone!(#[weak] ui, #[upgrade_or_default] move || ui.here(json!({"fn": "windowMenu", "menu": "main"}))["items"].take()), clone!(#[weak] ui, move |it| ui.run(text(it, "id"), Value::Null)));
     header.pack_end(&main);
     header.pack_end(&bar.reload);
     header.pack_end(&bar.quote);

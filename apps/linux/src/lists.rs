@@ -1,7 +1,7 @@
 //! The watchlist beside the chart: the core's view of the shown list (list_ui.rs `view`), its menus and what each item, key
 //! or drag does (`listMenu`, `listRun`), and its rows' prices, names and tick flashes as the core tells them (app.rs `take`).
 
-use crate::widgets::{list, text};
+use crate::widgets::{list, number, said, text};
 use crate::{app, flags, logos, menus, Ui};
 use adw::prelude::*;
 use gtk::glib::{self, clone};
@@ -29,7 +29,7 @@ pub struct Row {
 pub fn fit_width(split: &adw::OverlaySplitView, to: Option<f64>) {
     let total = split.width();
     if total > 0 {
-        let w = chartizer_ffi::call(&json!({"fn": "watchlistWidth", "total": total, "to": to}))["width"].as_f64().unwrap_or_default();
+        let w = number(&chartizer_ffi::call(&json!({"fn": "watchlistWidth", "total": total, "to": to})), "width");
         split.set_min_sidebar_width(w);
         split.set_max_sidebar_width(w);
         split.set_sidebar_width_fraction(1.0);
@@ -164,7 +164,7 @@ pub fn move_color(dir: i64, dark: bool) -> &'static str {
 
 /// A quote's change in its color, with the pre / post-market move under it, lined up with "post 814.25" under the price.
 pub fn change_markup(q: &Value, dark: bool) -> String {
-    let part = |t: &str, dir: &str, size: &str| format!("<span{size} foreground=\"{}\">{}</span>", move_color(q[dir].as_i64().unwrap_or(0), dark), text(q, t));
+    let part = |t: &str, dir: &str, size: &str| format!("<span{size} foreground=\"{}\">{}</span>", move_color(number(q, dir) as i64, dark), text(q, t));
     let day = part("change", "dir", "");
     if q["extChange"].is_string() { format!("{day}\n{}", part("extChange", "extDir", " size=\"small\"")) } else { day }
 }
@@ -398,11 +398,11 @@ thread_local! {
 const FLASH_CLASSES: [&str; 4] = ["flash-up-1", "flash-up-2", "flash-down-1", "flash-down-2"];
 
 fn install_css(style: &Value) {
-    let up = style["up"].as_str().unwrap_or("");
-    let down = style["down"].as_str().unwrap_or("");
-    let strength = style["strength"].as_f64().unwrap_or(0.0);
-    let half = strength * style["half"].as_f64().unwrap_or(0.0);
-    let ms = style["stepMs"].as_u64().unwrap_or(0);
+    let up = text(style, "up");
+    let down = text(style, "down");
+    let strength = number(style, "strength");
+    let half = strength * number(style, "half");
+    let ms = number(style, "stepMs");
     crate::widgets::css(&format!(
         ".tick-price {{ padding: 1px 6px; margin: 0 -6px; border-radius: 7px; transition: background-color {ms}ms ease-out; }}
 .tick-price.flash-up-1 {{ background-color: alpha({up}, {strength}); transition: none; }}
@@ -417,14 +417,14 @@ fn install_css(style: &Value) {
 pub fn flash(news: &Value) {
     let Some(f) = news["flash"].as_object().filter(|f| !f.is_empty()) else { return };
     install_css(&news["style"]);
-    let step = std::time::Duration::from_millis(news["style"]["stepMs"].as_u64().unwrap_or(0));
+    let step = std::time::Duration::from_millis(number(&news["style"], "stepMs") as u64);
     for (sym, dir) in f {
         let turn = FLASH.with_borrow_mut(|g| {
             let n = g.entry(sym.clone()).or_default();
             *n += 1;
             *n
         });
-        let (sym, dir) = (sym.clone(), dir.as_str().unwrap_or_default().to_string());
+        let (sym, dir) = (sym.clone(), said(dir).to_string());
         set_level(&sym, Some(&format!("flash-{dir}-1")));
         if crate::env("CHARTIZER_FLASH").as_deref() == Some(sym.as_str()) {
             continue;

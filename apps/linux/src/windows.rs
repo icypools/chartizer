@@ -2,6 +2,7 @@
 //! which share a tab strip and which tab is in front); each is a page of a tab view here, those of a group in one
 //! native window with a tab bar from two tabs (`arrange`).
 
+use crate::widgets::text;
 use crate::Ui;
 use adw::prelude::*;
 use gtk::glib;
@@ -33,7 +34,7 @@ pub fn front() -> Option<Rc<Ui>> {
 
 /// The native windows as the core has them now: a new tab opens, a closed one goes, each window shows the tab in front.
 pub fn arrange(open: &[Value]) {
-    let id = |o: &Value| o["id"].as_str().unwrap_or("").to_string();
+    let id = |o: &Value| text(o, "id").to_string();
     let was = ARRANGING.replace(true);
     for gone in all().into_iter().filter(|u| open.iter().all(|o| id(o) != u.id)) {
         forget(&gone);

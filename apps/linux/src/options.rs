@@ -3,7 +3,7 @@
 //! at expiry and on a date, IV change, stats). Its state, its words and every step are the core's (options_desk.rs):
 //! the window sends what was done and draws the answer.
 
-use crate::widgets::{list, text};
+use crate::widgets::{list, number, text};
 use crate::{app, env, menus, paint, w, Ui};
 use adw::prelude::*;
 use gtk::glib::{self, clone};
@@ -123,9 +123,9 @@ impl Desk {
         let iv = pay["ivRange"].as_f64().unwrap_or(1.0);
         p.iv.set_range(-iv, iv);
         p.days.set_range(0.0, pay["maxDays"].as_f64().unwrap_or(1.0));
-        p.days.set_value(pay["days"].as_f64().unwrap_or(0.0));
+        p.days.set_value(number(pay, "days"));
         p.days_label.set_text(&format!("{}  {}", w("options.date"), text(pay, "dateLabel")));
-        p.iv.set_value(pay["ivPercent"].as_f64().unwrap_or(0.0));
+        p.iv.set_value(number(pay, "ivPercent"));
         p.iv_label.set_text(&format!("{}  {}", w("options.ivChange"), text(pay, "ivShiftText")));
         if old["payoff"]["groups"] != pay["groups"] {
             crate::widgets::clear(&p.stats);
@@ -154,7 +154,7 @@ fn fill_columns(d: &Rc<Desk>, body: &gtk::Box) {
         b
     };
     body.append(&gtk::Label::builder().label(w("options.columnsTitle")).css_classes(["heading"]).xalign(0.0).build());
-    for c in set["columns"].as_array().into_iter().flatten() {
+    for c in list(&set, "columns") {
         let b = check(text(c, "title"), c["on"] == true, "column", json!({"key": c["key"]}));
         b.set_sensitive(c["enabled"] == true);
         body.append(&b);
@@ -176,11 +176,11 @@ fn fill_columns(d: &Rc<Desk>, body: &gtk::Box) {
 /// The Saved menu: each saved strategy (name · symbol · first expiry) with Load and Delete.
 fn fill_saved(d: &Rc<Desk>, body: &gtk::Box, pop: &gtk::Popover) {
     crate::widgets::clear(body);
-    let list = d.last.borrow()["saved"].as_array().cloned().unwrap_or_default();
-    if list.is_empty() {
+    let saved: Vec<Value> = list(&d.last.borrow(), "saved").cloned().collect();
+    if saved.is_empty() {
         body.append(&gtk::Label::builder().label(w("options.noSaved")).css_classes(["dim-label"]).build());
     }
-    for s in list {
+    for s in saved {
         let row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
         row.append(&gtk::Label::builder().label(text(&s, "label")).hexpand(true).xalign(0.0).build());
         let load = gtk::Button::builder().label(w("options.load")).css_classes(["flat"]).build();
@@ -217,7 +217,7 @@ fn strategy_width(total: i32, to: Option<i32>) -> i32 {
     if to.is_some() {
         ask["to"] = json!(to);
     }
-    chartizer_ffi::call(&ask)["width"].as_f64().unwrap_or(0.0) as i32
+    number(&chartizer_ffi::call(&ask), "width") as i32
 }
 
 /// Saves the strategy's width once the divider has been dragged.
@@ -323,7 +323,7 @@ pub fn open(ui: &Rc<Ui>, builder: bool) {
     if wide {
         keep_strategy_width(&paned);
     }
-    tb.set_content(Some(&gtk::Spinner::builder().spinning(true).width_request(32).height_request(32).halign(gtk::Align::Center).valign(gtk::Align::Center).build()));
+    tb.set_content(Some(&crate::widgets::spinner()));
     win.set_child(Some(&tb));
     win.present(Some(&ui.window));
 
@@ -408,19 +408,19 @@ pub fn open(ui: &Rc<Ui>, builder: bool) {
 fn presets_popover(d: &Rc<Desk>) -> gtk::Popover {
     let body = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(6).margin_top(6).margin_bottom(6).margin_start(6).margin_end(6).build();
     let pop = gtk::Popover::builder().child(&gtk::ScrolledWindow::builder().child(&body).hscrollbar_policy(gtk::PolicyType::Never).propagate_natural_height(true).max_content_height(520).width_request(380).build()).build();
-    for g in chartizer_ffi::call(&json!({"fn": "optionsPresets"}))["presets"].as_array().into_iter().flatten() {
+    for g in list(&chartizer_ffi::call(&json!({"fn": "optionsPresets"})), "presets") {
         body.append(&gtk::Label::builder().label(text(g, "group")).css_classes(["caption-heading", "dim-label"]).xalign(0.0).margin_start(6).build());
-        let list = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::None).css_classes(["navigation-sidebar"]).build();
-        for p in g["presets"].as_array().into_iter().flatten() {
+        let group = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::None).css_classes(["navigation-sidebar"]).build();
+        for p in list(g, "presets") {
             let name = text(p, "name").to_string();
             let row = adw::ActionRow::builder().title(crate::esc(&name)).subtitle(crate::esc(text(p, "blurb"))).activatable(true).build();
             row.connect_activated(clone!(#[weak] d, #[weak] pop, move |_| {
                 d.act("preset", json!({"name": name}));
                 pop.popdown();
             }));
-            list.append(&row);
+            group.append(&row);
         }
-        body.append(&list);
+        body.append(&group);
     }
     pop
 }
@@ -484,10 +484,10 @@ fn install_payoff(d: &Rc<Desk>, payoff: &gtk::DrawingArea) {
 /// The expiries and the chain table.
 fn apply_chain(d: &Rc<Desk>, c: &Value) {
     let p = &d.parts;
-    let exps: Vec<&str> = c["expiries"].as_array().into_iter().flatten().map(|e| text(e, "text")).collect();
-    *d.expiries.borrow_mut() = c["expiries"].as_array().into_iter().flatten().map(|e| e["t"].clone()).collect();
+    let exps: Vec<&str> = list(c, "expiries").map(|e| text(e, "text")).collect();
+    *d.expiries.borrow_mut() = list(c, "expiries").map(|e| e["t"].clone()).collect();
     p.expiry.set_model(Some(&gtk::StringList::new(&exps)));
-    if let Some(i) = c["expiries"].as_array().and_then(|a| a.iter().position(|e| e["selected"] == true)) {
+    if let Some(i) = list(c, "expiries").position(|e| e["selected"] == true) {
         p.expiry.set_selected(i as u32);
     }
     let (head, grid, money) = chain_grid(d, c);
@@ -512,11 +512,11 @@ fn apply_chain(d: &Rc<Desk>, c: &Value) {
 /// chain lists), then its price and IV to type in.
 fn apply_legs(d: &Rc<Desk>, v: &Value) {
     let p = &d.parts;
-    p.name.set_text(v["strategy"]["title"].as_str().unwrap_or(""));
+    p.name.set_text(text(&v["strategy"], "title"));
     // An entry being typed in keeps its focus and text when another edit's answer draws the legs again.
     let typing = p.legs.root().and_then(|r| r.focus()).and_then(|f| f.ancestor(gtk::Entry::static_type())).and_downcast::<gtk::Entry>().map(|e| (e.widget_name(), e.text(), e.position()));
     p.legs.remove_all();
-    for (i, l) in v["strategy"]["legs"].as_array().into_iter().flatten().enumerate() {
+    for (i, l) in list(&v["strategy"], "legs").enumerate() {
         let row = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(6).margin_top(8).margin_bottom(8).margin_start(10).margin_end(10).build();
         let top = gtk::Box::new(gtk::Orientation::Horizontal, 6);
         let small = |icon: &str, tip: &str, op: &'static str, e: Value| {
@@ -537,7 +537,7 @@ fn apply_legs(d: &Rc<Desk>, v: &Value) {
                 top.append(&gtk::Label::builder().label(text(k, "text")).css_classes(["dim-label"]).build());
                 continue;
             }
-            let names: Vec<&str> = items.iter().map(|x| x[1].as_str().unwrap_or("")).collect();
+            let names: Vec<&str> = items.iter().map(|x| text(x, 1)).collect();
             let dd = gtk::DropDown::builder().model(&gtk::StringList::new(&names)).valign(gtk::Align::Center).tooltip_text(text(k, "tip")).build();
             dd.set_selected(k["picked"].as_u64().map_or(gtk::INVALID_LIST_POSITION, |n| n as u32));
             let (op, values) = (text(k, "op").to_string(), items.iter().map(|x| x[0].clone()).collect::<Vec<_>>());
@@ -554,7 +554,7 @@ fn apply_legs(d: &Rc<Desk>, v: &Value) {
             let text = text(f, "text").to_string();
             let e = gtk::Entry::builder().text(&text).width_chars(8).max_width_chars(8).xalign(1.0).input_purpose(gtk::InputPurpose::Number).css_classes(["numeric"]).build();
             e.set_widget_name(&format!("leg-{op}-{i}"));
-            e.update_property(&[gtk::accessible::Property::Label(&title)]);
+            e.update_property(&[gtk::accessible::Property::Label(title)]);
             // Return, or leaving the field; the core reads what was typed (and leaves the leg as it was if it can't).
             let commit = Rc::new(clone!(#[weak] d, move |e: &gtk::Entry| {
                 let now = e.text().to_string();
@@ -591,7 +591,7 @@ fn apply_legs(d: &Rc<Desk>, v: &Value) {
 /// Calls | strike | puts: the columns' titles, the rows (each column as wide in both), and the row at the money. A click
 /// on a bid sells one, on an ask buys one.
 fn chain_grid(d: &Rc<Desk>, c: &Value) -> (gtk::Grid, gtk::Grid, Option<gtk::Widget>) {
-    let cols: Vec<&Value> = c["columns"].as_array().into_iter().flatten().collect();
+    let cols: Vec<&Value> = list(c, "columns").collect();
     let n = cols.len() as i32;
     let new_grid = || gtk::Grid::builder().halign(gtk::Align::Center).margin_start(8).margin_end(8).margin_top(4).margin_bottom(8).build();
     let (top, grid) = (new_grid(), new_grid());
@@ -612,8 +612,8 @@ fn chain_grid(d: &Rc<Desk>, c: &Value) -> (gtk::Grid, gtk::Grid, Option<gtk::Wid
     let strikes = gtk::Label::builder().label(w("options.strike")).css_classes(["caption-heading"]).margin_start(14).margin_end(14).build();
     widths[n as usize].add_widget(&strikes);
     top.attach(&strikes, n, 1, 1, 1);
-    let spot = c["spotIndex"].as_u64().unwrap_or(0) as usize;
-    let rows = c["rows"].as_array().map(Vec::as_slice).unwrap_or_default();
+    let spot = number(c, "spotIndex") as usize;
+    let rows: Vec<&Value> = list(c, "rows").collect();
     let spot_line = |r: i32| {
         let sep = gtk::Box::new(gtk::Orientation::Horizontal, 6);
         sep.append(&gtk::Separator::builder().hexpand(true).valign(gtk::Align::Center).css_classes(["accent-line"]).build());
@@ -638,13 +638,13 @@ fn chain_grid(d: &Rc<Desk>, c: &Value) -> (gtk::Grid, gtk::Grid, Option<gtk::Wid
                 order.reverse();
             }
             for i in order {
-                let t = cell["text"][i].as_str().unwrap_or("");
+                let t = text(&cell["text"], i);
                 let l = gtk::Label::builder().label(t).xalign(1.0).css_classes(["caption", "numeric"]).width_chars(7).margin_start(10).margin_end(4).build();
                 let color = cell["color"][i].as_str();
                 if let Some(color) = color {
                     l.set_markup(&format!("<span foreground='{color}'>{}</span>", crate::esc(t)));
                 }
-                let tap = cols[i]["tap"].as_i64().unwrap_or(0);
+                let tap = number(cols[i], "tap") as i64;
                 if let (true, Some(color)) = (tap != 0 && !cell.is_null(), color) {
                     crate::widgets::style(&l, &format!("label {{ background: alpha({color}, 0.08); border-radius: 3px; }} label:hover {{ background: alpha({color}, 0.24); }}"));
                     l.set_cursor_from_name(Some("pointer"));

@@ -1,7 +1,7 @@
 //! Symbol search under the header's field: the core's matches (list_ui.rs `search_view`), those it has at once, then the
 //! online ones. Each opens the chart, joins it as a compare or goes to a watchlist (`listRun`).
 
-use crate::widgets::text;
+use crate::widgets::{list, text};
 use crate::{lists, menus, Ui};
 use adw::prelude::*;
 use gtk::glib::{self, clone};
@@ -43,7 +43,7 @@ impl Matches {
         let v = chartizer_ffi::call(&json!({"fn": "searchView", "desk": self.desk, "q": q, "field": self.field, "step": step}));
         if step.is_none() {
             self.results.remove_all();
-            for h in crate::widgets::list(&v, "hits") {
+            for h in list(&v, "hits") {
                 self.results.append(&(self.row)(h));
             }
         }
@@ -168,7 +168,7 @@ pub fn install(ui: &Rc<Ui>) {
             pop.popup();
         }
         if crate::env("CHARTIZER_SEARCH").is_some() {
-            eprintln!("search: {} hits, popover visible {}", crate::widgets::list(v, "hits").count(), pop.is_visible());
+            eprintln!("search: {} hits, popover visible {}", list(v, "hits").count(), pop.is_visible());
         }
     }));
     entry.connect_search_changed(clone!(#[strong] matches, #[weak] pop, move |e| {

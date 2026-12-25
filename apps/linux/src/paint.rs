@@ -1,5 +1,6 @@
 //! Paints the core's draw list with Cairo and Pango.
 
+use crate::widgets::said;
 use chartizer_core::chart::{Face, Op, Rgba, Seg, Weight};
 use gtk::cairo::{Context, LinearGradient};
 use gtk::pango;
@@ -52,7 +53,7 @@ fn font(size: f64, weight: Weight, face: Face) -> pango::FontDescription {
 
 /// The draw list of a core page ("ops").
 pub fn text(cr: &Context, ops: &serde_json::Value) {
-    paint(cr, &chartizer_core::draw_list::DrawList::read(ops.as_str().unwrap_or("")).ops());
+    paint(cr, &chartizer_core::draw_list::DrawList::read(said(ops)).ops());
 }
 
 /// Has the core place labels by Pango's measure of them (call once at start).

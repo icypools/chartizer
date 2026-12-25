@@ -5,6 +5,7 @@
 //! Debug hook: CHARTIZER_SCALE=invert,log,percent,noauto,stretch,pane (applied after the first load; `stretch` drags
 //! the axis by 120 points, `pane` the first indicator pane's axis).
 
+use crate::widgets::{list, text};
 use crate::{env, Ui};
 use adw::prelude::*;
 use chartizer_core::chart::{AXIS_WIDTH, TIME_AXIS_HEIGHT};
@@ -80,8 +81,8 @@ pub fn install(ui: &Rc<Ui>) {
 
 /// One of the core's chips as a toggle in the capsule.
 fn chip(ui: &Rc<Ui>, x: &Value) -> gtk::ToggleButton {
-    let b = gtk::ToggleButton::builder().label(x["label"].as_str().unwrap_or("")).tooltip_text(x["tip"].as_str().unwrap_or("")).css_classes(["flat"]).build();
-    let key = x["key"].as_str().unwrap_or("").to_string();
+    let b = gtk::ToggleButton::builder().label(text(x, "label")).tooltip_text(text(x, "tip")).css_classes(["flat"]).build();
+    let key = text(x, "key").to_string();
     ui.scale.widget.append(&b);
     b.connect_toggled(clone!(#[weak] ui, move |b| if !ui.syncing.get() {
         let mut v = json!({"cmd":"setScale"});
@@ -102,10 +103,10 @@ pub fn refresh(ui: &Rc<Ui>) {
     }
     c.zone.set_tooltip_text(z["zoneTip"].as_str());
     let was = ui.syncing.replace(true);
-    let chips: Vec<&Value> = r["chips"].as_array().into_iter().flatten().collect();
-    if !c.chips.borrow().iter().map(|(k, _)| k.as_str()).eq(chips.iter().filter_map(|x| x["key"].as_str())) {
+    let chips: Vec<&Value> = list(&r, "chips").collect();
+    if !c.chips.borrow().iter().map(|(k, _)| k.as_str()).eq(chips.iter().map(|x| text(x, "key"))) {
         crate::widgets::clear(&c.widget);
-        *c.chips.borrow_mut() = chips.iter().map(|x| (x["key"].as_str().unwrap_or("").to_string(), chip(ui, x))).collect();
+        *c.chips.borrow_mut() = chips.iter().map(|x| (text(x, "key").to_string(), chip(ui, x))).collect();
     }
     for ((_, b), x) in c.chips.borrow().iter().zip(&chips) {
         b.set_active(x["on"] == true);

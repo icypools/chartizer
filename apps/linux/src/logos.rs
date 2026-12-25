@@ -3,7 +3,7 @@
 //! volatility), metals ("Au") and letters need none.
 
 use crate::settings::rgba;
-use crate::widgets::text;
+use crate::widgets::{number, text};
 use gtk::gdk_pixbuf::{InterpType, Pixbuf};
 use gtk::prelude::*;
 use gtk::{cairo, gdk, gio, glib};
@@ -46,7 +46,7 @@ pub fn widget(symbol: &str, size: i32) -> gtk::DrawingArea {
 /// An image the core fetched ({"key","data","px","dots"}), scaled to "px" on its long side and handed back to keep, with its
 /// pixels at "dots" × "dots" for the disc behind it; back without them when it doesn't decode (the core tries the next source).
 pub fn keep(image: &Value) {
-    let side = |k: &str| image[k].as_i64().unwrap_or_default() as i32;
+    let side = |k: &str| number(image, k) as i32;
     let (px, dots) = (side("px"), side("dots"));
     let small = |bytes: &[u8]| -> Option<(String, String)> {
         let stream = gio::MemoryInputStream::from_bytes(&glib::Bytes::from(bytes));
@@ -122,7 +122,7 @@ fn paint(cr: &cairo::Context, k: &Value, x: f64, y: f64, s: f64, dark: bool, fg:
                 circle(cr, x, y, s);
                 cr.clip();
                 // A disc the logo's ink shows on.
-                let c = |i: usize| k[if dark { "dark" } else { "light" }][i].as_f64().unwrap_or_default() / 255.0;
+                let c = |i: usize| number(&k[if dark { "dark" } else { "light" }], i) / 255.0;
                 cr.set_source_rgba(c(0), c(1), c(2), c(3));
                 let _ = cr.paint();
                 let (w, h) = (img.width() as f64, img.height() as f64);

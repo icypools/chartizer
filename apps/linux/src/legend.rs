@@ -5,6 +5,7 @@
 //! settings, remove). A chevron under
 //! the rows folds them to a count ("3 indicators"), one setting for every chart.
 
+use crate::widgets::{items, list, number, text};
 use crate::{esc, menus, Ui};
 use adw::prelude::*;
 use chartizer_ffi::windows::command;
@@ -14,7 +15,7 @@ use std::rc::Rc;
 
 /// The core's texts beside each other: (text, color, dimmed).
 fn runs(v: &Value) -> Vec<(String, Option<String>, bool)> {
-    v.as_array().into_iter().flatten().map(|r| (r[0].as_str().unwrap_or("").to_string(), r[1].as_str().map(str::to_string), r[2] == true)).collect()
+    items(v).map(|r| (text(r, 0).to_string(), r[1].as_str().map(str::to_string), r[2] == true)).collect()
 }
 
 /// Another chart's legend in a grid (the core's "legendLines"), painted in it: each line cut with an ellipsis at the
@@ -25,8 +26,8 @@ pub fn paint_lines(cr: &gtk::cairo::Context, chart: usize, dark: bool) {
     cr.select_font_face("Inter", gtk::cairo::FontSlant::Normal, gtk::cairo::FontWeight::Normal);
     cr.set_font_size(12.0);
     let c = if dark { 0.85 } else { 0.15 };
-    for l in v["lines"].as_array().into_iter().flatten() {
-        let n = |k: &str| l[k].as_f64().unwrap_or(0.0);
+    for l in list(&v, "lines") {
+        let n = |k: &str| number(l, k);
         let (mut x, end) = (n("x"), n("x") + n("width"));
         for (text, color, dim) in runs(&l["runs"]) {
             let cut = crate::grid::fit_text(cr, &text, end - x);
@@ -69,15 +70,15 @@ const CSS: &str = "
 /// One line as Pango markup: the title dimmed, then each value in its color, then a net volume's note.
 fn markup(row: &Value) -> String {
     let hidden = row["hidden"] == true;
-    let title = esc(row["title"].as_str().unwrap_or(""));
+    let title = esc(text(row, "title"));
     // A compared symbol's line starts with its color.
     let mut out = match row["dot"].as_str() {
         Some(c) => format!("<span foreground='{c}'>●</span> <b>{title}</b>"),
         None if row["title"].is_null() => String::new(),
         None => format!("<span alpha='60%'>{title}</span>"),
     };
-    for v in row["values"].as_array().into_iter().flatten() {
-        let text = esc(v["text"].as_str().unwrap_or(""));
+    for v in list(row, "values") {
+        let text = esc(text(v, "text"));
         let alpha = if v["dim"] == true { " alpha='35%'" } else { "" };
         match v["color"].as_str() {
             Some(c) => out.push_str(&format!("  <span foreground='{c}'{alpha}>{text}</span>")),
@@ -139,16 +140,16 @@ fn pick(ui: &Rc<Ui>, row: &gtk::Box, menu: Option<(&gtk::Widget, f64, f64)>) {
     let Some((on, x, y)) = menu else { return };
     let at = on.compute_point(&ui.area, &gtk::graphene::Point::new(x as f32, y as f32)).map_or((x, y), |p| (p.x() as f64, p.y() as f64));
     let items = ui.here(json!({"fn": "windowMenu", "menu": "legend", "key": key}))["items"].take();
-    menus::popup(&ui.area, &items, at, clone!(#[weak] ui, move |it| ui.run(crate::widgets::text(it, "id"), json!({"key": key}))));
+    menus::popup(&ui.area, &items, at, clone!(#[weak] ui, move |it| ui.run(text(it, "id"), json!({"key": key}))));
 }
 
 /// Puts one of the core's rows on a line, touching only what changed (the crosshair moves them many times a second).
 fn fill(ui: &Rc<Ui>, row: &gtk::Box, v: &Value) {
     let (Some(label), Some(buttons)) = (row.first_child().and_downcast::<gtk::Label>(), row.last_child().and_downcast::<gtk::Box>()) else { return };
-    let key = v["key"].as_str().unwrap_or("");
-    let text = markup(v);
-    if label.label() != text.as_str() {
-        label.set_markup(&text);
+    let key = text(v, "key");
+    let said = markup(v);
+    if label.label() != said.as_str() {
+        label.set_markup(&said);
     }
     if row.widget_name() != key {
         row.set_widget_name(key);
@@ -160,17 +161,17 @@ fn fill(ui: &Rc<Ui>, row: &gtk::Box, v: &Value) {
     if label.tooltip_text().as_deref() != v["tip"].as_str() {
         label.set_tooltip_text(v["tip"].as_str());
     }
-    let list = v["buttons"].as_array().cloned().unwrap_or_default();
-    let mark = list.iter().map(|b| format!("{}/{}", b["id"].as_str().unwrap_or(""), b["icon"].as_str().unwrap_or(""))).collect::<Vec<_>>().join(" ");
+    let all: Vec<&Value> = list(v, "buttons").collect();
+    let mark = all.iter().map(|b| format!("{}/{}", text(b, "id"), text(b, "icon"))).collect::<Vec<_>>().join(" ");
     if buttons.widget_name() != mark {
         buttons.set_widget_name(&mark);
         crate::widgets::clear(&buttons);
-        for b in &list {
-            let tip = b["tip"].as_str().unwrap_or("");
+        for b in &all {
+            let tip = text(b, "tip");
             let button = gtk::Button::builder().css_classes(["flat"]).tooltip_text(tip).focus_on_click(false)
-                .child(&gtk::Image::builder().icon_name(icon(b["icon"].as_str().unwrap_or(""))).pixel_size(12).build()).build();
+                .child(&gtk::Image::builder().icon_name(icon(text(b, "icon"))).pixel_size(12).build()).build();
             button.update_property(&[gtk::accessible::Property::Label(tip)]);
-            let (id, key) = (b["id"].as_str().unwrap_or("").to_string(), key.to_string());
+            let (id, key) = (text(b, "id").to_string(), key.to_string());
             button.connect_clicked(clone!(#[weak] ui, move |_| ui.run(&id, json!({"key": key}))));
             buttons.append(&button);
         }
@@ -178,14 +179,14 @@ fn fill(ui: &Rc<Ui>, row: &gtk::Box, v: &Value) {
     // Hidden, a line keeps its buttons: the eye brings it back.
     let stay = v["eye"].is_object();
     if stay { buttons.add_css_class("stay") } else { buttons.remove_css_class("stay") }
-    let show = stay || (!list.is_empty() && row.state_flags().contains(gtk::StateFlags::PRELIGHT));
+    let show = stay || (!all.is_empty() && row.state_flags().contains(gtk::StateFlags::PRELIGHT));
     if buttons.is_visible() != show {
         buttons.set_visible(show);
     }
 }
 
 /// The rows on the lines of `target`: one each, kept between updates, the extra ones removed.
-fn fill_all(ui: &Rc<Ui>, target: &gtk::Box, rows: &[Value]) {
+fn fill_all(ui: &Rc<Ui>, target: &gtk::Box, rows: &[&Value]) {
     let mut child = target.first_child();
     for v in rows {
         let row = child.clone().and_downcast::<gtk::Box>().unwrap_or_else(|| {
@@ -213,11 +214,11 @@ pub fn show(ui: &Rc<Ui>) {
     if ui.legend.label() != head.as_str() {
         ui.legend.set_markup(&head);
     }
-    let of = |k: &str| v[k].as_array().map(Vec::as_slice).unwrap_or_default();
-    fill_all(ui, &ui.legend_rows, of("rows"));
-    fill_all(ui, &ui.compare_chips, of("compares"));
+    let of = |k: &str| list(&v, k).collect::<Vec<_>>();
+    fill_all(ui, &ui.legend_rows, &of("rows"));
+    fill_all(ui, &ui.compare_chips, &of("compares"));
     // Last, so that they come and go with the crosshair without moving the rows.
-    fill_all(ui, &ui.legend_events, of("events"));
+    fill_all(ui, &ui.legend_events, &of("events"));
     if let Some(over) = ui.legend_box.parent().and_downcast::<gtk::Overlay>() {
         let panes = of("panes");
         let mut shown = ui.pane_rows.borrow_mut();
@@ -238,7 +239,7 @@ pub fn show(ui: &Rc<Ui>) {
     }
     let (fold, count) = (&v["fold"], v["fold"]["count"].as_str());
     ui.legend_fold.set_visible(fold.is_object());
-    let tip = crate::widgets::text(fold, "tip");
+    let tip = text(fold, "tip");
     if ui.legend_fold.tooltip_text().as_deref() != Some(tip) || count.is_some() {
         let b = gtk::Box::new(gtk::Orientation::Horizontal, 4);
         b.append(&gtk::Image::builder().icon_name(if fold["folded"] == true { "pan-down-symbolic" } else { "pan-up-symbolic" }).pixel_size(10).build());

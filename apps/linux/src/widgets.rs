@@ -2,19 +2,42 @@
 
 use adw::prelude::*;
 use gtk::glib;
-use serde_json::Value;
+use serde_json::value::{Index, Value};
 use std::cell::RefCell;
 use std::collections::HashSet;
 use std::rc::Rc;
 
-/// A text of the core's answer, empty when it isn't there.
-pub fn text<'a>(v: &'a Value, k: &str) -> &'a str {
-    v[k].as_str().unwrap_or("")
+// What the core answers is read with these (`k`: a key, or a place in a list), `v[k] == true` for a yes or no, and
+// `v[k].as_str()` where a text that isn't there means something.
+
+/// A text, empty when it isn't there.
+pub fn text(v: &Value, k: impl Index) -> &str {
+    said(&v[k])
 }
 
-/// A list of the core's answer.
-pub fn list<'a>(v: &'a Value, k: &str) -> impl Iterator<Item = &'a Value> {
-    v[k].as_array().into_iter().flatten()
+/// A number, 0 when it isn't there.
+pub fn number(v: &Value, k: impl Index) -> f64 {
+    v[k].as_f64().unwrap_or(0.0)
+}
+
+/// A list, empty when it isn't there.
+pub fn list(v: &Value, k: impl Index) -> impl Iterator<Item = &Value> {
+    items(&v[k])
+}
+
+/// The text a value is.
+pub fn said(v: &Value) -> &str {
+    v.as_str().unwrap_or("")
+}
+
+/// The list a value is.
+pub fn items(v: &Value) -> impl Iterator<Item = &Value> {
+    v.as_array().into_iter().flatten()
+}
+
+/// The page's spinner, while there is nothing to show yet.
+pub fn spinner() -> gtk::Spinner {
+    gtk::Spinner::builder().spinning(true).width_request(32).height_request(32).halign(gtk::Align::Center).valign(gtk::Align::Center).build()
 }
 
 /// Empties a box or a grid (list boxes and flow boxes have `remove_all`).
@@ -50,10 +73,10 @@ pub fn style(widget: &impl IsA<gtk::Widget>, rules: &str) {
 /// The figures at the top of a page, each a caption over its value: `[caption, value, color?, tooltip?]`.
 pub fn figures(rows: &Value, across: u32, gap: u32) -> gtk::FlowBox {
     let out = gtk::FlowBox::builder().selection_mode(gtk::SelectionMode::None).min_children_per_line(2).max_children_per_line(across).column_spacing(gap).row_spacing(12).homogeneous(true).build();
-    for r in rows.as_array().into_iter().flatten() {
+    for r in items(rows) {
         let b = gtk::Box::new(gtk::Orientation::Vertical, 2);
-        b.append(&gtk::Label::builder().label(r[0].as_str().unwrap_or("")).wrap(true).xalign(0.0).css_classes(["caption", "dim-label"]).build());
-        let value = gtk::Label::builder().label(r[1].as_str().unwrap_or("")).xalign(0.0).wrap(true).css_classes(["title-4", "numeric"]).build();
+        b.append(&gtk::Label::builder().label(text(r, 0)).wrap(true).xalign(0.0).css_classes(["caption", "dim-label"]).build());
+        let value = gtk::Label::builder().label(text(r, 1)).xalign(0.0).wrap(true).css_classes(["title-4", "numeric"]).build();
         if let Some(c) = r[2].as_str() {
             value.set_markup(&format!("<span foreground='{c}'>{}</span>", glib::markup_escape_text(&value.label())));
         }

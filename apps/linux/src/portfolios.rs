@@ -316,7 +316,7 @@ fn now_group(n: &Value) -> adw::PreferencesGroup {
         b
     };
     let head = adw::ActionRow::builder().use_markup(false).title("").build();
-    let c = |i: usize| n["columns"][i].as_str().unwrap_or("");
+    let c = |i: usize| text(&n["columns"], i);
     head.add_suffix(&cells([c(0), c(1), c(2)], &Value::Null));
     g.add(&head);
     for r in list(n, "rows") {

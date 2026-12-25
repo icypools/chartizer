@@ -1,7 +1,7 @@
 //! The Financials window: an overview, earnings, estimates, dividends and the income statement. The core has the data, the
 //! words, what is picked and the charts (fin_desk.rs, its `finView` and `finCard`); this file lays them out.
 
-use crate::widgets::{clear, list, text};
+use crate::widgets::{clear, list, number, said, spinner, text};
 use crate::{app, paint, w, Ui};
 use adw::prelude::*;
 use gtk::{glib::{self, clone}, pango::EllipsizeMode};
@@ -45,7 +45,7 @@ pub fn open(ui: &Rc<Ui>) {
     body.set_content(Some(&spinner()));
     win.set_child(Some(&body));
     for t in list(&v, "tabs") {
-        let id = t[0].as_str().unwrap_or("");
+        let id = text(t, 0);
         let icon = match id {
             "overview" => "view-grid-symbolic",
             "estimates" => "x-office-presentation-symbolic",
@@ -55,7 +55,7 @@ pub fn open(ui: &Rc<Ui>) {
         };
         let clamp = adw::Clamp::builder().maximum_size(1000).margin_top(12).margin_bottom(18).margin_start(16).margin_end(16).build();
         let page = gtk::ScrolledWindow::builder().child(&clamp).hscrollbar_policy(gtk::PolicyType::Never).vexpand(true).build();
-        stack.add_titled_with_icon(&page, Some(id), t[1].as_str().unwrap_or(""), icon);
+        stack.add_titled_with_icon(&page, Some(id), text(t, 1), icon);
     }
     stack.set_visible_child_name(text(&v, "tab"));
     let me = Rc::new(Window { ui: ui.clone(), symbol, win: win.clone(), body: body.clone(), refreshing, stack: stack.clone(), shown: RefCell::default(), cards: RefCell::default() });
@@ -64,10 +64,6 @@ pub fn open(ui: &Rc<Ui>) {
     app::follow(&body, "financials", clone!(#[weak] me, move || me.show(None)));
     crate::keep(ui, &win, me, "finClose");
     win.present(Some(&ui.window));
-}
-
-fn spinner() -> gtk::Spinner {
-    gtk::Spinner::builder().spinning(true).width_request(32).height_request(32).halign(gtk::Align::Center).valign(gtk::Align::Center).build()
 }
 
 fn column() -> gtk::Box {
@@ -125,7 +121,7 @@ impl Window {
         if let Some(e) = v["empty"].as_str() {
             root.append(&adw::StatusPage::builder().icon_name("x-office-calendar-symbolic").title(e).build());
         }
-        let stats = v["stats"].as_array().map_or(0, Vec::len) as u32;
+        let stats = list(v, "stats").count() as u32;
         if stats > 0 {
             root.append(&crate::widgets::figures(&v["stats"], if stats > 5 { 4 } else { stats }, 12));
         }
@@ -141,7 +137,7 @@ impl Window {
         if v["next"].is_object() {
             let (c, inner) = titled(text(&v["next"], "title"));
             for l in list(&v["next"], "lines") {
-                inner.append(&gtk::Label::builder().label(l.as_str().unwrap_or("")).xalign(0.0).css_classes(["numeric"]).build());
+                inner.append(&gtk::Label::builder().label(said(l)).xalign(0.0).css_classes(["numeric"]).build());
             }
             root.append(&c);
         }
@@ -161,10 +157,10 @@ impl Window {
 fn recent(v: &Value) -> gtk::Grid {
     let g = gtk::Grid::builder().column_spacing(24).row_spacing(4).build();
     for (i, h) in list(v, "columns").enumerate() {
-        g.attach(&gtk::Label::builder().label(h.as_str().unwrap_or("")).xalign(0.0).css_classes(["dim-label"]).build(), i as i32, 0, 1, 1);
+        g.attach(&gtk::Label::builder().label(said(h)).xalign(0.0).css_classes(["dim-label"]).build(), i as i32, 0, 1, 1);
     }
     for (r, d) in list(v, "rows").enumerate() {
-        let (row, said) = (r as i32 + 1, |i: usize| d[i].as_str().unwrap_or(""));
+        let (row, said) = (r as i32 + 1, |i: usize| text(d, i));
         g.attach(&gtk::Label::builder().label(said(0)).xalign(0.0).build(), 0, row, 1, 1);
         g.attach(&gtk::Label::builder().label(said(1)).xalign(1.0).css_classes(["numeric"]).build(), 1, row, 1, 1);
         if !said(2).is_empty() {
@@ -268,10 +264,10 @@ impl Card {
     }
 
     fn draw(&self, v: Value) {
-        let lines: Vec<String> = list(&v, "tip").map(|l| toned(l[0].as_str().unwrap_or(""), l[1].as_str())).collect();
+        let lines: Vec<String> = list(&v, "tip").map(|l| toned(text(l, 0), l[1].as_str())).collect();
         self.tip.set_visible(!lines.is_empty());
         self.tip.set_markup(&lines.join("\n"));
-        self.tip.set_margin_start(v["tipX"].as_f64().unwrap_or(0.0) as i32);
+        self.tip.set_margin_start(number(&v, "tipX") as i32);
         self.drawn.replace(v);
         self.area.queue_draw();
     }
@@ -290,10 +286,10 @@ impl Card {
         };
         put(&self.empty, text(v, "empty"));
         put(&self.note, text(v, "note"));
-        let mark = |l: &Value| format!("<span foreground='{}'>{}</span> {}", l[1].as_str().unwrap_or(""), match l[2].as_str() { Some("square") => "■", Some("dashed") => "╍", _ => "━" }, crate::esc(l[0].as_str().unwrap_or("")));
+        let mark = |l: &Value| format!("<span foreground='{}'>{}</span> {}", text(l, 1), match l[2].as_str() { Some("square") => "■", Some("dashed") => "╍", _ => "━" }, crate::esc(text(l, 0)));
         put(&self.legend, &list(v, "legend").map(mark).collect::<Vec<_>>().join("    "));
         self.chart.set_visible(v["ops"].is_string() && v["empty"].is_null());
-        self.area.set_content_height(v["height"].as_f64().unwrap_or(0.0) as i32);
+        self.area.set_content_height(number(v, "height") as i32);
         clear(&self.table);
         if v["columns"].is_array() { self.statement(v) } else { self.rows(v) }
         self.draw(v.clone());
@@ -302,7 +298,7 @@ impl Card {
     /// The core's rows under a chart. Each value sits under its bar: the cells share the plot's width evenly, and the
     /// row's title has the axis's.
     fn rows(&self, v: &Value) {
-        let axis = v["axisWidth"].as_f64().unwrap_or(0.0) as i32;
+        let axis = number(v, "axisWidth") as i32;
         for (r, row) in list(v, "rows").enumerate() {
             let cells = gtk::Box::builder().homogeneous(true).hexpand(true).build();
             for c in list(row, "cells") {
@@ -320,7 +316,7 @@ impl Card {
         g.attach(&gtk::Label::builder().width_request(140).build(), 0, 0, 1, 1);
         let mut across = 1;
         for c in list(v, "columns") {
-            g.attach(&gtk::Label::builder().label(c.as_str().unwrap_or("")).xalign(1.0).hexpand(true).css_classes(["caption-heading", "dim-label"]).build(), across, 0, 1, 1);
+            g.attach(&gtk::Label::builder().label(said(c)).xalign(1.0).hexpand(true).css_classes(["caption-heading", "dim-label"]).build(), across, 0, 1, 1);
             across += 1;
         }
         g.attach(&gtk::Separator::new(gtk::Orientation::Horizontal), 0, 1, across, 1);
@@ -371,7 +367,7 @@ impl Choice {
             clear(&self.root);
             let mut first: Option<gtk::ToggleButton> = None;
             for (k, name) in list(c, "names").enumerate() {
-                let b = gtk::ToggleButton::builder().label(name.as_str().unwrap_or("")).active(c["picked"] == k).build();
+                let b = gtk::ToggleButton::builder().label(said(name)).active(c["picked"] == k).build();
                 match &first {
                     Some(f) => b.set_group(Some(f)),
                     None => first = Some(b.clone()),

@@ -1,7 +1,7 @@
 //! Several charts in the window and saved layouts: the core's window (window.rs) drawn here. The active chart is the one the
 //! header, the watchlist and the drawing tools act on; all of them draw into the one area at their frames.
 
-use crate::widgets::text;
+use crate::widgets::{items, list, number, text};
 use crate::{menus, paint, Ui};
 use adw::prelude::*;
 use chartizer_core::layouts::GridPreset;
@@ -36,11 +36,11 @@ fn fill_pins(ui: &Rc<Ui>) {
     for (_, b) in pins.1.drain(..) {
         over.remove_overlay(&b);
     }
-    for (k, m) in marks.as_array().into_iter().flatten().enumerate().filter(|(_, m)| m.is_object()) {
+    for (k, m) in items(&marks).enumerate().filter(|(_, m)| m.is_object()) {
         let face = gtk::Box::builder().spacing(2).build();
         face.append(&gtk::Image::builder().icon_name("view-pin-symbolic").pixel_size(10).build());
         face.append(&gtk::Label::new(m["label"].as_str()));
-        let b = gtk::Button::builder().child(&face).tooltip_text(m["tooltip"].as_str().unwrap_or("")).css_classes(["grid-pin", "accent"]).halign(gtk::Align::Start).valign(gtk::Align::End).build();
+        let b = gtk::Button::builder().child(&face).tooltip_text(text(m, "tooltip")).css_classes(["grid-pin", "accent"]).halign(gtk::Align::Start).valign(gtk::Align::End).build();
         // Back to the timeframe the charts share, after the click: the button goes with it.
         b.connect_clicked(clone!(#[weak] ui, move |_| _ = glib::idle_add_local_once(move || _ = ui.does(json!({"op": "interval", "cell": k})))));
         over.add_overlay(&b);
@@ -71,8 +71,8 @@ fn place_pins(ui: &Ui) {
 /// legend, the scale capsule, the zone corner) follows its frame as laid out here.
 pub fn paint(ui: &Rc<Ui>, cr: &cairo::Context, w: f64, h: f64) {
     let v = ui.here(json!({"fn": "windowFrames", "w": w, "h": h, "tools": crate::legend::tools_box(ui)}));
-    let n = |f: &Value, k: usize| f[k].as_f64().unwrap_or(0.0);
-    let frames: Vec<_> = crate::widgets::list(&v, "frames").map(|f| (n(f, 0), n(f, 1), n(f, 2), n(f, 3))).collect();
+    let n = |f: &Value, k: usize| number(f, k);
+    let frames: Vec<_> = list(&v, "frames").map(|f| (n(f, 0), n(f, 1), n(f, 2), n(f, 3))).collect();
     // The charts that follow each other's pointer or dates do.
     if ui.here(json!({"fn": "windowSync"}))["again"] == true {
         let area = ui.area.clone();
@@ -111,7 +111,7 @@ pub fn paint(ui: &Rc<Ui>, cr: &cairo::Context, w: f64, h: f64) {
         let c = if dark { 1.0 } else { 0.0 };
         cr.set_source_rgba(c, c, c, 0.18);
         cr.set_line_width(1.0);
-        for d in crate::widgets::list(&v, "dividers") {
+        for d in list(&v, "dividers") {
             let f = &d["frame"];
             let (x, y, w, h) = (n(f, 0), n(f, 1), n(f, 2), n(f, 3));
             if d["vertical"] == true {
@@ -253,7 +253,6 @@ pub fn grid_button(ui: &Rc<Ui>) -> gtk::MenuButton {
 fn fill_panel(ui: &Rc<Ui>, body: &gtk::Box, pop: &gtk::Popover) {
     crate::widgets::clear(body);
     let m = ui.reads(json!({"op": "panel"}));
-    let text = |v: &Value| v.as_str().unwrap_or("").to_string();
     let edit: Rc<dyn Fn(Value)> = Rc::new(clone!(#[weak] ui, #[weak] body, #[weak] pop, move |op| {
         ui.does(op);
         // After the control that asked is done with its own signal.
@@ -262,11 +261,11 @@ fn fill_panel(ui: &Rc<Ui>, body: &gtk::Box, pop: &gtk::Popover) {
         });
     }));
     let flow = gtk::Grid::builder().row_spacing(4).column_spacing(4).build();
-    for (row, r) in m["presets"].as_array().into_iter().flatten().enumerate() {
+    for (row, r) in list(&m, "presets").enumerate() {
         flow.attach(&gtk::Label::builder().label(r["count"].to_string()).css_classes(["dim-label"]).width_chars(3).build(), 0, row as i32, 1, 1);
-        for (col, p) in r["presets"].as_array().into_iter().flatten().enumerate() {
+        for (col, p) in list(r, "presets").enumerate() {
             let Some(preset) = GridPreset::from_json(&p["preset"]) else { continue };
-            let b = gtk::ToggleButton::builder().child(&preset_icon(&preset)).tooltip_text(text(&p["name"])).css_classes(["flat"]).active(p["selected"] == true).build();
+            let b = gtk::ToggleButton::builder().child(&preset_icon(&preset)).tooltip_text(text(p, "name")).css_classes(["flat"]).active(p["selected"] == true).build();
             let (edit, to) = (edit.clone(), p["preset"].clone());
             b.connect_clicked(move |_| edit(json!({"op": "preset", "preset": to})));
             flow.attach(&b, col as i32 + 1, row as i32, 1, 1);
@@ -276,7 +275,7 @@ fn fill_panel(ui: &Rc<Ui>, body: &gtk::Box, pop: &gtk::Popover) {
     // Rows and columns of one's own.
     let cu = &m["custom"];
     let line = gtk::Box::builder().spacing(6).build();
-    line.append(&gtk::Label::builder().label(text(&cu["label"])).css_classes(["dim-label"]).build());
+    line.append(&gtk::Label::builder().label(text(cu, "label")).css_classes(["dim-label"]).build());
     let side = |v: &Value, label: &Value| {
         let sp = gtk::SpinButton::with_range(1.0, cu["side"].as_f64().unwrap_or(1.0), 1.0);
         sp.set_value(v.as_f64().unwrap_or(1.0));
@@ -286,10 +285,10 @@ fn fill_panel(ui: &Rc<Ui>, body: &gtk::Box, pop: &gtk::Popover) {
         sp
     };
     let (rows, cols) = (side(&cu["rows"], &cu["rowsLabel"]), side(&cu["cols"], &cu["colsLabel"]));
-    let go = gtk::Button::with_label(&text(&cu["apply"]));
+    let go = gtk::Button::with_label(text(cu, "apply"));
     line.append(&go);
     body.append(&line);
-    let many = gtk::Label::builder().label(text(&cu["tooMany"])).xalign(0.0).css_classes(["caption", "error"]).visible(false).build();
+    let many = gtk::Label::builder().label(text(cu, "tooMany")).xalign(0.0).css_classes(["caption", "error"]).visible(false).build();
     body.append(&many);
     for sp in [&rows, &cols] {
         sp.connect_value_changed(clone!(#[weak] rows, #[weak] cols, #[weak] go, #[weak] many, move |_| {
@@ -301,10 +300,10 @@ fn fill_panel(ui: &Rc<Ui>, body: &gtk::Box, pop: &gtk::Popover) {
     go.connect_clicked(clone!(#[strong] edit, move |_| edit(json!({"op": "preset", "preset": GridPreset::custom(rows.value_as_int() as usize, cols.value_as_int() as usize).to_json()}))));
     body.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
     // What the charts follow.
-    body.append(&gtk::Label::builder().label(text(&m["sync"]["title"])).xalign(0.0).css_classes(["heading"]).build());
-    for it in m["sync"]["items"].as_array().into_iter().flatten() {
+    body.append(&gtk::Label::builder().label(text(&m["sync"], "title")).xalign(0.0).css_classes(["heading"]).build());
+    for it in list(&m["sync"], "items") {
         let id = it["id"].clone();
-        let c = gtk::CheckButton::builder().label(text(&it["label"])).active(it["checked"] == true).tooltip_text(text(&it["help"])).build();
+        let c = gtk::CheckButton::builder().label(text(it, "label")).active(it["checked"] == true).tooltip_text(text(it, "help")).build();
         let edit = edit.clone();
         c.connect_toggled(move |_| edit(json!({"op": "menu", "id": id})));
         body.append(&c);
@@ -312,10 +311,10 @@ fn fill_panel(ui: &Rc<Ui>, body: &gtk::Box, pop: &gtk::Popover) {
     let sh = &m["shared"];
     if sh.is_object() {
         let line = gtk::Box::builder().spacing(8).build();
-        line.append(&gtk::Label::builder().label(text(&sh["label"])).css_classes(["dim-label"]).build());
-        let options = sh["options"].as_array().cloned().unwrap_or_default();
-        let labels: Vec<String> = options.iter().map(|o| text(&o["label"])).collect();
-        let d = gtk::DropDown::from_strings(&labels.iter().map(String::as_str).collect::<Vec<_>>());
+        line.append(&gtk::Label::builder().label(text(sh, "label")).css_classes(["dim-label"]).build());
+        let options: Vec<Value> = list(sh, "options").cloned().collect();
+        let labels: Vec<&str> = options.iter().map(|o| text(o, "label")).collect();
+        let d = gtk::DropDown::from_strings(&labels);
         d.set_selected(options.iter().position(|o| o["id"] == sh["value"]).unwrap_or(0) as u32);
         let e = edit.clone();
         d.connect_selected_notify(move |d| {
@@ -332,8 +331,8 @@ fn fill_panel(ui: &Rc<Ui>, body: &gtk::Box, pop: &gtk::Popover) {
             body.append(&b);
         }
     }
-    body.append(&gtk::Label::builder().label(text(&m["help"])).wrap(true).xalign(0.0).max_width_chars(44).css_classes(["caption", "dim-label"]).build());
-    let b = gtk::Button::builder().label(text(&m["reset"])).halign(gtk::Align::End).build();
+    body.append(&gtk::Label::builder().label(text(&m, "help")).wrap(true).xalign(0.0).max_width_chars(44).css_classes(["caption", "dim-label"]).build());
+    let b = gtk::Button::builder().label(text(&m, "reset")).halign(gtk::Align::End).build();
     b.connect_clicked(move |_| edit(json!({"op": "reset"})));
     body.append(&b);
 }

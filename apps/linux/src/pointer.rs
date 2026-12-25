@@ -1,6 +1,7 @@
 //! The mouse, a trackpad, fingers and keys on the charts. What each does is the core's (windows/pointer.rs): this passes on
 //! what happened and draws again.
 
+use crate::widgets::text;
 use crate::{legend, menus, shortcuts, Ui};
 use adw::prelude::*;
 use gtk::gdk;
@@ -53,7 +54,7 @@ pub fn act(ui: &Rc<Ui>, phase: &str, at: (f64, f64)) {
 pub fn menu(ui: &Rc<Ui>, (x, y): (f64, f64)) -> gtk::PopoverMenu {
     let items = ui.here(json!({"fn": "windowMenu", "menu": "chart", "x": x, "y": y, "w": ui.area.width(), "h": ui.area.height()}))["items"].take();
     ui.show_now();
-    menus::popup(&ui.area, &items, (x, y), clone!(#[weak] ui, move |it| ui.run(crate::widgets::text(it, "id"), Value::Null)))
+    menus::popup(&ui.area, &items, (x, y), clone!(#[weak] ui, move |it| ui.run(text(it, "id"), Value::Null)))
 }
 
 pub fn install(ui: &Rc<Ui>) {

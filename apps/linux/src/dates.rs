@@ -1,8 +1,8 @@
 //! The date fields, each a row of the core's (date_presets.rs `row`): a date to type, a calendar to pick it from, and the
 //! "Quick dates" menu (start of this year, 1, 3, 5 and 10 years ago).
 
-use crate::widgets::text;
 use adw::prelude::*;
+use crate::widgets::{items, number, text};
 use gtk::glib::{self, clone};
 use serde_json::{json, Value};
 use std::cell::{Cell, RefCell};
@@ -13,7 +13,7 @@ fn presets_button(pick: impl Fn(Value) + 'static) -> gtk::MenuButton {
     let body = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(2).margin_top(6).margin_bottom(6).margin_start(6).margin_end(6).build();
     let pop = gtk::Popover::builder().child(&body).build();
     let pick = Rc::new(pick);
-    for p in chartizer_ffi::call(&json!({"fn": "datePresets"})).as_array().into_iter().flatten() {
+    for p in items(&chartizer_ffi::call(&json!({"fn": "datePresets"}))) {
         let b = gtk::Button::builder().label(text(p, "title")).css_classes(["flat"]).build();
         if let Some(l) = b.child().and_downcast::<gtk::Label>() {
             l.set_xalign(0.0);
@@ -86,7 +86,7 @@ pub fn row(of: &Value, changed: impl Fn(&Value) + 'static) -> adw::EntryRow {
     let s = set.clone();
     row.connect_apply(move |r| s(json!({"text": r.text().as_str(), "dayFirst": day_first()})));
     let s = set.clone();
-    row.add_suffix(&calendar_button(move || of.borrow()["value"].as_f64().unwrap_or(0.0) as i64, move |to| s(to)));
+    row.add_suffix(&calendar_button(move || number(&of.borrow(), "value") as i64, move |to| s(to)));
     row.add_suffix(&presets_button(move |to| set(to)));
     row
 }

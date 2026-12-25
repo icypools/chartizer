@@ -5,6 +5,7 @@
 //! added timeframes and folded groups are saved to prefs.json ("tf.favorites", "tf.custom", "tf.collapsed"); Reset
 //! to defaults restores the shipped ones. Debug hook: CHARTIZER_POPUP=timeframes opens the popover.
 
+use crate::widgets::{list, text};
 use crate::Ui;
 use adw::prelude::*;
 use gtk::glib::{self, clone};
@@ -88,8 +89,8 @@ pub fn refresh(ui: &Rc<Ui>) {
     let chips = &ui.tf.chips;
     crate::widgets::clear(chips);
     // The core's chips (the starred timeframes and the current one, in order), as on every platform.
-    for c in tf["chips"].as_array().into_iter().flatten() {
-        let (f, long) = (c["name"].as_str().unwrap_or(""), c["long"].as_str().unwrap_or(""));
+    for c in list(&tf, "chips") {
+        let (f, long) = (text(c, "name"), text(c, "long"));
         let on = c["current"] == true;
         let b = gtk::ToggleButton::builder().label(f).active(on).visible(on || !ui.tf.compact.get()).tooltip_text(long).build();
         b.add_css_class("numeric");
@@ -108,31 +109,31 @@ pub fn refresh(ui: &Rc<Ui>) {
 /// The popover's list: each group, each timeframe with its star.
 fn fill_list(ui: &Rc<Ui>) {
     let tf = ui.cmd(json!({"cmd": "timeframes"}));
-    let list = &ui.tf.list;
-    crate::widgets::clear(list);
-    for g in tf["groups"].as_array().into_iter().flatten() {
-        let title = g["title"].as_str().unwrap_or("").to_string();
-        let folded = g["collapsed"].as_bool().unwrap_or(false);
+    let into = &ui.tf.list;
+    crate::widgets::clear(into);
+    for g in list(&tf, "groups") {
+        let title = text(g, "title").to_string();
+        let folded = g["collapsed"] == true;
         // The heading folds its group (the current timeframe's row stays findable: the heading names it).
         let head_box = gtk::Box::new(gtk::Orientation::Horizontal, 4);
         head_box.append(&gtk::Image::from_icon_name(if folded { "pan-end-symbolic" } else { "pan-down-symbolic" }));
-        head_box.append(&gtk::Label::builder().label(g["heading"].as_str().unwrap_or("")).xalign(0.0).css_classes(["caption-heading", "dim-label"]).build());
+        head_box.append(&gtk::Label::builder().label(text(g, "heading")).xalign(0.0).css_classes(["caption-heading", "dim-label"]).build());
         let head = gtk::Button::builder()
             .child(&head_box)
             .css_classes(["flat"])
             .margin_top(4)
-            .tooltip_text(g["tip"].as_str().unwrap_or(""))
+            .tooltip_text(text(g, "tip"))
             .build();
         {
             let title = title.clone();
             head.connect_clicked(clone!(#[weak] ui, move |_| edit(&ui, json!({"cmd": "toggleTimeframeGroup", "title": title}))));
         }
-        list.append(&head);
+        into.append(&head);
         if folded {
             continue;
         }
-        for i in g["intervals"].as_array().into_iter().flatten() {
-            let name = i["name"].as_str().unwrap_or("").to_string();
+        for i in list(g, "intervals") {
+            let name = text(i, "name").to_string();
             let row = gtk::Box::new(gtk::Orientation::Horizontal, 2);
             let label = gtk::Label::builder().label(i["long"].as_str().unwrap_or(&name)).xalign(0.0).hexpand(true).build();
             if i["current"] == true {
@@ -149,7 +150,7 @@ fn fill_list(ui: &Rc<Ui>) {
             let star = gtk::Button::builder()
                 .icon_name(if i["starred"] == true { "starred-symbolic" } else { "non-starred-symbolic" })
                 .css_classes(["flat", "circular"])
-                .tooltip_text(i["starTip"].as_str().unwrap_or(""))
+                .tooltip_text(text(i, "starTip"))
                 .valign(gtk::Align::Center)
                 .build();
             star.connect_clicked(clone!(#[weak] ui, #[strong] name, move |_| edit(&ui, json!({"cmd": "toggleFavorite", "interval": name}))));
@@ -161,16 +162,16 @@ fn fill_list(ui: &Rc<Ui>) {
                 row.append(&remove);
             }
             row.append(&star);
-            list.append(&row);
+            into.append(&row);
         }
     }
     // Add timeframe: a count and a unit.
-    list.append(&gtk::Separator::builder().margin_top(6).margin_bottom(6).build());
+    into.append(&gtk::Separator::builder().margin_top(6).margin_bottom(6).build());
     let add_row = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).spacing(6).margin_start(8).margin_end(8).build();
-    let count = gtk::Entry::builder().text(tf["count"].as_str().unwrap_or("")).width_chars(4).max_width_chars(4).input_purpose(gtk::InputPurpose::Digits).build();
+    let count = gtk::Entry::builder().text(text(&tf, "count")).width_chars(4).max_width_chars(4).input_purpose(gtk::InputPurpose::Digits).build();
     count.set_tooltip_text(Some(crate::w("timeframeCountHelp")));
-    let units = tf["units"].as_array().cloned().unwrap_or_default();
-    let unit = gtk::DropDown::from_strings(&units.iter().filter_map(|u| u["name"].as_str()).collect::<Vec<_>>());
+    let units: Vec<Value> = list(&tf, "units").cloned().collect();
+    let unit = gtk::DropDown::from_strings(&units.iter().map(|u| text(u, "name")).collect::<Vec<_>>());
     unit.set_tooltip_text(Some(crate::w("timeframeUnit")));
     let add = gtk::Button::builder().label(crate::w("add")).tooltip_text(crate::w("addTimeframeHelp")).build();
     let error = gtk::Label::builder().xalign(0.0).wrap(true).max_width_chars(30).css_classes(["caption", "error"]).margin_start(10).margin_end(10).visible(false).build();
@@ -189,8 +190,8 @@ fn fill_list(ui: &Rc<Ui>) {
     add_row.append(&count);
     add_row.append(&unit);
     add_row.append(&add);
-    list.append(&add_row);
-    list.append(&error);
+    into.append(&add_row);
+    into.append(&error);
 }
 
 /// A picker edit; every window follows once the core tells.

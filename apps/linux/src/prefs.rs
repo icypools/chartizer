@@ -2,7 +2,7 @@
 //! pages, and "Reset to Defaults". Each choice is a key of prefs.json (app::set_prefs); every window follows.
 
 use crate::app::set_prefs;
-use crate::widgets::{list, text};
+use crate::widgets::{list, number, text};
 use crate::{env, Ui};
 use adw::prelude::*;
 use gtk::glib::{self, clone};
@@ -150,7 +150,7 @@ fn core_row(r: &Value, dialog: &adw::PreferencesDialog, ui: &Rc<Ui>) -> Option<R
             (row.upcast(), Box::new(show))
         }
         "choice" => {
-            let (ids, names): (Vec<Value>, Vec<&str>) = list(r, "choices").map(|c| (c[0].clone(), c[1].as_str().unwrap_or(""))).unzip();
+            let (ids, names): (Vec<Value>, Vec<&str>) = list(r, "choices").map(|c| (c[0].clone(), text(c, 1))).unzip();
             let row = adw::ComboRow::builder().use_markup(false).title(label).model(&gtk::StringList::new(&names)).build();
             let (w, all) = (row.clone(), ids.clone());
             let show = move |r: &Value| w.set_selected(all.iter().position(|id| *id == r["value"]).unwrap_or(0) as u32);
@@ -160,12 +160,12 @@ fn core_row(r: &Value, dialog: &adw::PreferencesDialog, ui: &Rc<Ui>) -> Option<R
         }
         "stepper" => {
             // "Right Margin: 6 bars".
-            let row = adw::SpinRow::with_range(r["min"].as_f64().unwrap_or(0.0), r["max"].as_f64().unwrap_or(0.0), 1.0);
+            let row = adw::SpinRow::with_range(number(r, "min"), number(r, "max"), 1.0);
             row.set_subtitle(help);
             let w = row.clone();
             let show = move |r: &Value| {
                 w.set_title(text(r, "text"));
-                w.set_value(r["value"].as_f64().unwrap_or(0.0));
+                w.set_value(number(r, "value"));
             };
             show(r);
             row.connect_value_notify(move |w| set_prefs(json!({ key.as_str(): w.value() })));
