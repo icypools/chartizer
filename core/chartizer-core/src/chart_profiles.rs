@@ -1,5 +1,5 @@
-//! Drawing volume profiles : rows split up / down, value area, point of control, outline, labels, and for fixed periods the
-//! extended POC / value area lines, open lines, previous period high / low and stats. A child module of `chart`.
+//! Drawing volume profiles: rows split up / down, value area, point of control, outline, labels, and for fixed periods
+//! the extended POC / value area lines, open lines, previous period high / low and stats. A child module of `chart`.
 
 use super::*;
 use crate::volume_profile::{self as vp, lower_bound, Profile};
@@ -120,11 +120,6 @@ fn max_row(p: &Profile) -> f64 {
 }
 
 impl Chart {
-    /// First bar at or after `t`.
-    fn bar_index_at_or_after(&self, t: f64) -> usize {
-        lower_bound(&self.bars, t)
-    }
-
     /// The visible-range profile of the bars in view (from finer bars when they reach back far enough).
     pub fn visible_profile(&self, l: &ProfileLayer, f: &Frame) -> Option<Profile> {
         let (a, z) = (f.start, f.end.min(self.bars.len()));
@@ -150,8 +145,8 @@ impl Chart {
         }
         let mut out = vec![];
         for p in &l.fixed {
-            let i0 = self.bar_index_at_or_after(p.start) as i64;
-            let i1 = self.bar_index_at_or_after(p.end) as i64 - 1;
+            let i0 = lower_bound(&self.bars, p.start) as i64;
+            let i1 = lower_bound(&self.bars, p.end) as i64 - 1;
             if i0 > i1 || i1 < f.start as i64 - 1 || i0 > f.end as i64 {
                 continue;
             }
@@ -188,74 +183,72 @@ impl Chart {
 
     /// One volume profile study (its place in the visual order is the caller's).
     pub(super) fn render_profile(&self, ops: &mut Vec<Op>, l: &ProfileLayer, f: &Frame, plot: Rect) {
-        {
-            // Selected: stronger fill and an outline in the text color.
-            let sel = self.is_selected(Some(&l.key));
-            let alpha = min2(min2(max2(l.opacity_pct, 5.0), 100.0) / 100.0 + if sel { 0.25 } else { 0.0 }, 1.0);
-            let o = &l.opts;
-            let style = o.draw_style().to_string();
-            let up = self.tc(&self.theme.profile_up);
-            let down = self.tc(&self.theme.profile_down);
-            let poc = self.tc(&self.theme.poc);
-            for (p, x0, x1, w) in self.profile_items(l, f, plot) {
-                let mx = max_row(&p);
-                if mx <= 0.0 || w <= 0.5 {
-                    continue;
-                }
-                let (start, dir) = if o.left { (x0, 1.0) } else { (x1, -1.0) };
-                let seg = |from: f64, len: f64, y0: f64, h: f64| -> Seg {
-                    Seg::Rect(Rect { x: if dir > 0.0 { start + from } else { start - from - len }, y: y0, w: len, h })
-                };
-                if style != "outline" {
-                    for (k, r) in p.rows.iter().enumerate() {
-                        if r.total() <= 0.0 {
-                            continue;
-                        }
-                        let top = f.y(p.price(k as f64 + 1.0), None);
-                        let bot = f.y(p.price(k as f64), None);
-                        let gap = if (bot - top).abs() > 4.0 { 1.0 } else { 0.0 };
-                        let y0 = min2(top, bot) + gap / 2.0;
-                        let h = max2((bot - top).abs() - gap, 0.5);
-                        let len = r.total() / mx * w;
-                        let in_va = k >= p.va_low && k <= p.va_high;
-                        let a = if in_va { alpha } else { alpha * 0.45 };
-                        let up_len = if o.split { len * (r.up / r.total()) } else { len };
-                        ops.push(Op::Fill { path: vec![seg(0.0, up_len, y0, h)], color: up.opacity(a) });
-                        if o.split && len - up_len > 0.0 {
-                            ops.push(Op::Fill { path: vec![seg(up_len, len - up_len, y0, h)], color: down.opacity(a) });
-                        }
-                        if k == p.poc && o.poc {
-                            ops.push(Op::Fill { path: vec![seg(0.0, len, y0, h)], color: poc.opacity(a * 0.9) });
-                        }
-                    }
-                }
-                if style != "filled" || sel {
-                    // One continuous staircase from the lowest price up (empty rows at the base line).
-                    let mut path = vec![];
-                    for (k, r) in p.rows.iter().enumerate() {
-                        let top = f.y(p.price(k as f64 + 1.0), None);
-                        let bot = f.y(p.price(k as f64), None);
-                        let x = start + dir * r.total() / mx * w;
-                        if path.is_empty() {
-                            path.push(Seg::Move(start, bot));
-                        }
-                        path.push(Seg::Line(x, bot));
-                        path.push(Seg::Line(x, top));
-                    }
-                    if let Some(Seg::Line(_, y)) = path.last().cloned() {
-                        path.push(Seg::Line(start, y));
-                    }
-                    let c = if sel {
-                        Rgba::hex(&self.theme.text).opacity(0.85)
-                    } else if style == "outline" {
-                        up.opacity(min2(1.0, alpha + 0.2))
-                    } else {
-                        self.tc(&self.theme.profile_outline)
-                    };
-                    ops.push(Op::Stroke { path, color: c, width: o.line_width() + if sel { 0.8 } else { 0.0 }, dash: vec![] });
-                }
-                self.profile_extras(ops, l, &p, x0, x1, w, f, plot);
+        // Selected: stronger fill and an outline in the text color.
+        let sel = self.is_selected(Some(&l.key));
+        let alpha = min2(min2(max2(l.opacity_pct, 5.0), 100.0) / 100.0 + if sel { 0.25 } else { 0.0 }, 1.0);
+        let o = &l.opts;
+        let style = o.draw_style().to_string();
+        let up = self.tc(&self.theme.profile_up);
+        let down = self.tc(&self.theme.profile_down);
+        let poc = self.tc(&self.theme.poc);
+        for (p, x0, x1, w) in self.profile_items(l, f, plot) {
+            let mx = max_row(&p);
+            if mx <= 0.0 || w <= 0.5 {
+                continue;
             }
+            let (start, dir) = if o.left { (x0, 1.0) } else { (x1, -1.0) };
+            let seg = |from: f64, len: f64, y0: f64, h: f64| -> Seg {
+                Seg::Rect(Rect { x: if dir > 0.0 { start + from } else { start - from - len }, y: y0, w: len, h })
+            };
+            if style != "outline" {
+                for (k, r) in p.rows.iter().enumerate() {
+                    if r.total() <= 0.0 {
+                        continue;
+                    }
+                    let top = f.y(p.price(k as f64 + 1.0), None);
+                    let bot = f.y(p.price(k as f64), None);
+                    let gap = if (bot - top).abs() > 4.0 { 1.0 } else { 0.0 };
+                    let y0 = min2(top, bot) + gap / 2.0;
+                    let h = max2((bot - top).abs() - gap, 0.5);
+                    let len = r.total() / mx * w;
+                    let in_va = k >= p.va_low && k <= p.va_high;
+                    let a = if in_va { alpha } else { alpha * 0.45 };
+                    let up_len = if o.split { len * (r.up / r.total()) } else { len };
+                    ops.push(Op::Fill { path: vec![seg(0.0, up_len, y0, h)], color: up.opacity(a) });
+                    if o.split && len - up_len > 0.0 {
+                        ops.push(Op::Fill { path: vec![seg(up_len, len - up_len, y0, h)], color: down.opacity(a) });
+                    }
+                    if k == p.poc && o.poc {
+                        ops.push(Op::Fill { path: vec![seg(0.0, len, y0, h)], color: poc.opacity(a * 0.9) });
+                    }
+                }
+            }
+            if style != "filled" || sel {
+                // One continuous staircase from the lowest price up (empty rows at the base line).
+                let mut path = vec![];
+                for (k, r) in p.rows.iter().enumerate() {
+                    let top = f.y(p.price(k as f64 + 1.0), None);
+                    let bot = f.y(p.price(k as f64), None);
+                    let x = start + dir * r.total() / mx * w;
+                    if path.is_empty() {
+                        path.push(Seg::Move(start, bot));
+                    }
+                    path.push(Seg::Line(x, bot));
+                    path.push(Seg::Line(x, top));
+                }
+                if let Some(Seg::Line(_, y)) = path.last().cloned() {
+                    path.push(Seg::Line(start, y));
+                }
+                let c = if sel {
+                    Rgba::hex(&self.theme.text).opacity(0.85)
+                } else if style == "outline" {
+                    up.opacity(min2(1.0, alpha + 0.2))
+                } else {
+                    self.tc(&self.theme.profile_outline)
+                };
+                ops.push(Op::Stroke { path, color: c, width: o.line_width() + if sel { 0.8 } else { 0.0 }, dash: vec![] });
+            }
+            self.profile_extras(ops, l, &p, x0, x1, w, f, plot);
         }
     }
 
@@ -277,14 +270,14 @@ impl Chart {
     fn profile_extras(&self, ops: &mut Vec<Op>, l: &ProfileLayer, p: &Profile, x0: f64, x1: f64, w: f64, f: &Frame, plot: Rect) {
         let o = &l.opts;
         let line = |ops: &mut Vec<Op>, a: (f64, f64), b: (f64, f64), c: Rgba, width: f64, dash: Vec<f64>| {
-            ops.push(Op::Stroke { path: vec![Seg::Move(a.0, a.1), Seg::Line(b.0, b.1)], color: c, width, dash });
+            ops.push(Op::Stroke { path: line_path(a, b), color: c, width, dash });
         };
         let va = self.tc(&self.theme.value_area);
         let poc_c = self.tc(&self.theme.poc);
         let text = Rgba::hex(&self.theme.text);
         // The bar where price next trades through `v` after the period (the extended lines stop there).
         let hit_x = |v: f64| -> f64 {
-            let from = self.bar_index_at_or_after(p.end);
+            let from = lower_bound(&self.bars, p.end);
             let hit = (from..self.bars.len()).find(|i| self.bars[*i].low <= v && self.bars[*i].high >= v);
             min2(hit.map(|i| f.x(i as f64)).unwrap_or(plot.max_x()), plot.max_x())
         };

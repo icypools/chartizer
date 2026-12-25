@@ -87,7 +87,6 @@ impl StudyKind {
             Bb | BbPct | BbWidth => P::BLUE,
             Keltner => P::TEAL,
             Donchian => P::SKY,
-            Envelope => P::ORANGE,
             Vwap => P::MAGENTA,
             Supertrend => P::UP,
             Psar | Ichimoku | Macd | Stoch | StochRsi | Obv | Roc | Mom | Hv | RelVol | NetVolume => P::BLUE,
@@ -98,7 +97,6 @@ impl StudyKind {
             Cmf => P::GREEN,
             Ao => P::UP,
             Trix | Ultimate => P::DOWN,
-            Aroon => P::ORANGE,
             ChaikinOsc => P::PINK,
             VpVisible | VpFixed => P::GRAY,
             _ => P::ORANGE,
@@ -153,16 +151,7 @@ impl PriceSource {
     }
 
     pub fn from_name(s: &str) -> Option<Self> {
-        Some(match s {
-            "close" => Self::Close,
-            "open" => Self::Open,
-            "high" => Self::High,
-            "low" => Self::Low,
-            "hl2" => Self::Hl2,
-            "hlc3" => Self::Hlc3,
-            "ohlc4" => Self::Ohlc4,
-            _ => return None,
-        })
+        Self::ALL.into_iter().find(|x| x.name() == s)
     }
 
     /// The name in the source picker ("(H+L)/2").
@@ -193,7 +182,7 @@ impl PriceSource {
     }
 }
 
-/// Moving-average kinds (MovingAverage.Kind).
+/// Moving-average kinds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MaKind {
     Sma,
@@ -355,7 +344,7 @@ impl StudyStyle {
 }
 
 /// The moving-average set's name on the chart ("8 EMAs & MAs", "4 EMAs", "3 MAs"; `narrow`: "3 MAs"), from the kinds of
-/// its averages (MovingAverage.title).
+/// its averages.
 pub fn ma_set_title(kinds: &[MaKind], narrow: bool) -> String {
     let n = kinds.len();
     let s = if n == 1 { "" } else { "s" };
@@ -437,7 +426,7 @@ fn bars_a_year(bars: &[Bar], intraday: bool, always: bool) -> f64 {
 }
 
 impl Study {
-    /// The settings a person can change, applied to the computed lines (Study.styled). Returns the output, the
+    /// The settings a person can change, applied to the computed lines. Returns the output, the
     /// precision for its pane labels and whether to shade between the guide levels.
     pub fn styled(&self, out: StudyOutput) -> (StudyOutput, Option<usize>, Option<bool>) {
         let Some(st) = self.style.as_ref().filter(|s| !s.is_empty()) else { return (out, None, None) };
@@ -567,13 +556,9 @@ impl Study {
         let h: Vec<f64> = bars.iter().map(|b| b.high).collect();
         let l: Vec<f64> = bars.iter().map(|b| b.low).collect();
         let v: Vec<f64> = bars.iter().map(|b| b.volume).collect();
-        let hl2: Vec<f64> = bars.iter().map(|b| (b.high + b.low) / 2.0).collect();
+        let hl2 = PriceSource::Hl2.values(bars);
         let styled_source = self.style.as_ref().and_then(|s| s.source).is_some();
-        let hlc3: Vec<f64> = if kind == Cci && styled_source {
-            c.clone()
-        } else {
-            bars.iter().map(|b| (b.high + b.low + b.close) / 3.0).collect()
-        };
+        let hlc3 = if kind == Cci && styled_source { c.clone() } else { PriceSource::Hlc3.values(bars) };
         let ma = |x: &[f64], n: usize, fallback: MaKind| self.ma_type().unwrap_or(fallback).compute(x, n, &v);
         let col = self.color.as_str();
         let nb = bars.len();
@@ -736,17 +721,14 @@ impl Study {
             Ichimoku => {
                 let mid = |k: usize| ta::zip2(&ta::highest(&h, k), &ta::lowest(&l, k), |a, b| (a + b) / 2.0);
                 let (conv, base, span_b0) = (mid(n(0)), mid(n(1)), mid(n(2)));
-                let shift = n(1) as isize - 1;
+                let ahead = |x: &[f64]| crate::chart::shifted(x, n(1) as i64 - 1);
                 let span_a0 = ta::zip2(&conv, &base, |a, b| (a + b) / 2.0);
-                let fwd = |x: &[f64]| -> Vec<f64> {
-                    (0..nb as isize).map(|i| if i - shift >= 0 { x[(i - shift) as usize] } else { NAN }).collect()
-                };
                 StudyOutput {
                     lines: vec![
                         lc("Conversion", conv, P::BLUE),
                         lc("Base", base, P::DARK_RED),
-                        lc("Span A", fwd(&span_a0), P::GREEN),
-                        lc("Span B", fwd(&span_b0), P::DOWN),
+                        lc("Span A", ahead(&span_a0), P::GREEN),
+                        lc("Span B", ahead(&span_b0), P::DOWN),
                     ],
                     fills: vec![(2, 3, P::GREEN.into())],
                     ..Default::default()
@@ -754,9 +736,7 @@ impl Study {
             }
             Wma => out(vec![ln("WMA", ta::wma(&c, n(0)))], &[]),
             Hma => out(vec![ln("HMA", hull(&c, n(0)))], &[]),
-            Vwma => {
-                out(vec![ln("VWMA", MaKind::Vwma.compute(&c, n(0), &v))], &[])
-            }
+            Vwma => out(vec![ln("VWMA", MaKind::Vwma.compute(&c, n(0), &v))], &[]),
             Dema => out(vec![ln("DEMA", dema(&c, n(0)))], &[]),
             Tema => out(vec![ln("TEMA", tema(&c, n(0)))], &[]),
             Linreg => {
@@ -805,9 +785,7 @@ impl Study {
                 hl.colors = Some(colors);
                 out(vec![hl, lc("MACD", m, col), lc("Signal", sig, P::ORANGE)], &[0.0])
             }
-            Stoch => {
-                stochastic(&c, &h, &l, n(0), n(1), n(2))
-            }
+            Stoch => stochastic(&c, &h, &l, n(0), n(1), n(2)),
             StochRsi => {
                 let r = ta::rsi(&c, n(0));
                 stochastic(&r, &r, &r, n(1), n(2), n(3))

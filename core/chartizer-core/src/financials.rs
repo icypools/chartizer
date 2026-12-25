@@ -192,7 +192,7 @@ impl FinPeriod {
 }
 
 impl Financials {
-    /// `to_json` read back: the compact copy the apps keep on disk to show at once while a fresh one loads.
+    /// `to_json` read back: the copy kept on disk to show at once while a fresh one loads.
     pub fn from_json(v: &Value) -> Option<Financials> {
         if !v.is_object() {
             return None;
@@ -242,7 +242,7 @@ fn latest<'a>(it: impl Iterator<Item = &'a FinPeriod>) -> Option<&'a FinPeriod> 
 // MARK: dates and labels
 
 /// The year and month at `t`, UTC.
-pub(crate) fn ymd(t: f64) -> (i32, u32) {
+pub(crate) fn year_month(t: f64) -> (i32, u32) {
     let d = crate::timezones::utc(t);
     (d.year(), d.month())
 }
@@ -265,7 +265,7 @@ pub fn parse_ymd(s: &str) -> Option<f64> {
 /// The period key "yyyy-MM". Fiscal periods end on slightly different days (e.g. Sep 28 vs Sep 30); key by the
 /// nearest month end: the month before the one a week later.
 pub fn key(t: f64) -> String {
-    let (y, m) = ymd(t + 7.0 * DAY);
+    let (y, m) = year_month(t + 7.0 * DAY);
     let (y, m) = if m == 1 { (y - 1, 12) } else { (y, m - 1) };
     format!("{y:04}-{m:02}")
 }
@@ -280,7 +280,7 @@ pub fn quarter_label(end: f64) -> String {
 
 /// "FY 2025": the year 20 days before the fiscal year's end.
 pub fn fiscal_year_label(end: f64) -> String {
-    format!("FY {}", ymd(end - 20.0 * DAY).0)
+    format!("FY {}", year_month(end - 20.0 * DAY).0)
 }
 
 // MARK: JSON helpers
@@ -488,8 +488,7 @@ fn month_end(label: &str) -> Option<f64> {
     }
     let month = crate::timezones::month_named(m)?;
     let start = NaiveDate::from_ymd_opt(y.trim_start_matches('0').parse().ok()?, month, 1)?;
-    let next = if start.month() == 12 { NaiveDate::from_ymd_opt(start.year() + 1, 1, 1)? } else { NaiveDate::from_ymd_opt(start.year(), start.month() + 1, 1)? };
-    let end = next.pred_opt()?;
+    let end = start.checked_add_months(chrono::Months::new(1))?.pred_opt()?;
     Some(end.and_hms_opt(0, 0, 0)?.and_utc().timestamp() as f64)
 }
 
@@ -606,6 +605,11 @@ fn sec_split(rows: &[Row], now: f64) -> (Points, Points) {
 
 // MARK: merge, releases and forecasts
 
+/// The quarters of the fiscal year that ends on `end`.
+pub(crate) fn quarters_of(quarterly: &[FinPeriod], end: f64) -> impl Iterator<Item = &FinPeriod> {
+    quarterly.iter().filter(move |q| q.end <= end + 5.0 * DAY && q.end > end - 360.0 * DAY)
+}
+
 /// Folds the reported series (Yahoo timeseries or SEC) into the summary's periods: one period per key, GAAP EPS and
 /// revenue added, a period with an actual number counted as reported. Annual adjusted EPS is the sum of the fiscal
 /// year's 4 adjusted quarters when all are known.
@@ -655,7 +659,7 @@ pub fn merge(f: &mut Financials, ts: &Series) {
             continue;
         }
         let end = f.annual[i].end;
-        let qs: Vec<&FinPeriod> = f.quarterly.iter().filter(|q| q.end <= end + 5.0 * DAY && q.end > end - 360.0 * DAY).collect();
+        let qs: Vec<&FinPeriod> = quarters_of(&f.quarterly, end).collect();
         let adj: Vec<f64> = qs.iter().filter_map(|q| q.eps_actual).collect();
         if qs.len() == 4 && adj.len() == 4 {
             f.annual[i].eps_actual = Some(adj.iter().fold(0.0, |s, x| s + x));
@@ -720,7 +724,7 @@ pub fn fill_from_releases(f: &mut Financials) {
             continue;
         }
         let end = f.annual[i].end;
-        let qs: Vec<&FinPeriod> = f.quarterly.iter().filter(|q| !q.is_estimate && q.end <= end + 5.0 * DAY && q.end > end - 360.0 * DAY).collect();
+        let qs: Vec<&FinPeriod> = quarters_of(&f.quarterly, end).filter(|q| !q.is_estimate).collect();
         let revs: Vec<f64> = qs.iter().filter_map(|q| q.revenue).collect();
         if qs.len() != 4 || revs.len() != 4 || !qs.iter().any(|q| q.revenue_from_release) {
             continue;

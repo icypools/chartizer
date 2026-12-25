@@ -10,7 +10,7 @@ use crate::model::Interval;
 use crate::ta::{max2, min2};
 use crate::theme::{heikin_ashi, palette, ChartStyle, ChartTheme, ChartType, PriceScale};
 use crate::Bar;
-use crate::timezones::{at, MONTHS};
+use crate::timezones::at;
 use chrono::Datelike;
 use chrono_tz::Tz;
 
@@ -125,7 +125,7 @@ pub fn round_rect_lines(r: Rect, k: f64) -> Vec<Seg> {
     v
 }
 
-/// Which point of the text's box sits at (x, y), as SwiftUI's `UnitPoint`s.
+/// Which point of the text's box sits at (x, y).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Anchor {
     /// The point is the text's left edge, vertically centred.
@@ -413,8 +413,6 @@ mod chart_profiles;
 mod chart_hit;
 pub use chart_profiles::{ProfileLayer, VpOptions};
 
-const WEEKDAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-
 /// One item of the price chart's visual order.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Layer {
@@ -527,7 +525,7 @@ impl Chart {
     /// The crosshair's second line: the time in this device's zone (with the weekday and day when the day differs).
     fn local_label(&self, t: f64, z: Tz) -> String {
         let (a, b) = (at(t, self.tz), at(t, z));
-        let s = if a.day() == b.day() { self.hm(&b) } else { format!("{} {}, {}", WEEKDAYS[b.weekday().num_days_from_monday() as usize], b.day(), self.hm(&b)) };
+        let s = if a.day() == b.day() { self.hm(&b) } else { format!("{}, {}", b.format("%a %-d"), self.hm(&b)) };
         format!("{s} {}", crate::timezones::abbr(z, t))
     }
 
@@ -600,19 +598,12 @@ impl Chart {
 
     /// The last bar at or before `t` (none before the first bar): where another chart's crosshair time falls here.
     pub fn sync_index(&self, t: f64) -> Option<usize> {
-        crate::axis::sync_index(self.bars.len(), |i| self.bars[i].time, t)
+        self.bars.partition_point(|b| b.time <= t).checked_sub(1)
     }
-
 
     pub fn date_label(&self, t: f64) -> String {
         let d = at(t, self.tz);
-        let wd = WEEKDAYS[d.weekday().num_days_from_monday() as usize];
-        let mo = &MONTHS[d.month0() as usize][..3];
-        if self.interval.is_intraday() {
-            format!("{wd}, {mo} {} at {}", d.day(), self.hm(&d))
-        } else {
-            format!("{wd}, {mo} {}, {:02}", d.day(), d.year() % 100)
-        }
+        if self.interval.is_intraday() { format!("{} at {}", d.format("%a, %b %-d"), self.hm(&d)) } else { d.format("%a, %b %-d, %y").to_string() }
     }
 
     /// The draw list for a chart of this size.
@@ -1107,13 +1098,12 @@ impl Chart {
         }
     }
 
-    /// Lines, histograms, dots and band fills of one indicator, with `y` mapping values to points.
     /// Whether the series with this key is the selected one.
     pub(crate) fn is_selected(&self, key: Option<&str>) -> bool {
         key.is_some() && self.selected_series.as_deref() == key
     }
 
-    /// An indicator's lines, histograms, dots and band fills; `emphasis` > 0 when it is selected (thicker lines, bigger
+    /// An indicator's lines, histograms, dots and band fills, with `y` mapping values to points; `emphasis` > 0 when it is selected (thicker lines, bigger
     /// dots, outlined bars).
     fn study(&self, ops: &mut Vec<Op>, out: &StudyOutput, f: &Frame, y: &dyn Fn(f64) -> f64, zero_y: Option<f64>, emphasis: f64) {
         let lo = f.start.saturating_sub(1);
@@ -1151,8 +1141,7 @@ impl Chart {
                 LineStyle::Histogram => {
                     let base = zero_y.unwrap_or_else(|| y(0.0));
                     let w = max2(1.0, f.per_bar * 0.6);
-                    // Each bar its own fill (as ChartView: one path would antialias the edges differently); selected,
-                    // each also outlined.
+                    // Each bar its own fill (one path would antialias the edges differently); selected, each also outlined.
                     let outline = Rgba::hex(&self.theme.text).opacity(0.55);
                     for i in lo..end {
                         if v[i].is_nan() {
@@ -1280,7 +1269,7 @@ impl Chart {
             let d = at(self.bars[l.index].time, self.tz);
             let text = match l.level {
                 4 => d.year().to_string(),
-                3 => MONTHS[d.month0() as usize][..3].to_string(),
+                3 => d.format("%b").to_string(),
                 2 => d.day().to_string(),
                 _ => self.hm(&d),
             };

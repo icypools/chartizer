@@ -46,7 +46,7 @@ impl Chart {
             match l {
                 Layer::Volume if self.show_volume => {
                     let max_vol = self.bars[f.start..f.end].iter().fold(0.0, |a, b| max2(a, b.volume));
-                    let vh = plot.h * 0.18;
+                    let vh = plot.h * VOLUME_SHARE;
                     if max_vol > 0.0 && y >= plot.max_y() - vh && y >= plot.max_y() - self.bars[i].volume / max_vol * vh - 4.0 {
                         return Some("volume".into());
                     }

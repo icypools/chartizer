@@ -2,7 +2,6 @@
 
 use super::*;
 use crate::drawings::{elapsed, index_of, snap_price, time_at_index, ChartPoint, Drawing, DrawingTool, Outline};
-use crate::format::{pct, fmt};
 
 const FIB_LEVELS: [(f64, &str); 7] =
     [(0.0, "#787B86"), (0.236, "#F23645"), (0.382, "#FF9800"), (0.5, "#4CAF50"), (0.618, "#089981"), (0.786, "#00BCD4"), (1.0, "#787B86")];
@@ -28,11 +27,11 @@ fn overlap(a: &Rect, b: &Rect) -> f64 {
     if w > 0.0 && h > 0.0 { w * h } else { 0.0 }
 }
 
-/// A label's size in the 11-point medium digits the drawings use.
 /// The width along the plot's left edge that the drawing tools' strip covers on the desktops and the iPhone (8 px in,
 /// 36–40 px buttons, 8 px clear): labels placed to the left of a drawing move inside it rather than under the strip.
 pub const LEFT_STRIP: f64 = 56.0;
 
+/// A label's size in the 11-point medium digits the drawings use.
 fn label_size(s: &str) -> (f64, f64) {
     measure_text(s, 11.0, Weight::Medium, Face::Digits)
 }
@@ -203,15 +202,8 @@ impl Chart {
                 self.label(ops, format!("{kind}  R:R {rr:.2}"), mid, a.1 - 9.0, self.tc(&t.text), Anchor::Center, boxes);
             }
             DrawingTool::Rectangle => {
-                let o = self.outline(d, f, plot);
-                // Stroked as one closed rectangle (joined corners), as Path(rect).
-                let path = match o.area {
-                    Some(r) => {
-                        ops.push(Op::Fill { path: vec![Seg::Rect(r)], color: c.opacity(0.12) });
-                        vec![Seg::Rect(r)]
-                    }
-                    None => lines_path(&o.segments()),
-                };
+                let path = outline_path(&self.outline(d, f, plot));
+                ops.push(Op::Fill { path: path.clone(), color: c.opacity(0.12) });
                 stroke(ops, path, c);
             }
             DrawingTool::ParallelChannel => {
@@ -242,15 +234,10 @@ impl Chart {
     }
 }
 
-/// An outline as ChartView's path: the area as one rectangle, else each segment its own subpath.
+/// An outline's path: the area as one closed rectangle (joined corners), else each segment its own subpath.
 fn outline_path(o: &Outline) -> Vec<Seg> {
     match o.area {
         Some(r) => vec![Seg::Rect(r)],
-        None => lines_path(&o.lines),
+        None => o.lines.iter().flat_map(|(a, b)| line_path(*a, *b)).collect(),
     }
 }
-
-fn lines_path(l: &[(P, P)]) -> Vec<Seg> {
-    l.iter().flat_map(|(a, b)| [Seg::Move(a.0, a.1), Seg::Line(b.0, b.1)]).collect()
-}
-

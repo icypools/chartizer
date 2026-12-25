@@ -72,7 +72,7 @@ impl DrawingTool {
 
     /// The name as menus and tooltips show it ("Horizontal Ray"); `name` is the saved one.
     pub fn title(self) -> String {
-        self.name().split(' ').map(|w| w[..1].to_uppercase() + &w[1..]).collect::<Vec<_>>().join(" ")
+        self.name().split(' ').map(crate::format::capital).collect::<Vec<_>>().join(" ")
     }
 
     pub fn from_name(s: &str) -> Option<Self> {
@@ -141,7 +141,7 @@ impl Drawing {
         })
     }
 
-    /// A drawing from the points placed (`clicks()` of them), as ChartView finishes one.
+    /// A drawing from the points placed (`clicks()` of them).
     pub fn placed(tool: DrawingTool, pts: &[ChartPoint]) -> Drawing {
         let a = pts[0];
         let mut b = *pts.get(1).unwrap_or(&a);
@@ -186,7 +186,7 @@ pub fn time_at_index(bars: &[Bar], x: f64) -> f64 {
     bars[i as usize].time
 }
 
-/// The fractional index of a time (ChartView.index(of:)).
+/// The fractional index of a time (between two bars: the earlier one's).
 pub fn index_of(bars: &[Bar], t: f64) -> f64 {
     let (Some(first), Some(last)) = (bars.first(), bars.last()) else { return 0.0 };
     if t >= last.time {
@@ -195,16 +195,7 @@ pub fn index_of(bars: &[Bar], t: f64) -> f64 {
     if t <= first.time {
         return (t - first.time) / bar_spacing(bars);
     }
-    let (mut lo, mut hi) = (0usize, bars.len() - 1);
-    while lo + 1 < hi {
-        let m = (lo + hi) / 2;
-        if bars[m].time <= t {
-            lo = m
-        } else {
-            hi = m
-        }
-    }
-    lo as f64
+    (bars.partition_point(|b| b.time <= t) - 1) as f64
 }
 
 /// The price a magnet picks on a bar for a pointer height: the high, low, open or close drawn closest to it.
@@ -219,8 +210,7 @@ pub fn snap_price(b: &Bar, pointer_y: f64, y: impl Fn(f64) -> f64) -> f64 {
     best
 }
 
-/// Where a click lands: the pointer position the preview was drawn for, when the click is within 6 points of it
-/// (Magnet.clickLocation).
+/// Where a click lands: the pointer position the preview was drawn for, when the click is within 6 points of it.
 pub fn click_location(click: (f64, f64), hover: Option<(f64, f64)>) -> (f64, f64) {
     match hover {
         Some(h) if (h.0 - click.0).hypot(h.1 - click.1) <= 6.0 => h,
@@ -228,7 +218,7 @@ pub fn click_location(click: (f64, f64), hover: Option<(f64, f64)>) -> (f64, f64
     }
 }
 
-/// "12d", or "3h 20m" on intraday charts (Elapsed.format).
+/// "12d", or "3h 20m" on intraday charts.
 pub fn elapsed(seconds: f64, intraday: bool) -> String {
     let s = seconds.abs().round() as i64;
     if !intraday {
@@ -252,19 +242,6 @@ type P = (f64, f64);
 pub struct Outline {
     pub lines: Vec<(P, P)>,
     pub area: Option<crate::chart::Rect>,
-}
-
-impl Outline {
-    /// The rectangle's sides, for painters that stroke segments.
-    pub fn segments(&self) -> Vec<(P, P)> {
-        match self.area {
-            Some(r) => {
-                let (x0, y0, x1, y1) = (r.x, r.y, r.max_x(), r.max_y());
-                vec![((x0, y0), (x1, y0)), ((x1, y0), (x1, y1)), ((x1, y1), (x0, y1)), ((x0, y1), (x0, y0))]
-            }
-            None => self.lines.clone(),
-        }
-    }
 }
 
 /// A drawing's outline from its points on screen (`c` the channel's width point or a position's stop) in `plot`.

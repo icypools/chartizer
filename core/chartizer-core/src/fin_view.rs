@@ -182,6 +182,10 @@ pub fn groups(periods: &[FinPeriod], annual: bool, phone: bool, pick: impl Fn(&F
         .collect()
 }
 
+fn revenues(periods: &[FinPeriod], annual: bool, phone: bool) -> Vec<BarGroup> {
+    groups(periods, annual, phone, |p| (p.revenue, p.rev_est.as_ref().and_then(|e| e.avg)))
+}
+
 /// "Nice" axis: ticks at 1 / 2 / 2.5 / 5 × 10ⁿ covering lo…hi.
 pub fn axis_scale(lo: f64, hi: f64, count: usize) -> (f64, f64, Vec<f64>) {
     let lo0 = if lo.is_finite() { lo } else { 0.0 };
@@ -347,7 +351,7 @@ pub fn next_report(f: &Financials) -> Value {
 pub fn overview_chart(f: &Financials, revenue: bool, look: Look) -> Value {
     let (title, empty, fm) = if revenue { ("Revenue (Quarterly)", "No revenue data", Format::Compact) } else { ("EPS, Adjusted (Quarterly)", "No EPS data", Format::Eps) };
     let all = if revenue {
-        groups(&f.quarterly, false, look.phone, |p| (p.revenue, p.rev_est.as_ref().and_then(|e| e.avg)))
+        revenues(&f.quarterly, false, look.phone)
     } else {
         groups(&f.quarterly, false, look.phone, |p| (p.eps_actual, p.eps_est.as_ref().and_then(|e| e.avg)))
     };
@@ -360,7 +364,7 @@ pub fn overview_chart(f: &Financials, revenue: bool, look: Look) -> Value {
 pub fn metric(f: &Financials, revenue: bool, pick: &mut Pick, look: Look) -> Value {
     let periods = if pick.annual { &f.annual } else { &f.quarterly };
     if revenue {
-        let all = groups(periods, pick.annual, look.phone, |p| (p.revenue, p.rev_est.as_ref().and_then(|e| e.avg)));
+        let all = revenues(periods, pick.annual, look.phone);
         let est = all.iter().any(|g| g.estimate.is_some());
         let mut v = bars("Revenue", &all, Format::Compact, pick, est, true, "No revenue data", look);
         v["note"] = json!(f.from_sec.then_some("Reported revenue from SEC 10-Q/10-K filings (Q4 = fiscal year minus Q1–Q3). Estimates: Yahoo consensus."));
@@ -426,7 +430,7 @@ pub fn demo(now: f64) -> Financials {
     }
     for y in 0..4 {
         let end = last - (8 - y * 4) as f64 * q;
-        let qs: Vec<&FinPeriod> = f.quarterly.iter().filter(|p| p.end <= end + 5.0 * 86_400.0 && p.end > end - 360.0 * 86_400.0).collect();
+        let qs: Vec<&FinPeriod> = crate::financials::quarters_of(&f.quarterly, end).collect();
         let mut p = if qs.iter().all(|p| !p.is_estimate) && qs.len() == 4 { FinPeriod::new(end) } else { FinPeriod::estimate(end) };
         let sum = |g: &dyn Fn(&FinPeriod) -> Option<f64>| qs.iter().map(|p| g(p).unwrap_or(0.0)).sum::<f64>();
         if !p.is_estimate {
@@ -451,8 +455,10 @@ pub fn demo(now: f64) -> Financials {
     f
 }
 
-
 // MARK: Estimates: actuals, then the consensus fan
+
+/// A place in the chart.
+type P = (f64, f64);
 
 /// A point of the estimates chart: an actual value or a forecast period's consensus.
 #[derive(Clone, Debug, PartialEq)]
@@ -506,6 +512,7 @@ pub fn fan_chart(points: &[FanPoint], f: Format, w: f64, h: f64, dark: bool, hov
     let y = |v: f64| plot.max_y() - (v - lo) / (hi - lo) * plot.h;
     let x = |i: usize| plot.x + slot * (i as f64 + 0.5);
     let dot = |cx: f64, cy: f64| Seg::Ellipse(Rect { x: cx - 3.5, y: cy - 3.5, w: 7.0, h: 7.0 });
+    let line = |pts: &[P]| pts.iter().enumerate().map(|(k, p)| if k == 0 { Seg::Move(p.0, p.1) } else { Seg::Line(p.0, p.1) }).collect::<Vec<_>>();
     let mut ops = vec![];
     for t in &ticks {
         let yy = y(*t);
@@ -532,7 +539,6 @@ pub fn fan_chart(points: &[FanPoint], f: Format, w: f64, h: f64, dark: bool, hov
             lp.push((x(i), y(e.low.unwrap_or(avg))));
             ap.push((x(i), y(avg)));
         }
-        let line = |pts: &[(f64, f64)]| pts.iter().enumerate().map(|(k, p)| if k == 0 { Seg::Move(p.0, p.1) } else { Seg::Line(p.0, p.1) }).collect::<Vec<_>>();
         let mut band = line(&hp);
         band.extend(lp.iter().rev().map(|p| Seg::Line(p.0, p.1)));
         band.push(Seg::Close);
@@ -543,10 +549,9 @@ pub fn fan_chart(points: &[FanPoint], f: Format, w: f64, h: f64, dark: bool, hov
         let skip = usize::from(last_actual.is_some());
         ops.push(Op::Fill { path: ap[skip..].iter().map(|p| dot(p.0, p.1)).collect(), color: Rgba::hex(ORANGE) });
     }
-    let act: Vec<(f64, f64)> = points.iter().enumerate().filter_map(|(i, p)| p.actual.map(|v| (x(i), y(v)))).collect();
+    let act: Vec<P> = points.iter().enumerate().filter_map(|(i, p)| p.actual.map(|v| (x(i), y(v)))).collect();
     if !act.is_empty() {
-        let path = act.iter().enumerate().map(|(k, p)| if k == 0 { Seg::Move(p.0, p.1) } else { Seg::Line(p.0, p.1) }).collect();
-        ops.push(Op::Stroke { path, color: Rgba::hex(BLUE), width: 2.0, dash: vec![] });
+        ops.push(Op::Stroke { path: line(&act), color: Rgba::hex(BLUE), width: 2.0, dash: vec![] });
         ops.push(Op::Fill { path: act.iter().map(|p| dot(p.0, p.1)).collect(), color: Rgba::hex(BLUE) });
     }
     if let Some(hv) = hover.filter(|i| *i < points.len()) {
@@ -596,7 +601,6 @@ pub fn estimates(f: &Financials, pick: Pick, look: Look) -> Value {
 
 /// The estimates card's footnote: the sources and how far their consensus reaches, nothing extrapolated.
 fn estimates_footnote(f: &Financials, revenue: bool, annual: bool) -> String {
-    // Every period with a published consensus, nothing extrapolated: the sources and the horizon they reach.
     let periods = if annual { &f.annual } else { &f.quarterly };
     let n = periods.iter().filter(|p| p.is_estimate && (if revenue { p.rev_est.as_ref() } else { p.eps_est.as_ref() }).and_then(|e| e.avg).is_some()).count();
     let src = if f.estimate_sources.is_empty() { "Yahoo Finance".to_string() } else { f.estimate_sources.iter().map(|s| if s == "Yahoo" { "Yahoo Finance" } else { s.as_str() }).collect::<Vec<_>>().join(" and ") };
@@ -625,9 +629,9 @@ fn estimates_footnote(f: &Financials, revenue: bool, annual: bool) -> String {
 /// Dividends summed by calendar quarter or year of the ex-date (UTC), the current year labelled YTD; quarters with no
 /// payment between the first and the last show as zero (a skipped or cut dividend shows).
 pub fn dividend_groups(divs: &[ChartEvent], annual: bool, now: f64) -> Vec<BarGroup> {
-    use crate::financials::ymd as ym;
+    use crate::financials::year_month;
     let key = |t: f64| {
-        let (y, m) = ym(t);
+        let (y, m) = year_month(t);
         (y, if annual { 0 } else { (m as i32 - 1) / 3 + 1 })
     };
     let mut sums: std::collections::BTreeMap<(i32, i32), f64> = Default::default();
@@ -649,7 +653,7 @@ pub fn dividend_groups(divs: &[ChartEvent], annual: bool, now: f64) -> Vec<BarGr
             }
         }
     }
-    let this_year = ym(now).0;
+    let this_year = year_month(now).0;
     keys.iter()
         .map(|k| {
             let label = if annual {
@@ -825,6 +829,7 @@ pub fn demo_dividends(now: f64) -> (Vec<ChartEvent>, Vec<Split>) {
     let splits = vec![Split { date: last - 12.5 * q, factor: 4.0, ratio: "4:1".into() }];
     (divs, splits)
 }
+
 /// The card of a D / E bubble (`spot`: Spot::to_json): `{"title","color","side","subtitle","loading","sections":
 /// [{"heading","rows":[[name, value, color | null]]}],"notes":[text]}`. `fin`: the company's financials once in; until
 /// then (`loading`) the card has what the bubble itself knows.
@@ -907,4 +912,3 @@ pub fn event_card(spot: &Value, fin: Option<&Financials>, loading: bool) -> Valu
     };
     json!({"title": title, "color": spot["color"], "side": side, "subtitle": subtitle, "loading": loading, "sections": sections, "notes": notes})
 }
-

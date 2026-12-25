@@ -1,5 +1,4 @@
-//! Earnings and dividend markers (ChartView.markerSpots / drawEvents): E / D bubbles along the bottom of the price
-//! plot, stacked upwards where they would overlap, plus the next earnings date past the last bar.
+//! Earnings and dividend markers: E / D bubbles along the bottom of the price plot, stacked upwards where they would overlap, plus the next earnings date past the last bar.
 
 use crate::chart::{measure_text, Anchor, Face, Weight, Chart, Frame, Op, Rect, Rgba, Seg};
 use crate::financials::Financials;
@@ -93,7 +92,6 @@ impl Spot {
         let d = day_label(self.time);
         let more = match self.merged {
             0 => String::new(),
-            1 => " (+1 earlier)".to_string(),
             n => format!(" (+{n} earlier)"),
         };
         match self.kind {
@@ -193,6 +191,12 @@ fn stack_row(rows_right: &mut Vec<f64>, x: f64, plot_max_y: f64, r: f64) -> f64 
     plot_max_y - r - 3.0 - row as f64 * (2.0 * r + gap)
 }
 
+/// The bubble nearest a point, within `reach`.
+fn nearest(spots: &[Spot], p: (f64, f64), reach: f64) -> Option<&Spot> {
+    let far = |s: &Spot| (s.x - p.0).hypot(s.y - p.1);
+    spots.iter().filter(|s| far(s) <= reach).min_by(|a, b| far(a).total_cmp(&far(b)))
+}
+
 impl Chart {
     /// Bubble color: dividends blue; earnings green on a beat, red on a miss, grey without an estimate.
     fn event_color(&self, e: &ChartEvent) -> Rgba {
@@ -257,12 +261,7 @@ impl Chart {
         let plot = self.plot_rect(width, height);
         let f = self.frame(plot)?;
         let reach = if touch { 22.0 } else { MARKER_R + 2.0 };
-        self.marker_spots(&f, plot)
-            .into_iter()
-            .map(|s| ((s.x - x).hypot(s.y - y), s))
-            .filter(|(d, _)| *d <= reach)
-            .min_by(|a, b| a.0.total_cmp(&b.0))
-            .map(|(_, s)| s)
+        nearest(&self.marker_spots(&f, plot), (x, y), reach).cloned()
     }
 
     pub(crate) fn render_events(&self, ops: &mut Vec<Op>, f: &Frame, plot: Rect) {
@@ -270,17 +269,15 @@ impl Chart {
         if spots.is_empty() {
             return;
         }
-        let hot = self.hover.and_then(|(hx, hy)| {
-            spots.iter().filter(|s| (s.x - hx).hypot(s.y - hy) <= MARKER_R + 2.0).min_by(|a, b| (a.x - hx).hypot(a.y - hy).total_cmp(&(b.x - hx).hypot(b.y - hy))).cloned()
-        });
-        for s in spots.iter().filter(|s| Some(*s) != hot.as_ref()) {
+        let hot = self.hover.and_then(|p| nearest(&spots, p, MARKER_R + 2.0));
+        for s in spots.iter().filter(|s| Some(*s) != hot) {
             self.bubble(ops, s, 1.0);
         }
         // The bubble under the pointer: larger, ringed, on top, with what it is.
         let Some(m) = hot else { return };
         let r = MARKER_R * 1.15 + 2.5;
         ops.push(Op::Stroke { path: vec![Seg::Ellipse(Rect { x: m.x - r, y: m.y - r, w: 2.0 * r, h: 2.0 * r })], color: m.color.opacity(0.45), width: 2.0, dash: vec![] });
-        self.bubble(ops, &m, 1.15);
+        self.bubble(ops, m, 1.15);
         let what = m.title();
         let (tw, th) = measure_text(&what, 10.0, Weight::Medium, Face::Plain);
         let (w, h) = (tw + 12.0, th + 4.0);

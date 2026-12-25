@@ -13,7 +13,7 @@ use chrono_tz::Tz;
 pub const MIN_GAP: f64 = 60.0;
 
 /// The price-axis labels: (value, y). The value is a price, or a percent in percent mode. None in the volume strip
-/// at the bottom (the lowest 18% of the plot), none closer than 16 points to the one before, no negative prices.
+/// at the bottom, none closer than 16 points to the one before, no negative prices.
 pub fn price_ticks(f: &Frame) -> Vec<(f64, f64)> {
     let plot = f.plot;
     let o = f.opts;
@@ -34,7 +34,7 @@ pub fn price_ticks(f: &Frame) -> Vec<(f64, f64)> {
             p
         };
         let y = f.y_v(u);
-        if (y - last_y).abs() > 16.0 && y > plot.y + 6.0 && y < plot.max_y() - plot.h * 0.18 && (o.percent || p >= 0.0) {
+        if (y - last_y).abs() > 16.0 && y > plot.y + 6.0 && y < plot.max_y() - plot.h * crate::chart::VOLUME_SHARE && (o.percent || p >= 0.0) {
             out.push((p, y));
             last_y = y;
         }
@@ -159,7 +159,7 @@ pub fn time_labels(n: usize, time: impl Fn(usize) -> f64, tz: Tz, f: &Frame, plo
 
 /// The crosshair at (hx, hy): the bar under it (`n` bars), its x, and the price under it when the tag shows (over the
 /// price plot, above the bottom zone: the volume bars or the event bubbles). None outside `full` (the plot and the
-/// indicator panes). Rects are half-open, as Core Graphics' `contains`.
+/// indicator panes). Rects are half-open.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Cross {
     pub index: usize,
@@ -182,25 +182,6 @@ pub fn crosshair(f: &Frame, full: Rect, hx: f64, hy: f64, n: usize, bottom_zone:
     let in_plot = inside(plot, hx, hy);
     let price = (in_plot && hy < plot.max_y() - bottom_zone).then(|| f.price_at(hy));
     Some(Cross { index, x: f.x(index as f64), in_plot, price })
-}
-
-/// The last bar at or before `t` (none before the first bar): where another chart's crosshair time falls.
-/// `n` bars, `time(i)` their times (ascending).
-pub fn sync_index(n: usize, time: impl Fn(usize) -> f64, t: f64) -> Option<usize> {
-    if n == 0 || t < time(0) {
-        return None;
-    }
-    // The first bar after t, by bisection.
-    let (mut lo, mut hi) = (0usize, n);
-    while lo < hi {
-        let mid = (lo + hi) / 2;
-        if time(mid) <= t {
-            lo = mid + 1;
-        } else {
-            hi = mid;
-        }
-    }
-    Some(lo - 1)
 }
 
 #[cfg(test)]
@@ -239,8 +220,6 @@ mod tests {
         assert!(c.price.is_some());
         assert_eq!(crosshair(&f, f.plot, 300.0, 390.0, 100, 72.0).unwrap().price, None);
         assert_eq!(crosshair(&f, f.plot, 600.0, 100.0, 100, 72.0), None);
-        assert_eq!(sync_index(100, |i| times[i], times[3] + 5.0), Some(3));
-        assert_eq!(sync_index(100, |i| times[i], times[0] - 1.0), None);
     }
 
     #[test]

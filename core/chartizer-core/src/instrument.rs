@@ -294,7 +294,7 @@ pub fn swift_description(x: f64) -> String {
 pub trait SymbolTranslator {
     fn provider(&self) -> &'static str;
     fn symbol(&self, i: &Instrument, now: Now) -> Option<String>;
-    /// What a symbol of the source's stands for (Yahoo's are never read back).
+    /// What a symbol of the source's stands for (Yahoo's and IBKR's are never read back).
     fn instrument(&self, _s: &str, _now: Now) -> Option<Instrument> {
         None
     }
@@ -553,9 +553,6 @@ impl SymbolTranslator for IbkrTranslator {
     fn symbol(&self, _i: &Instrument, _now: Now) -> Option<String> {
         None
     }
-    fn instrument(&self, _s: &str, _now: Now) -> Option<Instrument> {
-        None
-    }
     fn needs_lookup(&self, i: &Instrument) -> bool {
         matches!(i.asset_class, AssetClass::Equity | AssetClass::Index | AssetClass::Future | AssetClass::Option | AssetClass::Fx)
     }
@@ -573,4 +570,3 @@ pub fn translators() -> Vec<Box<dyn SymbolTranslator>> {
         Box::new(IbkrTranslator),
     ]
 }
-

@@ -163,7 +163,7 @@ pub fn fit(
         if line.len() != n {
             continue;
         }
-        let cb = (start..end).find(|i| !line[*i].is_nan()).map(|i| line[i]);
+        let cb = crate::chart::compare_base(line, start, end);
         for &x in &line[start..end] {
             if x.is_nan() {
                 continue;
@@ -210,18 +210,18 @@ pub fn fingers(v: &serde_json::Value) -> Option<((f64, f64), f64)> {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
     #[test]
     fn time_range_follow() {
         let t: Vec<f64> = (0..200).map(|i| i as f64 * 60.0).collect();
-        let (s, e) = super::view_times(&t, 50.0, 10.0).unwrap();
+        let (s, e) = view_times(&t, 50.0, 10.0).unwrap();
         assert_eq!((s, e), (139.0 * 60.0, 189.0 * 60.0));
-        let (c, o) = super::view_for_times(&t, s, e, 80.0, 0.0, 600.0).unwrap();
+        let (c, o) = view_for_times(&t, s, e, 80.0, 0.0, 600.0).unwrap();
         assert_eq!((c, o), (50.0, 10.0));
         // Already there: unchanged.
-        assert_eq!(super::view_for_times(&t, s, e, 50.2, 10.3, 600.0).unwrap(), (50.2, 10.3));
+        assert_eq!(view_for_times(&t, s, e, 50.2, 10.3, 600.0).unwrap(), (50.2, 10.3));
     }
-
-    use super::*;
 
     #[test]
     fn clamps_and_gestures() {
@@ -238,11 +238,6 @@ mod tests {
         assert_eq!((ps.stretch, ps.shift), (1.0, 0.2));
         assert_eq!(ps.apply(0.0, 10.0), (2.0, 12.0));
     }
-}
-
-#[cfg(test)]
-mod margin_tests {
-    use super::margin_left;
 
     #[test]
     fn a_scroll_past_the_newest_candle_sets_the_margin() {
