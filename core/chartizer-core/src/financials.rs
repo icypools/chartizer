@@ -432,7 +432,7 @@ pub const TIMESERIES_TYPES: [&str; 4] = ["quarterlyDilutedEPS", "quarterlyTotalR
 pub fn parse_timeseries(o: &Value) -> Series {
     let mut out = Series::new();
     for r in objects(&o["timeseries"]["result"]) {
-        // Swift's `as? [String]`: every type a string.
+        // (Only when every type is a string.)
         let types = r["meta"]["type"].as_array().filter(|a| a.iter().all(Value::is_string));
         let Some(ty) = types.and_then(|a| a.first()).and_then(Value::as_str) else { continue };
         let Some(rows) = r[ty].as_array() else { continue };

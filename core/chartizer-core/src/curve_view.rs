@@ -1,4 +1,4 @@
-//! What the futures curve window shows (FuturesCurveView): the summary (front month, M1–M2 and M1–M12 spreads, the
+//! What the futures curve window shows: the summary (front month, M1–M2 and M1–M12 spreads, the
 //! curve's structure), today's curve with 1W / 1M / 3M / 1Y ago overlays as a draw list, the hovered contract's
 //! numbers, and the table.
 
@@ -10,7 +10,7 @@ use crate::theme::palette::{self, BLUE, DOWN as RED, UP as GREEN};
 use crate::futures::{CurveSpec, CurveStructure};
 use serde_json::{json, Value};
 
-pub const DAY: f64 = 86_400.0;
+const DAY: f64 = 86_400.0;
 
 /// One contract: its Yahoo ticker, contract month (UTC first of month), last price and about a year of daily closes.
 #[derive(Clone, Debug, PartialEq)]

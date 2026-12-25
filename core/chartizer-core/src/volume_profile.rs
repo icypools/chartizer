@@ -101,7 +101,7 @@ pub fn build(bars: &[Bar], rows: i64, value_area: f64, from: Option<f64>, to: Op
             }
         }
     }
-    // Swift's max(by:): the first of equal rows.
+    // (The first of equal rows.)
     let mut poc = 0;
     for k in 1..n {
         if rs[poc].total() < rs[k].total() {
@@ -171,17 +171,8 @@ pub fn source(period: Interval, chart: Interval) -> Option<Interval> {
 }
 
 /// First index with time ≥ t.
-fn lower_bound(b: &[Bar], t: f64) -> usize {
-    let (mut lo, mut hi) = (0, b.len());
-    while lo < hi {
-        let m = (lo + hi) / 2;
-        if b[m].time < t {
-            lo = m + 1;
-        } else {
-            hi = m;
-        }
-    }
-    lo
+pub(crate) fn lower_bound(b: &[Bar], t: f64) -> usize {
+    b.partition_point(|x| x.time < t)
 }
 
 /// One profile per period across the chart's bars. `fine`: finer bars, used for every period they fully cover. A period

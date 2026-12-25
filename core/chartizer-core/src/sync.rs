@@ -797,7 +797,7 @@ pub fn cloud_places(platform: &str, home: &Path, env: &dyn Fn(&str) -> Option<St
 
 // MARK: - The sync switch and status (device only: `<local dir>/sync.json`, never synced)
 
-/// Sync is off until the person turns it on (Defaults.iCloudSync).
+/// Sync is off until the person turns it on.
 pub const DEFAULT_ENABLED: bool = false;
 
 #[derive(Clone, Debug, Default, PartialEq)]

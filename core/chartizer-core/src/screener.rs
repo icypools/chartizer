@@ -438,13 +438,7 @@ impl Screen {
 
     /// "US Stocks · Price ≥ 10 · Change % ≥ 4%".
     pub fn summary(&self) -> String {
-        let tf = match self.timeframe {
-            "1h" => Some("Hourly bars".to_string()),
-            "1w" => Some("Weekly bars".to_string()),
-            "1q" => Some("Quarterly bars".to_string()),
-            "1y" => Some("Yearly bars".to_string()),
-            _ => None,
-        };
+        let tf = BAR_TIMEFRAMES.iter().find(|t| t.0 == self.timeframe && t.0 != "1d").map(|t| format!("{} bars", t.1));
         std::iter::once(self.universe_label()).chain(tf).chain(self.filters.iter().map(|x| self.filter_text(x))).collect::<Vec<_>>().join(" · ")
     }
 

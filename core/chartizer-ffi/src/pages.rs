@@ -18,9 +18,10 @@
 //! - `chartSource` {"chart"} → {"label","line","menu","warning"}: a chart's source label, the funding and open interest
 //!   under it for a perpetual, whether it opens a menu of sources, and, on a window's active chart, the broker that isn't
 //!   connected any more (a click opens Settings' Data Sources). The chart is told to redraw when they change.
-//! - `chartQuote` {"chart"} → {"symbol","display","delay"} and, once there is a price, format.rs `quote_text`'s: the header. `reloadTip` → {"text"}: the reload button's tooltip, with when quotes last came.
-//! - `logo` {"symbol"} or {"country"} (its flag) → logo.rs `kind`, one with "urls" with its image file ("png", null while there is none: the letter
-//!   shows) and the discs behind it ("light", "dark"). `wait` tells "images" [{"key","data","px","dots"}] to decode
+//! - `chartQuote` {"chart"} → {"symbol","display","delay"} and, once there is a price, format.rs `quote_text`'s: the
+//!   header. `reloadTip` → {"text"}: the reload button's tooltip, with when quotes last came.
+//! - `logo` {"symbol"} or {"country"} (its flag) → logo.rs `kind`, one with "urls" with its image file ("png", null while
+//!   there is none: the letter shows) and the discs behind it ("light", "dark"). `wait` tells "images" [{"key","data","px","dots"}] to decode
 //!   and scale to "px" on the longer side, handed back with `logoKeep` {"key","png"?,"px"?,"premultiplied"?} (base64;
 //!   without "png": it didn't decode; "px": its pixels at "dots" × "dots", RGBA), and "logos": the keys that show another
 //!   image now, or an index's flag.
@@ -101,9 +102,15 @@ struct Search {
 
 static SEARCH: Mutex<BTreeMap<String, Search>> = Mutex::new(BTreeMap::new());
 
+/// Every symbol of the watchlists.
+fn listed(v: &Value) -> Vec<String> {
+    let lists = chartizer_core::list_ui::lists_of(v).watchlists;
+    lists.into_iter().flat_map(|l| l.symbols).filter(|s| !chartizer_core::watchlist::is_header(s)).collect()
+}
+
 fn search(v: &Value) -> Value {
     let (desk, q) = (st(&v["desk"]).to_string(), st(&v["q"]).trim().to_uppercase());
-    let known: Vec<String> = chartizer_core::list_ui::lists_of(v).watchlists.iter().flat_map(|l| &l.symbols).filter(|s| !chartizer_core::watchlist::is_header(s)).cloned().collect();
+    let known = listed(v);
     let (new, online) = {
         let mut all = lock(&SEARCH);
         let s = all.entry(desk.clone()).or_default();
@@ -162,8 +169,7 @@ fn choice(v: &Value) -> Value {
         let first = || if q.is_empty() { s.shown.first().cloned() } else { s.online.as_ref()?.first().map(|h| h.symbol.clone()) };
         s.moved.clone().or_else(first)
     });
-    let known = || -> Vec<String> { chartizer_core::list_ui::lists_of(v).watchlists.into_iter().flat_map(|l| l.symbols).filter(|s| !chartizer_core::watchlist::is_header(s)).collect() };
-    json!({"symbol": chartizer_core::list_ui::search_choice(&q, picked.as_deref(), || chartizer_data::search(&q, &known(), false).first().map(|h| h.symbol.clone()))})
+    json!({"symbol": chartizer_core::list_ui::search_choice(&q, picked.as_deref(), || chartizer_data::search(&q, &listed(v), false).first().map(|h| h.symbol.clone()))})
 }
 
 // MARK: Financials, the curve, a bubble's card

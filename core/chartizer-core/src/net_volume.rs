@@ -53,7 +53,6 @@ pub fn combine(legs: &[Series], signs: &[f64]) -> (Series, Series) {
 /// Multiplies by the FX rate of each time (the last one at or before it).
 pub fn convert(dv: &Series, fx: &[Bar], interval: Interval, tz: Tz) -> Series {
     let mut rates: Vec<(f64, f64)> = fx.iter().map(|b| (bucket(b.time, interval, tz), b.close)).collect();
-    // Swift's sort isn't stable for equal times; feeds have no duplicate times after cleaning.
     rates.sort_by(|a, b| a.0.total_cmp(&b.0));
     if rates.is_empty() {
         return dv.clone();
@@ -131,7 +130,7 @@ impl Mode {
 }
 
 impl NetVolumeOptions {
-    /// The Swift shape (Study.nv): `{"mode","allVenues","perps","dropOutliers","excluded"}`; missing keys keep defaults.
+    /// `{"mode","allVenues","perps","dropOutliers","excluded"}`; missing keys keep defaults.
     pub fn from_json(v: &serde_json::Value) -> NetVolumeOptions {
         let d = NetVolumeOptions::default();
         let b = |k: &str, x: bool| v.get(k).and_then(serde_json::Value::as_bool).unwrap_or(x);

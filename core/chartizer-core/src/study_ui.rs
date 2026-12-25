@@ -344,7 +344,7 @@ mod tests {
         assert_eq!((find(&p, "vp:style")["value"].clone(), find(&p, "vp:placement")["value"].clone(), find(&p, "vp:stats")["value"].clone(), find(&p, "period")["value"].clone()),
                    (json!("outline"), json!("left"), json!(true), json!("M")));
         assert_eq!(find(&p, "vp:outlineWidth")["text"], "1 pt");
-        assert!(st["vp"]["poc"] == true && st["vp"]["split"] == true, "every option is saved with the first edit (the Swift app reads them all)");
+        assert!(st["vp"]["poc"] == true && st["vp"]["split"] == true, "every option is saved with the first edit");
         assert_eq!(labels(&p, 1).len(), 14);
 
         let mut st = start("VWAP");

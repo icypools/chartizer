@@ -2,14 +2,17 @@
 //! they're enabled or checked. The shells draw them natively (SwiftUI menus, GTK popovers, WinUI flyouts, Compose
 //! dropdowns) and run an item by its `id`.
 //!
-//! An item is `{"id","label"}` with optional `"enabled": false`, `"checked"` (with `"choice": true` one of several, else a switch), `"swatch": "#RRGGBB"` (a color
-//! dot), `"icon"` (a name the shells map to their own symbol: chart, compare, flag, flag.slash, portfolio, calendar, section, addSection,
-//! removeSection, rename, expand, collapse, newList, trash, layers, save, saveAs, revert, indicators, charts, layouts, dataSource,
-//! screener, options, curve, financials, and a chart type's saved name as "chartType:<name>"), `"confirm": {"title","message","button"}` (ask first), `"destructive": true`
-//! and `"items": [...]` (a submenu); `{"separator": true}` divides; `{"section": title, "items": [...]}` is a titled group. Ids carry their argument after a colon
-//! ("flag:red", "contract:GC2!", "section:STOCKS", "section:" for the end of the list).
+//! An item is `{"id","label"}` with optional `"enabled": false`, `"checked"` (with `"choice": true` one of several, else
+//! a switch), `"swatch": "#RRGGBB"` (a color dot), `"icon"` (a name the shells map to their own symbol: chart, compare,
+//! flag, flag.slash, portfolio, calendar, section, addSection, removeSection, rename, expand, collapse, newList, trash,
+//! layers, save, saveAs, revert, indicators, charts, layouts, dataSource, screener, options, curve, financials, and a
+//! chart type's saved name as "chartType:<name>"), `"confirm": {"title","message","button"}` (ask first),
+//! `"destructive": true` and `"items": [...]` (a submenu); `{"separator": true}` divides;
+//! `{"section": title, "items": [...]}` is a titled group. Ids carry their argument after a colon ("flag:red",
+//! "contract:GC2!", "section:STOCKS", "section:" for the end of the list).
 
 use crate::watchlist::{is_header, section};
+use crate::words::w;
 use serde_json::{json, Value};
 
 fn item(id: &str, label: impl Into<String>) -> Value {
@@ -41,7 +44,7 @@ pub fn row(v: &Value) -> Value {
     if v["open"].as_bool() == Some(true) {
         out.push(json!({"id": "open", "label": "Open Chart", "icon": "chart"}));
     }
-    out.push(json!({"id": "compare", "label": crate::words::w("compareWithChart"), "icon": "compare"}));
+    out.push(json!({"id": "compare", "label": w("compareWithChart"), "icon": "compare"}));
 
     // Flag: the colors (the current one checked), "Flag Colors…"; Unflag and Unflag All beside it when they apply.
     let flags = &v["flags"];
@@ -64,7 +67,7 @@ pub fn row(v: &Value) -> Value {
         out.push(json!({"id": "unflag", "label": "Unflag", "icon": "flag.slash"}));
     }
     if flags["count"].as_u64().unwrap_or(0) > 0 {
-        out.push(json!({"id": "unflagAll", "label": crate::words::w("unflagAll"), "icon": "flag.slash"}));
+        out.push(json!({"id": "unflagAll", "label": w("unflagAll"), "icon": "flag.slash"}));
     }
 
     // The Portfolios list follows the saved portfolios: its rows are edited in their panel.
@@ -93,7 +96,7 @@ pub fn row(v: &Value) -> Value {
             .map(|s| json!({"id": format!("section:{s}"), "label": section_title(s), "enabled": at != Some(*s)}))
             .collect();
         items.push(sep());
-        items.push(json!({"id": "section:", "label": crate::words::w("endOfList"), "enabled": at.is_some()}));
+        items.push(json!({"id": "section:", "label": w("endOfList"), "enabled": at.is_some()}));
         out.push(json!({"id": "moveToSection", "label": "Move to Section", "icon": "section", "items": items}));
     }
     out.push(json!({"id": "addSectionAbove", "label": "Add Section Above…", "icon": "addSection"}));
@@ -248,7 +251,6 @@ pub fn window_title(symbol: &str, interval: &str) -> String {
 /// and Options and hides the futures curve ("shown") where they don't apply. "label" is short, for a button; "title" is
 /// the window's name, for a menu. "onChart": it is about the chart's symbol itself (the phone's buttons over the chart).
 pub fn panels(applies: &Value) -> Value {
-    use crate::words::w;
     json!([("financials", "financials", "financials", "financialsHelp"), ("options", "options", "options", "optionsHelp"),
            ("portfolios", "portfolio", "portfolios", "portfoliosHelp"), ("screener", "screener", "screener", "screenerHelp"),
            ("curve", "curve", "futuresCurve", "curveHelp")]
@@ -287,7 +289,6 @@ pub fn toolbar_steps(mac: bool) -> Vec<Vec<String>> {
 /// that fit the chart; `more`, what a narrow toolbar has no button for (`Window::more_menu`); another window; undo; the
 /// settings and the keys.
 pub fn main(platform: &str, panels: &Value, more: Vec<Value>, can_undo: bool, can_redo: bool) -> Value {
-    use crate::words::w;
     let keyed = |id: &str, word: &str| json!({"id": id, "label": w(word), "keys": crate::shortcuts::text(id)});
     let windows = [keyed("newWindow", "newWindow"), keyed("newTab", "newTab"), sep()];
     if platform == "windows" {
@@ -359,16 +360,16 @@ pub fn phone_chart(v: &Value) -> Value {
     push(json!({"id": "layouts", "label": format!("Layout: {lname}{changed}"), "icon": "layouts", "items": layouts(&v["layouts"])}));
     push(sep());
     push(json!({"id": "compare", "label": "Compare With…", "icon": "compare"}));
-    push(json!({"id": "portfolios", "label": "Portfolios", "icon": "portfolio"}));
-    push(json!({"id": "screener", "label": "Screener", "icon": "screener"}));
+    push(json!({"id": "portfolios", "label": w("portfolios"), "icon": "portfolio"}));
+    push(json!({"id": "screener", "label": w("screener"), "icon": "screener"}));
     push(sep());
-    push(json!({"id": "options", "label": "Options", "icon": "options", "enabled": v["panels"]["options"].as_bool() != Some(false)}));
+    push(json!({"id": "options", "label": w("options"), "icon": "options", "enabled": v["panels"]["options"].as_bool() != Some(false)}));
     if v["panels"]["curve"].as_bool() == Some(true) {
-        push(json!({"id": "curve", "label": "Futures Curve", "icon": "curve"}));
+        push(json!({"id": "curve", "label": w("futuresCurve"), "icon": "curve"}));
     }
-    push(json!({"id": "financials", "label": "Financials", "icon": "financials", "enabled": v["panels"]["financials"].as_bool() != Some(false)}));
+    push(json!({"id": "financials", "label": w("financials"), "icon": "financials", "enabled": v["panels"]["financials"].as_bool() != Some(false)}));
     push(sep());
-    push(json!({"id": "reload", "label": crate::words::w("reload"), "icon": "reload"}));
+    push(json!({"id": "reload", "label": w("reload"), "icon": "reload"}));
     push(json!({"id": "invert", "label": "Invert", "checked": v["inverted"].as_bool() == Some(true)}));
     push(sep());
     v["chart"].as_array().into_iter().flatten().for_each(|i| push(i.clone()));
@@ -524,18 +525,18 @@ pub fn chart(v: &Value) -> Value {
 
 /// A saved screen's menu in the screener's list, or a portfolio's: `first` runs or charts it.
 pub fn saved_item(first: (&str, &str), edit: bool, own: bool) -> Value {
-    let more = |id: &str, key: &str| item(id, crate::words::w(key));
+    let more = |id: &str, key: &str| item(id, w(key));
     let mut m = vec![item(first.0, first.1)];
     if edit {
         m.push(more("edit", "edit"));
     }
-    m.push(item("duplicate", if edit { crate::words::w("duplicate").to_string() } else { format!("{}…", crate::words::w("duplicate")) }));
+    m.push(item("duplicate", if edit { w("duplicate").to_string() } else { format!("{}…", w("duplicate")) }));
     if own {
         if !edit {
             m.push(more("rename", "renameMore"));
         }
         m.push(sep());
-        m.push(json!({"id": "delete", "label": crate::words::w("deleteMore"), "icon": "trash", "destructive": true}));
+        m.push(json!({"id": "delete", "label": w("deleteMore"), "icon": "trash", "destructive": true}));
     }
     Value::Array(m)
 }
@@ -544,7 +545,7 @@ pub fn saved_item(first: (&str, &str), edit: bool, own: bool) -> Value {
 /// one of them where it is wanted most. `save`: its word and whether there is something to save; `own`: it is saved among
 /// the person's; `reset`: there are saved ones to give up.
 pub fn open_item(save: (&str, bool), changed: bool, own: bool, rename: bool, reset: bool) -> Value {
-    let it = |id: &str, word: &str, icon: &str| json!({"id": id, "label": crate::words::w(word), "icon": icon});
+    let it = |id: &str, word: &str, icon: &str| json!({"id": id, "label": w(word), "icon": icon});
     let mut m = vec![it("save", save.0, "save")];
     m[0]["enabled"] = json!(save.1);
     if changed {
@@ -572,7 +573,7 @@ pub fn undo(can_undo: bool, can_redo: bool) -> Vec<Value> {
     if !can_undo && !can_redo {
         return vec![];
     }
-    let it = |id: &str, on: bool| json!({"id": id, "label": crate::words::w(id), "icon": id, "enabled": on, "keys": crate::shortcuts::text(id)});
+    let it = |id: &str, on: bool| json!({"id": id, "label": w(id), "icon": id, "enabled": on, "keys": crate::shortcuts::text(id)});
     vec![it("undo", can_undo), it("redo", can_redo), sep()]
 }
 
@@ -597,7 +598,7 @@ fn order_items(key: &str, layers: &Value) -> Vec<Value> {
     }
     vec![
         json!({"id": "visualOrder", "label": format!("Visual Order: {title}"), "icon": "layers", "items": layer_moves(key, &t["moves"], custom)}),
-        json!({"id": "arrange", "label": crate::words::w("arrangeAll"), "items": all}),
+        json!({"id": "arrange", "label": w("arrangeAll"), "items": all}),
     ]
 }
 
@@ -617,7 +618,7 @@ pub fn arrange_page(layers: &Value) -> Value {
             json!({"title": i["title"], "moves": moves})
         })
         .collect();
-    json!({"title": crate::words::w("arrangeAll"), "rows": rows, "reset": (layers["custom"] == true).then(|| item("layerReset", "Reset Order"))})
+    json!({"title": w("arrangeAll"), "rows": rows, "reset": (layers["custom"] == true).then(|| item("layerReset", "Reset Order"))})
 }
 
 /// A legend line's menu (right-click on the desktops, long-press on the iPhone; Android's selection bar).
@@ -668,18 +669,18 @@ pub fn legend_buttons(v: &Value) -> Value {
     Value::Array(out)
 }
 
+/// The line under the Mac's indicator picker naming what's on the chart, or None.
+pub fn indicator_picker_footer(v: &Value) -> Option<String> {
+    let titles: Vec<&str> = v["onChart"].as_array()?.iter().filter_map(|s| s["title"].as_str()).collect();
+    (!titles.is_empty()).then(|| format!("On the Chart: {}", titles.join(", ")))
+}
+
 /// The indicator picker's rows, filtered by `v["query"]`: the moving averages' editor while
 /// they're on, then sections "Moving Averages, Volume and Events" (each switched on or off: "builtin:<key>"), "On the
 /// Price Chart" and "Below the Chart" (each adds one more: "study:<name>", "added" once one is on). A row runs its "id"
 /// with its "key", as a legend line's menu does. `v`: query, studies (the kind names on the chart), builtins (the keys on: ma,
 /// volume, events), maCount. The phones list what's on the chart in a first section, "On the Chart", from onChart [{id, title,
 /// overlay}]: a row with a "key" opens those settings, a swipe runs "remove", and a built-in shows below only to add back.
-/// The line under the Mac's picker naming what's on the chart, or None.
-pub fn indicator_picker_footer(v: &Value) -> Option<String> {
-    let titles: Vec<&str> = v["onChart"].as_array()?.iter().filter_map(|s| s["title"].as_str()).collect();
-    (!titles.is_empty()).then(|| format!("On the Chart: {}", titles.join(", ")))
-}
-
 pub fn indicator_picker(v: &Value) -> Value {
     use crate::indicators::StudyKind;
     let q = v["query"].as_str().unwrap_or("").trim().to_lowercase();

@@ -44,7 +44,7 @@ impl GridPreset {
         self.groups.iter().map(|g| g.to_string()).collect::<Vec<_>>().join(if self.columns { " | " } else { " / " })
     }
 
-    /// The presets offered, by number of charts (GridPreset.presets).
+    /// The presets offered, by number of charts.
     pub fn presets() -> Vec<(usize, Vec<GridPreset>)> {
         let p = GridPreset::new;
         vec![
@@ -88,22 +88,13 @@ impl GridPreset {
     /// (or column's) share; `inner`: each cell's share within its row. Missing or mismatched shares are even.
     pub fn frames(&self, w: f64, h: f64, gap: f64, outer: &[f64], inner: &[Vec<f64>]) -> Vec<(f64, f64, f64, f64)> {
         let n = self.groups.len();
-        let shares = |given: Option<&[f64]>, k: usize| -> Vec<f64> {
-            match given {
-                Some(g) if g.len() == k && g.iter().all(|x| *x > 0.0) => {
-                    let s: f64 = g.iter().sum();
-                    g.iter().map(|x| x / s).collect()
-                }
-                _ => vec![1.0 / k as f64; k],
-            }
-        };
-        let o = shares(Some(outer), n);
+        let o = normalized(outer, n);
         let (major, minor) = if self.columns { (w, h) } else { (h, w) };
         let mut out = vec![];
         let mut at = 0.0;
         for (gi, &k) in self.groups.iter().enumerate() {
             let len = (major - gap * (n as f64 - 1.0)) * o[gi];
-            let ii = shares(inner.get(gi).map(|v| v.as_slice()), k);
+            let ii = normalized(inner.get(gi).map_or(&[], |v| v), k);
             let mut at2 = 0.0;
             for share in ii {
                 let len2 = (minor - gap * (k as f64 - 1.0)) * share;
@@ -116,7 +107,8 @@ impl GridPreset {
     }
 }
 
-/// Each row's (or column's) share of the grid and each cell's share within its row: what dragging the dividers changes, saved with the grid as `outer` and `inner`.
+/// Each row's (or column's) share of the grid and each cell's share within its row: what dragging the dividers changes,
+/// saved with the grid as `outer` and `inner`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct GridShares {
     pub outer: Vec<f64>,
@@ -137,7 +129,7 @@ fn even_vec(n: usize) -> Vec<f64> {
     vec![1.0 / n.max(1) as f64; n.max(1)]
 }
 
-/// Shares that fit `n` items and sum to 1; even when missing or mismatched (ChartGridView.normalized).
+/// Shares that fit `n` items and sum to 1; even when missing or mismatched.
 pub fn normalized(v: &[f64], n: usize) -> Vec<f64> {
     if v.len() != n || n == 0 || !v.iter().all(|x| *x > 0.0 && x.is_finite()) {
         return even_vec(n);
@@ -146,7 +138,7 @@ pub fn normalized(v: &[f64], n: usize) -> Vec<f64> {
     v.iter().map(|x| x / s).collect()
 }
 
-/// Moves the divider before item `k` by `d` (a share of the whole), keeping both sides at least 8% (ChartGridView.moved).
+/// Moves the divider before item `k` by `d` (a share of the whole), keeping both sides at least 8%.
 pub fn moved(v: &[f64], k: usize, d: f64) -> Vec<f64> {
     let mut v = v.to_vec();
     if k == 0 || k >= v.len() {
@@ -268,7 +260,7 @@ impl GridPreset {
     }
 }
 
-/// What the charts of one grid follow from each other (Defaults.gridSync).
+/// What the charts of one grid follow from each other.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct GridSync {
     pub symbol: bool,
@@ -308,7 +300,7 @@ pub fn default_layout() -> Value {
 /// The built-in "Default" layout's id.
 pub const DEFAULT_LAYOUT_ID: &str = "00000000-0000-0000-0000-000000000001";
 
-/// layouts.json: `{"layouts": […], "current": id, "includeSymbol": bool}` (LayoutFile.Contents).
+/// layouts.json: `{"layouts": […], "current": id, "includeSymbol": bool}`.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct LayoutFile {
     pub layouts: Vec<Value>,

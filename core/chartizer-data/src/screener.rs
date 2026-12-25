@@ -2,11 +2,10 @@
 //! knows and answers quote rows, 250 a page), a watchlist through Yahoo's quote rows for its symbols; the rest of the
 //! filters are checked here on the rows, and the technical ones on a year of daily bars per candidate.
 
-use chartizer_core::format::thousands;
 use crate::{day_list::DayList, memo::Memo, net, DataError};
+use chartizer_core::format::thousands;
 use chartizer_core::screener::{self, bar_metrics, Row, Screen};
-use chartizer_core::symbols;
-use chartizer_core::{bars::resample, Interval};
+use chartizer_core::{baskets, bars::resample, symbols, Interval};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 
@@ -73,7 +72,7 @@ fn market_rows(screen: &Screen, limit: usize) -> Result<(Vec<Row>, usize), DataE
     }
     let mut seen = std::collections::HashSet::new();
     // Yahoo files some leveraged single-stock funds under stocks: a stock screen keeps the rows it calls equity.
-    let stocks = screen.universe == chartizer_core::screener::US_STOCKS;
+    let stocks = screen.universe == screener::US_STOCKS;
     rows.retain(|r| (!stocks || r.kind == "EQUITY" && r.v.contains_key("market_cap")) && seen.insert(r.symbol.clone()));
     Ok((rows, total))
 }
@@ -174,7 +173,7 @@ fn add_bars(screen: &Screen, rows: &mut [Row]) {
     let (tf, daily) = (screen.timeframe, screen.needs_daily());
     if tf != "1d" {
         for r in rows.iter_mut() {
-            r.v.retain(|k, _| !chartizer_core::screener::TIMEFRAMED.contains(k));
+            r.v.retain(|k, _| !screener::TIMEFRAMED.contains(k));
         }
     }
     let next = std::sync::atomic::AtomicUsize::new(0);
@@ -209,8 +208,9 @@ fn add_bars(screen: &Screen, rows: &mut [Row]) {
 /// A sector basket as a portfolio's holdings, `{"name", "holdings": [{symbol, weight}]}`: weighted by market cap from
 /// the members' quotes, equally when there are none (offline). `demo`: the made-up market's stocks.
 pub fn basket_holdings(id: &str, demo: bool) -> Result<Value, String> {
-    use chartizer_core::baskets;
-    let id = baskets::find(id).filter(|b| baskets::BASKETS.iter().any(|x| x.0 == *b && x.2)).ok_or("from_basket: a sector fund (xlc, xly, xlp, xle, xlf, xlv, xli, xlb, xlre, xlk, xlu)")?;
+    let funds = || baskets::BASKETS.iter().filter(|b| b.2).map(|b| b.0);
+    let id = baskets::find(id).filter(|b| funds().any(|x| x == *b));
+    let id = id.ok_or_else(|| format!("from_basket: a sector fund ({})", funds().collect::<Vec<_>>().join(", ")))?;
     let syms = if demo { DEMO.iter().map(|r| r.0.to_string()).collect() } else { crate::members::of(id).map_err(|e| e.to_string())? };
     let caps: HashMap<String, f64> = if demo { HashMap::new() } else { list_rows(&syms).unwrap_or_default().into_iter().filter_map(|r| r.v.get("market_cap").map(|c| (r.symbol, *c))).collect() };
     let hs = chartizer_core::portfolios::cap_holdings(&syms, &caps);
@@ -220,10 +220,10 @@ pub fn basket_holdings(id: &str, demo: bool) -> Result<Value, String> {
 /// Runs a screen and answers its table (`Screen::table`, plus `matched`: how many passed before the cut to `limit`).
 /// `watchlist`: the symbols of the list a watchlist screen names; `demo`: the made-up market (`run_demo`).
 pub fn run(screen: &Screen, watchlist: Option<&[String]>, limit: usize, demo: bool) -> Result<Value, DataError> {
+    let limit = if limit == 0 { DEFAULT_LIMIT } else { limit.min(MAX_LIMIT) };
     if demo {
         return Ok(run_demo(screen, limit));
     }
-    let limit = if limit == 0 { DEFAULT_LIMIT } else { limit.min(MAX_LIMIT) };
     let mut notes: Vec<String> = vec![];
     let mut server_total = None;
     let basket = screen.basket().map(crate::members::of).transpose()?;
@@ -302,7 +302,6 @@ const DEMO: [(&str, &str, &str, f64, f64, f64, f64, f64, f64, f64, f64, f64); 12
 
 /// A made-up market for demo mode (CI captures, no network): the same checks, sort and table on fixed rows.
 fn run_demo(screen: &Screen, limit: usize) -> Value {
-    let limit = if limit == 0 { DEFAULT_LIMIT } else { limit.min(MAX_LIMIT) };
     let mut rows: Vec<Row> = DEMO
         .iter()
         .enumerate()

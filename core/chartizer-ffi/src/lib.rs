@@ -124,8 +124,8 @@ fn feed_pick(v: &serde_json::Value) -> serde_json::Value {
     }
 }
 
-/// The Portfolios window's calls (portfolio_desk.rs): `portfolioDo` makes a step and answers the view, `portfolioRun` loads
-/// what it says is missing (blocks).
+/// The Portfolios window's calls (portfolio_desk.rs): `portfolioDo` makes a step and answers the view, `portfolioRun`
+/// loads what it says is missing (blocks).
 fn portfolio_desk_call(f: &str, v: &serde_json::Value) -> serde_json::Value {
     use chartizer_core::portfolio_desk::{Known, PortfolioDesk, Work};
     use chartizer_core::portfolios::SavedPortfolio;
@@ -238,8 +238,6 @@ fn answer(v: &serde_json::Value) -> serde_json::Value {
             let n = |k: &str| v[k].as_u64().unwrap_or(0) as usize;
             json!({"preset": GridPreset::custom_fitting(n("rows"), n("cols")).map(|p| p.to_json())})
         }
-        // A crypto symbol's or an index name's source menu (menus.rs `crypto_feed` / `index_feed`): `{"symbol",
-        // "listId", "inList"}`; the markets come from the exchanges (network on the first call).
         "feedMenu" => feed_menu(v),
         "feedPick" => feed_pick(v),
         // A move's green and red, wherever a number is up or down outside the chart.
@@ -310,8 +308,9 @@ fn answer(v: &serde_json::Value) -> serde_json::Value {
     }
 }
 
-/// Live quotes (`chartizer_data::stream`; the windows say what they show, windows.rs `streams`): `streamInject` {"symbol","price","previousClose"?,"ext"?,"extLabel"?} (demo
-/// ticks, with a pre / post-market price) and `streamFlash` {"symbol","up"} (a flash now), for screenshots.
+/// Live quotes (`chartizer_data::stream`; the windows say what they show, windows.rs `streams`): `streamInject`
+/// {"symbol","price","previousClose"?,"ext"?,"extLabel"?} (demo ticks, with a pre / post-market price) and `streamFlash`
+/// {"symbol","up"} (a flash now), for screenshots.
 fn stream_call(v: &serde_json::Value) -> serde_json::Value {
     use chartizer_data::stream;
     use serde_json::json;

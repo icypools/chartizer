@@ -21,6 +21,8 @@
 //!   `total` wide; `to`: as the person dragged it, for every window of this device.
 //! - `watchlistColumns` {"width","column"?,"to"?} → {"widths": [symbol, last, change]}: its columns in a list with
 //!   `width` for them; `to`: column 1 or 2 as the person dragged it, null for the shipped width.
+//! - `strategyWidth`: the same for the strategy beside the option chain; `to` null: the shipped width.
+//! - `windowShow` {"window"}: its tab comes to the front of its group → the view.
 //! - `windowDo` {"window","op",…}: an edit (window.rs `Window::run`) → the view, with "ask" (a name to ask for) or
 //!   "result"; or {"error"}.
 //! - `windowRead` {"window","op",…} → {"result"} (window.rs `Window::read`).
@@ -911,7 +913,6 @@ fn list_width(v: &Value) -> Value {
     json!({"min": min, "max": max, "width": list_width(total, saved_width(docs::setting("watchlistWidth").as_f64()))})
 }
 
-/// The strategy beside the option chain, the same way; `to` null goes back to the shipped width.
 fn strategy_width(v: &Value) -> Value {
     const KEY: &str = "options.strategyWidth";
     let (min, max) = chartizer_core::ui_state::strategy_limits(v["total"].as_f64().unwrap_or(0.0));

@@ -111,7 +111,7 @@ pub fn minute(t: f64) -> String {
     utc(t).format("%Y-%m-%d %H:%M").to_string()
 }
 
-/// Swift's `max(by:)`: the first of the largest.
+/// The first of the largest.
 fn first_max<T: Copy>(v: &[T], less: impl Fn(&T, &T) -> bool) -> Option<T> {
     let mut it = v.iter();
     let mut best = *it.next()?;

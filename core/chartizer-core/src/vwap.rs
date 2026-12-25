@@ -19,7 +19,7 @@ pub struct VwapOptions {
 }
 
 impl VwapOptions {
-    /// Swift's VWAPOptions Codable shape: `{"anchor": …?, "bands": [Bool], "fill": Bool}`.
+    /// `{"anchor": …?, "bands": [Bool], "fill": Bool}`.
     pub fn from_json(v: &serde_json::Value) -> Result<VwapOptions, ()> {
         let o = v.as_object().ok_or(())?;
         Ok(VwapOptions {

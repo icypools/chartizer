@@ -169,7 +169,7 @@ pub fn first_run_report(state: &Value, prefs: &str, lists: &[Vec<String>]) -> Va
 }
 
 /// A study kept as the person's default for its kind, without what belongs to one chart (its
-/// id, which becomes `id`, its pane's height, side and stretch, a VWAP's date anchor); Swift's compact encoding of it.
+/// id, which becomes `id`, its pane's height, side and stretch, a VWAP's date anchor), as compact JSON.
 pub fn indicator_template(study: &Value, id: &str) -> String {
     let mut t = study.clone();
     if let Some(o) = t.as_object_mut() {

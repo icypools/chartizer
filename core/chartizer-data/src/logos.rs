@@ -27,7 +27,7 @@ fn dir() -> Option<PathBuf> {
     net::cache_dir().map(|d| d.join("logos"))
 }
 
-/// A key as a file name ("BRK-B", "coin-btc"; "/" and ":" become "_", as the Swift cache named them).
+/// A key as a file name ("BRK-B", "coin-btc"; "/" and ":" become "_").
 pub fn file_name(key: &str) -> String {
     key.replace(['/', ':'], "_")
 }

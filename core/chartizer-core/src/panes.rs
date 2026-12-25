@@ -22,7 +22,7 @@ pub fn heights(h: f64, sizes: &[Option<f64>]) -> Vec<f64> {
     hs
 }
 
-/// Swift's `reduce(0, +)`: from +0, in order.
+/// From +0, in order (`Iterator::sum` starts at -0).
 fn sum(v: &[f64]) -> f64 {
     v.iter().fold(0.0, |a, b| a + b)
 }

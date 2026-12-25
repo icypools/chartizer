@@ -97,7 +97,7 @@ pub struct Portfolio {
 impl Portfolio {
     /// The symbol it's charted as: letters, digits and _ only (a "-" would read as a formula), at most 24.
     pub fn symbol_name(name: &str) -> String {
-        // Per Swift Character (a letter or digit keeps its combining marks).
+        // Per character as read (a letter or digit keeps its combining marks).
         let s: String = crate::swift_json::characters(&name.to_uppercase())
             .into_iter()
             .map(|c| {
@@ -127,7 +127,7 @@ impl Portfolio {
     pub fn cash_weight(&self) -> f64 {
         100.0 - self.long_weight() + self.short_weight()
     }
-    /// The weight a new holding starts with: what longs leave, at least 1 % (Swift's max / min).
+    /// The weight a new holding starts with: what longs leave, at least 1 %.
     pub fn new_holding_weight(&self) -> f64 {
         max2(1.0, min2(100.0, 100.0 - self.long_weight()))
     }

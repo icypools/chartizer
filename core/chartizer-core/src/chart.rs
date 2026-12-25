@@ -48,7 +48,7 @@ impl Rgba {
         Rgba::hex(crate::format::secondary(dark))
     }
 
-    /// "#RRGGBB" or "#RGB" (gray for anything else), as Swift's `Color(hex:)`.
+    /// "#RRGGBB" or "#RGB" (gray for anything else).
     pub fn hex(s: &str) -> Rgba {
         let mut h: String = s.trim_matches('#').to_string();
         if h.chars().count() == 3 {
@@ -725,7 +725,7 @@ impl Chart {
                 self.tag(&mut ops, label, y, plot.max_x(), self.tc(&c.color), 20.0, 11.0);
             }
         }
-        // Another chart's crosshair (grid sync): the vertical line at the same time (ChartView.syncTime).
+        // Another chart's crosshair (grid sync): the vertical line at the same time.
         if self.hover.is_none() {
             if let Some(i) = self.sync_time.and_then(|t| self.sync_index(t)).filter(|i| *i >= f.start && *i < f.end) {
                 let x = f.x(i as f64);

@@ -101,17 +101,17 @@ pub fn stdev(x: &[f64], n: usize) -> Vec<f64> {
     out
 }
 
-/// Swift's two-argument `max(x, y)`: `y >= x ? y : x` (ties and signed zeros resolve the same way).
+/// The larger; `x` when either is NaN (`f64::max` takes the number).
 pub fn max2(x: f64, y: f64) -> f64 {
     if y >= x { y } else { x }
 }
 
-/// Swift's two-argument `min(x, y)`: `y < x ? y : x`.
+/// The smaller; `x` when either is NaN.
 pub fn min2(x: f64, y: f64) -> f64 {
     if y < x { y } else { x }
 }
 
-/// Swift's `Sequence.max()`: keeps the first element unless a later one compares greater (so NaN behaves the same).
+/// The largest: the first element unless a later one compares greater (so a NaN at the start stays).
 pub fn max_of(w: &[f64]) -> f64 {
     let mut r = w[0];
     for &e in &w[1..] {

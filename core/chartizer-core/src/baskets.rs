@@ -21,13 +21,14 @@ pub const BASKETS: [(&str, &str, bool); 13] = [
 
 /// The basket a person or an agent named: its id, the fund's ticker or its name ("xlk", "XLK", "S&P 500", "nasdaq").
 pub fn find(key: &str) -> Option<&'static str> {
-    let k: String = key.trim().to_lowercase().chars().filter(|c| c.is_ascii_alphanumeric()).collect();
+    let plain = |s: &str| s.to_lowercase().chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>();
+    let k = plain(key);
     let k = match k.as_str() {
         "sp" | "spx" | "spy" => "sp500",
         "nasdaq" | "ndx" | "qqq" => "nasdaq100",
         other => other,
     };
-    BASKETS.iter().find(|b| b.0 == k || b.1.to_lowercase().chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>() == k).map(|b| b.0)
+    BASKETS.iter().find(|b| b.0 == k || plain(b.1) == k).map(|b| b.0)
 }
 
 pub fn label(id: &str) -> &'static str {

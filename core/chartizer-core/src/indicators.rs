@@ -913,7 +913,7 @@ impl Study {
                 let mut dn = vec![NAN; nb];
                 if nb > k {
                     for i in k..nb {
-                        // Swift's max(by:) / min(by:) over the window's indices.
+                        // (The first of equal ones.)
                         let (mut hi, mut lo) = (i - k, i - k);
                         for j in (i - k + 1)..=i {
                             if h[hi] < h[j] {

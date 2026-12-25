@@ -103,7 +103,7 @@ fn price_text(v: Option<f64>) -> String {
     v.map(|x| printf_f(x, if x.abs() >= 1000.0 { 0 } else { 2 }, false)).unwrap_or(NONE.into())
 }
 
-/// A chain cell's text for a column (OptionChainView.cellText).
+/// A chain cell's text for a column.
 pub fn cell_text(col: &str, q: &OptionContract) -> String {
     let g = |f: fn(&options::Greeks) -> f64, d: usize| q.greeks.as_ref().map(|x| printf_f(f(x), d, false)).unwrap_or(NONE.into());
     match col {

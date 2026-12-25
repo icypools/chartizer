@@ -108,7 +108,7 @@ pub fn exchange_zone_at(symbol: &str, now: Now) -> Tz {
         return UTC;
     }
     if crate::expr::Expr::parse(symbol).is_some() {
-        // A formula: the zone of its first symbol (Swift's split drops empty pieces).
+        // A formula: the zone of its first symbol.
         let first = symbol.split(|c: char| "+-*/() ".contains(c)).find(|s| !s.is_empty()).unwrap_or("");
         return if first.is_empty() || first == symbol { America::New_York } else { exchange_zone_at(first, now) };
     }

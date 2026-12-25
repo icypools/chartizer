@@ -180,7 +180,7 @@ fn download(id: &str) -> Result<Vec<Bar>, DataError> {
 pub fn parse(csv: &[u8]) -> Vec<Bar> {
     let text = String::from_utf8_lossy(csv);
     let mut out = Vec::new();
-    // Swift split the text on newlines (a CR LF pair counts as one) and each line on commas, dropping empty pieces.
+    // (Empty lines and cells are passed over.)
     for line in text.split(['\n', '\r', '\u{0B}', '\u{0C}', '\u{85}', '\u{2028}', '\u{2029}']).filter(|l| !l.is_empty()).skip(1) {
         let cols: Vec<&str> = line.split(',').filter(|c| !c.is_empty()).collect();
         if cols.len() < 2 {

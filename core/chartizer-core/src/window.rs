@@ -1,7 +1,7 @@
 //! A window and its charts: the grid's shape, which chart is active, what the charts follow from each other, their
 //! shared and own timeframes, saved layouts, and what AI control reads and changes of it. Every app keeps a `Window`
 //! beside its charts, sends an edit (`Window::run`) and loads the charts the answer names. What a chart is differs
-//! (`ChartCell`): a `Session`, a C handle, or a saved layout as JSON (the Apple apps' charts).
+//! (`ChartCell`): a `Session`, or a chart's id (chartizer-ffi's charts.rs).
 
 use crate::lock;
 use crate::layouts::{same_setup, GridPreset, GridShares, GridSync, LayoutFile, DEFAULT_LAYOUT_ID, MAX_CELLS};
@@ -434,7 +434,7 @@ impl Window {
     ///   chart's own, or {"interval"} alone for the active chart as picked in its toolbar, `shared` {"interval"},
     ///   `clear` (every chart back on the shared timeframe), `reset` (one chart, the shipped sync);
     /// - `restore` {"snapshot"}, `start` {"snapshot"} (the window saved last time: one chart takes only its symbol and
-    ///   timeframe, its setup is saved apart), `demo` {"grid": "2x2", "sizes"?, "symbols"?} (a debug hook: chart k shows symbol k);
+    ///   timeframe, its setup is saved apart), `demo` {"name": "2x2", "sizes"?, "symbols"?} (a debug hook: chart k shows symbol k);
     /// - `layout` {"layout"} applies one, `layoutAction` {"file": layouts.json, "id": the menu item's, "name"?};
     /// - `menu` {"id", "file", "name"?}: the phones' chart menu's grid, sync and layout items; an error for any other;
     /// - `command` {"name", "args"}: AI control's window commands (`COMMANDS`), checked and run as one of the above.

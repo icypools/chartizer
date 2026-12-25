@@ -16,7 +16,7 @@ fn post(body: Value) -> Result<Value, DataError> {
     net::json(&net::post_json(INFO, &body, 30)?).ok_or_else(|| DataError::BadResponse("Unreadable answer from Hyperliquid".into()))
 }
 
-/// Swift's `as? Int` on a JSONSerialization number: whole numbers (2.0 too) and booleans (as 1 / 0).
+/// Whole numbers (2.0 too) and booleans (as 1 / 0).
 fn swift_int(v: &Value) -> Option<i64> {
     match v {
         Value::Bool(b) => Some(*b as i64),

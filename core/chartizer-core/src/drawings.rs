@@ -161,7 +161,7 @@ impl Drawing {
     }
 }
 
-/// Average time between the last bars (ChartView.barSpacing).
+/// Average time between the last bars.
 pub fn bar_spacing(bars: &[Bar]) -> f64 {
     if bars.len() < 2 {
         return 86400.0;
@@ -209,7 +209,7 @@ pub fn index_of(bars: &[Bar], t: f64) -> f64 {
 
 /// The price a magnet picks on a bar for a pointer height: the high, low, open or close drawn closest to it.
 pub fn snap_price(b: &Bar, pointer_y: f64, y: impl Fn(f64) -> f64) -> f64 {
-    // Swift's `min(by:)`: a later price wins only when strictly closer (so NaN distances never win).
+    // A later price wins only when strictly closer (so NaN distances never win).
     let mut best = b.high;
     for p in [b.low, b.open, b.close] {
         if (y(p) - pointer_y).abs() < (y(best) - pointer_y).abs() {
@@ -325,7 +325,7 @@ fn in_band(p: P, a: P, b: P, width: f64) -> bool {
     along >= 0.0 && along <= len && across.abs() <= width / 2.0
 }
 
-/// A click at `p` on a drawing (ChartView.hitTest): within the outline's stroke of `width` (butt ends; a rectangle's
+/// A click at `p` on a drawing: within the outline's stroke of `width` (butt ends; a rectangle's
 /// corners mitred square), or inside an area tool's rectangle. A flat rectangle (no width or height past
 /// MIN_SEGMENT) is its long side's stroke, with flat ends (the 180° turns are bevelled).
 /// Not matched: a rectangle with both sides under about 0.1 pt, whose corner joins Core Graphics draws or drops by

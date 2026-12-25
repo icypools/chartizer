@@ -2,7 +2,7 @@
 //! extended POC / value area lines, open lines, previous period high / low and stats. A child module of `chart`.
 
 use super::*;
-use crate::volume_profile::{self as vp, Profile};
+use crate::volume_profile::{self as vp, lower_bound, Profile};
 use serde_json::Value;
 
 /// A profile study's drawing options, as saved; missing keys take the shipped defaults.
@@ -117,10 +117,6 @@ pub struct ProfileLayer {
 
 fn max_row(p: &Profile) -> f64 {
     p.rows.iter().fold(0.0, |a, r| max2(a, r.total()))
-}
-
-fn lower_bound(b: &[Bar], t: f64) -> usize {
-    b.partition_point(|x| x.time < t)
 }
 
 impl Chart {

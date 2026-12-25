@@ -1,10 +1,11 @@
 //! The Settings window's sections and the rows of its General, Appearance and Chart pages, as every app shows them:
-//! the Mac's labels, order and help text. Each shell draws the rows its own way (a grouped form on Apple, libadwaita
+//! labels, order and help text. Each shell draws the rows its own way (a grouped form on Apple, libadwaita
 //! rows on Linux, WinUI controls on Windows, Material list items on Android) and binds each to its prefs key.
 //!
 //! A section: {id, title}, and for those that are nothing but settings {rows, footer}; the others are each app's own
-//! screens. A row: {key, kind, label, help, value, text}, where kind is "toggle", "choice" (with choices [[id, label]], `text` the
-//! picked one's), "stepper" (min, max; `text` the label with the value) or "timeZone" (the zone picker; `text` the zone's name), plus enabled: false when another setting rules it out.
+//! screens. A row: {key, kind, label, help, value, text}, where kind is "toggle", "choice" (with choices [[id, label]],
+//! `text` the picked one's), "stepper" (min, max; `text` the label with the value) or "timeZone" (the zone picker; `text`
+//! the zone's name), plus enabled: false when another setting rules it out.
 //! `reset_confirm` is the question Reset to Defaults asks first.
 
 use serde_json::{json, Value};
@@ -13,7 +14,7 @@ use serde_json::{json, Value};
 pub const SECTIONS: [(&str, &str); 6] =
     [("general", "General"), ("appearance", "Appearance"), ("chart", "Chart"), ("data", "Data Sources"), ("sync", "Sync"), ("ai", "AI Control")];
 
-/// Every section in the Mac's order, its rows with what they are set to (`prefs`: prefs.json's text; `zone`: the chart's time
+/// Every section in order, its rows with what they are set to (`prefs`: prefs.json's text; `zone`: the chart's time
 /// zone by name). The phones have no AI control (no MCP server there).
 fn sections(platform: &str, prefs: &str, zone: &str) -> Vec<Value> {
     let phone = matches!(platform, "ios" | "android");
@@ -181,7 +182,7 @@ pub fn sync_words(platform: &str) -> Value {
         "chooseFile": "Choose Sync File…", "newFile": "New Sync File…",
         "envFolder": "Set by CHARTIZER_SYNC_DIR", "status": "Status", "now": "Sync Now",
         "fileTitle": "Export and Import", "file": "Settings File",
-        "fileFooter": format!("{}{} in one file. Importing merges it in item by item; nothing here is dropped.", synced[..1].to_uppercase(), &synced[1..]),
+        "fileFooter": format!("{} in one file. Importing merges it in item by item; nothing here is dropped.", crate::format::capital(synced)),
         "export": "Export Settings…", "import": "Import…", "exportTitle": "Export Settings", "importTitle": "Import Settings",
         "fileName": "Chartizer settings", "exported": "Exported", "exportFailed": "Export failed", "importFailed": "Import failed",
     })

@@ -409,7 +409,7 @@ impl CurveStructure {
         let (mut up, mut down, mut flat) = (0, 0, 0);
         for w in p.windows(2) {
             let (a, b) = (w[0], w[1]);
-            // Swift's max(abs(a), 1e-9): NaN when a is.
+            // (NaN when a is.)
             let scale = crate::ta::max2(a.abs(), 1e-9);
             if (b - a).abs() <= Self::FLAT_BAND * scale {
                 flat += 1;
