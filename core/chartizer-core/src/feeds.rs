@@ -3,11 +3,9 @@
 //! the caller's: the picked market (prefs.json "index.feeds") and whether a connected broker carries the future.
 
 use crate::expr::Expr;
-use crate::futures::{self, FuturesInfo, Now};
-use crate::lock;
+use crate::exchanges;
+use crate::futures::Now;
 use crate::symbols::{self, IndexFamily, IndexKind};
-use std::collections::HashMap;
-use std::sync::{LazyLock, Mutex};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum FeedDelay {
@@ -25,41 +23,6 @@ impl FeedDelay {
 
     fn delayed(minutes: i64, source: &str) -> FeedDelay {
         FeedDelay::Delayed { minutes, source: source.to_string() }
-    }
-}
-
-/// How late an exchange's prices are at Yahoo, as Yahoo says: minutes (0: live) and what it calls the exchange.
-#[derive(Clone, Debug, PartialEq)]
-pub struct YahooDelay {
-    pub minutes: i64,
-    pub exchange: String,
-}
-
-static DELAYS: LazyLock<Mutex<HashMap<String, YahooDelay>>> = LazyLock::new(Default::default);
-
-/// Remembers how late the prices of a `delay_key` are.
-pub fn note_delay(key: &str, d: YahooDelay) {
-    lock(&DELAYS).insert(key.to_string(), d);
-}
-
-fn noted(key: &str) -> Option<YahooDelay> {
-    lock(&DELAYS).get(key).cloned()
-}
-
-/// What a symbol's delay at Yahoo goes by, and the ticker to ask Yahoo about it: its exchange (".T", a future's ".NYM"),
-/// an index by itself ("^N225"). None for what is live there (US stocks and ETFs, currencies) or comes from elsewhere.
-pub fn delay_key(raw: &str, now: Now) -> Option<(String, String)> {
-    if Expr::parse(raw).is_some() || symbols::crypto_product(raw).is_some() || symbols::dvol_currency(raw).is_some() || symbols::fred_series(raw).is_some() || symbols::cap_series(raw).is_some() || symbols::cnbc_symbol(raw).is_some() {
-        return None;
-    }
-    if let Some(f) = futures::root_of(raw, now).and_then(|r| FuturesInfo::of(&format!("{r}1!"), now)) {
-        return Some((format!(".{}", futures::yahoo_suffix(f.exchange)?), format!("{}=F", f.root)));
-    }
-    let y = symbols::yahoo(raw, now);
-    match y.rfind('.') {
-        _ if y.starts_with('^') => Some((y.clone(), y)),
-        Some(dot) => Some((y[dot..].to_string(), y)),
-        None => None,
     }
 }
 
@@ -81,15 +44,16 @@ pub fn feed_delay(raw: &str, effective: Option<&str>, now: Now) -> Option<FeedDe
             _ => FeedDelay::delayed(5, "CoinMarketCap"),
         });
     }
-    let d = noted(&delay_key(raw, now)?.0).filter(|d| d.minutes > 0)?;
+    let m = exchanges::of(raw, now)?;
+    let minutes = m.minutes.filter(|d| *d > 0)?;
     // An index CNBC serves is as late there as its exchange has it.
-    let from = symbols::CNBC_INDICES.iter().find(|i| symbols::cnbc_index(raw) == Some(i.1)).map_or(format!("Yahoo/{}", d.exchange), |i| format!("CNBC/{}", i.2));
-    Some(FeedDelay::delayed(d.minutes, &from))
+    let from = symbols::CNBC_INDICES.iter().find(|i| symbols::cnbc_index(raw) == Some(i.1)).map_or(format!("Yahoo/{}", m.name), |i| format!("CNBC/{}", i.2));
+    Some(FeedDelay::delayed(minutes, &from))
 }
 
 /// Whether how late a symbol's prices are is known (`feed_delay`'s None then means live).
 pub fn delay_known(raw: &str, now: Now) -> bool {
-    delay_key(raw, now).is_none_or(|k| noted(&k.0).is_some())
+    exchanges::key(raw, now).is_none() || exchanges::of(raw, now).is_some_and(|m| m.minutes.is_some())
 }
 
 /// What automatic picks: futures when a connected broker carries them (`futures_live`), else the perpetual, else the

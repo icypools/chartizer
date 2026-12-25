@@ -238,6 +238,7 @@ fn wait(ms: u64, anew: bool) -> Value {
     if told {
         news.pages.insert("sources".into());
     }
+    news.logos.extend(chartizer_data::exchanges::news());
     news.pages.extend(docs_call::desks_of(&files).into_iter().flat_map(|page| ids().into_iter().map(move |id| format!("{page}/{id}"))));
     if files.iter().any(|f| DRAWN.iter().any(|d| d.name() == *f)) || brokers.is_some() {
         news.charts.extend(charts());

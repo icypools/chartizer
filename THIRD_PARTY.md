@@ -3,7 +3,7 @@
 ## flag-icons
 
 `apps/windows/Chartizer/Assets/Flags/*.png`: the square (1x1) flags of [flag-icons](https://github.com/lipis/flag-icons),
-rendered to 48 px PNGs, for the countries the core can name (logo.rs, search.rs). Windows draws flag emoji as two
+rendered to 48 px PNGs, for the countries the core names itself (logo.rs). Windows draws flag emoji as two
 letters; the other platforms draw the emoji. To add one: `rsvg-convert -w 48 -h 48 flags/1x1/<cc>.svg -o <cc>.png`.
 
 ```

@@ -20,8 +20,8 @@ pub mod contracts;
 pub mod crypto;
 pub mod day_list;
 pub mod days;
-pub mod delays;
 pub mod dvol;
+pub mod exchanges;
 pub mod extras;
 pub mod fred;
 pub mod fresh;
@@ -219,6 +219,9 @@ fn chart_with(symbol: &str, range: &str, interval: &str, pre_post: bool, extra: 
     if r.is_null() {
         let msg = v["chart"]["error"]["description"].as_str().map(String::from);
         return Err(DataError::BadResponse(msg.unwrap_or_else(|| format!("No data for {symbol}"))));
+    }
+    if let Some(zone) = r["meta"]["exchangeTimezoneName"].as_str().and_then(|z| z.parse().ok()) {
+        chartizer_core::exchanges::note_zone(symbol, zone, now());
     }
     if let Some(m) = r["meta"].as_object().filter(|_| symbols::has_extended_session(symbol, now())) {
         symbols::note_us_sessions(&pace::yahoo_hours(m, false).regular);
@@ -449,7 +452,6 @@ pub fn yahoo_quote_meta(symbol: &str) -> Result<(Quote, QuoteMeta), DataError> {
 /// What an extended-hours trade at `t` is, after a regular close at `close`: "night" in the overnight session, else
 /// "post" on the close's day (New York) and "pre" on a later one.
 pub fn ext_label_at(t: f64, close: f64) -> &'static str {
-    
     let day = |t: f64| chartizer_core::timezones::ny(t).date_naive();
     if symbols::in_us_overnight(t) {
         "night"
@@ -588,7 +590,11 @@ pub fn search(q: &str, watchlist: &[String], online: bool) -> Vec<chartizer_core
         };
         let yahoo = || {
             let url = format!("https://query2.finance.yahoo.com/v1/finance/search?q={}&quotesCount=20&newsCount=0", encode(&raw.replace('!', "")));
-            get_json(&url).map(|v| parse_yahoo_search(&v, now())).unwrap_or_default()
+            let Ok(v) = get_json(&url) else { return vec![] };
+            // Where each one trades, for its flag and name.
+            let found: Vec<String> = v["quotes"].as_array().into_iter().flatten().filter_map(|q| Some(q["symbol"].as_str()?.to_string())).collect();
+            exchanges::know(&found);
+            parse_yahoo_search(&v, now())
         };
         std::thread::scope(|s| {
             let (coin, us) = (s.spawn(|| coins(&crypto::directory_soon())), s.spawn(|| listed(listings::LISTINGS.soon())));

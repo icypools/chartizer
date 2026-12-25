@@ -71,7 +71,7 @@ pub fn crypto_parts(raw: &str) -> Option<(String, String, String)> {
     if !CRYPTO_EXCHANGES.contains(&exch) {
         return None;
     }
-    for q in ["USDT", "USDC", "USD", "EUR", "BTC"] {
+    for q in CRYPTO_QUOTES {
         if sym.ends_with(q) && count(sym) > q.len() {
             return Some((exch.to_string(), drop_last(sym, q.len()), q.to_string()));
         }

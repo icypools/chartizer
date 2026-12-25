@@ -2,6 +2,7 @@
 //! the future, then the cash index), names, titles, flags and delays; and the plain names that stay what they were
 //! (NIKKEI / NI225 / ^N225 the cash Nikkei, KOSPI / ^KS11 the KOSPI Composite).
 
+use chartizer_core::exchanges;
 use chartizer_core::feeds::{self, FeedDelay};
 use chartizer_core::futures::Now;
 use chartizer_core::logo::{self, LogoKind};
@@ -12,8 +13,8 @@ fn now() -> Now {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {
         sm::note_hip3(sm::hip3_bases().map(|b| (b.to_string(), ["JP225", "KR200"].contains(&b))).collect());
-        for (key, minutes, exchange) in [("^N225", 20, "Osaka"), ("^KS11", 20, "KSE"), ("^KS200", 20, "KSE"), (".CME", 10, "CME")] {
-            feeds::note_delay(key, feeds::YahooDelay { minutes, exchange: exchange.into() });
+        for (key, minutes, name, country, zone) in [("^N225", 20, "Osaka", "JP", "Asia/Tokyo"), ("^KS11", 20, "KSE", "KR", "Asia/Seoul"), ("^KS200", 20, "KSE", "KR", "Asia/Seoul"), ("^GSPC", 0, "SNP", "US", "America/New_York"), (".CME", 10, "CME", "US", "America/New_York")] {
+            exchanges::note(key, exchanges::Market { minutes: Some(minutes), name: name.into(), country: country.into(), zone: zone.parse().ok(), ..Default::default() });
         }
     });
     Now::new(1_797_400_000.0, chrono_tz::America::New_York)

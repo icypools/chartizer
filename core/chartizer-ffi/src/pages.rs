@@ -23,7 +23,7 @@
 //!   shows) and the discs behind it ("light", "dark"). `wait` tells "images" [{"key","data","px","dots"}] to decode
 //!   and scale to "px" on the longer side, handed back with `logoKeep` {"key","png"?,"px"?,"premultiplied"?} (base64;
 //!   without "png": it didn't decode; "px": its pixels at "dots" × "dots", RGBA), and "logos": the keys that show another
-//!   image now.
+//!   image now, or an index's flag.
 
 use crate::charts::with;
 use crate::options_call::Desks;

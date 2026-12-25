@@ -5,7 +5,7 @@
 
 use chartizer_core::lock;
 use crate::memo::Memo;
-use crate::{broker, cap, cnbc, contracts, crypto, delays, dvol, fred, fresh, index, stream, wti, yahoo_bars, yahoo_quote_meta, DataError, Quote};
+use crate::{broker, cap, cnbc, contracts, crypto, dvol, exchanges, fred, fresh, index, stream, wti, yahoo_bars, yahoo_quote_meta, DataError, Quote};
 use chartizer_core::bars::{clean, resample};
 use chartizer_core::{symbols, Bar, Interval};
 use std::collections::HashMap;
@@ -81,6 +81,10 @@ pub fn leaf_bars(symbol: &str, interval: Interval, r: Route) -> Result<Vec<Bar>,
             None => other?,
         },
     };
+    // The zone its days and hours are in, which a chart of Yahoo's brought along.
+    if chartizer_core::exchanges::of(symbol, crate::now()).is_none_or(|m| m.zone.is_none()) {
+        exchanges::know(&[symbol.to_string()]);
+    }
     let src = source(symbol);
     let stable = matches!(symbols::cap_series(symbol), Some("USDT" | "USDC"));
     Ok(clean(&raw, src == Source::Yahoo || src == Source::Cnbc || (src == Source::Cap && !stable), src == Source::Yahoo && interval.is_intraday()))
@@ -193,7 +197,7 @@ pub fn leaf_quotes(symbols0: &[String], r: Route) -> HashMap<String, Quote> {
         return out;
     }
     contracts::learn(symbols0);
-    delays::learn(symbols0);
+    exchanges::learn(symbols0);
     let mut by: HashMap<Source, Vec<String>> = HashMap::new();
     for s in symbols0 {
         by.entry(source(s)).or_default().push(s.clone());

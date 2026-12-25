@@ -21,6 +21,8 @@ fn local_search_matches_symbols_names_and_keywords() {
 
 #[test]
 fn yahoo_search_answer_becomes_hits() {
+    let tokyo = chartizer_core::exchanges::Market { name: "Tokyo".into(), code: "JPX".into(), country: "JP".into(), ..Default::default() };
+    chartizer_core::exchanges::note(".T", tokyo);
     let v = json!({"quotes": [
         {"symbol": "7203.T", "quoteType": "EQUITY", "shortname": "TOYOTA MOTOR CORP", "exchange": "JPX"},
         {"symbol": "BTC-USD", "quoteType": "CRYPTOCURRENCY", "shortname": "Bitcoin USD", "exchange": "CCC", "exchDisp": "CCC"},

@@ -122,7 +122,7 @@ pub fn delay_json(raw: &str) -> Value {
 /// ("automatic" when none), what automatic means, the market in use and every source with its title and freshness.
 pub fn info(raw: &str) -> Option<Value> {
     let f = symbols::feed_family(raw)?;
-    crate::delays::learn(&f.kinds().into_iter().filter_map(|k| f.symbol(k).map(String::from)).collect::<Vec<_>>());
+    crate::exchanges::learn(&f.kinds().into_iter().filter_map(|k| f.symbol(k).map(String::from)).collect::<Vec<_>>());
     let live_via = futures_broker(f);
     let k = feeds::index_kind(raw, choice(raw).as_deref(), live_via.is_some())?;
     let now = Now::new(crate::net::now(), chrono_tz::America::New_York);

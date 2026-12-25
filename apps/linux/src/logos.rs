@@ -29,7 +29,7 @@ pub fn widget(symbol: &str, size: i32) -> gtk::DrawingArea {
     let area = gtk::DrawingArea::builder().content_width(size).content_height(size).valign(gtk::Align::Center).halign(gtk::Align::Center).can_target(false).build();
     {
         let k = kind.borrow();
-        for key in [&*k, &k["a"], &k["b"]].into_iter().filter(|k| k["kind"] == "remote").map(|k| text(k, "key")) {
+        for key in [&*k, &k["a"], &k["b"]].into_iter().map(|k| text(k, "key")).filter(|k| !k.is_empty()) {
             let (kind, req, on) = (kind.clone(), req.clone(), area.downgrade());
             crate::app::follow(&area, &format!("logo/{key}"), move || {
                 kind.replace(chartizer_ffi::call(&req));

@@ -24,9 +24,9 @@ pub fn hexes(b: &[Bar]) -> Vec<Vec<String>> {
 /// Tells the core what the feeds would have of the index names' markets: the perpetuals Hyperliquid lists (the thin ones
 /// quoted at their mark price) and how late the futures and cash indices are at Yahoo.
 pub fn note_markets() {
-    use chartizer_core::feeds::{note_delay, YahooDelay};
+    use chartizer_core::exchanges::{note, Market};
     chartizer_core::symbols::note_hip3(chartizer_data::hyperliquid::parse_hip3(&json("hyperliquid", "hip3.json")));
     for (key, minutes, exchange) in [("^N225", 20, "Osaka"), ("^KS11", 20, "KSE"), ("^KS200", 20, "KSE"), (".CME", 10, "CME")] {
-        note_delay(key, YahooDelay { minutes, exchange: exchange.into() });
+        note(key, Market { minutes: Some(minutes), name: exchange.into(), ..Default::default() });
     }
 }

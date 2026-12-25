@@ -5,7 +5,7 @@ financial advice. Respect each source's terms of use.
 
 | Source | What |
 |---|---|
-| Yahoo Finance | stock, ETF, index, futures and FX bars and quotes; search; option chains; estimates; dividends; which contracts a future has and which is its front month; how late each exchange's prices are; the day's trading hours; the 3-month Treasury yield as the options' interest rate (CNBC when it is down) |
+| Yahoo Finance | stock, ETF, index, futures and FX bars and quotes; search; option chains; estimates; dividends; which contracts a future has and which is its front month; each exchange's time zone, country, name and how late its prices are; the day's trading hours; the 3-month Treasury yield as the options' interest rate (CNBC when it is down) |
 | Nasdaq Trader | the daily list of US stocks and ETFs, so a search shows them as you type |
 | Wikipedia | the members of the S&P 500, with their sectors, and of the Nasdaq 100 |
 | SEC EDGAR | reported financials, and older earnings dates with their EPS (asked without any personal detail) |

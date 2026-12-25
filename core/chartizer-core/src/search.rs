@@ -2,7 +2,7 @@
 //! exchange names and country flags (ExchangeName). The network part lives in chartizer-data.
 
 use crate::futures::{FuturesInfo, Now};
-use crate::symbols;
+use crate::{exchanges, symbols};
 use serde_json::{json, Value};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -154,87 +154,9 @@ fn fred_hits(raw: &str, lq: &str, prefix: impl Fn(&str, &str) -> bool, long_enou
     out
 }
 
-pub(crate) const BY_CODE: &[(&str, &str, &str)] = &[
-    ("NMS", "🇺🇸", "NASDAQ"),
-    ("NGM", "🇺🇸", "NASDAQ"),
-    ("NCM", "🇺🇸", "NASDAQ"),
-    ("NAS", "🇺🇸", "NASDAQ"),
-    ("NYQ", "🇺🇸", "NYSE"),
-    ("PCX", "🇺🇸", "NYSE Arca"),
-    ("ASE", "🇺🇸", "NYSE American"),
-    ("BTS", "🇺🇸", "Cboe BZX"),
-    ("PNK", "🇺🇸", "OTC"),
-    ("OQB", "🇺🇸", "OTC"),
-    ("OQX", "🇺🇸", "OTC"),
-    ("JPX", "🇯🇵", "Tokyo"),
-    ("TYO", "🇯🇵", "Tokyo"),
-    ("OSA", "🇯🇵", "Osaka"),
-    ("TAI", "🇹🇼", "Taiwan"),
-    ("TWO", "🇹🇼", "Taipei Exchange"),
-    ("KSC", "🇰🇷", "Korea"),
-    ("KOE", "🇰🇷", "KOSDAQ"),
-    ("HKG", "🇭🇰", "Hong Kong"),
-    ("SHH", "🇨🇳", "Shanghai"),
-    ("SHZ", "🇨🇳", "Shenzhen"),
-    ("LSE", "🇬🇧", "London"),
-    ("IOB", "🇬🇧", "London IOB"),
-    ("GER", "🇩🇪", "Xetra"),
-    ("FRA", "🇩🇪", "Frankfurt"),
-    ("XETRA", "🇩🇪", "Xetra"),
-    ("STU", "🇩🇪", "Stuttgart"),
-    ("PAR", "🇫🇷", "Euronext Paris"),
-    ("AMS", "🇳🇱", "Euronext Amsterdam"),
-    ("BRU", "🇧🇪", "Euronext Brussels"),
-    ("MIL", "🇮🇹", "Milan"),
-    ("MCE", "🇪🇸", "Madrid"),
-    ("EBS", "🇨🇭", "SIX Swiss"),
-    ("STO", "🇸🇪", "Stockholm"),
-    ("CPH", "🇩🇰", "Copenhagen"),
-    ("OSL", "🇳🇴", "Oslo"),
-    ("HEL", "🇫🇮", "Helsinki"),
-    ("TOR", "🇨🇦", "Toronto"),
-    ("VAN", "🇨🇦", "TSX Venture"),
-    ("CNQ", "🇨🇦", "CSE"),
-    ("ASX", "🇦🇺", "ASX"),
-    ("NZE", "🇳🇿", "NZX"),
-    ("NSI", "🇮🇳", "India NSE"),
-    ("BSE", "🇮🇳", "India BSE"),
-    ("SES", "🇸🇬", "Singapore"),
-    ("SAO", "🇧🇷", "B3 São Paulo"),
-    ("MEX", "🇲🇽", "Mexico"),
-    ("JNB", "🇿🇦", "Johannesburg"),
-    ("TLV", "🇮🇱", "Tel Aviv"),
-    ("SAU", "🇸🇦", "Saudi"),
-    ("CME", "🇺🇸", "CME"),
-    ("NYM", "🇺🇸", "NYMEX"),
-    ("CMX", "🇺🇸", "COMEX"),
-    ("CBT", "🇺🇸", "CBOT"),
-    ("NYB", "🇺🇸", "ICE US"),
-    ("ICE", "🇺🇸", "ICE"),
-    ("CBO", "🇺🇸", "Cboe"),
-    ("CCY", "🌐", "FX"),
-    ("CCC", "🌐", "Crypto"),
-    ("SNP", "🇺🇸", "S&P"),
-    ("DJI", "🇺🇸", "Dow Jones"),
-    ("WCB", "🇺🇸", "Cboe"),
-    ("NIM", "🇺🇸", "NASDAQ"),
-];
-
-fn flag(p: &(&str, &str, &str)) -> String {
-    format!("{} {}", p.1, p.2)
-}
-
-/// Where a symbol trades, as a short name with a country flag ("🇯🇵 Tokyo", "🇺🇸 NASDAQ"). `code` is Yahoo's
-/// exchange code when known; otherwise it's worked out from the symbol.
+/// Where a symbol trades, as a short name with a country flag ("🇯🇵 Tokyo", "🇺🇸 NASDAQ"). `code` and `display`: Yahoo's
+/// code and name for the exchange when its search gave them; else what is known of the symbol's market.
 pub fn exchange_name(symbol: &str, code: Option<&str>, display: Option<&str>, now: Now) -> String {
-    if let Some(c) = code.map(str::to_uppercase) {
-        if let Some(p) = BY_CODE.iter().find(|p| p.0 == c) {
-            if c == "CCC" || c == "CCY" {
-                return format!("{} {}", p.1, display.unwrap_or(p.2));
-            }
-            return flag(p);
-        }
-    }
     if symbols::cap_series(symbol).is_some() {
         return "🌐 CoinMarketCap".into();
     }
@@ -256,19 +178,16 @@ pub fn exchange_name(symbol: &str, code: Option<&str>, display: Option<&str>, no
     if let Some(f) = fut {
         return format!("🇺🇸 {}", f.exchange);
     }
-    if y.ends_with("=F") || symbol.ends_with('!') {
-        return format!("🇺🇸 Futures{}", display.map(|d| format!(" · {d}")).unwrap_or_default());
-    }
     if y.ends_with("=X") {
         return "🌐 FX".into();
     }
-    if let Some(e) = crate::exchanges::by_suffix(&y) {
-        return format!("{} {}", crate::exchanges::flag(e.country), e.name);
-    }
-    if let Some(d) = display.filter(|d| !d.is_empty()) {
-        return d.to_string();
-    }
-    if y.starts_with('^') { "Index".into() } else { String::new() }
+    let market = exchanges::of(symbol, now).unwrap_or_default();
+    let name = exchanges::name(code.unwrap_or(&market.code)).or(Some(market.name.as_str()).filter(|n| !n.is_empty())).or(display.filter(|d| !d.is_empty()));
+    let future = y.ends_with("=F") || symbol.ends_with('!');
+    let Some(name) = name else { return if future { "🇺🇸 Futures" } else if y.starts_with('^') { "Index" } else { "" }.into() };
+    // A US listing has no suffix.
+    let country = if future || !y.contains(['.', '^']) { "US" } else { &market.country };
+    format!("{} {name}", exchanges::flag(country)).trim_start().to_string()
 }
 
 fn titlecase(s: &str) -> String {

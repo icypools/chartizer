@@ -119,7 +119,8 @@ pub fn exchange_zone_at(symbol: &str, now: Now) -> Tz {
     if y.ends_with("=F") || crate::futures::FuturesInfo::of(symbol, now).is_some() {
         return America::Chicago;
     }
-    crate::exchanges::of(&y).map(|e| e.zone).unwrap_or(America::New_York)
+    // (The US keeps one clock: Yahoo dates Cboe's indices by Chicago's.)
+    crate::exchanges::of(symbol, now).and_then(|m| m.zone).filter(|z| *z != America::Chicago).unwrap_or(America::New_York)
 }
 
 /// The zone a setting means for a symbol.

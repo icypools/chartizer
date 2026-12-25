@@ -21,6 +21,8 @@ pub enum LogoKind {
     /// A metal's symbol ("Au") on a metal-colored circle.
     Metal(&'static str, &'static str),
     Letter(String),
+    /// An index whose country isn't known yet: its Yahoo ticker. A letter until then.
+    Index(String),
     /// A formula: its first leg, half-overlapped by the second.
     Pair(Box<LogoKind>, Box<LogoKind>),
 }
@@ -127,7 +129,6 @@ pub fn kind(raw: &str, now: Now) -> LogoKind {
         return if legs.len() > 1 { LogoKind::Pair(Box::new(a), Box::new(kind(&legs[1], now))) } else { a };
     }
     let parts: Vec<&str> = u.split(':').collect();
-    let exch = if parts.len() > 1 { parts[0] } else { "" };
     let sym = parts.last().copied().unwrap_or(u.as_str());
 
     // Volatility indices.
@@ -160,16 +161,24 @@ pub fn kind(raw: &str, now: Now) -> LogoKind {
     if let Some(f) = index_family(&u) {
         return LogoKind::Flag(flag(f.country));
     }
-    if (exch == "SSE" && sym.starts_with("000")) || (exch == "SZSE" && sym.starts_with("399")) {
-        return LogoKind::Flag(flag("CN"));
-    }
     // Futures by root: any contract of it (ZC1!, ZC2!, ZCZ6), micro and mini ones too.
     let y = yahoo(&u, now);
     if y == "^VIX" || y == "^MOVE" {
         return VOLATILITY;
     }
-    if let Some(e) = crate::exchanges::index(&y) {
-        return LogoKind::Flag(flag(e.country));
+    // An index has its country's flag: Shanghai's and Shenzhen's by their numbers, the euro area's (which Yahoo lists in
+    // Zurich) by name, any other as Yahoo says.
+    let index = match &y {
+        y if (y.starts_with("000") && y.ends_with(".SS")) || (y.starts_with("399") && y.ends_with(".SZ")) => "CN".into(),
+        y if y.starts_with("^STOXX") => "EU".into(),
+        y if y.starts_with('^') => match crate::exchanges::of(&u, now).filter(|m| m.minutes.is_some()) {
+            Some(m) => m.country,
+            None => return LogoKind::Index(y.clone()),
+        },
+        _ => String::new(),
+    };
+    if !index.is_empty() {
+        return LogoKind::Flag(flag(&index));
     }
     let fut = FuturesInfo::of(&u, now);
     if y.ends_with("=F") || fut.is_some() {
@@ -198,7 +207,8 @@ pub fn placeholder(key: &str) -> String {
 
 impl LogoKind {
     /// `{"kind": "remote", "key", "urls", "text": the letter until it has loaded}`, `{"kind": "flag", "text"}`, `{"kind": "symbol", "icon", "sf", "color"}`,
-    /// `{"kind": "metal", "text", "color"}`, `{"kind": "letter", "text"}`, `{"kind": "pair", "a", "b"}`.
+    /// `{"kind": "metal", "text", "color"}`, `{"kind": "letter", "text"}` (with "key": until more is known of it),
+    /// `{"kind": "pair", "a", "b"}`.
     pub fn to_json(&self) -> Value {
         match self {
             LogoKind::Remote { key, urls } => json!({"kind": "remote", "key": key, "urls": urls, "text": placeholder(key)}),
@@ -206,6 +216,7 @@ impl LogoKind {
             LogoKind::Symbol(icon, sf, color) => json!({"kind": "symbol", "icon": icon, "sf": sf, "color": color}),
             LogoKind::Metal(t, color) => json!({"kind": "metal", "text": t, "color": color}),
             LogoKind::Letter(t) => json!({"kind": "letter", "text": t}),
+            LogoKind::Index(key) => json!({"kind": "letter", "text": key.trim_start_matches('^').chars().next().map(String::from), "key": key}),
             LogoKind::Pair(a, b) => json!({"kind": "pair", "a": a.to_json(), "b": b.to_json()}),
         }
     }
@@ -221,6 +232,11 @@ mod tests {
 
     #[test]
     fn kinds() {
+        assert_eq!(k("^GDAXI"), LogoKind::Index("^GDAXI".into()), "until its country is known");
+        for (key, country) in [("^GDAXI", "DE"), ("^N225", "JP"), ("^KS11", "KR"), ("^KS200", "KR"), ("^IBEX", "ES")] {
+            crate::exchanges::note(key, crate::exchanges::Market { minutes: Some(15), country: country.into(), ..Default::default() });
+        }
+        assert_eq!((k("^IBEX"), k("SSE:000001"), k("^STOXX50E")), (LogoKind::Flag("🇪🇸".into()), LogoKind::Flag("🇨🇳".into()), LogoKind::Flag("🇪🇺".into())));
         assert_eq!(
             k("AAPL"),
             LogoKind::Remote {
@@ -255,15 +271,14 @@ mod tests {
         assert_eq!(path_encode("A B^"), "A%20B%5E");
     }
 
-    /// Windows draws flag emoji as letters, so it bundles a picture of every flag the core can name (logos and
-    /// search's exchange names): a new country here needs its PNG there (THIRD_PARTY.md says how).
+    /// Windows draws flag emoji as letters, so it bundles a picture of every flag the core itself names (logos): a new
+    /// country here needs its PNG there (THIRD_PARTY.md says how). An exchange's country without one shows its letters.
     #[test]
     fn windows_bundles_every_flag() {
         let code = crate::exchanges::flag_code;
         let mut symbols: Vec<String> = BOND_PREFIX.iter().map(|p| format!("{p}10Y")).collect();
-        symbols.extend(crate::exchanges::INDICES.iter().map(|e| e.suffix.to_string()));
         symbols.extend(crate::futures::ROOTS.iter().map(|r| format!("{}1!", r.0)));
-        symbols.extend(["SPX", "UNRATE", "DE10Y", "JP10Y", "GB10Y", "IT10Y", "FR10Y", "FRED:IRLTLT01EAM156N", "SSE:000001"].map(String::from));
+        symbols.extend(["SPX", "UNRATE", "DE10Y", "JP10Y", "GB10Y", "IT10Y", "FR10Y", "FRED:IRLTLT01EAM156N", "SSE:000001", "^STOXX50E"].map(String::from));
         let mut codes: Vec<String> = symbols
             .iter()
             .filter_map(|s| match k(s) {
@@ -271,12 +286,9 @@ mod tests {
                 _ => None,
             })
             .collect();
-        codes.extend(crate::search::BY_CODE.iter().filter_map(|p| code(p.1)));
-        codes.extend(crate::exchanges::EXCHANGES.iter().map(|e| e.country.to_lowercase()));
-        codes.push("us".into()); // exchange_name's futures and FRED
         codes.sort();
         codes.dedup();
-        assert!(codes.len() > 20);
+        assert!(codes.len() > 15);
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/windows/Chartizer/Assets/Flags");
         let missing: Vec<&String> = codes.iter().filter(|c| !dir.join(format!("{c}.png")).exists()).collect();
         assert!(missing.is_empty(), "no flag image in {} for {missing:?}", dir.display());

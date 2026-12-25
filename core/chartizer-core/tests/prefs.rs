@@ -29,6 +29,7 @@ fn days_keep_their_names() {
 #[test]
 fn weeks_start_on_the_exchanges_monday() {
     use chartizer_core::{calendar::period_start, timezones::day_zone};
+    chartizer_core::exchanges::note_zone("7203.T", chrono_tz::Asia::Tokyo, chartizer_core::names::now());
     let (friday, monday) = (1797552000.0, 1797811200.0);
     let week = |t: f64| period_start(t, Interval::W1, day_zone("7203.T"));
     assert_eq!((week(monday), week(friday) < week(monday), week(monday + 4.0 * 86_400.0)), (monday - 9.0 * 3600.0, true, week(monday)));
@@ -36,6 +37,9 @@ fn weeks_start_on_the_exchanges_monday() {
 
 #[test]
 fn exchange_zones() {
+    let now = chartizer_core::names::now();
+    chartizer_core::exchanges::note_zone("7203.T", chrono_tz::Asia::Tokyo, now);
+    chartizer_core::exchanges::note_zone("VOD.L", chrono_tz::Europe::London, now);
     assert_eq!(tz::exchange_zone("SPY").name(), "America/New_York");
     assert_eq!(tz::exchange_zone("7203.T").name(), "Asia/Tokyo");
     assert_eq!(tz::exchange_zone("BTC-USD").name(), "UTC");

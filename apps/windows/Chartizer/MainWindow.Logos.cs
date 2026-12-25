@@ -22,8 +22,8 @@ public sealed partial class MainWindow
         void Fill()
         {
             var k = Call(new { fn = "logo", symbol })!;
-            var images = new[] { k, k["a"], k["b"] }.Where(part => Text(part, "kind") == "remote").ToList();
-            if (host.Children.Count == 0) foreach (var i in images) Follow(host, "logo/" + Text(i, "key"), Fill);
+            var keys = new[] { k, k["a"], k["b"] }.Select(part => Text(part, "key")).Where(key => key != "").ToList();
+            if (host.Children.Count == 0) foreach (var key in keys) Follow(host, "logo/" + key, Fill);
             host.Children.Clear();
             host.Children.Add(LogoOf(k, size));
         }
@@ -169,8 +169,8 @@ public sealed partial class MainWindow
     /// <summary>Country code → the bundled flag's PNG (null: none bundled).</summary>
     private static readonly Dictionary<string, byte[]?> flagBytes = new();
 
-    /// <summary>A country's flag on a disc. Windows draws flag emoji as their two letters, so the flags the core can
-    /// name (logo.rs, search.rs) are bundled as 48 px PNGs (Assets/Flags, from flag-icons, MIT: THIRD_PARTY.md); a
+    /// <summary>A country's flag on a disc. Windows draws flag emoji as their two letters, so the flags the core
+    /// names itself (logo.rs) are bundled as 48 px PNGs (Assets/Flags, from flag-icons, MIT: THIRD_PARTY.md); a
     /// code without one shows its letters.</summary>
     private FrameworkElement Flag(string cc, double size)
     {
