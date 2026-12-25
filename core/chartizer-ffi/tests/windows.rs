@@ -349,6 +349,8 @@ fn windows_are_the_cores() {
     assert_eq!(width(json!({"fn": "watchlistWidth", "total": 1500.0})), 360.0);
     assert_eq!(width(json!({"fn": "watchlistWidth", "total": 1500.0, "to": 420.0})), 420.0);
     assert_eq!(width(json!({"fn": "watchlistWidth", "total": 800.0})), 300.0);
+    assert_eq!(width(json!({"fn": "watchlistWidth", "total": 800.0, "to": 0.0})), 210.0);
+    assert_eq!(width(json!({"fn": "watchlistWidth", "total": 800.0, "platform": "windows"})), 280.0, "room for the change in larger text");
     // The strategy's beside the option chain, too.
     assert_eq!(width(json!({"fn": "strategyWidth", "total": 1200.0})), 430.0);
     assert_eq!(width(json!({"fn": "strategyWidth", "total": 1200.0, "to": 900.0})), 760.0);

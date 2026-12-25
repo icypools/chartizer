@@ -908,11 +908,12 @@ pub(crate) fn placed(v: &Value) -> Value {
 fn list_width(v: &Value) -> Value {
     use chartizer_core::ui_state::{list_limits, list_width, saved_width};
     let total = v["total"].as_f64().unwrap_or(0.0);
-    let (min, max) = list_limits(total);
+    let platform = chartizer_core::platform(v);
+    let (min, max) = list_limits(platform, total);
     if let Some(to) = v["to"].as_f64() {
         docs_call::set_settings(&json!({"watchlistWidth": to.clamp(min, max)}));
     }
-    json!({"min": min, "max": max, "width": list_width(total, saved_width(docs::setting("watchlistWidth").as_f64()))})
+    json!({"min": min, "max": max, "width": list_width(platform, total, saved_width(docs::setting("watchlistWidth").as_f64()))})
 }
 
 fn strategy_width(v: &Value) -> Value {

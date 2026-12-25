@@ -112,14 +112,16 @@ pub fn saved_width(w: Option<f64>) -> Option<f64> {
     w.filter(|w| w.is_finite() && *w >= 150.0)
 }
 
-/// The narrowest and widest a watchlist beside the chart may be in a window `total` wide: the chart keeps its room.
-pub fn list_limits(total: f64) -> (f64, f64) {
-    (210.0, (total - 500.0).clamp(210.0, 700.0))
+/// The narrowest and widest a watchlist beside the chart may be in a window `total` wide: the chart keeps its room, and
+/// the rows their change, which takes more on `platform` "windows" with its larger text.
+pub fn list_limits(platform: &str, total: f64) -> (f64, f64) {
+    let min = if platform == "windows" { 280.0 } else { 210.0 };
+    (min, (total - 500.0).clamp(min, 700.0))
 }
 
 /// The watchlist's width there: as dragged (`w`), or the shipped share of the window.
-pub fn list_width(total: f64, w: Option<f64>) -> f64 {
-    let (min, max) = list_limits(total);
+pub fn list_width(platform: &str, total: f64, w: Option<f64>) -> f64 {
+    let (min, max) = list_limits(platform, total);
     w.unwrap_or(total * crate::prefs::defaults::WATCHLIST_FRACTION).clamp(min, max)
 }
 
