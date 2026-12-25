@@ -5,16 +5,8 @@ mod common;
 use chartizer_core::feeds::FeedDelay;
 use chartizer_data::index;
 
-/// They share the crypto feeds and index lists (crypto.rs, index.rs).
-/// Run in parallel they would change it under each other, so the tests here take turns.
-static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
-fn serial() -> std::sync::MutexGuard<'static, ()> {
-    SERIAL.lock().unwrap_or_else(|e| e.into_inner())
-}
-
 #[test]
 fn picks_and_badges() {
-    let _serial = serial();
     common::note_markets();
     chartizer_data::crypto::load_feeds(r#"{"index.feeds": {"US500": "cash", "US30": "perp"}}"#);
     assert_eq!(index::effective("NAS100"), Some("HYPERLIQUID:XYZ100USD.P"));

@@ -16,10 +16,12 @@ use serde_json::{json, Map, Value};
 use std::collections::HashMap;
 use std::sync::Arc;
 
+mod common;
+
 /// Deliberate changes since the recording: (start of the difference, why).
 const CHANGED: &[(&str, &str)] = &[
-    // No clock gate any more (owner: "don't hard code any times"): E*TRADE says itself when a sign-in has ended
-    // (reconnect.rs), so a token from an earlier day is tried rather than refused up front.
+    // E*TRADE says itself when a sign-in has ended (reconnect.rs), so a token from an earlier day is tried rather than
+    // refused up front.
     ("etrade.quotes.staleDay.", "the end of a sign-in comes from E*TRADE's answer, not the clock"),
     // The setup texts now describe the keep-alive and the Reconnect prompt.
     ("blurbs etrade.blurb:", "Reconnect prompt"),
@@ -30,8 +32,8 @@ const CHANGED: &[(&str, &str)] = &[
     ("blurbs ibkr.steps[3]:", "keep-alive and Reconnect"),
     ("blurbs schwab.blurb:", "Reconnect prompt"),
     ("blurbs schwab.steps[3]:", "Reconnect prompt"),
-    // Sub-day bars sit on the clock (owner 2026-12-16: "1h: 9:00, 10:00 not 10:30; 2/4/6/12h"): the hours made from
-    // a broker's finer bars start at :00, not at the session's first bar.
+    // Sub-day bars sit on the clock: the hours made from a broker's finer bars start at :00, not at the session's first
+    // bar.
     ("tradier.bars.1h.result[0][0]", "clock-aligned hours"),
     ("tradier.bars.4h.result[0][0]", "clock-aligned hours"),
     ("schwab.bars.4h.result[0][0]", "clock-aligned hours"),
@@ -53,8 +55,7 @@ fn without_changes(diffs: Vec<String>, prefixes: &[&str]) -> Vec<String> {
 }
 
 fn recording() -> Value {
-    let p = format!("{}/tests/fixtures/broker/swift-recorded.json", env!("CARGO_MANIFEST_DIR"));
-    serde_json::from_str(&std::fs::read_to_string(p).expect("recording")).unwrap()
+    common::json("broker", "swift-recorded.json")
 }
 
 fn sha8(s: &str) -> String {
@@ -295,8 +296,7 @@ fn pure_answers_match_the_recorded_swift_ones() {
             row[5] = json!(0.0);
         }
     }
-    diff("dxlink", &dx, &enc_bars(&tastytrade::dxlink::parse_compact(&json!(serde_json::from_str::<Value>(
-        &std::fs::read_to_string(format!("{}/tests/fixtures/broker/dxlink_feed.json", env!("CARGO_MANIFEST_DIR"))).unwrap()).unwrap()["data"]))), &mut diffs);
+    diff("dxlink", &dx, &enc_bars(&tastytrade::dxlink::parse_compact(&common::json("broker", "dxlink_feed.json")["data"])), &mut diffs);
     let now = chartizer_core::futures::Now::new(rec["recordedAt"].as_f64().unwrap(), chrono_tz::America::New_York);
     for (s, m) in p["brokerSymbol"].as_object().unwrap() {
         for (b, want) in m.as_object().unwrap() {

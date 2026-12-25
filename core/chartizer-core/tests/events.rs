@@ -69,9 +69,8 @@ fn earnings_take_the_numbers_of_the_quarter_they_report() {
     assert_eq!(evs.iter().map(|e| (e.value, e.estimate)).collect::<Vec<_>>(), [(Some(0.2), None), (Some(1.0), Some(1.2)), (Some(2.0), Some(1.2))]);
 }
 
-/// A 12M chart of a long dividend payer (validation 2026-12-16: ~40 D bubbles piled up three rows deep over the
-/// volume on the iPhone, Linux and Windows): bubbles of one kind closer than a bubble's width merge into the latest,
-/// which says how many it stands for; none overlap and they keep to the bottom row.
+/// A 12M chart of a long dividend payer: bubbles of one kind closer than a bubble's width merge into the
+/// latest, which says how many it stands for; none overlap and they keep to the bottom row.
 #[test]
 fn dense_dividends_merge_into_one_row() {
     use chartizer_core::events::{merge_dense, MARKER_R};

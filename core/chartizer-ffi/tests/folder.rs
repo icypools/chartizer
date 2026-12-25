@@ -4,34 +4,10 @@ use chartizer_core::session::{demo_bars, Session};
 use chartizer_core::{docs, Interval};
 use chartizer_ffi::{call, control};
 use serde_json::{json, Value};
-use std::path::PathBuf;
 
-/// There is one folder, one edit history and one hub of brokers: the tests here take turns.
-static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
-fn serial() -> std::sync::MutexGuard<'static, ()> {
-    SERIAL.lock().unwrap_or_else(|e| e.into_inner())
-}
-
-/// A fresh temp folder for one test, removed when the test ends (also when it fails).
-struct Temp(PathBuf);
-impl std::ops::Deref for Temp {
-    type Target = std::path::Path;
-    fn deref(&self) -> &std::path::Path {
-        &self.0
-    }
-}
-impl Drop for Temp {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
-fn temp(tag: &str) -> Temp {
-    let d = std::env::temp_dir().join(format!("chartizer-folder-{tag}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&d);
-    std::fs::create_dir_all(&d).unwrap();
-    Temp(d)
-}
+#[path = "../../chartizer-core/tests/shared/mod.rs"]
+mod shared;
+use shared::{serial, temp, Temp};
 
 /// The app's folder from now on, with this prefs.json.
 fn open(tag: &str, prefs: &str) -> Temp {

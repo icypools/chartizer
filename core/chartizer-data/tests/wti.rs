@@ -2,13 +2,6 @@
 //! read (a trimmed copy of the saved page plus odd rows), the days near expiry from late 2017 to 2027 every 6 hours,
 //! and the fix on three years of made-up CL=F days.
 
-/// They share the cache folder (net.rs set_cache_dir).
-/// Run in parallel they would change it under each other, so the tests here take turns.
-static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
-fn serial() -> std::sync::MutexGuard<'static, ()> {
-    SERIAL.lock().unwrap_or_else(|e| e.into_inner())
-}
-
 mod common;
 use common::{fixture, hex, hexes};
 use chartizer_core::Bar;
@@ -22,7 +15,6 @@ fn bar(r: &Value) -> Bar {
 
 #[test]
 fn as_swift_did() {
-    let _serial = serial();
     let a: Value = serde_json::from_slice(&fixture("wti", "swift-answers.json")).unwrap();
     let c2 = chartizer_data::wti::parse_page(&fixture("wti", "RCLC2D.htm"));
     let got: BTreeMap<String, String> = c2.iter().map(|(k, v)| (k.clone(), hex(*v))).collect();
@@ -54,7 +46,6 @@ fn as_swift_did() {
 #[test]
 #[ignore]
 fn live() {
-    let _serial = serial();
     let dir = std::env::temp_dir().join(format!("chartizer-wti-test-{}", std::process::id()));
     chartizer_data::net::set_cache_dir(dir.to_str().unwrap());
     let b = vec![Bar { time: 1587355200.0, open: 18.0, high: 18.0, low: -40.0, close: -37.63, volume: 1.0 }; 2];

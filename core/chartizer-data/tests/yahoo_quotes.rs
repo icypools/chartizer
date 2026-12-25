@@ -65,7 +65,7 @@ fn synthetic(last_t: f64) -> Value {
 }
 
 /// Yahoo's bar stamped at the after-hours period's end (its 20:00 bar) is still after hours: the row keeps its post
-/// line (it read as overnight, and the line went).
+/// line.
 #[test]
 fn a_bar_at_the_post_end_is_post() {
     let (q, _) = parse_yahoo_quote(&synthetic(700.0), true).unwrap();

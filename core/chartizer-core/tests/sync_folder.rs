@@ -1,30 +1,22 @@
-//! Folder sync : two devices sharing a temp folder converge, conflicts resolve as on the
+//! Folder sync: two devices sharing a temp folder converge, conflicts resolve as on the
 //! Mac, and a folder the Mac wrote (tests/sync_mac) syncs to the same result.
 use chartizer_core::sync::{self, local_name, sync_folder, sync_shared, Device, BUNDLE, FILES};
 use serde_json::{json, Value};
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::{Duration, SystemTime};
 
-/// A fresh temp folder for one test, removed when the test ends (also when it fails).
-struct Temp(PathBuf);
-impl std::ops::Deref for Temp {
-    type Target = std::path::Path;
-    fn deref(&self) -> &std::path::Path {
-        &self.0
-    }
-}
-impl Drop for Temp {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
+mod shared;
+use shared::temp;
 
-fn temp(tag: &str) -> Temp {
-    let d = std::env::temp_dir().join(format!("cz-sync-{tag}-{}-{:?}", std::process::id(), SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap().as_nanos()));
-    let _ = std::fs::remove_dir_all(&d);
-    std::fs::create_dir_all(&d).unwrap();
-    Temp(d)
+/// Same JSON: numbers by value, everything else exactly.
+fn strict(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        (Value::Number(x), Value::Number(y)) => x.as_f64() == y.as_f64(),
+        (Value::Array(x), Value::Array(y)) => x.len() == y.len() && x.iter().zip(y).all(|(p, q)| strict(p, q)),
+        (Value::Object(x), Value::Object(y)) => x.len() == y.len() && x.iter().all(|(k, v)| y.get(k).is_some_and(|w| strict(v, w))),
+        _ => a == b,
+    }
 }
 
 fn at(secs: u64) -> SystemTime {
@@ -43,16 +35,6 @@ fn put(dir: &Path, name: &str, v: &Value, t: SystemTime) {
 
 fn get(dir: &Path, name: &str) -> Value {
     serde_json::from_str(&std::fs::read_to_string(dir.join(name)).unwrap_or_else(|e| panic!("{name}: {e}"))).unwrap()
-}
-
-/// Same JSON: numbers by value, everything else exactly.
-fn strict(a: &Value, b: &Value) -> bool {
-    match (a, b) {
-        (Value::Number(x), Value::Number(y)) => x.as_f64() == y.as_f64(),
-        (Value::Array(x), Value::Array(y)) => x.len() == y.len() && x.iter().zip(y).all(|(p, q)| strict(p, q)),
-        (Value::Object(x), Value::Object(y)) => x.len() == y.len() && x.iter().all(|(k, v)| y.get(k).is_some_and(|w| strict(v, w))),
-        _ => a == b,
-    }
 }
 
 fn sync(dev: &Path, folder: &Path) -> sync::Report {

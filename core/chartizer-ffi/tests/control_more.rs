@@ -6,16 +6,12 @@ use chartizer_core::Interval;
 use chartizer_ffi::control::{self, run, tools, validate};
 use serde_json::{json, Value};
 
-/// The tests here share the process-wide edit history (more.rs `HISTORY`):
-/// run in parallel, one test's `undo` could pop another's snapshot. They take turns.
-static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
-fn serial() -> std::sync::MutexGuard<'static, ()> {
-    SERIAL.lock().unwrap_or_else(|e| e.into_inner())
-}
+#[path = "../../chartizer-core/tests/shared/mod.rs"]
+mod shared;
+use shared::serial;
 
 #[test]
 fn validation() {
-    let _serial = serial();
     assert!(validate("close_tab", &json!({}), None).unwrap_err().contains("Missing parameter window"));
     assert_eq!(validate("close_window", &json!({"window": "3"}), None).unwrap(), json!({"window": 3}));
     assert_eq!(validate("set_pane_interval", &json!({"chart": 2, "timeframe": "daily"}), None).unwrap(), json!({"chart": 2, "timeframe": "D"}));
@@ -354,7 +350,6 @@ fn data_commands_keep_prefs_private() {
 /// The date fields' quick dates in a given zone.
 #[test]
 fn date_presets_call() {
-    let _serial = serial();
     // 2026-06-15 12:00 UTC.
     let r = chartizer_ffi::call(&serde_json::json!({"fn": "datePresets", "zone": "America/New_York", "now": 1_781_524_800}));
     let a = r.as_array().unwrap();

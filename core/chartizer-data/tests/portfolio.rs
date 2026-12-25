@@ -9,13 +9,6 @@ use serde_json::json;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-/// They share the portfolio book (portfolio.rs).
-/// Run in parallel they would change it under each other, so the tests here take turns.
-static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
-fn serial() -> std::sync::MutexGuard<'static, ()> {
-    SERIAL.lock().unwrap_or_else(|e| e.into_inner())
-}
-
 const T0: f64 = 1_704_205_800.0; // 2024-01-02 14:30 UTC
 
 /// Hourly bars (6.5 a day, weekdays) growing by `drift` per hour.
@@ -90,7 +83,6 @@ fn h(sym: &str, w: f64, short: bool) -> serde_json::Value {
 
 #[test]
 fn daily_longer_and_intraday_agree() {
-    let _serial = serial();
     let f = file("A0000000-0000-4000-8000-000000000001", "Sixty Forty", json!([h("AAA", 60.0, false), h("BBB", 40.0, false)]), json!({}));
     let p = &f.portfolios[0];
     let leaf = fake();
@@ -128,7 +120,6 @@ fn daily_longer_and_intraday_agree() {
 
 #[test]
 fn currencies_dividends_and_shorts() {
-    let _serial = serial();
     let leaf = fake();
     // A EUR holding in a USD portfolio is converted at the FX rate (1.10): its shares are bought at 22 USD.
     let f = file("A0000000-0000-4000-8000-000000000002", "Euro", json!([h("EUX", 50.0, false)]), json!({}));
@@ -151,7 +142,6 @@ fn currencies_dividends_and_shorts() {
 
 #[test]
 fn errors() {
-    let _serial = serial();
     let leaf = fake();
     let f = file("A0000000-0000-4000-8000-000000000006", "Broken", json!([h("AAA", 120.0, false)]), json!({}));
     let e = portfolio::series(&f.portfolios[0], Interval::D1, &leaf).unwrap_err();
@@ -165,7 +155,6 @@ fn errors() {
 
 #[test]
 fn book_and_quotes() {
-    let _serial = serial();
     let leaf = fake();
     let f = file("A0000000-0000-4000-8000-000000000008", "Quoted", json!([h("AAA", 60.0, false), h("BBB", 30.0, true)]), json!({}));
     chartizer_data::set_portfolios(&f);

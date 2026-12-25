@@ -55,8 +55,8 @@ fn compares_switch_to_percent_and_round_trip() {
     assert_eq!(s.missing_compares(), vec!["DIA".to_string()]);
 }
 
-/// The chip's change and the price axis tag's percent are one number (they disagreed on Windows: the chip counted
-/// the bars in view from the right, the tag from the frame's first bar), and a compare that failed to load says so.
+/// The chip's change and the price axis tag's percent are one number, and a compare that failed to load says
+/// so.
 #[test]
 fn chip_change_matches_axis_tag_and_failures_show() {
     let mut s = Session::new(false);

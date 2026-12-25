@@ -1,5 +1,5 @@
-//! Thin candles show their body colors: a body narrower than its 1-point border drew only the border (black by
-//! default), so the Style settings' body colors never showed (Android and Windows CI, thickness 0.2-0.25).
+//! Thin candles show their body colors: a body narrower than its 1-point border isn't drawn as the border
+//! alone (black by default), which would hide the Style settings' body colors.
 use chartizer_core::chart::{Op, Rgba};
 use chartizer_core::session::{demo_bars, Session};
 use chartizer_core::Interval;

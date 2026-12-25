@@ -97,7 +97,7 @@ fn other_feeds_and_none() {
     assert_eq!(label(""), None);
 }
 
-/// Formula and portfolio charts have a label too (validation 2026-12-16: none on Linux and Windows' "(NVDA+AMD)/2"):
+/// Formula and portfolio charts have a label too:
 /// a formula names its symbols' sources, each once; a portfolio says it is worked out from its holdings.
 #[test]
 fn formulas_and_portfolios() {

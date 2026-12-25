@@ -3,13 +3,6 @@
 //! offsets, rolled-over days, numbers as strings and booleans), DefiLlama's supply, CoinGecko's top coins, and every
 //! series' points and quote from them, with and without the live inputs.
 
-/// They share the cache folder (net.rs set_cache_dir).
-/// Run in parallel they would change it under each other, so the tests here take turns.
-static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
-fn serial() -> std::sync::MutexGuard<'static, ()> {
-    SERIAL.lock().unwrap_or_else(|e| e.into_inner())
-}
-
 mod common;
 use chartizer_data::cap::{self, Inputs, G, P};
 use common::{fixture, hex};
@@ -34,7 +27,6 @@ fn want(a: &Value, k: &str) -> Value {
 
 #[test]
 fn as_swift_did() {
-    let _serial = serial();
     let a: Value = serde_json::from_slice(&f("swift-answers.json")).unwrap();
     let now = f64::from_bits(u64::from_str_radix(a["now"].as_str().unwrap(), 16).unwrap());
     for n in ["cmc-1d.json", "cmc-5m.json", "cmc-edge.json"] {
@@ -90,7 +82,6 @@ fn as_swift_did() {
 
 #[test]
 fn iso_dates() {
-    let _serial = serial();
     use chartizer_data::net::iso8601_ms;
     assert_eq!(iso8601_ms("2020-01-01T00:00:00.000Z"), Some(1577836800.0));
     assert_eq!(iso8601_ms("2020-01-01T00:00:00Z"), None);
@@ -102,7 +93,6 @@ fn iso_dates() {
 #[test]
 #[ignore]
 fn live() {
-    let _serial = serial();
     let dir = std::env::temp_dir().join(format!("cz-cap-{}", std::process::id()));
     chartizer_data::net::set_cache_dir(dir.to_str().unwrap());
     let t = chartizer_data::cap::bars("CRYPTOCAP:TOTAL", chartizer_core::Interval::D1).unwrap();

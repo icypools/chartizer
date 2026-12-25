@@ -1,17 +1,14 @@
 //! The cache folder's rules with a fake transport: logos are re-checked after a week (304 or the same bytes keep the
 //! cached one, changed bytes come back to be stored, a failure keeps it), SEC's raw answer becomes the compact file,
-//! and "Clear cache" empties only the cache's own entries. One test: the cache folder and transport are global.
+//! and "Clear cache" empties only the cache's own entries.
 
 use chartizer_data::logos::{self, Fetch};
 use chartizer_data::{cache, net};
 use std::sync::{Arc, Mutex};
 
-/// They share the cache folder (net.rs set_cache_dir).
-/// Run in parallel they would change it under each other, so the tests here take turns.
-static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
-fn serial() -> std::sync::MutexGuard<'static, ()> {
-    SERIAL.lock().unwrap_or_else(|e| e.into_inner())
-}
+#[path = "../../chartizer-core/tests/shared/mod.rs"]
+mod shared;
+use shared::serial;
 
 #[test]
 fn cache_rules() {

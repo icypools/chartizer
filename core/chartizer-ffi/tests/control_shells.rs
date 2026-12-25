@@ -6,12 +6,9 @@ use chartizer_core::Interval;
 use chartizer_ffi::control::{self, event_card, registry, run};
 use serde_json::{json, Value};
 
-/// The tests here share the process-wide edit history (more.rs `HISTORY`):
-/// run in parallel, one test's `undo` could pop another's snapshot. They take turns.
-static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
-fn serial() -> std::sync::MutexGuard<'static, ()> {
-    SERIAL.lock().unwrap_or_else(|e| e.into_inner())
-}
+#[path = "../../chartizer-core/tests/shared/mod.rs"]
+mod shared;
+use shared::serial;
 
 /// An agent's window changes undo in the order they were made, among the chart's own steps.
 #[test]
@@ -33,7 +30,6 @@ fn window_steps() {
 
 #[test]
 fn event_card_picks_the_bubble_the_mac_would() {
-    let _serial = serial();
     let day = 86_400.0;
     let t0 = 1_767_225_600.0; // 2026-01-01 00:00 UTC
     let spots = json!([

@@ -11,11 +11,6 @@ use serde_json::{json, Value};
 use std::io::{Read, Write};
 use std::sync::Arc;
 
-static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
-fn serial() -> std::sync::MutexGuard<'static, ()> {
-    SERIAL.lock().unwrap_or_else(|e| e.into_inner())
-}
-
 /// 2026-12-13 12:00 New York.
 const NOW: f64 = 1_797_181_200.0;
 
@@ -23,10 +18,6 @@ fn ctx(fake: Fake, creds: Creds) -> (Ctx, Arc<Fake>) {
     let f = Arc::new(fake);
     let http: Arc<dyn Transport> = f.clone();
     (Ctx::new(http, creds, NOW), f)
-}
-
-fn header<'a>(r: &'a broker::http::Req, k: &str) -> Option<&'a str> {
-    r.headers.iter().find(|(n, _)| n.eq_ignore_ascii_case(k)).map(|(_, v)| v.as_str())
 }
 
 #[test]
@@ -89,10 +80,10 @@ fn webull_quotes_and_bars() {
     assert_eq!(reqs.len(), 2);
     assert!(reqs[1].url.contains("symbols=SPY") && !reqs[1].url.contains("AAPL"), "the ETF pass asks only for what is missing: {}", reqs[1].url);
     for r in &reqs {
-        assert_eq!(header(r, "x-app-key"), Some("dummy-key"));
-        assert_eq!(header(r, "x-access-token"), Some("dummy-2fa"));
-        assert_eq!(header(r, "x-timestamp"), Some("2026-12-13T17:00:00Z"));
-        assert!(header(r, "x-signature").is_some_and(|s| s.len() == 44));
+        assert_eq!(r.header_value("x-app-key"), Some("dummy-key"));
+        assert_eq!(r.header_value("x-access-token"), Some("dummy-2fa"));
+        assert_eq!(r.header_value("x-timestamp"), Some("2026-12-13T17:00:00Z"));
+        assert!(r.header_value("x-signature").is_some_and(|s| s.len() == 44));
         assert!(!r.url.contains("dummy-secret") && !r.url.contains("dummy-key"), "no key in an address");
     }
     // The kind found is remembered: one request next time.
@@ -136,7 +127,7 @@ fn public_token_quotes_and_chain() {
     let reqs = f.requests();
     assert_eq!(reqs.len(), 3, "token, the id, quotes");
     assert!(reqs[0].body.as_deref().unwrap().contains("dummy-secret") && !reqs[0].url.contains("dummy-secret"));
-    assert_eq!(header(&reqs[2], "Authorization"), Some("Bearer dummy-access"));
+    assert_eq!(reqs[2].header_value("Authorization"), Some("Bearer dummy-access"));
     public::quotes(&c, &["AAPL".into()]).unwrap();
     assert_eq!(f.requests().len(), 4, "the token and the id are kept for the session");
 
@@ -184,7 +175,7 @@ fn tradestation_sign_in_quotes_and_bars() {
     assert_eq!((q["MSFT"].price, q["MSFT"].previous_close), (212.85, 214.46));
     let reqs = f.requests();
     assert!(reqs[1].body.as_deref().unwrap().contains("grant_type=refresh_token"), "an access token from the refresh token");
-    assert_eq!(header(&reqs[2], "Authorization"), Some("Bearer dummy-access"));
+    assert_eq!(reqs[2].header_value("Authorization"), Some("Bearer dummy-access"));
 
     let b = tradestation::bars(&c, "MSFT", Interval::M5).unwrap();
     assert_eq!(b.len(), 1);
@@ -271,7 +262,6 @@ fn moomoo_through_a_stand_in_opend() {
 
 #[test]
 fn connected_brokers_are_listed_first() {
-    let _serial = serial();
     broker::set_order(broker::DEFAULT_ORDER.to_vec(), Default::default());
     let fake = Arc::new(
         Fake::new()

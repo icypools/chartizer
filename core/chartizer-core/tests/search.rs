@@ -54,9 +54,7 @@ fn futures_names_lose_their_contract_month() {
     assert_eq!(cut("Soy,Aug-27,Sep-27"), "Soy,Aug-27");
 }
 
-/// Economic data (validation 2026-12-16: nothing found on all five): the curated FRED series by id, by `FRED:` symbol
-/// and by name, and any
-/// series typed as `FRED:<id>`.
+/// Economic data: the curated FRED series by id, by `FRED:` symbol and by name, and any series typed as `FRED:<id>`.
 #[test]
 fn economic_data_found_offline() {
     for q in ["unrate", "UNRATE", "FRED:UNRATE", "fred:unrate", "unemployment rate", "Unemployment"] {

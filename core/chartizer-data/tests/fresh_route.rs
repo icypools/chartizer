@@ -9,11 +9,9 @@ use chartizer_data::broker::{self, label, set_credential, BrokerId, Creds};
 use chartizer_data::{net, router};
 use std::sync::Arc;
 
-/// Both tests change the broker hub, its transport and the freshness tracker: they take turns.
-static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
-fn serial() -> std::sync::MutexGuard<'static, ()> {
-    SERIAL.lock().unwrap_or_else(|e| e.into_inner())
-}
+#[path = "../../chartizer-core/tests/shared/mod.rs"]
+mod shared;
+use shared::serial;
 
 fn tradier(trade_ms: i64) -> String {
     format!(r#"{{"quotes": {{"quote": {{"symbol": "AAPL", "last": 251.0, "prevclose": 248.5, "trade_date": {trade_ms}}}}}}}"#)

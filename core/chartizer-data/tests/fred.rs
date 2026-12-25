@@ -4,19 +4,15 @@
 
 use serde_json::Value;
 
-/// They share the FRED key, its switches and the transport hook (fred.rs, net.rs).
-/// Run in parallel they would change it under each other, so the tests here take turns.
-static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
-fn serial() -> std::sync::MutexGuard<'static, ()> {
-    SERIAL.lock().unwrap_or_else(|e| e.into_inner())
-}
-
 mod common;
 use common::{fixture, hexes};
 
+#[path = "../../chartizer-core/tests/shared/mod.rs"]
+mod shared;
+use shared::serial;
+
 #[test]
 fn reads_as_swift_did() {
-    let _serial = serial();
     let answers: Value = serde_json::from_slice(&fixture("fred", "swift-answers.json")).unwrap();
     for name in ["DGS10.csv", "edge.csv"] {
         let got = hexes(&chartizer_data::fred::parse(&fixture("fred", name)));
@@ -137,8 +133,7 @@ fn api_key_rule() {
     net::set_transport(None);
 }
 
-/// Economic-data search (validation 2026-12-16: "unrate", "FRED:UNRATE", "unemployment rate" found nothing on all
-/// five): the curated FRED series show offline with no key; FRED's own series search adds more with a key; where FRED
+/// Economic-data search: the curated FRED series show offline with no key; FRED's own series search adds more with a key; where FRED
 /// needs a key (Linux, Windows, Android) the hits say so.
 #[test]
 fn economic_data_search() {

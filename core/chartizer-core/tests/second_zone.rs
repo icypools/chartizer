@@ -1,5 +1,4 @@
-//! The second row of times in this device's zone (validation 2026-12-16: Linux and Windows drew none with the chart in
-//! Asia/Tokyo and "Also show my time zone" on): the session works it out itself.
+//! The second row of times in this device's zone: the session works it out itself.
 use chartizer_core::chart::Op;
 use chartizer_core::session::{demo_bars, Session};
 use chartizer_core::timezones::{local_zone, second_zone};

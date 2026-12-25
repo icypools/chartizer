@@ -157,8 +157,7 @@ fn us_overnight_window() {
     assert!(p.contains(&(ny(20, 20, 0), ny(20, 28, 0))));
 }
 
-/// Bitcoin's day is UTC's: until midnight a trade moves today's bar, also in the evening (it started an empty second bar
-/// at 18:00 UTC).
+/// Bitcoin's day is UTC's: until midnight a trade moves today's bar, also in the evening.
 #[test]
 fn a_round_the_clock_day_rolls_at_midnight_utc() {
     let utc = chrono_tz::Tz::UTC;

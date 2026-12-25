@@ -3,8 +3,8 @@
 use chartizer_core::{sync, userfile};
 use serde_json::{json, Value};
 
-/// What the app has shown is one list for the whole process: one of these tests at a time.
-static ALONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+mod shared;
+use shared::{serial, temp};
 
 fn lists(symbols: &[&str]) -> String {
     json!({"version": 1, "watchlists": [{"id": "A", "name": "Tech", "symbols": symbols}], "selectedListID": "A"}).to_string()
@@ -17,9 +17,9 @@ fn symbols(text: &str) -> Vec<String> {
 
 #[test]
 fn a_save_from_older_memory_keeps_what_a_sync_brought() {
-    let _alone = ALONE.lock().unwrap_or_else(|e| e.into_inner());
+    let _serial = serial();
     userfile::shown(None);
-    let dir = std::env::temp_dir().join(format!("chartizer-unread-{}", std::process::id()));
+    let dir = temp("unread");
     let (here, folder) = (dir.join("here"), dir.join("folder"));
     std::fs::create_dir_all(&here).unwrap();
     std::fs::create_dir_all(&folder).unwrap();
@@ -47,15 +47,14 @@ fn a_save_from_older_memory_keeps_what_a_sync_brought() {
 
     // A pass doesn't write over a save made since it read the file.
     assert!(!userfile::replace(&file, Some("older"), "{}").unwrap());
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// The apps read prefs.json just before they save it and write the charts' own values over it.
 #[test]
 fn a_settings_save_from_older_values_keeps_what_a_sync_brought() {
-    let _alone = ALONE.lock().unwrap_or_else(|e| e.into_inner());
+    let _serial = serial();
     userfile::shown(None);
-    let dir = std::env::temp_dir().join(format!("chartizer-unread-prefs-{}", std::process::id()));
+    let dir = temp("unread-prefs");
     let (here, folder) = (dir.join("here"), dir.join("folder"));
     std::fs::create_dir_all(&here).unwrap();
     std::fs::create_dir_all(&folder).unwrap();
@@ -72,27 +71,24 @@ fn a_settings_save_from_older_values_keeps_what_a_sync_brought() {
     v["chart.magnet"] = json!(true);
     userfile::save(&file, &v.to_string()).unwrap();
     assert_eq!((&read()["chart.eth"], &read()["chart.magnet"]), (&json!(true), &json!(true)));
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
 fn an_older_export_brings_its_theme() {
-    let _alone = ALONE.lock().unwrap_or_else(|e| e.into_inner());
-    let dir = std::env::temp_dir().join(format!("chartizer-oldexport-{}", std::process::id()));
+    let _serial = serial();
+    let dir = temp("oldexport");
     let export = json!({"chartizer": 1, "files": {"settings.json": {"locked": false, "appearance": "dark", "darkTheme": "midnight"}}}).to_string();
     sync::import_dir(&dir, &export, true).unwrap();
     let prefs: Value = serde_json::from_str(&std::fs::read_to_string(dir.join("prefs.json")).unwrap()).unwrap();
     assert_eq!((&prefs["appearance"], &prefs["darkTheme"]), (&json!("dark"), &json!("midnight")));
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// The app writes the file it has just read back, before it says that it shows it; and it says so only of what it read.
 #[test]
 fn what_a_sync_brought_outlives_a_save_and_another_files_reload() {
-    let _alone = ALONE.lock().unwrap_or_else(|e| e.into_inner());
+    let _serial = serial();
     userfile::shown(None);
-    let dir = std::env::temp_dir().join(format!("chartizer-unread-shown-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = temp("unread-shown");
     let file = dir.join("portfolios.json");
     userfile::save(&file, "[]").unwrap();
     assert!(userfile::replace(&file, Some("[]"), r#"[{"id":"P"}]"#).unwrap());
@@ -100,14 +96,13 @@ fn what_a_sync_brought_outlives_a_save_and_another_files_reload() {
     assert!(userfile::shown(Some(&["prefs.json".into()])).is_empty());
     assert_eq!(userfile::shown(Some(&["portfolios.json".into()])), [("portfolios.json", Some("[]".to_string()), r#"[{"id":"P"}]"#.to_string())]);
     assert!(userfile::shown(None).is_empty());
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// A shared file that is there but doesn't open (here: a folder of that name) isn't missing.
 #[test]
 fn a_shared_file_that_cant_be_read_is_left_alone() {
-    let _alone = ALONE.lock().unwrap_or_else(|e| e.into_inner());
-    let dir = std::env::temp_dir().join(format!("chartizer-unread-locked-{}", std::process::id()));
+    let _serial = serial();
+    let dir = temp("unread-locked");
     let (here, folder) = (dir.join("here"), dir.join("folder"));
     std::fs::create_dir_all(&here).unwrap();
     std::fs::create_dir_all(folder.join("portfolios.json")).unwrap();
@@ -115,7 +110,6 @@ fn a_shared_file_that_cant_be_read_is_left_alone() {
     let rep = sync::sync_folder(&sync::Device::new(&here), &folder);
     assert!(rep.error.unwrap().contains("portfolios.json"));
     assert!(folder.join("portfolios.json").is_dir());
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]

@@ -6,15 +6,12 @@ use chartizer_core::Interval;
 use chartizer_ffi::control::{registry, run};
 use serde_json::{json, Value};
 
+#[path = "../../chartizer-core/tests/shared/mod.rs"]
+mod shared;
+use shared::serial;
+
 fn go(s: &mut Session, cmd: &str, args: Value, state: Value) -> Value {
     run(Some(s), &json!({"command": cmd, "args": args, "state": state}))
-}
-
-/// The tests here share the process-wide edit history (more.rs `HISTORY`):
-/// run in parallel, one test's `undo` could pop another's snapshot. They take turns.
-static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
-fn serial() -> std::sync::MutexGuard<'static, ()> {
-    SERIAL.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 #[test]

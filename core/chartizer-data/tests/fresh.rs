@@ -113,7 +113,7 @@ fn a_failure_does_not_back_off_and_untimed_quotes_keep_their_place() {
         assert!(t.due("AAPL", BROKER));
         t.observe("AAPL", BROKER, None);
     }
-    // No timestamp: nothing to judge by, so priority decides (as before the rule), and it never backs off.
+    // No timestamp: nothing to judge by, so priority decides, and it never backs off.
     let untimed = Quote { price: 101.0, previous_close: 100.0, ..Default::default() };
     assert_eq!(pick(&[Some(untimed), Some(q(100.0, T0, "regular"))]), Some(0));
     for _ in 0..10 {

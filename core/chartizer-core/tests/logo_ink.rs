@@ -1,5 +1,4 @@
-//! Validation 2026-12-16: QQQ's logo (white marks on transparency) was a blank white circle on light themes. The disc
-//! behind a logo follows its ink.
+//! The disc behind a logo follows its ink: white marks on transparency (QQQ's) show on light themes too.
 
 use chartizer_core::logo::{logo_disc, logo_ink, LogoInk};
 

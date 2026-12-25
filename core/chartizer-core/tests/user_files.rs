@@ -189,7 +189,7 @@ fn the_sync_never_takes_sends_or_merges_a_copy_that_does_not_read() {
     let good = "{\"version\":1,\"watchlists\":[]}";
     let cut = "{\"version\":1,\"watch";
     let v = |l: Option<&str>, r: Option<&str>, b: Option<&str>| Versions { local: l.map(Into::into), remote: r.map(Into::into), base: b.map(Into::into), local_newer: false };
-    // The folder's copy is cut short and this device's is unchanged: before, it was taken over the good one.
+    // The folder's copy is cut short and this device's is unchanged: the good one stays.
     assert!(plan("watchlists.json", &v(Some(good), Some(cut), Some(good))).is_err());
     // This device's copy is cut short: it isn't sent to the folder.
     assert!(plan("watchlists.json", &v(Some(cut), Some(good), Some(good))).is_err());

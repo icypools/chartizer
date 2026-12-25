@@ -55,8 +55,7 @@ fn only_for_yahoo_symbols() {
 
 /// Earnings days come from Nasdaq (with EPS and consensus) and from SEC's filings (the older ones), and SEC is asked
 /// as the app, with no email: the company number through EDGAR's search, the filings from data.sec.gov. A refusal
-/// from SEC leaves Nasdaq's days (validation 2026-12-16: SEC's ticker list, refused without an email, had left a
-/// chart with no E bubbles at all).
+/// from SEC leaves Nasdaq's days.
 #[test]
 fn earnings_from_nasdaq_and_sec_without_an_email() {
     use chartizer_data::net;

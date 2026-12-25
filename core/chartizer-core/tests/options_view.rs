@@ -360,9 +360,8 @@ fn same_expiry_is_the_new_york_day() {
 }
 
 /// AAPL's Yahoo chain fetched overnight (tests/fixtures/options/aapl-overnight.json, 2026-12-15 05:35 UTC, the
-/// expiry nearest a month out): every bid and ask is 0, a few far-out puts have a stale quote. Before, the delta pick
-/// only looked at two-sided quotes, so both iron-condor puts landed on the one quoted 20 strike and cancelled out: a
-/// two-leg "iron condor". Every preset now gets all its legs, on strikes in the order of its offsets.
+/// expiry nearest a month out): every bid and ask is 0, a few far-out puts have a stale quote. Every preset
+/// still gets all its legs, on strikes in the order of its offsets.
 #[test]
 fn every_preset_builds_from_an_overnight_chain() {
     let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/options/aapl-overnight.json")).unwrap()).unwrap();
@@ -536,7 +535,7 @@ fn the_options_desk() {
     let z = d.strategy.view.unwrap();
     assert!(z.pnl_lo.is_some() && (z.lo - lo).abs() < 1e-9);
     go(&mut d, json!({"op": "pointer", "phase": "up"}));
-    // Two fingers, then the one that stays: it goes on from there (Android's chart stayed stuck).
+    // Two fingers, then the one that stays: it goes on from there.
     let two = |a: f64, b: f64| json!({"op": "pointer", "phase": "pinch", "touch": true, "fingers": [[a, 100.0], [b, 100.0]]});
     let one = |phase: &str, x: f64| json!({"op": "pointer", "phase": phase, "touch": true, "x": x, "y": 100.0});
     let width = |d: &OptionsDesk| d.strategy.view.map(|v| v.hi - v.lo).unwrap();

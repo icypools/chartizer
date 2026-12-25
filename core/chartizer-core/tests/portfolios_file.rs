@@ -116,7 +116,7 @@ fn editor_view() {
 }
 
 /// "Bought on": a start is a calendar day. "YYYY-MM-DD" (every editor, AI control) is that day's midnight UTC, shown as
-/// that day in every zone, New York included (it showed Jan 1 for 2025-01-02); an older start saved as a device's
+/// that day in every zone, New York included; an older start saved as a device's
 /// midnight is the day it was picked in that device's zone.
 #[test]
 fn start_is_the_day_picked_in_every_zone() {

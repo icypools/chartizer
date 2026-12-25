@@ -136,7 +136,7 @@ fn extended_hours_shading_follows_its_prefs() {
     s.set_bars(demo_bars(200, 1, Interval::M15));
     let (_, o, n) = s.chart.ext_session.expect("intraday stock chart shades extended hours");
     assert!((o - 0.08).abs() < 1e-12);
-    assert!((n - 0.12).abs() < 1e-12, "overnight: half again the extended default, as before the setting");
+    assert!((n - 0.12).abs() < 1e-12, "overnight: half again the extended default");
     s.command(&json!({"cmd": "applyPrefs", "prefs": {"chart.extHoursColor": "#2962FF", "chart.extHoursOpacity": 30, "chart.overnightOpacity": 0}}));
     let (c, o, n) = s.chart.ext_session.unwrap();
     assert!((o - 0.30).abs() < 1e-12);

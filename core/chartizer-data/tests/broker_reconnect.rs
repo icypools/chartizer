@@ -6,15 +6,11 @@ use chartizer_data::broker::http::{sign_in_refused, Fake};
 use chartizer_data::broker::{self, reconnect, *};
 use std::sync::Arc;
 
-/// The tests share the broker hub and its transport: they take turns.
-static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
-fn serial() -> std::sync::MutexGuard<'static, ()> {
-    SERIAL.lock().unwrap_or_else(|e| e.into_inner())
-}
-
-fn fixture(name: &str) -> String {
-    std::fs::read_to_string(format!("{}/tests/fixtures/broker/{name}", env!("CARGO_MANIFEST_DIR"))).unwrap()
-}
+mod common;
+#[path = "../../chartizer-core/tests/shared/mod.rs"]
+mod shared;
+use common::text;
+use shared::serial;
 
 fn now() -> f64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs_f64()
@@ -212,7 +208,7 @@ fn one_prompt_per_end_and_dismissal() {
         .on("/oauth/request_token", 200, "oauth_token=dummy-req&oauth_token_secret=dummy-req-secret&oauth_callback_confirmed=true")
         .on("/oauth/access_token", 200, "oauth_token=dummy-access-2&oauth_token_secret=dummy-access-secret-2")
         .on("/oauth/renew_access_token", 200, "Access Token has been renewed")
-        .on("/v1/market/quote/", 200, &fixture("etrade_quote.json")));
+        .on("/v1/market/quote/", 200, &text("broker", "etrade_quote.json")));
     let r = begin_reconnect(BrokerId::Etrade).unwrap();
     assert_eq!(r["finish"], "paste");
     assert!(r["authorizeUrl"].as_str().unwrap().starts_with("https://us.etrade.com/e/t/etws/authorize?key=dummy-ck&token=dummy-req"), "{r}");
@@ -253,7 +249,7 @@ fn no_requests_while_ended_and_back_on_after_a_gateway_reconnect() {
     let f = net(Fake::new()
         .on("/tickle", 200, "{}")
         .on("/iserver/auth/status", 200, r#"{"authenticated": true, "connected": true}"#)
-        .on("api.tradier.com", 200, &fixture("tradier_quotes.json")));
+        .on("api.tradier.com", 200, &text("broker", "tradier_quotes.json")));
     // Every broker connected before, every sign-in ended.
     let ended = |c: Creds| Some(c.with(reconnect::ENDED, "1"));
     set_credential(BrokerId::Etrade, ended(etrade(3.0 * 3600.0)));

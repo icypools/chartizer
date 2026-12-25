@@ -11,19 +11,17 @@ use chartizer_data::broker::{self, *};
 use serde_json::{json, Value};
 use std::sync::Arc;
 
-/// They share the broker hub and its transport (broker/mod.rs).
-/// Run in parallel they would change it under each other, so the tests here take turns.
-static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
-fn serial() -> std::sync::MutexGuard<'static, ()> {
-    SERIAL.lock().unwrap_or_else(|e| e.into_inner())
-}
+mod common;
+#[path = "../../chartizer-core/tests/shared/mod.rs"]
+mod shared;
+use shared::serial;
 
 fn fixture(name: &str) -> String {
-    std::fs::read_to_string(format!("{}/tests/fixtures/broker/{name}", env!("CARGO_MANIFEST_DIR"))).unwrap()
+    common::text("broker", name)
 }
 
 fn fx(name: &str) -> Value {
-    serde_json::from_str(&fixture(name)).unwrap()
+    common::json("broker", name)
 }
 
 /// 2026-12-13 12:00 New York.
@@ -43,7 +41,6 @@ fn ctx(fake: Fake, creds: Creds) -> (Ctx, Arc<Fake>) {
 
 #[test]
 fn oauth1_signature_matches_the_rfc_example() {
-    let _serial = serial();
     // RFC 5849 section 1.2 / the OAuth 1.0 spec's photos.example.net example (documentation values, not real keys).
     let o = OAuth1 { consumer_key: "dpf43f3p2l4k3l03", consumer_secret: "kd94hf93k423kf44", token: Some("nnch734d00sl2jdk"), token_secret: Some("pfkkdhi9sl3r4s00") };
     let params: Vec<(String, String)> = [
@@ -66,7 +63,6 @@ fn oauth1_signature_matches_the_rfc_example() {
 
 #[test]
 fn states_and_nonces() {
-    let _serial = serial();
     let (s1, s2) = (oauth::new_state(), oauth::new_state());
     assert!(s1.len() >= 22 && s1 != s2);
     assert_eq!(oauth::new_nonce().len(), 32);
@@ -74,7 +70,6 @@ fn states_and_nonces() {
 
 #[test]
 fn encoding_and_forms() {
-    let _serial = serial();
     assert_eq!(oauth::encode("a b&c=d/é~"), "a%20b%26c%3Dd%2F%C3%A9~");
     assert_eq!(oauth::decode("a%20b%26c%3Dd%2F%C3%A9~"), "a b&c=d/é~");
     assert_eq!(oauth::form_get("oauth_token=abc%2B1&oauth_token_secret=xyz", "oauth_token").as_deref(), Some("abc+1"));
@@ -91,7 +86,6 @@ fn encoding_and_forms() {
 
 #[test]
 fn symbol_mapping() {
-    let _serial = serial();
     let n = now();
     let m = |s: &str, b: BrokerId| broker_symbol(s, b, n);
     assert_eq!(m("AAPL", BrokerId::Schwab).as_deref(), Some("AAPL"));
@@ -119,7 +113,6 @@ fn symbol_mapping() {
 
 #[test]
 fn etrade_parsers() {
-    let _serial = serial();
     let q = etrade::parse_quotes(&fx("etrade_quote.json"));
     assert_eq!(q.len(), 2);
     assert_eq!(q["AAPL"].price, 251.25);
@@ -170,7 +163,6 @@ fn etrade_parsers() {
 
 #[test]
 fn schwab_parsers() {
-    let _serial = serial();
     let q = schwab::parse_quotes(&fx("schwab_quotes.json"));
     assert_eq!(q.len(), 2);
     assert_eq!(q["AAPL"].price, 251.25);
@@ -191,7 +183,6 @@ fn schwab_parsers() {
 
 #[test]
 fn schwab_sign_in_address() {
-    let _serial = serial();
     let u = schwab::authorize_url("dummy-app-key", "st4te");
     assert!(u.starts_with("https://api.schwabapi.com/v1/oauth/authorize?client_id=dummy-app-key&redirect_uri=https%3A%2F%2F127.0.0.1&response_type=code&state=st4te"));
     assert_eq!(schwab::code_from("https://127.0.0.1/?code=C0.DE%40&session=x&state=st4te", Some("st4te")).unwrap(), "C0.DE@");
@@ -204,7 +195,6 @@ fn schwab_sign_in_address() {
 
 #[test]
 fn schwab_code_exchange_and_refresh() {
-    let _serial = serial();
     let fake = Fake::new().on("/v1/oauth/token", 200, &fixture("schwab_token.json")).on("/marketdata/v1/quotes", 200, &fixture("schwab_quotes.json"));
     let (c, f) = ctx(fake, Creds::default());
     let t = schwab::exchange_code(c.http.as_ref(), "dummy-app-key", "dummy-app-secret", "C0DE").unwrap();
@@ -242,7 +232,6 @@ fn schwab_code_exchange_and_refresh() {
 
 #[test]
 fn tradier_parsers_and_requests() {
-    let _serial = serial();
     let q = tradier::parse_quotes(&fx("tradier_quotes.json"));
     assert_eq!(q["AAPL"].previous_close, 248.5);
     assert_eq!(q["SPY"].previous_close, 600.1);
@@ -273,7 +262,6 @@ fn tradier_parsers_and_requests() {
 
 #[test]
 fn alpaca_parsers_and_paging() {
-    let _serial = serial();
     let q = alpaca::parse_snapshots(&fx("alpaca_snapshots.json"));
     assert_eq!(q["AAPL"].price, 251.25);
     assert_eq!(q["AAPL"].previous_close, 248.5);
@@ -292,7 +280,6 @@ fn alpaca_parsers_and_paging() {
 
 #[test]
 fn tastytrade_parsers() {
-    let _serial = serial();
     let q = tastytrade::parse_quotes(fx("tastytrade_quotes.json")["data"]["items"].as_array().unwrap());
     assert_eq!(q.len(), 2);
     assert_eq!(q["AAPL"].price, 251.25);
@@ -330,7 +317,6 @@ fn tastytrade_parsers() {
 
 #[test]
 fn tastytrade_access_token_is_cached() {
-    let _serial = serial();
     let fake = Fake::new()
         .on("/oauth/token", 200, r#"{"access_token": "dummy-tt-access", "expires_in": 900}"#)
         .on("/market-data/by-type", 200, &fixture("tastytrade_quotes.json"));
@@ -349,7 +335,6 @@ fn tastytrade_access_token_is_cached() {
 
 #[test]
 fn ibkr_parsers_and_local_only() {
-    let _serial = serial();
     assert_eq!(ibkr::pick_conid(&fx("ibkr_search.json"), "STK").as_deref(), Some("265598"), "the US listing");
     let by: std::collections::HashMap<String, String> = [("265598".to_string(), "AAPL".to_string()), ("756733".to_string(), "SPY".to_string())].into_iter().collect();
     let q = ibkr::parse_snapshot(&fx("ibkr_snapshot.json"), &by);
@@ -372,7 +357,6 @@ fn ibkr_parsers_and_local_only() {
 
 #[test]
 fn etrade_sign_in_and_renewal() {
-    let _serial = serial();
     let fake = Fake::new()
         .on("/oauth/request_token", 200, "oauth_token=dummy-req%2Btoken&oauth_token_secret=dummy-req-secret&oauth_callback_confirmed=true")
         .on("/oauth/access_token", 200, "oauth_token=dummy-access&oauth_token_secret=dummy-access-secret")
@@ -419,7 +403,6 @@ fn etrade_sign_in_and_renewal() {
 
 #[test]
 fn secrets_never_go_in_urls() {
-    let _serial = serial();
     let fake = || {
         Fake::new()
             .on("/oauth/token", 200, &fixture("schwab_token.json"))
@@ -670,7 +653,6 @@ fn switches_follow_the_connection() {
 
 #[test]
 fn status_labels() {
-    let _serial = serial();
     assert_eq!(Status::NotSetUp.label(0.0), "Not connected");
     assert_eq!(Status::Connected { until: None }.label(0.0), "Connected");
     assert_eq!(Status::Connected { until: Some(6.5 * 86400.0) }.label(0.0), "Connected for 6 more days");
@@ -691,7 +673,6 @@ fn status_labels() {
 /// that id and nothing else (`public::ACCOUNT_LIST_PATH`), unless the person typed the id in the setup form.
 #[test]
 fn broker_modules_name_no_order_or_account_endpoints() {
-    let _serial = serial();
     const FORBIDDEN: [&str; 14] = [
         "/orders", "/order", "/accounts", "/account", "/trade", "/trading", "/positions", "/position", "/balances", "/balance",
         "/transfers", "/transfer", "/portfolio", "/preview",

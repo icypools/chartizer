@@ -1,6 +1,5 @@
-//! The time axis keeps its times on a narrow intraday chart (validation 2026-12-16: the iPhone's AAPL 15m chart showed
-//! only its zone names under the plot, no times: fewer than two day boundaries in view and too many hours for one
-//! label each left no level to show).
+//! The time axis keeps its times on a narrow intraday chart: fewer than two day boundaries in view and too
+//! many hours for one label each still leave a level to show.
 
 use chartizer_core::axis::{time_labels, MIN_GAP};
 use chartizer_core::chart::{ChartOptions, Frame, Rect};
@@ -31,7 +30,7 @@ fn narrow_intraday_chart_shows_hours() {
         let step = hours.windows(2).map(|h| (h[1] + 24 - h[0]) % 24).min().unwrap_or(2);
         assert!(hours.iter().all(|h| h % step.max(1) == 0 || step == 1), "w {w}: {hours:?}");
     }
-    // Wide enough for every bar: every bar still labelled (unchanged).
+    // Wide enough for every bar: every bar labelled.
     let f = frame(32, 2000.0);
     let l = time_labels(32, |i| times[i], ny, &f, f.plot);
     assert_eq!(l.len(), 32);

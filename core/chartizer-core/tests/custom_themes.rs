@@ -1,16 +1,11 @@
-//! Custom themes: editing, export / import, and themes.json in the Swift
-//! app's shape.
+//! Custom themes: editing, export / import, and themes.json in the Swift app's shape.
 
 use chartizer_core::session::Session;
 use chartizer_core::theme::{self, normalized_hex, CustomThemes, COLOR_KEYS};
 use serde_json::{json, Map, Value};
 
-/// They share the process-wide custom themes (theme.rs CUSTOM).
-/// Run in parallel they would change it under each other, so the tests here take turns.
-static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
-fn serial() -> std::sync::MutexGuard<'static, ()> {
-    SERIAL.lock().unwrap_or_else(|e| e.into_inner())
-}
+mod shared;
+use shared::serial;
 
 fn golden_themes() -> Vec<Value> {
     let d: Value = serde_json::from_str(include_str!("../../golden/themes.json")).unwrap();
@@ -23,7 +18,6 @@ fn colors(pairs: &[(&str, &str)]) -> Map<String, Value> {
 
 #[test]
 fn hex_normalization() {
-    let _serial = serial();
     assert_eq!(normalized_hex("#abc").as_deref(), Some("#AABBCC"));
     assert_eq!(normalized_hex(" 12ab3F ").as_deref(), Some("#12AB3F"));
     assert_eq!(normalized_hex("#12345"), None);
