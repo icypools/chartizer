@@ -42,7 +42,7 @@ tree_tar() { git ls-files -z -co --exclude-standard | COPYFILE_DISABLE=1 tar --n
 vm_up() { # name, ssh host: started if stopped, then waits for SSH (3 min)
   local name=$1 host=$2
   if command -v utmctl >/dev/null && utmctl status "$name" 2>/dev/null | grep -q stopped; then
-    log "starting VM $name"; utmctl start "$name" && started_vms+=("$name")
+    log "starting VM $name"; utmctl start "$name" && started_vms+=("$host")
   fi
   for _ in $(seq 60); do ssh -o ConnectTimeout=3 -o BatchMode=yes "$host" exit 2>/dev/null && return 0; sleep 3; done
   echo "error: no SSH to $host (VM \"$name\"): see docs/vms.md" >&2; return 1
@@ -147,7 +147,11 @@ run_android() {
 
 status=0
 for p in "${parts[@]}"; do "run_$p" || status=1; done
-for vm in "${started_vms[@]}"; do log "stopping VM $vm"; utmctl stop "$vm" >/dev/null 2>&1; done
+# Shut down from inside, as idle-vms.sh does: utmctl's stop cuts the power, which left a just built app unreadable.
+for host in "${started_vms[@]}"; do
+  log "shutting down $host"
+  if [[ $host == "$LINUX_SSH" ]]; then ssh "$host" 'sudo -n systemctl poweroff'; else ssh "$host" 'shutdown /s /f /t 0'; fi >/dev/null 2>&1
+done
 echo; echo "Local validation ($(git rev-parse --short HEAD)$(git diff --quiet || echo ', with uncommitted changes')):"
 printf '  %s\n' "${results[@]}"
 exit $status
