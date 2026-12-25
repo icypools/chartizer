@@ -19,7 +19,7 @@ pub fn query_string<K: AsRef<str>, V: AsRef<str>>(q: &[(K, V)]) -> String {
     "?".to_string() + &q.iter().map(|(k, v)| format!("{}={}", query_encode(k.as_ref()), query_encode(v.as_ref()))).collect::<Vec<_>>().join("&")
 }
 
-/// The same, sorted by name (stable: equal names keep their order), as the Swift adapters sorted their parameters.
+/// The same, sorted by name (stable: equal names keep their order).
 pub fn sorted_query(q: &[(&str, String)]) -> String {
     let mut q = q.to_vec();
     q.sort_by(|a, b| a.0.cmp(b.0));

@@ -12,6 +12,8 @@ use serde_json::Value;
 use std::collections::HashMap;
 
 const BASE: &str = "https://data.alpaca.markets";
+/// Bar sizes under an hour, in minutes.
+pub const SIZES: [i64; 4] = [1, 5, 15, 30];
 
 fn feed(ctx: &Ctx) -> &'static str {
     if ctx.creds.get("feed") == Some("sip") { "sip" } else { "iex" }
@@ -44,7 +46,7 @@ pub fn parse_snapshots(v: &Value) -> HashMap<String, Quote> {
 pub fn bars(ctx: &Ctx, sym: &str, interval: Interval) -> Result<Vec<Bar>, BrokerError> {
     let (tf, years) = match interval.minutes() {
         Some(m) if m < 60 => {
-            let b = interval.base(&[1, 5, 15, 30]);
+            let b = interval.base(&SIZES);
             (format!("{b}Min"), if b == 1 { 0.04 } else { 0.3 })
         }
         Some(_) => ("1Hour".to_string(), 2.0),

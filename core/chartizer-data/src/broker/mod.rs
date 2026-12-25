@@ -83,6 +83,7 @@ pub enum Capability {
 }
 
 impl Capability {
+    pub const ALL: [Capability; 4] = [Capability::Quotes, Capability::Bars, Capability::Options, Capability::Search];
     pub fn id(self) -> &'static str {
         match self {
             Capability::Quotes => "quotes",
@@ -138,7 +139,7 @@ const fn field(key: &'static str, label: &'static str, kind: &'static str, place
     Field { key, label, kind, placeholder }
 }
 
-/// The shipped order (Defaults.dataSources).
+/// The shipped order.
 pub const DEFAULT_ORDER: [BrokerId; 10] = [
     BrokerId::Ibkr,
     BrokerId::Schwab,
@@ -300,7 +301,7 @@ impl BrokerId {
             BrokerId::Tradestation => "Connected. Chartizer asks you to reconnect if TradeStation ends the sign-in.",
             BrokerId::Ibkr => "Connected to the gateway. Keep it running while you use Chartizer.",
             BrokerId::Moomoo => "Connected to OpenD. Keep it running while you use Chartizer.",
-            BrokerId::Tradier | BrokerId::Alpaca => "Saved.",
+            BrokerId::Tradier | BrokerId::Alpaca | BrokerId::Webull => "Saved.",
             _ => "Connected.",
         }
     }
@@ -685,8 +686,7 @@ pub fn str_of(v: &Value) -> Option<&str> {
     v.as_str().filter(|s| !s.is_empty())
 }
 
-/// The listed expiry nearest the one asked for; without one, the first one ahead (else the first listed), as the Mac's
-/// adapters pick it (the Mac is the reference on every platform).
+/// The listed expiry nearest the one asked for; without one, the first one ahead (else the first listed).
 pub fn pick_expiry(expiries: &[f64], expiry: Option<f64>, now: f64) -> Option<f64> {
     let first = expiries.iter().copied().find(|e| *e > now).or(expiries.first().copied())?;
     match expiry {
@@ -801,10 +801,10 @@ pub fn as_chart_bars(b: BrokerId, bars: Vec<Bar>, interval: Interval) -> Vec<Bar
     let m = interval.minutes();
     let keep = match b {
         BrokerId::Tradier => interval == Interval::D1,
-        BrokerId::Alpaca => interval == Interval::D1 || (m.is_some_and(|m| m < 60) && m == Some(interval.base(&[1, 5, 15, 30]))),
-        BrokerId::Schwab => interval == Interval::D1 || (m.is_some() && m == Some(interval.base(&[1, 5, 10, 15, 30]))),
+        BrokerId::Alpaca => interval == Interval::D1 || (m.is_some_and(|m| m < 60) && m == Some(interval.base(&alpaca::SIZES))),
+        BrokerId::Schwab => interval == Interval::D1 || (m.is_some() && m == Some(interval.base(&schwab::SIZES))),
         BrokerId::Ibkr => {
-            interval == Interval::D1 || interval == Interval::W1 || (m.is_some() && interval.is_intraday() && m == Some(interval.base(&[1, 5, 15, 30, 60, 240])))
+            interval == Interval::D1 || interval == Interval::W1 || (m.is_some() && interval.is_intraday() && m == Some(interval.base(&ibkr::SIZES)))
         }
         BrokerId::Tastytrade => {
             let (period, _) = tastytrade::candle_period(interval);
@@ -931,7 +931,7 @@ fn ctx_for(b: BrokerId, creds: Creds, now: f64) -> Ctx {
     Ctx { http: transport(b), creds, tokens: tokens(), now }
 }
 
-/// The credential holds what the broker needs to serve data (the Swift adapters' `init?` checks).
+/// The credential holds what the broker needs to serve data.
 pub fn usable(b: BrokerId, c: &Creds) -> bool {
     b.required().iter().all(|k| c.get(k).is_some())
 }
@@ -1142,7 +1142,7 @@ pub fn ranked() -> Vec<BrokerId> {
     with_hub(|h| h.order.iter().copied().filter(|b| set_up_in(h, *b)).collect())
 }
 
-// Order and on / off live in prefs.json ("data.sources", "data.sources.off"), as on the Mac, so they sync with the
+// Order and on / off live in prefs.json ("data.sources", "data.sources.off"), so they sync with the
 // other preferences. Only these two keys are touched; the rest of the file is kept.
 pub const ORDER_KEY: &str = "data.sources";
 pub const OFF_KEY: &str = "data.sources.off";
@@ -1438,9 +1438,8 @@ pub fn route_search(q: &str) -> Vec<SearchHit> {
 /// this source" line).
 pub fn route_info(symbol: &str) -> Value {
     let now = crate::now();
-    let caps = [Capability::Quotes, Capability::Bars, Capability::Options, Capability::Search];
     let mut out = Map::new();
-    for c in caps {
+    for c in Capability::ALL {
         let list: Vec<Value> = active(c)
             .into_iter()
             .filter_map(|(b, _)| broker_symbol(symbol, b, now).map(|s| json!({"broker": b.id(), "title": b.title(), "brokerSymbol": s})))
@@ -1498,7 +1497,7 @@ pub fn connect(b: BrokerId, values: &Map<String, Value>) -> Result<Connected, Br
             let c = Creds::default().with("clientSecret", cs).with("refreshToken", rt);
             tokens().clear_prefix("tastytrade:");
             tastytrade::access_token(&ctx_for(b, c.clone(), now))?;
-            (c, "Connected.".to_string())
+            (c, b.connected_message().to_string())
         }
         BrokerId::Ibkr => {
             let g = t("gateway");
@@ -1518,7 +1517,7 @@ pub fn connect(b: BrokerId, values: &Map<String, Value>) -> Result<Connected, Br
             let c = Creds::default().with("secret", sec).with("accountId", t("accountId"));
             tokens().clear_prefix("public:");
             public::access_token(&ctx_for(b, c.clone(), now))?;
-            (c, "Connected.".to_string())
+            (c, b.connected_message().to_string())
         }
         BrokerId::Webull => {
             let (k, s) = (t("appKey"), t("appSecret"));
@@ -1534,7 +1533,7 @@ pub fn connect(b: BrokerId, values: &Map<String, Value>) -> Result<Connected, Br
                     WEBULL_TWO_STEP.to_string(),
                 ),
                 Err(e @ BrokerError::Auth(_)) => return Err(e),
-                _ => (c, "Saved.".to_string()),
+                _ => (c, b.connected_message().to_string()),
             }
         }
         BrokerId::Moomoo => {
@@ -1627,7 +1626,6 @@ pub fn finish_oauth(b: BrokerId, code: &str) -> Result<Connected, BrokerError> {
                 .with("sandbox", if sandbox { "1" } else { "" })
                 .with("token", tok)
                 .with("tokenSecret", sec)
-                .with("tokenDay", etrade::et_day(now))
                 .with("lastUse", (now as i64).to_string());
             (c, b.connected_message().to_string())
         }

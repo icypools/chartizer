@@ -423,9 +423,9 @@ mod tests {
                 }
             } else if r["done"] == true {
                 let saved: Value = serde_json::from_str(r["saves"][0]["secret"].as_str().unwrap()).unwrap();
-                for (k, want) in c["after"][id]["values"].as_object().into_iter().flatten().filter(|(_, x)| **x != json!("")) {
+                for (k, want) in c["after"][id]["values"].as_object().into_iter().flatten().filter(|(k, x)| **x != json!("") && *k != "tokenDay") {
                     let got = &saved[k];
-                    let time = ["tokenDay", "lastUse", "refreshIssued"].contains(&k.as_str());
+                    let time = ["lastUse", "refreshIssued"].contains(&k.as_str());
                     if if time { !got.is_string() } else { got != want } {
                         diffs.push(format!("{name} {k}: swift {want} | rust {got}"));
                     }

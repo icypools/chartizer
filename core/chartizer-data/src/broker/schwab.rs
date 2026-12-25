@@ -24,6 +24,8 @@ const AUTHORIZE: &str = "https://api.schwabapi.com/v1/oauth/authorize";
 const TOKEN: &str = "https://api.schwabapi.com/v1/oauth/token";
 /// Seven days.
 pub const REFRESH_LIFETIME: f64 = 7.0 * 86400.0;
+/// Bar sizes Schwab has, in minutes.
+pub const SIZES: [i64; 5] = [1, 5, 10, 15, 30];
 pub const ACCESS_KEY: &str = "schwab:access";
 
 /// The sign-in page (Schwab documents no PKCE for its individual API: the state only).
@@ -67,7 +69,7 @@ fn token_request(app_key: &str, app_secret: &str, params: &[(&str, &str)]) -> Re
 /// Sign-in, step 2: the code → refresh token (7 days) and access token (30 minutes).
 pub fn exchange_code(http: &dyn Transport, app_key: &str, app_secret: &str, code: &str) -> Result<TokenPair, BrokerError> {
     let p = [("grant_type", "authorization_code"), ("code", code), ("redirect_uri", CALLBACK)];
-    // A refusal is the HTTP error itself (401: sign in again; 400: Schwab's reason), as on the Mac.
+    // A refusal is the HTTP error itself (401: sign in again; 400: Schwab's reason).
     let o = json(http, &token_request(app_key, app_secret, &p))?;
     TokenPair::read(&o, 1800.0).ok_or_else(|| BrokerError::Auth("Schwab didn't accept the sign-in; codes work once, for about 30 seconds".into()))
 }
@@ -106,7 +108,7 @@ pub fn parse_quotes(v: &Value) -> HashMap<String, Quote> {
 pub fn bars(ctx: &Ctx, sym: &str, interval: Interval) -> Result<Vec<Bar>, BrokerError> {
     let mut q: Vec<(&str, String)> = vec![("symbol", sym.into()), ("needExtendedHoursData", "true".into())];
     if interval.is_intraday() {
-        let m = interval.base(&[1, 5, 10, 15, 30]);
+        let m = interval.base(&SIZES);
         let days = if m == 1 { 47.0 } else { 260.0 };
         q.push(("frequencyType", "minute".into()));
         q.push(("frequency", m.to_string()));

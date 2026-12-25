@@ -39,7 +39,7 @@ mod window_steps;
 pub use window_steps::{note_cell, note_windows, steps_left, steps_made, take_windows};
 pub(crate) use more::{builder_moved, synced};
 pub(crate) use more::event_name;
-pub use more::{clear_history, event_card, validate, SECTIONS};
+pub use more::{clear_history, event_card, validate};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -420,24 +420,17 @@ fn study_kind(s: &str) -> Option<StudyKind> {
         .or_else(|| StudyKind::ALL.iter().copied().find(|k| k.name().to_lowercase().contains(&l)))
 }
 
+/// A time an agent gives: unix seconds or milliseconds, or ISO 8601; a day or a time without a zone is UTC's.
 fn parse_time(v: &Value) -> Option<f64> {
-    if let Some(n) = v.as_f64() {
-        return Some(if n > 1e11 { n / 1000.0 } else { n });
+    if let Some(t) = chartizer_data::broker::time_of(v) {
+        return Some(t);
     }
-    let s = v.as_str()?.trim();
-    if let Ok(n) = s.parse::<f64>() {
-        return Some(if n > 1e11 { n / 1000.0 } else { n });
+    let (date, time) = v.as_str()?.trim().split_once(['T', ' ']).unwrap_or((v.as_str()?.trim(), ""));
+    let mut secs = chartizer_core::financials::parse_ymd(date)?;
+    for (part, unit) in time.trim_end_matches('Z').split(':').filter(|p| !p.is_empty()).zip([3600.0, 60.0, 1.0]) {
+        secs += part.parse::<f64>().ok()? * unit;
     }
-    // YYYY-MM-DD[THH:MM[:SS]][Z], taken as UTC.
-    let (date, time) = s.split_once(['T', ' ']).unwrap_or((s, ""));
-    let day = chartizer_core::financials::parse_ymd(date)?;
-    let time = time.trim_end_matches('Z');
-    let time = time.split(['+']).next().unwrap_or("");
-    let mut secs = 0.0;
-    for (k, part) in time.split(':').filter(|p| !p.is_empty()).enumerate().take(3) {
-        secs += part.parse::<f64>().ok()? * [3600.0, 60.0, 1.0][k];
-    }
-    Some(day + secs)
+    Some(secs)
 }
 
 fn iso(t: f64) -> String {
@@ -1027,7 +1020,7 @@ fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
             contracts_of(&sym)
         }
         "describe_symbol" => {
-            let sym = a.need("symbol")?; // as given, as the Mac answers
+            let sym = a.need("symbol")?; // as given
             if !ctx.demo && chartizer_core::names::describe(&sym, chartizer_core::names::now()).is_none() {
                 let _ = chartizer_data::quote(&sym); // fetches the name with the quote
             }
@@ -1227,15 +1220,14 @@ fn data(ctx: &mut Ctx, name: &str, a: &Args) -> R {
             Ok(json!({"symbol": sym, "quarters": est("quarterly"), "years": est("annual")}))
         }
         "get_futures_curve" => {
-            use chartizer_core::futures::{CurveSpec, Now};
+            use chartizer_core::{curve_view::Overlay, futures::{CurveSpec, Now}};
             let t = now();
             let spec = CurveSpec::of(&sym, Now::new(t, chartizer_core::timezones::exchange_zone(&sym))).ok_or_else(|| format!("No futures curve for {sym}"))?;
             let cs = if demo { chartizer_core::curve_view::demo(&spec, t) } else { chartizer_data::curve(&spec, false) };
-            let ago = [("1W", 7.0), ("1M", 30.0), ("3M", 91.0), ("1Y", 365.0)];
             Ok(json!({"name": spec.name, "root": spec.root, "contracts": cs.iter().map(|c| {
                 let mut r = json!({"symbol": c.symbol, "month": &iso(c.month)[..7], "last": c.last});
-                for (k, d) in ago {
-                    r[format!("close_{k}")] = json!(c.close_on_or_before(t - d * 86_400.0));
+                for o in Overlay::ALL {
+                    r[format!("close_{}", o.id())] = json!(c.close_on_or_before(t - o.days() * 86_400.0));
                 }
                 r
             }).collect::<Vec<_>>()}))
@@ -1494,6 +1486,8 @@ mod tests {
         assert_eq!(Interval::typed("4H"), Some(Interval::H4));
         assert_eq!(parse_time(&json!("2024-03-01")), Some(1_709_251_200.0));
         assert_eq!(parse_time(&json!("2024-03-01T12:30:00Z")), Some(1_709_251_200.0 + 45_000.0));
+        assert_eq!(parse_time(&json!("2024-03-01T12:30")), Some(1_709_251_200.0 + 45_000.0));
+        assert_eq!(parse_time(&json!("2024-03-01T12:30:00+02:00")), Some(1_709_251_200.0 + 45_000.0 - 7200.0), "its own zone");
         assert_eq!(iso(1_709_251_200.0 + 45_000.0), "2024-03-01T12:30:00Z");
         assert_eq!(study_kind("rsi").map(|k| k.short()), Some("RSI"));
     }

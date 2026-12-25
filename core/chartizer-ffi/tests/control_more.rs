@@ -115,7 +115,7 @@ fn ported_commands() {
 
     // Settings: sections, read-only keys, values.
     let g = go(&mut s, &state, "get_settings", json!({}));
-    for sec in control::SECTIONS {
+    for (sec, _) in chartizer_core::settings_ui::SECTIONS {
         assert!(g["result"][sec]["settings"].is_object(), "{sec}: {g}");
     }
     assert_eq!(g["result"]["ai"]["settings"]["ai_control"]["settable"], false);

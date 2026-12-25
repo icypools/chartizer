@@ -17,6 +17,8 @@ use serde_json::Value;
 use std::collections::HashMap;
 
 pub const DEFAULT_GATEWAY: &str = "https://localhost:5000";
+/// Bar sizes asked for, in minutes.
+pub const SIZES: [i64; 6] = [1, 5, 15, 30, 60, 240];
 /// Required by IBKR before /iserver/marketdata/snapshot answers; read-only, the answer is not used.
 pub const ACCOUNTS_PATH: &str = "/iserver/accounts";
 
@@ -169,7 +171,7 @@ pub fn field(v: &Value) -> Option<f64> {
 /// IBKR's history request for a timeframe: bar size and period (under its 1000-bar cap).
 pub fn history_request(interval: Interval) -> (&'static str, &'static str) {
     if interval.is_intraday() {
-        return match interval.base(&[1, 5, 15, 30, 60, 240]) {
+        return match interval.base(&SIZES) {
             1 => ("1min", "1d"),
             5 => ("5min", "5d"),
             15 => ("15min", "10d"),

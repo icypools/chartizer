@@ -166,7 +166,6 @@ fn etrade_parsers() {
     assert_eq!(c.puts[0].source_iv, None);
     assert_eq!(c.puts[0].right, OptionRight::Put);
     assert_eq!(etrade::parse_lookup(&fx("etrade_lookup.json"))[0].symbol, "AAPL");
-    assert_eq!(etrade::et_day(NOW), "2026-12-13");
 }
 
 #[test]
@@ -397,8 +396,7 @@ fn etrade_sign_in_and_renewal() {
         .with("consumerSecret", "dummy-cs")
         .with("sandbox", "1")
         .with("token", "dummy-access")
-        .with("tokenSecret", "dummy-access-secret")
-        .with("tokenDay", etrade::et_day(NOW));
+        .with("tokenSecret", "dummy-access-secret");
     let c = Ctx { creds: creds.clone(), ..c };
     let q = etrade::quotes(&c, &["AAPL".into(), "MSFT".into()]).unwrap();
     assert_eq!(q.len(), 2);
@@ -406,10 +404,10 @@ fn etrade_sign_in_and_renewal() {
     let reqs = f.requests();
     assert_eq!(reqs.iter().filter(|r| r.url.contains("renew_access_token")).count(), 1);
     assert_eq!(reqs[3].url, "https://apisb.etrade.com/v1/market/quote/AAPL,MSFT.json?detailFlag=ALL&overrideSymbolCount=true");
-    // An ended token (E*TRADE's own answer, not the clock: yesterday's tokenDay still asks): the quote is refused, the
+    // An ended token (E*TRADE's own answer, not the clock): the quote is refused, the
     // renewal too, and that is the end of the sign-in.
     let ended = Fake::new().on("/oauth/renew_access_token", 401, "oauth_problem=token_expired").on("/v1/market/quote/", 401, "oauth_problem=token_expired");
-    let (c2, f2) = ctx(ended, creds.with("tokenDay", "2026-12-12").with("lastUse", (NOW as i64).to_string()));
+    let (c2, f2) = ctx(ended, creds.with("lastUse", (NOW as i64).to_string()));
     match etrade::quotes(&c2, &["AAPL".into()]) {
         Err(BrokerError::Auth(why)) => assert!(why.contains("token_expired"), "{why}"),
         r => panic!("{r:?}"),

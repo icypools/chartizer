@@ -26,11 +26,6 @@ pub fn base(sandbox: bool) -> &'static str {
     if sandbox { "https://apisb.etrade.com" } else { "https://api.etrade.com" }
 }
 
-/// E*TRADE's day, "2026-12-14" in New York: tokens end at midnight there.
-pub fn et_day(t: f64) -> String {
-    crate::net::ny_format(t, "%Y-%m-%d")
-}
-
 fn last_use_key(token: &str) -> String {
     // Keyed by a hash so the token itself isn't a map key anyone could print.
     let h = ring::digest::digest(&ring::digest::SHA256, token.as_bytes());
@@ -122,7 +117,6 @@ pub fn request_token(http: &dyn Transport, ck: &str, cs: &str, sandbox: bool, no
     let url = format!("{}/oauth/request_token", base(sandbox));
     let o = OAuth1 { consumer_key: ck, consumer_secret: cs, token: None, token_secret: None };
     let r = Req::get(&url).header("Authorization", o.header("GET", &url, &[("oauth_callback", "oob")], &new_nonce(), now as i64));
-    // A refused key is the usual 401 sign-in error, as on the Mac.
     let body = text(http, &r)?;
     match (form_get(&body, "oauth_token"), form_get(&body, "oauth_token_secret")) {
         (Some(t), Some(s)) => Ok((t, s)),
@@ -132,7 +126,7 @@ pub fn request_token(http: &dyn Transport, ck: &str, cs: &str, sandbox: bool, no
 
 /// The page where the person approves the request token (opened in the system browser). Both values are
 /// percent-encoded as RFC 3986 says (`oauth::encode`): a "+" in a request token goes as "%2B", which a server can't read
-/// as a space (URLComponents, the Mac's encoding before, leaves "+", "/", "?" and the like as they are).
+/// as a space.
 pub fn authorize_url(ck: &str, request_token: &str) -> String {
     use super::oauth::encode;
     format!("https://us.etrade.com/e/t/etws/authorize?key={}&token={}", encode(ck), encode(request_token))

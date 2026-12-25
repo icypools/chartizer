@@ -62,9 +62,9 @@ fn the_end_comes_from_the_brokers_answer() {
     assert_eq!(sign_in_refused(200, "{}"), None);
     assert!(!sign_in_refused(401, "oauth_problem=token_expired&oauth_token=SECRET").unwrap().contains("SECRET"), "the body is never echoed");
 
-    // A connected E*TRADE with a token used a minute ago: still connected whatever the date or tokenDay says (no clock).
+    // A connected E*TRADE with a token used a minute ago: still connected whatever the date (no clock).
     fresh_hub();
-    set_credential(BrokerId::Etrade, Some(etrade(60.0).with("tokenDay", "2001-01-01")));
+    set_credential(BrokerId::Etrade, Some(etrade(60.0)));
     assert_eq!(sign_in_state(BrokerId::Etrade), SignIn::Connected);
     assert!(is_on(BrokerId::Etrade), "connected, never switched off");
 

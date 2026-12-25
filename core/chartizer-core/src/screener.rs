@@ -761,7 +761,7 @@ pub fn fields_json() -> Value {
                 json!({
                     "id": x.id, "label": x.label, "short": x.short, "group": x.group,
                     // The name by the screen's timeframe (the same but for the fields in `TIMEFRAMED`).
-                    "labels": {"1h": x.title("1h"), "1d": x.label, "1w": x.title("1w"), "1q": x.title("1q"), "1y": x.title("1y")},
+                    "labels": BAR_TIMEFRAMES.iter().map(|t| (t.0.to_string(), json!(x.title(t.0)))).collect::<Map<_, _>>(),
                     "unit": match x.unit { Unit::Price => "price", Unit::Percent(_) => "percent", Unit::Ratio => "number", Unit::Big => "amount", Unit::Choice => "choice" },
                     // What may be typed, beside the fields.
                     "hint": x.hint(),
@@ -794,7 +794,7 @@ pub fn view(prefs_text: &str, watchlists: &[String]) -> Value {
 }
 
 /// The bars the technical filters are worked out on (the "Technicals On" choices).
-const BAR_TIMEFRAMES: [(&str, &str); 5] = [("1h", "Hourly"), ("1d", "Daily"), ("1w", "Weekly"), ("1q", "Quarterly"), ("1y", "Yearly")];
+pub const BAR_TIMEFRAMES: [(&str, &str); 5] = [("1h", "Hourly"), ("1d", "Daily"), ("1w", "Weekly"), ("1q", "Quarterly"), ("1y", "Yearly")];
 
 /// One edit on a prefs.json text; the new text (the key is removed when no screen is left).
 /// `{"op":"save","screen":{…}}` (a saved screen's id, else its name, replaces that one; otherwise it is added),

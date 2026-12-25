@@ -9,18 +9,22 @@
 //!
 //! Window and tab commands (`Kind::Shell`) are defined and checked here (`validate`) and run by agent.rs.
 
+use super::shared::{all, net_volume_options};
 use super::*;
 use chartizer_core::layers as lay;
 use chartizer_core::option_chain::{self as oc, OptionChain};
 use chartizer_core::options::{LegKind, OptionLeg, OptionModel, OptionStrategy, PayoffView};
 use chartizer_core::options_desk::{Loaded, OptionsDesk};
 use chartizer_core::options_view as ov;
+use chartizer_core::settings_ui::SECTIONS;
 use crate::options_call::{load_chain, load_desk, load_future, with_desk};
 use std::path::PathBuf;
 
 #[rustfmt::skip]
 pub(super) fn registry_more() -> Vec<Command> {
+    use chartizer_data::broker::BrokerId;
     use Kind::*;
+    let brokers_named = |f: fn(BrokerId) -> &'static str| chartizer_data::broker::DEFAULT_ORDER.map(f).join(", ");
     vec![
         cmd("add_option_leg", Data, true, "Add a leg to the current strategy (buys at the ask, sells at the bid when the chain has it; otherwise priced from iv).", vec![req("type", "string", "call, put or shares"), opt("quantity", "integer", "+ buy, − sell (default 1)"), opt("strike", "number", "Strike (shares: entry price)"), opt("expiry", "string", "YYYY-MM-DD"), opt("price", "number", "Fill price override"), opt("iv", "number", "Volatility override")]),
         cmd("apply_preset", Data, true, "Build a ready-made strategy (see list_strategy_presets) around the money of the chart's symbol, or symbol. Same as build_strategy with preset.", vec![req("preset", "string", "Preset name, e.g. 'Iron Condor', 'Jade Lizard'"), opt("symbol", "string", "Symbol"), opt("expiry", "string", "YYYY-MM-DD (default: nearest)"), opt("width", "integer", "Strike steps between legs; above 1 skips delta picking"), opt("open", "boolean", "Show the Options panel (default true)")]),
@@ -30,15 +34,15 @@ pub(super) fn registry_more() -> Vec<Command> {
         cmd("close_window", Shell, true, "Close a window; the last one stays.", vec![req("window", "integer", "Window number")]),
         cmd("collapse_section", Session, true, "Collapse or expand a section in the shown watchlist.", vec![req("name", "string", "Section"), req("collapsed", "boolean", "Collapsed")]),
         cmd("delete_strategy", Data, true, "Delete a saved strategy.", vec![req("name", "string", "Name")]),
-        cmd("disconnect_broker", Data, false, "Forget a broker's keys and sign-in on this device (deleted from the Keychain; reconnecting needs the person's keys again). Not undoable.", vec![req("broker", "string", "ibkr, schwab, etrade, tastytrade, tradier, alpaca, public, webull, tradestation or moomoo")]),
+        cmd("disconnect_broker", Data, false, "Forget a broker's keys and sign-in on this device (deleted from the Keychain; reconnecting needs the person's keys again). Not undoable.", vec![req("broker", "string", &brokers_named(BrokerId::id))]),
         cmd("export_settings", Data, false, "Write watchlists, layouts, strategies and settings to one JSON file (the sync fallback).", vec![req("path", "string", "File to write")]),
         cmd("get_perp_stats", Data, false, "Funding rate (and its period), open interest in USD and mark price of a perpetual (Hyperliquid, OKX), e.g. HYPERLIQUID:BTCUSD.P.", vec![opt("symbol", "string", "Perpetual symbol (default: the chart's)")]),
-        cmd("get_portfolio_series", Data, false, "A portfolio's value over time (open, high and low bounds, close), each holding's drifted weight and P&L, cash, rebalance dates, the geometric-mean index alongside, and optionally its net dollar volume.", vec![req("name", "string", "Portfolio name or symbol"), opt("timeframe", "string", "Timeframe (default D)"), opt("count", "integer", "Latest bars (default 30)"), opt("net_volume", "boolean", "Add net / gross dollar volume per bar"), opt("mode", "string", "Net Dollar Volume: net (long − short), gross, or one line per holding").choices(["net", "gross", "holdings"]), opt("all_venues", "boolean", "Net Dollar Volume, crypto: add up every venue (Coinbase, Kraken, Binance, OKX, Hyperliquid)"), opt("perps", "boolean", "Net Dollar Volume, crypto: include perpetuals"), opt("filter_outliers", "boolean", "Net Dollar Volume, crypto: drop a venue's bar whose volume per unit of range is an outlier vs the other venues (wash trading)"), opt("exclude_venues", "array", "Net Dollar Volume, crypto: venues to leave out").items("string")]),
-        cmd("get_settings", Session, false, "Every setting in the Settings window by section, with its value, what it means and whether set_setting can change it. Keys and sign-ins are never included.", vec![opt("section", "string", "Only this section").choices(SECTIONS)]),
+        cmd("get_portfolio_series", Data, false, "A portfolio's value over time (open, high and low bounds, close), each holding's drifted weight and P&L, cash, rebalance dates, the geometric-mean index alongside, and optionally its net dollar volume.", all([vec![req("name", "string", "Portfolio name or symbol"), opt("timeframe", "string", "Timeframe (default D)"), opt("count", "integer", "Latest bars (default 30)"), opt("net_volume", "boolean", "Add net / gross dollar volume per bar")], net_volume_options()])),
+        cmd("get_settings", Session, false, "Every setting in the Settings window by section, with its value, what it means and whether set_setting can change it. Keys and sign-ins are never included.", vec![opt("section", "string", "Only this section").choices(SECTIONS.map(|s| s.0))]),
         cmd("get_visual_order", Session, false, "What's drawn on the price chart, back to front: price, volume, moving averages, overlay indicators, compares, drawings.", vec![]),
         cmd("import_settings", Data, true, "Merge a file from export_settings into this device's settings (item by item; nothing here is dropped).", vec![req("path", "string", "File to read")]),
         cmd("list_crypto_feeds", Data, false, "Every market a crypto symbol trades on (spot USD/USDC/USDT and perpetuals on Coinbase, Kraken, Binance, OKX, Hyperliquid), and which one the chart uses.", vec![opt("symbol", "string", "Symbol (default: the chart's)")]),
-        cmd("list_data_sources", Data, false, "Brokerage accounts used for stock, ETF and index data (Interactive Brokers, Schwab, E*TRADE, tastytrade, Tradier, Alpaca, Public, Webull, TradeStation, moomoo): their order (the app lists connected brokers first, then the rest, each group in this order), whether each is on and connected, what each offers, and for a symbol which source served its quotes, chart history and options (Yahoo when no broker did), with the chart's source label (source_label: the live quote's source and the session it reports, e.g. \"Yahoo · pre-market\" or \"E*TRADE · after hours · Yahoo history\"; a crypto or index name's market). Each broker's sign_in: connected, needs_reconnect (connected before; the broker ended the sign-in, so Yahoo serves until the person reconnects) or never_connected. Connecting or reconnecting a broker needs the person's own keys and sign-in, in Settings → Data Sources or the app's Reconnect prompt; it can't be done here.", vec![opt("symbol", "string", "Symbol (default: the chart's)")]),
+        cmd("list_data_sources", Data, false, &format!("Brokerage accounts used for stock, ETF and index data ({}): their order (the app lists connected brokers first, then the rest, each group in this order), whether each is on and connected, what each offers, and for a symbol which source served its quotes, chart history and options (Yahoo when no broker did), with the chart's source label (source_label: the live quote's source and the session it reports, e.g. \"Yahoo · pre-market\" or \"E*TRADE · after hours · Yahoo history\"; a crypto or index name's market). Each broker's sign_in: connected, needs_reconnect (connected before; the broker ended the sign-in, so Yahoo serves until the person reconnects) or never_connected. Connecting or reconnecting a broker needs the person's own keys and sign-in, in Settings → Data Sources or the app's Reconnect prompt; it can't be done here.", brokers_named(BrokerId::title)), vec![opt("symbol", "string", "Symbol (default: the chart's)")]),
         cmd("list_index_feeds", Data, false, "For a CFD-style index name (NAS100, US100, US500, SPX500, US30, US2000; any broker prefix such as CAPITALCOM:), the markets it can show (Hyperliquid perpetual, CME futures, cash index) with their symbols and freshness, and which one the chart uses.", vec![opt("symbol", "string", "Symbol (default: the chart's)")]),
         cmd("list_panes", Session, false, "The chart's panes top to bottom, the price chart included (id \"price\").", vec![]),
         cmd("list_strategies", Data, false, "Saved strategies.", vec![]),
@@ -49,20 +53,20 @@ pub(super) fn registry_more() -> Vec<Command> {
         cmd("move_pane", Session, true, "Move a pane (an indicator id or name, or \"price\" for the price chart) to a position in the stack, 0 = top, or one step up/down.", vec![req("id", "string", "Indicator id or name, or price"), opt("index", "integer", "New position, 0 = top"), opt("direction", "string", "up or down").choices(["up", "down"])]),
         cmd("new_tab", Shell, true, "Open a new tab (its own charts, starting with a copy of the active chart) next to a window's tabs.", vec![opt("window", "integer", "Window whose tab bar gets the tab (default: the active one)"), opt("symbol", "string", "Symbol for the new tab")]),
         cmd("new_window", Shell, true, "Open another window (starts with a copy of the active chart).", vec![]),
-        cmd("open_settings", Shell, false, "Open the Settings window on a section (general, appearance, chart, data, sync, ai), or close it.", vec![opt("section", "string", "Section to show (default: the last one shown)").choices(SECTIONS), opt("close", "boolean", "Close the Settings window")]),
+        cmd("open_settings", Shell, false, "Open the Settings window on a section, or close it.", vec![opt("section", "string", "Section to show (default: the last one shown)").choices(SECTIONS.map(|s| s.0)), opt("close", "boolean", "Close the Settings window")]),
         cmd("redo_edit", Session, false, "Redo the last undone change (⇧⌘Z).", vec![]),
         cmd("remove_option_leg", Data, true, "Remove a leg (1-based) from the current strategy, or every leg with all.", vec![opt("leg", "integer", "Leg number"), opt("all", "boolean", "Clear the strategy")]),
         cmd("save_strategy", Data, true, "Save the current strategy under a name (strategies.json, on this device).", vec![req("name", "string", "Name")]),
         cmd("select_tab", Shell, true, "Show a tab (by window number) and make it the active window.", vec![req("window", "integer", "Window number (see list_tabs)")]),
         cmd("set_crypto_feed", Data, true, "Choose where a crypto symbol's prices come from: a feed from list_crypto_feeds (e.g. HYPERLIQUID:HYPEUSD.P, KRAKEN:BTCUSD), or 'default' (its own exchange, with older daily history joined from the exchange that goes back furthest).", vec![req("feed", "string", "Feed symbol or 'default'"), opt("symbol", "string", "Symbol (default: the chart's)")]),
-        cmd("set_data_sources", Data, true, "Change the order brokers are tried in, or switch one on or off. Not connected brokers are skipped.", vec![opt("order", "array", "Brokers first to last (ibkr, schwab, etrade, tastytrade, tradier, alpaca, public, webull, tradestation, moomoo); missing ones go last").items("string"), opt("on", "array", "Brokers to switch on").items("string"), opt("off", "array", "Brokers to switch off").items("string")]),
+        cmd("set_data_sources", Data, true, "Change the order brokers are tried in, or switch one on or off. Not connected brokers are skipped.", vec![opt("order", "array", &format!("Brokers first to last ({}); missing ones go last", brokers_named(BrokerId::id))).items("string"), opt("on", "array", "Brokers to switch on").items("string"), opt("off", "array", "Brokers to switch off").items("string")]),
         cmd("set_index_feed", Data, true, "Choose which market an index name (NAS100, US500 …) shows: 'perp' (Hyperliquid, live, history from late 2025), 'futures' (CME front month: live from a connected broker, else Yahoo 10 min late), 'cash' (the index itself, Yahoo) or 'automatic'.", vec![req("feed", "string", "perp, futures, cash or automatic"), opt("symbol", "string", "Symbol (default: the chart's)")]),
-        cmd("set_option_columns", Data, true, &format!("Columns of the options chain, each side (puts mirror calls), saved on this device. reset: back to the default (volume, open interest, IV, delta, gamma, theta, vega, bid, ask)."), vec![opt("columns", "array", &format!("Column ids in order: {}", option_column_ids().join(", "))).items("string"), opt("reset", "boolean", "Back to the default columns")]),
+        cmd("set_option_columns", Data, true, "Columns of the options chain, each side (puts mirror calls), saved on this device. reset: back to the default (volume, open interest, IV, delta, gamma, theta, vega, bid, ask).", vec![opt("columns", "array", &format!("Column ids in order: {}", option_column_ids().join(", "))).items("string"), opt("reset", "boolean", "Back to the default columns")]),
         cmd("set_option_strikes", Data, true, "How many strikes the options chain shows: count on each side of the money, or all (every listed strike). Saved on this device. reset: ±15.", vec![opt("count", "integer", "Strikes each side, 3–60"), opt("all", "boolean", "Show every listed strike"), opt("reset", "boolean", "Back to the default (±15, not all)")]),
         cmd("set_pane_interval", Shell, true, "Give one chart of the grid its own timeframe; the others keep the shared one.", vec![req("chart", "integer", "Chart number"), req("timeframe", "string", "Timeframe, e.g. 5m, 1h, D, W, 3M"), opt("window", "integer", "Window number")]),
         cmd("set_pane_symbol", Shell, true, "Put a symbol on one chart of the grid without making it the active chart.", vec![req("chart", "integer", "Chart number"), req("symbol", "string", "Symbol, e.g. AAPL, BTCUSD, ES1!"), opt("window", "integer", "Window number")]),
         cmd("set_payoff_range", Data, true, "Zoom the payoff chart: the price range shown (min/max) and optionally the P&L range (pnl_min/pnl_max; left out, it fits the curves). Saved with the strategy. reset: back to the default fit.", vec![opt("min", "number", "Lowest price shown"), opt("max", "number", "Highest price shown"), opt("pnl_min", "number", "Lowest P&L shown (dollars)"), opt("pnl_max", "number", "Highest P&L shown (dollars)"), opt("reset", "boolean", "Back to the default range")]),
-        cmd("set_setting", Session, true, "Change one setting by section and key (see get_settings). Undoable with undo.", vec![req("section", "string", "Section").choices(SECTIONS), req("key", "string", "Setting key from get_settings"), req("value", "string", "true/false, a number, a name, or a comma-separated list")]),
+        cmd("set_setting", Session, true, "Change one setting by section and key (see get_settings). Undoable with undo.", vec![req("section", "string", "Section").choices(SECTIONS.map(|s| s.0)), req("key", "string", "Setting key from get_settings"), req("value", "string", "true/false, a number, a name, or a comma-separated list")]),
         cmd("set_shared_timeframe", Shell, true, "The timeframe every chart of a window follows (charts with their own timeframe keep it).", vec![req("timeframe", "string", "Timeframe"), opt("window", "integer", "Window number")]),
         cmd("set_visual_order", Session, true, "Bring something on the price chart forward or send it back (front / forward / backward / back), set the whole order back to front, or reset to the shipped order.", vec![opt("item", "string", "price, volume, moving_averages, drawings, an indicator id or name, or a compare symbol"), opt("move", "string", "Where to move the item").choices(["front", "forward", "backward", "back"]), opt("order", "array", "Items back to front (those left out keep their place after them)").items("string"), opt("reset", "boolean", "Back to the shipped order")]),
         cmd("show_event_card", Shell, true, "Open the card of an earnings or dividend bubble on the active chart (it must be in view), or close it with hide.", vec![opt("date", "string", "Event date, YYYY-MM-DD (nearest bubble within a few days)"), opt("type", "string", "Event type").choices(["earnings", "dividend", "next_earnings"]), opt("hide", "boolean", "Close the card")]),
@@ -70,10 +74,6 @@ pub(super) fn registry_more() -> Vec<Command> {
         cmd("undo_edit", Session, false, "Undo the last change made in the app (by the person or an agent): watchlists, indicators, drawings, compares, moving averages, chart style. Same as ⌘Z.", vec![]),
     ]
 }
-
-/// Settings window sections.
-pub const SECTIONS: [&str; 6] = ["general", "appearance", "chart", "data", "sync", "ai"];
-const SECTION_TITLES: [&str; 6] = ["General", "Appearance", "Chart", "Data Sources", "Sync", "AI Control"];
 
 fn preset_names() -> Vec<&'static str> {
     chartizer_core::presets::PRESETS.iter().map(|p| p.name).collect()
@@ -931,7 +931,7 @@ fn setting_value(ctx: &Ctx, key: &str) -> Value {
 
 fn settings_values(ctx: &Ctx, only: Option<&str>) -> Value {
     let mut out = Map::new();
-    for (sec, title) in SECTIONS.into_iter().zip(SECTION_TITLES) {
+    for (sec, title) in SECTIONS {
         if only.is_some_and(|o| o != sec) {
             continue;
         }
@@ -948,13 +948,13 @@ fn settings_values(ctx: &Ctx, only: Option<&str>) -> Value {
 
 pub(super) fn section_of(raw: &str) -> Result<&'static str, String> {
     let r = raw.replace('_', " ");
-    if let Some((s, _)) = SECTIONS.into_iter().zip(SECTION_TITLES).find(|(s, t)| s.eq_ignore_ascii_case(&r) || t.eq_ignore_ascii_case(&r)) {
+    if let Some((s, _)) = SECTIONS.into_iter().find(|(s, t)| s.eq_ignore_ascii_case(&r) || t.eq_ignore_ascii_case(&r)) {
         return Ok(s);
     }
     if r.eq_ignore_ascii_case("brokers") {
         return Ok("data");
     }
-    Err(format!("Unknown section {raw}: use {}", SECTIONS.join(", ")))
+    Err(format!("Unknown section {raw}: use {}", SECTIONS.map(|s| s.0).join(", ")))
 }
 
 fn settings(ctx: &mut Ctx, name: &str, a: &Args) -> R {
@@ -1068,7 +1068,7 @@ fn sign_in_id(s: chartizer_data::broker::SignIn) -> &'static str {
 }
 
 fn brokers(ctx: &mut Ctx, name: &str, a: &Args) -> R {
-    use chartizer_data::broker::{self, BrokerId};
+    use chartizer_data::broker::{self, BrokerId, Capability};
     match name {
         "list_data_sources" => {
             let sym = ctx.symbol(a);
@@ -1092,9 +1092,9 @@ fn brokers(ctx: &mut Ctx, name: &str, a: &Args) -> R {
                 })
                 .collect();
             let mut served = Map::new();
-            for (id, title) in [("quotes", "quotes"), ("bars", "chart history"), ("options", "option chains"), ("search", "symbol search")] {
-                let v = route["served"][id].as_str().map(String::from).unwrap_or_else(|| "Yahoo".into());
-                served.insert(title.into(), json!(v));
+            for c in Capability::ALL {
+                let v = route["served"][c.id()].as_str().unwrap_or("Yahoo");
+                served.insert(c.title().into(), json!(v));
             }
             Ok(json!({"sources": list, "symbol": sym, "served": served, "fallback": "Yahoo", "source_label": chartizer_data::source::label(&sym)}))
         }
@@ -1103,12 +1103,8 @@ fn brokers(ctx: &mut Ctx, name: &str, a: &Args) -> R {
                 let names: Vec<String> = chartizer_core::texts(&a.0[k]);
                 broker_ids(&names)
             };
-            let o = ids("order")?;
-            let mut order = broker::order();
-            if !o.is_empty() {
-                order = o.clone();
-                order.extend(BrokerId::ALL.iter().filter(|b| !o.contains(b)));
-            }
+            // (The hub puts the ones left out last, in the shipped order.)
+            let order = Some(ids("order")?).filter(|o| !o.is_empty()).unwrap_or_else(broker::order);
             let mut d = broker::disabled();
             // Only a connected broker can be switched on: connecting needs the person's keys or sign-in, in Settings.
             for b in ids("on")? {

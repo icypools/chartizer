@@ -9,11 +9,15 @@
 
 use serde_json::{json, Value};
 
+/// The sections, id and title.
+pub const SECTIONS: [(&str, &str); 6] =
+    [("general", "General"), ("appearance", "Appearance"), ("chart", "Chart"), ("data", "Data Sources"), ("sync", "Sync"), ("ai", "AI Control")];
+
 /// Every section in the Mac's order, its rows with what they are set to (`prefs`: prefs.json's text; `zone`: the chart's time
 /// zone by name). The phones have no AI control (no MCP server there).
 fn sections(platform: &str, prefs: &str, zone: &str) -> Vec<Value> {
     let phone = matches!(platform, "ios" | "android");
-    [("general", "General"), ("appearance", "Appearance"), ("chart", "Chart"), ("data", "Data Sources"), ("sync", "Sync"), ("ai", "AI Control")]
+    SECTIONS
         .into_iter()
         .filter(|(id, _)| *id != "ai" || !phone)
         .map(|(id, title)| {
