@@ -19,7 +19,7 @@
 //!   under it for a perpetual, whether it opens a menu of sources, and, on a window's active chart, the broker that isn't
 //!   connected any more (a click opens Settings' Data Sources). The chart is told to redraw when they change.
 //! - `chartQuote` {"chart"} → {"symbol","display","delay"} and, once there is a price, format.rs `quote_text`'s: the header. `reloadTip` → {"text"}: the reload button's tooltip, with when quotes last came.
-//! - `logo` {"symbol"} → logo.rs `kind`, a "remote" one with its image file ("png", null while there is none: the letter
+//! - `logo` {"symbol"} or {"country"} (its flag) → logo.rs `kind`, one with "urls" with its image file ("png", null while there is none: the letter
 //!   shows) and the discs behind it ("light", "dark"). `wait` tells "images" [{"key","data","px","dots"}] to decode
 //!   and scale to "px" on the longer side, handed back with `logoKeep` {"key","png"?,"px"?,"premultiplied"?} (base64;
 //!   without "png": it didn't decode; "px": its pixels at "dots" × "dots", RGBA), and "logos": the keys that show another
@@ -32,6 +32,7 @@ use base64::Engine;
 use chartizer_core::fin_desk::{self, FinDesk};
 use chartizer_core::fin_view::{self, Company};
 use chartizer_core::lock;
+use chartizer_core::logo::LogoKind;
 use chartizer_core::search::SearchHit;
 use chartizer_data::{logos, net};
 use serde_json::{json, Value};
@@ -442,7 +443,7 @@ fn logo(kind: &mut Value) {
             logo(&mut kind[part]);
         }
     }
-    if kind["kind"] != "remote" {
+    if kind["urls"].is_null() {
         return;
     }
     let key = st(&kind["key"]).to_string();
@@ -598,7 +599,11 @@ pub(crate) fn call(name: &str, v: &Value) -> Option<Value> {
             json!({"text": if at > 0.0 { chartizer_core::words::named("reloadUpdated", &time()) } else { chartizer_core::words::here("reloadHelp") }})
         }
         "logo" => {
-            let mut k = chartizer_core::logo::kind(st(&v["symbol"]), chartizer_core::names::now()).to_json();
+            let mut k = match v["country"].as_str() {
+                Some(c) => LogoKind::Flag(chartizer_core::exchanges::flag(c)),
+                None => chartizer_core::logo::kind(st(&v["symbol"]), chartizer_core::names::now()),
+            }
+            .to_json();
             logo(&mut k);
             k
         }

@@ -11,17 +11,19 @@ using Windows.Storage.Streams;
 namespace Chartizer;
 
 /// <summary>Ticker logos. Which one a symbol gets, its image and the disc behind it are the core's (pages.rs `logo`: a
-/// company or coin image, a country flag (bundled images, `Flag`), an icon on a tinted circle, a metal's symbol, the first
+/// company or coin image, a country flag, an icon on a tinted circle, a metal's symbol, the first
 /// letter; a formula shows two legs); this draws them, and decodes and scales the images the core fetched (`KeepLogo`).</summary>
 public sealed partial class MainWindow
 {
     /// <summary>The logo of a symbol, size × size device-independent pixels; an image that comes later replaces the letter.</summary>
-    private FrameworkElement Logo(string symbol, double size = 18)
+    private FrameworkElement Logo(string symbol, double size = 18) => Logo(new { fn = "logo", symbol }, size);
+
+    private FrameworkElement Logo(object ask, double size)
     {
         var host = new Grid { Width = size, Height = size };
         void Fill()
         {
-            var k = Call(new { fn = "logo", symbol })!;
+            var k = Call(ask)!;
             var keys = new[] { k, k["a"], k["b"] }.Select(part => Text(part, "key")).Where(key => key != "").ToList();
             if (host.Children.Count == 0) foreach (var key in keys) Follow(host, "logo/" + key, Fill);
             host.Children.Clear();
@@ -50,9 +52,15 @@ public sealed partial class MainWindow
                 return g;
             }
             case "remote" when k["png"] != null:
-                return RemoteLogo(k, size);
+                return RemoteLogo(k, size, Letter(Text(k, "text"), size), Stretch.Uniform);
             case "flag":
-                return Flag(Text(k, "code"), size);
+            {
+                // Its two letters until the picture is there (Windows has no flag emoji); a faint rim, so white fields (Japan,
+                // Korea) keep their round edge on a white list.
+                var soft = new SolidColorBrush(Windows.UI.Color.FromArgb(40, 128, 128, 128));
+                var letters = Disc(size, soft, Ink(Text(k, "code"), size * 0.4, Secondary));
+                return k["png"] == null ? letters : RemoteLogo(k, size, letters, Stretch.UniformToFill, soft);
+            }
             case "symbol":
                 return Disc(size, HexBrush(Text(k, "color")), Glyph(Text(k, "icon"), size * 0.52));
             case "metal":
@@ -98,10 +106,10 @@ public sealed partial class MainWindow
     private Grid Letter(string letter, double size) =>
         Disc(size, new SolidColorBrush(Windows.UI.Color.FromArgb(77, 128, 128, 128)), Ink(letter.ToUpperInvariant(), size * 0.5, new SolidColorBrush(Microsoft.UI.Colors.White)));
 
-    private FrameworkElement RemoteLogo(JsonNode k, double size)
+    private FrameworkElement RemoteLogo(JsonNode k, double size, FrameworkElement until, Stretch stretch, Brush? rim = null)
     {
         var host = new Grid { Width = size, Height = size };
-        host.Children.Add(Letter(Text(k, "text"), size));
+        host.Children.Add(until);
         Windows.UI.Color disc = k[IsDark ? "dark" : "light"] is JsonArray { Count: 4 } c ? Windows.UI.Color.FromArgb((byte)(int)Num(c, 3), (byte)(int)Num(c, 0), (byte)(int)Num(c, 1), (byte)(int)Num(c, 2)) : Microsoft.UI.Colors.White;
         async void Show()
         {
@@ -113,7 +121,7 @@ public sealed partial class MainWindow
             host.Children.Clear();
             // A disc the logo's ink shows on; clipped round like the Mac's.
             host.Children.Add(new Ellipse { Fill = new SolidColorBrush(disc) });
-            host.Children.Add(new Ellipse { Fill = new ImageBrush { ImageSource = bmp, Stretch = Stretch.Uniform } });
+            host.Children.Add(new Ellipse { Fill = new ImageBrush { ImageSource = bmp, Stretch = stretch }, Stroke = rim });
         }
         Show();
         return host;
@@ -164,34 +172,6 @@ public sealed partial class MainWindow
         ms.Seek(0);
         await bmp.SetSourceAsync(ms);
         return bmp;
-    }
-
-    /// <summary>Country code → the bundled flag's PNG (null: none bundled).</summary>
-    private static readonly Dictionary<string, byte[]?> flagBytes = new();
-
-    /// <summary>A country's flag on a disc. Windows draws flag emoji as their two letters, so the flags the core
-    /// names itself (logo.rs) are bundled as 48 px PNGs (Assets/Flags, from flag-icons, MIT: THIRD_PARTY.md); a
-    /// code without one shows its letters.</summary>
-    private FrameworkElement Flag(string cc, double size)
-    {
-        if (!flagBytes.TryGetValue(cc, out var png))
-        {
-            var path = System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "Flags", cc.ToLowerInvariant() + ".png");
-            flagBytes[cc] = png = cc.Length == 2 && File.Exists(path) ? File.ReadAllBytes(path) : null;
-        }
-        var soft = new SolidColorBrush(Windows.UI.Color.FromArgb(40, 128, 128, 128));
-        if (png == null) return Disc(size, soft, Ink(cc, size * 0.4, Secondary));
-        var host = new Grid { Width = size, Height = size };
-        host.Children.Add(new Ellipse { Fill = soft });
-        async void Show()
-        {
-            var bmp = await Bitmap(png);
-            host.Children.Add(new Ellipse { Fill = new ImageBrush { ImageSource = bmp, Stretch = Stretch.UniformToFill } });
-            // A faint rim, so white fields (Japan, Korea) keep their round edge on a white list.
-            host.Children.Add(new Ellipse { Stroke = soft, StrokeThickness = 1 });
-        }
-        Show();
-        return host;
     }
 
     /// <summary>A panel title with the symbol's logo before it (Financials, Options, futures curve).</summary>

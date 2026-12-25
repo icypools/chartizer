@@ -183,9 +183,7 @@ keep apple/Sources/ChartizerCore/Logos.swift decoded:
 file apple/Sources/ChartizerCore/Logos.swift PlatformImage(contentsOfFile
 keep linux/src/logos.rs static IMAGES
 keep windows/Chartizer/MainWindow.Logos.cs logoImages
-keep windows/Chartizer/MainWindow.Logos.cs flagBytes
 file windows/Chartizer/MainWindow.Logos.cs File.ReadAllBytesAsync(
-file windows/Chartizer/MainWindow.Logos.cs File.Exists(path)
 keep android/app/src/main/java/io/github/chartizer/Logos.kt val images
 
 # A file the person picked in the system's dialog, read or written through the access the system gives for it (the text in it

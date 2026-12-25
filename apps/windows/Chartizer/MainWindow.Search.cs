@@ -86,7 +86,7 @@ public sealed partial class MainWindow
         Put(new TextBlock { Text = Text(h, "name"), TextTrimming = TextTrimming.CharacterEllipsis }, 1);
         // The flag as its image (Windows draws flag emoji as letters), then the text.
         var where = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5, VerticalAlignment = VerticalAlignment.Center };
-        if ((string?)h["flag"] is { } cc) where.Children.Add(Flag(cc, 13));
+        if ((string?)h["flag"] is { } cc) where.Children.Add(Logo(new { fn = "logo", country = cc }, 13));
         where.Children.Add(new TextBlock { Text = Text(h, "place"), Opacity = 0.65, FontSize = 12, VerticalAlignment = VerticalAlignment.Center });
         Put(where, 2);
         // The +: a section of the shown list or its end, or another list (list_ui.rs `add_menu`); a check once it is in.

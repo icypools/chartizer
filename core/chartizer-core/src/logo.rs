@@ -194,13 +194,21 @@ pub fn placeholder(key: &str) -> String {
 }
 
 impl LogoKind {
-    /// `{"kind": "remote", "key", "urls", "text": the letter until it has loaded}`, `{"kind": "flag", "text"}`, `{"kind": "symbol", "icon", "sf", "color"}`,
+    /// `{"kind": "remote", "key", "urls", "text": the letter until it has loaded}`, `{"kind": "flag", "text", "code"}` (with a
+    /// "key" and "urls" on Windows, which draws flag emoji as letters), `{"kind": "symbol", "icon", "sf", "color"}`,
     /// `{"kind": "metal", "text", "color"}`, `{"kind": "letter", "text"}` (with "key": until more is known of it),
     /// `{"kind": "pair", "a", "b"}`.
     pub fn to_json(&self) -> Value {
         match self {
             LogoKind::Remote { key, urls } => json!({"kind": "remote", "key": key, "urls": urls, "text": placeholder(key)}),
-            LogoKind::Flag(t) => json!({"kind": "flag", "text": t, "code": crate::exchanges::flag_code(t)}),
+            LogoKind::Flag(t) => {
+                let code = crate::exchanges::flag_code(t);
+                let mut k = json!({"kind": "flag", "text": t, "code": code});
+                if let (true, Some(cc)) = (cfg!(windows), code) {
+                    (k["key"], k["urls"]) = (json!(format!("flag-{cc}")), json!([format!("https://flagcdn.com/96x72/{cc}.png")]));
+                }
+                k
+            }
             LogoKind::Symbol(icon, sf, color) => json!({"kind": "symbol", "icon": icon, "sf": sf, "color": color}),
             LogoKind::Metal(t, color) => json!({"kind": "metal", "text": t, "color": color}),
             LogoKind::Letter(t) => json!({"kind": "letter", "text": t}),
@@ -325,29 +333,6 @@ mod tests {
         assert_eq!(k("AAPL/MSFT").to_json()["b"]["key"], "MSFT");
         assert_eq!(k("7203.T").to_json()["urls"].as_array().map(|a| a.len()), Some(1));
         assert_eq!(path_encode("A B^"), "A%20B%5E");
-    }
-
-    /// Windows draws flag emoji as letters, so it bundles a picture of every flag the core itself names (logos): a new
-    /// country here needs its PNG there (THIRD_PARTY.md says how). An exchange's country without one shows its letters.
-    #[test]
-    fn windows_bundles_every_flag() {
-        let code = crate::exchanges::flag_code;
-        let mut symbols: Vec<String> = ["US", "DE", "JP", "GB", "IT", "FR", "CN", "CA", "AU"].iter().map(|p| format!("{p}10Y")).collect();
-        symbols.extend(crate::futures::ROOTS.iter().map(|r| format!("{}1!", r.0)));
-        symbols.extend(["SPX", "UNRATE", "DE10Y", "JP10Y", "GB10Y", "IT10Y", "FR10Y", "FRED:IRLTLT01EAM156N", "SSE:000001", "^STOXX50E"].map(String::from));
-        let mut codes: Vec<String> = symbols
-            .iter()
-            .filter_map(|s| match k(s) {
-                LogoKind::Flag(f) => code(&f),
-                _ => None,
-            })
-            .collect();
-        codes.sort();
-        codes.dedup();
-        assert!(codes.len() > 10);
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/windows/Chartizer/Assets/Flags");
-        let missing: Vec<&String> = codes.iter().filter(|c| !dir.join(format!("{c}.png")).exists()).collect();
-        assert!(missing.is_empty(), "no flag image in {} for {missing:?}", dir.display());
     }
 }
 

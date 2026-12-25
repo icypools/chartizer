@@ -15,6 +15,18 @@ public sealed partial class MainWindow
 {
     [DllImport("user32.dll")] private static extern uint GetDpiForWindow(IntPtr hwnd);
     [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr hwnd);
+    [DllImport("comctl32.dll")] private static extern bool SetWindowSubclass(IntPtr hwnd, WindowProc proc, nuint id, nuint data);
+    [DllImport("comctl32.dll")] private static extern nint DefSubclassProc(IntPtr hwnd, uint message, nint w, nint l);
+    private delegate nint WindowProc(IntPtr hwnd, uint message, nint w, nint l, nuint id, nuint data);
+
+    /// <summary>No window is narrower than 800 points, which the fully folded header needs beside the watchlist
+    /// (WM_GETMINMAXINFO; ptMinTrackSize is 24 bytes in). Held here and naming no window, so that a closed one is freed.</summary>
+    private static readonly WindowProc Narrowest = (hwnd, message, w, l, _, _) =>
+    {
+        var done = DefSubclassProc(hwnd, message, w, l);
+        if (message == 0x24) Marshal.WriteInt32(l, 24, (int)(800 * GetDpiForWindow(hwnd) / 96));
+        return done;
+    };
 
     /// <summary>The open windows, in the core's order (AI control's window numbers).</summary>
     private static readonly List<MainWindow> OpenWindows = new();

@@ -36,9 +36,6 @@
   </ItemGroup>
   <ItemGroup>
     <Content Include="chartizer.ico" CopyToOutputDirectory="PreserveNewest" />
-    <!-- Country flags for the watchlist and search (flag-icons, MIT: THIRD_PARTY.md). -->
-    <Content Include="Assets\Flags\*.png" CopyToOutputDirectory="PreserveNewest" />
-    <Content Include="..\..\..\THIRD_PARTY.md" Link="THIRD_PARTY.md" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
     <!-- The Rust core (core/chartizer-ffi), built by CI or scripts/build-windows.ps1 before this project. -->

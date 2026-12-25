@@ -96,6 +96,7 @@ public sealed partial class MainWindow : Window
         SetTitleBar(TitleBar);
         // Keep the header's controls clear of the caption buttons (minimize, maximize, close).
         Root.Loaded += (_, _) => Inset();
+        SetWindowSubclass(WindowHandle, Narrowest, 1, 0);
         PlaceWindow();
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "chartizer.ico"));
         TrackWindow();

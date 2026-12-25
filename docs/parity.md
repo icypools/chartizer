@@ -40,7 +40,7 @@ Notes say only where a platform differs; the details of a feature are in [featur
 | The drawing tools fold to one button | ✓ | n/a | ✓ | ✓ | ✓ | 2026-12-14 | n/a: the iPhone's drawing bar shows only while drawing, so there is nothing to fold |
 | Compare symbols, formulas | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-13 | |
 | Watchlists with sections, reorder, collapse, tab strip, their menus | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-13 | Android: rows move by menu, not by dragging. The Mac's columns can be dragged wider, elsewhere the whole list |
-| Rows: live price, tick flash, change, extended-hours line, logo, name, delay badges | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-13 | Windows shows bundled flag images: it draws flag emoji as letters |
+| Rows: live price, tick flash, change, extended-hours line, logo, name, delay badges | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-13 | Windows draws flag emoji as letters, so it fetches a picture of each flag it shows |
 | Symbol flags in colors of your own | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-20 | No shortcut on the phones |
 | Symbol search: typed in capitals, typing over the chart starts it, the exact ticker first | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-20 | The phones have a search tab |
 | Futures contract switch on the chart and in a row's menu | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-20 | |

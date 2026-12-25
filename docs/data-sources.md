@@ -17,6 +17,7 @@ financial advice. Respect each source's terms of use.
 | CoinMarketCap, CoinGecko, DefiLlama | crypto market caps and dominance (TOTAL, BTC.D and the like) |
 | Deribit | DVOL, BTC and ETH options |
 | Financial Modeling Prep, Parqet, CoinCap | ticker logos |
+| flagcdn.com ([Flagpedia](https://flagpedia.net), public domain) | country flags, on Windows only |
 
 ## Every trading day has its candle
 
