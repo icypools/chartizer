@@ -38,7 +38,7 @@ public sealed partial class MainWindow
                 Content = Ends(new TextBlock { Text = Text(it, "label") }, Small(Text(it, "detail"), default)), HorizontalAlignment = HorizontalAlignment.Stretch,
                 HorizontalContentAlignment = HorizontalAlignment.Stretch, Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent), BorderThickness = new Thickness(0),
             };
-            AutomationProperties.SetName(b, Text(it, "label"));
+            AutomationNameOf(b, Text(it, "label"));
             var (id, key) = (Text(it, "id"), (string?)it?["key"]);
             // (Its settings open over the window: the list makes way.)
             b.Click += (_, _) => { if (key != null) StudiesFlyout.Hide(); Run(id, key); };
@@ -147,7 +147,7 @@ public sealed partial class MainWindow
         }
         // Something it tells is still loading (net volume's venues): drawn again when that is in.
         if (On(pg, "waits")) Follow(card, "charts", () => { if (!On(Cmd(new { cmd = "studyPage", id }), "waits")) rebuild(); });
-        if (((string?)pg["empty"] ?? (string?)pg["help"] ?? (string?)pg["footer"]) is { Length: > 0 } about) card.Children.Add(Caption(about));
+        if (Text(pg["empty"] ?? pg["help"] ?? pg["footer"]) is { Length: > 0 } about) card.Children.Add(Caption(about));
         return Card(card);
     }
 
@@ -162,12 +162,12 @@ public sealed partial class MainWindow
         void Set(string field, JsonNode? value) => edit(new() { ["row"] = id, ["field"] = field, ["value"] = value });
         var shown = new CheckBox { IsChecked = On(m, "shown"), MinWidth = 0, Padding = new Thickness(0) };
         ToolTipService.SetToolTip(shown, W("averages.show"));
-        AutomationProperties.SetName(shown, W("averages.show"));
+        AutomationNameOf(shown, W("averages.show"));
         shown.Click += (_, _) => Set("shown", shown.IsChecked == true);
         var head = new StackPanel
         {
             Orientation = Orientation.Horizontal, Spacing = 12,
-            Children = { shown, ColorButton((string?)m["color"], c => Set("color", c)), new TextBlock { Text = Text(m, "title"), VerticalAlignment = VerticalAlignment.Center } },
+            Children = { shown, ColorButton(Text(m, "color"), c => Set("color", c)), new TextBlock { Text = Text(m, "title"), VerticalAlignment = VerticalAlignment.Center } },
         };
         var body = new StackPanel { Spacing = 4 };
         var none = true;
@@ -187,8 +187,8 @@ public sealed partial class MainWindow
     /// draws the page again, for a row others come and go with, or whose notes follow the data it loads.</summary>
     private void PageRow(StackPanel card, JsonNode r, Func<JsonObject, JsonNode?> edit, Action rebuild, ref bool opened)
     {
-        var row = (string?)r["id"] ?? "";
-        var label = (string?)r["label"] ?? "";
+        var row = Text(r, "id");
+        var label = Text(r, "label");
         JsonNode? Send(JsonNode? value, string? field = null, string? item = null)
         {
             var page = edit(new() { ["row"] = item ?? row, ["value"] = value, ["field"] = field });
@@ -196,14 +196,14 @@ public sealed partial class MainWindow
             return page;
         }
         double N(string k, double d = 0) => (double?)r[k] ?? d;
-        switch ((string?)r["kind"])
+        switch (Text(r, "kind"))
         {
             case "number":
             case "percent":
             case "stepper":
             {
                 // "Default 14", while it is another number.
-                var hint = new TextBlock { Text = (string?)r["hint"] ?? "", FontSize = 11, Opacity = 0.7, VerticalAlignment = VerticalAlignment.Center };
+                var hint = new TextBlock { Text = Text(r, "hint"), FontSize = 11, Opacity = 0.7, VerticalAlignment = VerticalAlignment.Center };
                 var nb = Number(label, N("value"), N("min"), N("max"), N("step", 1), v =>
                 {
                     hint.Text = Text(Arr(Send(v)?["sections"]).SelectMany(s => Arr(s!["rows"])).FirstOrDefault(x => Text(x, "id") == row), "hint");
@@ -221,21 +221,21 @@ public sealed partial class MainWindow
             case "line":
             {
                 var body = new StackPanel { Spacing = 4 };
-                body.Children.Add(LabeledRow(W("color"), ColorButton((string?)r["color"], c => Send(c, "color"))));
+                body.Children.Add(LabeledRow(W("color"), ColorButton(Text(r, "color"), c => Send(c, "color"))));
                 if ((bool?)r["sized"] != false)
                 {
                     var w = Number(W("width"), N("width"), N("minWidth"), N("maxWidth"), N("widthStep"), v => Send(v, "width"));
                     w.Width = 150;
                     body.Children.Add(LabeledRow(W("width"), w));
                 }
-                if ((bool?)r["dashable"] == true)
+                if (On(r, "dashable"))
                 {
-                    var dashed = new CheckBox { Content = W("dashed"), IsChecked = (bool?)r["dashed"] == true };
+                    var dashed = new CheckBox { Content = W("dashed"), IsChecked = On(r, "dashed") };
                     dashed.Click += (_, _) => Send(dashed.IsChecked == true, "dashed");
                     body.Children.Add(dashed);
                 }
                 var visible = new ToggleSwitch { IsOn = (bool?)r["shown"] != false, OnContent = "", OffContent = "", MinWidth = 0 };
-                AutomationProperties.SetName(visible, label);
+                AutomationNameOf(visible, label);
                 visible.Toggled += (_, _) => Send(visible.IsOn, "shown");
                 card.Children.Add(new Expander
                 {
@@ -249,9 +249,9 @@ public sealed partial class MainWindow
             {
                 var sp = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
                 var show = new CheckBox { IsChecked = (bool?)r["shown"] != false, MinWidth = 0 };
-                AutomationProperties.SetName(show, label);
+                AutomationNameOf(show, label);
                 show.Click += (_, _) => Send(show.IsChecked == true);
-                var text = new TextBox { Text = (string?)r["text"] ?? "", Width = 150 };
+                var text = new TextBox { Text = Text(r, "text"), Width = 150 };
                 ToolTipService.SetToolTip(text, (string?)r["help"]);
                 var sent = text.Text;
                 void SendLevels()
@@ -277,28 +277,28 @@ public sealed partial class MainWindow
                 FrameworkElement control;
                 if ((string?)r["detail"] is { } detail)
                 {
-                    var t = new CheckBox { Content = detail, IsChecked = (bool?)r["value"] == true, MinWidth = 0 };
+                    var t = new CheckBox { Content = detail, IsChecked = On(r, "value"), MinWidth = 0 };
                     t.Click += (_, _) => Send(t.IsChecked == true);
                     control = t;
                 }
                 else
                 {
-                    var t = new ToggleSwitch { IsOn = (bool?)r["value"] == true, OnContent = "", OffContent = "", MinWidth = 0 };
+                    var t = new ToggleSwitch { IsOn = On(r, "value"), OnContent = "", OffContent = "", MinWidth = 0 };
                     t.Toggled += (_, _) => Send(t.IsOn);
                     control = t;
                 }
-                AutomationProperties.SetName(control, label);
+                AutomationNameOf(control, label);
                 card.Children.Add(LabeledRow(label, control));
                 break;
             }
             case "toggles":
             {
                 var boxes = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
-                foreach (var it in r["items"]?.AsArray() ?? new JsonArray())
+                foreach (var it in Arr(r["items"]))
                 {
-                    var item = (string?)it?["id"];
-                    var cb = new CheckBox { Content = (string?)it?["title"], IsChecked = (bool?)it?["value"] == true, MinWidth = 0 };
-                    AutomationProperties.SetName(cb, (string?)it?["long"]);
+                    var item = Text(it, "id");
+                    var cb = new CheckBox { Content = Text(it, "title"), IsChecked = On(it, "value"), MinWidth = 0 };
+                    AutomationNameOf(cb, Text(it, "long"));
                     cb.Click += (_, _) => Send(cb.IsChecked == true, item: item);
                     boxes.Children.Add(cb);
                 }
@@ -329,8 +329,8 @@ public sealed partial class MainWindow
     {
         var opts = Arr(options);
         var values = opts.Select(o => o?["value"]?.ToJsonString()).ToList();
-        var box = new ComboBox { ItemsSource = opts.Select(o => (string?)o?["title"] ?? "").ToList(), SelectedIndex = Math.Max(0, values.IndexOf(current?.ToJsonString())), Width = 190 };
-        AutomationProperties.SetName(box, name);
+        var box = new ComboBox { ItemsSource = opts.Select(o => Text(o, "title")).ToList(), SelectedIndex = Math.Max(0, values.IndexOf(current?.ToJsonString())), Width = 190 };
+        AutomationNameOf(box, name);
         box.SelectionChanged += (_, _) => { if (box.SelectedIndex >= 0) changed(opts[box.SelectedIndex]?["value"]?.DeepClone()); };
         return box;
     }

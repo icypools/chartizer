@@ -61,7 +61,7 @@ public sealed partial class MainWindow
             }
             list.SelectedIndex = (int?)view["pick"] ?? -1;
             caption.Text = Text(view, "note");
-            caption.Visibility = caption.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+            caption.Visibility = Shown(caption.Text.Length > 0);
         });
         void Move(int step)
         {

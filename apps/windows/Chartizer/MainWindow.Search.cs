@@ -54,11 +54,11 @@ public sealed partial class MainWindow
     /// <summary>The mark of delayed prices ("D", "EOD") beside a symbol; null when they are live.</summary>
     private TextBlock? DelayMark(JsonNode? d)
     {
-        if ((string?)d?["badge"] is not { Length: > 0 } badge) return null;
+        if (Text(d, "badge") is not { Length: > 0 } badge) return null;
         var mark = new TextBlock
         {
             Text = badge, FontSize = 8, FontWeight = FontWeights.Bold, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(-4, 2, 0, 0),
-            Foreground = (string?)d["color"] is { } late ? HexBrush(late) : Secondary,
+            Foreground = (string?)d!["color"] is { } late ? HexBrush(late) : Secondary,
         };
         ToolTipService.SetToolTip(mark, (string?)d["tooltip"]);
         return mark;

@@ -89,6 +89,7 @@ text windows/Chartizer/MainWindow.Logos.cs FontFamily = new FontFamily("Segoe UI
 
 # The steps a toolbar folds in: a table of the core's that never changes while the app runs, like its words.
 keep apple/Sources/Chartizer/App.swift static let steps = RustCore.answer("toolbarSteps")
+keep windows/Chartizer/MainWindow.Timeframes.cs FoldSteps = Arr(Call(new { fn = "toolbarSteps" })
 
 # What the core last said of what is on the screen, held only to draw it: the core says when it reads otherwise, and the app
 # never works it out, changes it, saves it or hands it back.

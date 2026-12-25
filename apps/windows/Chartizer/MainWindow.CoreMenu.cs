@@ -101,7 +101,7 @@ public sealed partial class MainWindow
         box.Width = 240;
         var ok = new Button { Content = W("save"), Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
         var panel = new StackPanel { Spacing = 8, MaxWidth = 280 };
-        if (Text(ask, "title") is { Length: > 0 } title) panel.Children.Add(new TextBlock { Text = title, Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"], TextWrapping = TextWrapping.Wrap });
+        if (Text(ask, "title") is { Length: > 0 } title) panel.Children.Add(Strong(title));
         if (Text(ask, "message") is { Length: > 0 } message) panel.Children.Add(Caption(message));
         panel.Children.Add(box);
         panel.Children.Add(ok);
@@ -129,7 +129,7 @@ public sealed partial class MainWindow
     {
         var go = new Button { Content = Text(q, "button"), Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
         var panel = new StackPanel { Spacing = 8, MaxWidth = 280 };
-        panel.Children.Add(new TextBlock { Text = Text(q, "title"), Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"], TextWrapping = TextWrapping.Wrap });
+        panel.Children.Add(Strong(Text(q, "title")));
         if (Text(q, "message") is { Length: > 0 } message) panel.Children.Add(new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap });
         panel.Children.Add(go);
         var fly = new Flyout { Content = panel };
@@ -141,8 +141,8 @@ public sealed partial class MainWindow
     /// then that step (<paramref name="act"/>: its op and arguments).</summary>
     private static void AskStep(FrameworkElement at, JsonNode r, Action<string, JsonObject?> act)
     {
-        if (r["ask"] is { } q) AskNameAt(at, q, name => act((string)q["op"]!, new JsonObject { ["name"] = name }));
-        else if (r["confirm"] is { } c) AskFlyout(c, () => act((string)c["op"]!, null)).ShowAt(at);
+        if (r["ask"] is { } q) AskNameAt(at, q, name => act(Text(q, "op"), new JsonObject { ["name"] = name }));
+        else if (r["confirm"] is { } c) AskFlyout(c, () => act(Text(c, "op"), null)).ShowAt(at);
     }
 
     /// <summary>What can be done with a desk's open screen or portfolio (menus.rs `open_item`): <paramref name="save"/> is the
@@ -168,9 +168,9 @@ public sealed partial class MainWindow
     private void AddCoreItems(System.Collections.Generic.IList<MenuFlyoutItemBase> to, JsonNode? items, Action<string> run)
     {
         var group = "choice " + ++choices;
-        foreach (var it in items as JsonArray ?? new JsonArray())
+        foreach (var it in Arr(items))
         {
-            if ((bool?)it?["separator"] == true) { to.Add(new MenuFlyoutSeparator()); continue; }
+            if (On(it, "separator")) { to.Add(new MenuFlyoutSeparator()); continue; }
             // A titled group: a dividing line, the title as a header line, then its items.
             if ((string?)it?["section"] is { } title)
             {
@@ -179,26 +179,26 @@ public sealed partial class MainWindow
                 AddCoreItems(to, it!["items"], run);
                 continue;
             }
-            var id = (string?)it?["id"] ?? "";
-            var label = (string?)it?["label"] ?? "";
+            var id = Text(it, "id");
+            var label = Text(it, "label");
             var enabled = (bool?)it?["enabled"] != false;
             if (it?["items"] is JsonArray subItems)
             {
-                var sub = new MenuFlyoutSubItem { Text = label, IsEnabled = enabled, Icon = CoreIcon((string?)it["icon"]) };
+                var sub = new MenuFlyoutSubItem { Text = label, IsEnabled = enabled, Icon = CoreIcon(Text(it, "icon")) };
                 AddCoreItems(sub.Items, subItems, run);
                 to.Add(sub);
                 continue;
             }
             MenuFlyoutItem item = it?["checked"] is JsonNode c
                 ? On(it, "choice")
-                    ? new RadioMenuFlyoutItem { IsChecked = (bool)c, GroupName = group }
-                    : new ToggleMenuFlyoutItem { IsChecked = (bool)c }
+                    ? new RadioMenuFlyoutItem { IsChecked = On(c), GroupName = group }
+                    : new ToggleMenuFlyoutItem { IsChecked = On(c) }
                 : new MenuFlyoutItem();
             item.Text = label;
             item.IsEnabled = enabled;
             item.Icon = (string?)it?["swatch"] is { } hex
                 ? new FontIcon { Glyph = "\uE91F", Foreground = HexBrush(hex) }
-                : CoreIcon((string?)it?["icon"]);
+                : CoreIcon(Text(it, "icon"));
             if ((string?)it?["keys"] is { } keys) item.KeyboardAcceleratorTextOverride = keys;
             var confirm = it?["confirm"];
             item.Click += async (_, _) =>
@@ -211,7 +211,7 @@ public sealed partial class MainWindow
     }
 
     /// <summary>The core's icon names as Segoe Fluent glyphs; the ones a Windows menu shows no icon for are left out.</summary>
-    private static IconElement? CoreIcon(string? name) => name switch
+    private static IconElement? CoreIcon(string name) => name switch
     {
         "flag" => new FontIcon { Glyph = "\uE7C1" },
         "trash" => new FontIcon { Glyph = "\uE74D" },

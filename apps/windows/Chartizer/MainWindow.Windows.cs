@@ -65,7 +65,7 @@ public sealed partial class MainWindow
     }
 
     private static RectInt32? Place(JsonNode? frame) =>
-        frame is JsonArray { Count: 4 } f ? new RectInt32((int)(double)f[0]!, (int)(double)f[1]!, (int)(double)f[2]!, (int)(double)f[3]!) : null;
+        frame is JsonArray { Count: 4 } f ? new RectInt32((int)Num(f, 0), (int)Num(f, 1), (int)Num(f, 2), (int)Num(f, 3)) : null;
 
     /// <summary>The window where it was last time; else, and when no screen shows that place, as large as the core says (in
     /// points: AppWindow takes pixels) in the middle of the screen.</summary>
@@ -83,7 +83,7 @@ public sealed partial class MainWindow
         var scale = Math.Max(1.0, GetDpiForWindow(WindowHandle) / 96.0);
         var area = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary).WorkArea;
         var size = Call(new { fn = "windowSize", width = area.Width / scale, height = area.Height / scale });
-        var (w, h) = ((int)((double)size!["width"]! * scale), (int)((double)size["height"]! * scale));
+        var (w, h) = ((int)(Num(size, "width") * scale), (int)(Num(size, "height") * scale));
         AppWindow.MoveAndResize(new RectInt32(area.X + (area.Width - w) / 2, area.Y + (area.Height - h) / 2, w, h));
     }
 
@@ -195,7 +195,7 @@ public sealed partial class MainWindow
         syncingTabs = true;
         tabStrip.TabItems.Clear();
         foreach (var t in tabs) tabStrip.TabItems.Add(new TabViewItem { Header = t.AppWindow.Title, Tag = t.windowId });
-        tabStrip.Visibility = tabs.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
+        tabStrip.Visibility = Shown(tabs.Count > 1);
         SelectOwnTab();
     }
 

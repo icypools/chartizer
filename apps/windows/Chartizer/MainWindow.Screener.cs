@@ -180,8 +180,8 @@ public sealed partial class MainWindow
                 var cells = Arr(r!["cells"]);
                 for (int c = 0; c < cells.Count; c++)
                 {
-                    var tone = (int?)r["tones"]?[c] ?? 0;
-                    var t = new TextBlock { Text = (string?)cells[c] ?? "", HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
+                    var tone = (int)Num(r["tones"], c);
+                    var t = new TextBlock { Text = Text(cells, c), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
                     if (tone != 0) t.Foreground = MoveBrush(tone);
                     Grid.SetColumn(t, c + 1);
                     g.Children.Add(t);
@@ -217,7 +217,7 @@ public sealed partial class MainWindow
             Choice(W("screener.technicalsOn"), "timeframes", "timeframe", 110, W("screener.technicalsHelp"));
             Choice(W("screener.sortBy"), "sorts", "sort", 180);
             var dir = new ComboBox { Header = W("screener.order"), Items = { W("screener.highest"), W("screener.lowest") }, SelectedIndex = (bool?)ed["desc"] == false ? 1 : 0 };
-            dir.SelectionChanged += (_, _) => { if ((dir.SelectedIndex == 0) != ((bool?)last["editor"]?["desc"] == true)) Act("set", new JsonObject { ["desc"] = dir.SelectedIndex == 0 }); };
+            dir.SelectionChanged += (_, _) => { if ((dir.SelectedIndex == 0) != (On(last["editor"], "desc"))) Act("set", new JsonObject { ["desc"] = dir.SelectedIndex == 0 }); };
             top.Children.Add(dir);
             form.Children.Add(top);
 
@@ -234,20 +234,20 @@ public sealed partial class MainWindow
                 ToolTipService.SetToolTip(label, label.Text);
                 row.Children.Add(label);
                 FrameworkElement value;
-                if ((bool?)f["choice"] == true)
+                if (On(f, "choice"))
                 {
                     var menu = new MenuFlyout();
                     var pick = new DropDownButton { HorizontalAlignment = HorizontalAlignment.Stretch, Content = Text(f, "text"), Flyout = menu };
                     foreach (var c in Arr(f["choices"]))
                     {
-                        var item = new ToggleMenuFlyoutItem { Text = Text(c, "label"), IsChecked = (bool?)c!["on"] == true };
+                        var item = new ToggleMenuFlyoutItem { Text = Text(c, "label"), IsChecked = On(c, "on") };
                         item.Click += (_, _) =>
                         {
                             Act("choice", new JsonObject { ["i"] = i, ["v"] = item.Text, ["on"] = item.IsChecked });
                             var now = last["editor"]?["filters"]?[i];
                             pick.Content = Text(now, "text");
                             // The last one stays on.
-                            item.IsChecked = Arr(now?["choices"]).Any(x => Text(x, "label") == item.Text && (bool?)x!["on"] == true);
+                            item.IsChecked = Arr(now?["choices"]).Any(x => Text(x, "label") == item.Text && On(x, "on"));
                         };
                         menu.Items.Add(item);
                     }

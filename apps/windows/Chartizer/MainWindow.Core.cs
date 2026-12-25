@@ -100,7 +100,7 @@ public sealed partial class MainWindow
         view = v;
         var charts = Arr(v["charts"]);
         cells = charts.Select(c => (ulong)c!["chart"]!).ToList();
-        active = (int)v["active"]!;
+        active = (int)Num(v, "active");
         chart = cells[active];
         (symbol, interval) = (Text(charts[active], "symbol"), Text(charts[active], "interval"));
         AppWindow.Title = Text(v, "title");
@@ -186,10 +186,10 @@ public sealed partial class MainWindow
 
     private static void Take(JsonObject news)
     {
-        var files = Arr(news["files"]).Select(f => (string?)f ?? "").ToList();
-        var ids = Arr(news["windows"]).Select(w => (string?)w).ToHashSet();
+        var files = Texts(news["files"]);
+        var ids = Texts(news["windows"]).ToHashSet();
         var charts = Arr(news["charts"]).Select(c => (ulong)c!).ToHashSet();
-        var pages = Arr(news["pages"]).Select(p => (string)p!).ToList();
+        var pages = Texts(news["pages"]);
         var looks = pages.Contains("theme");
         var rows = news["rows"] as JsonObject ?? new();
         foreach (var (s, row) in rows) quotes[s] = (JsonObject)row!;
@@ -207,9 +207,9 @@ public sealed partial class MainWindow
         if (charts.Count > 0) Changed("charts");
         foreach (var f in files) Changed(f);
         foreach (var p in pages) Changed(p);
-        foreach (var k in Arr(news["logos"])) { logoImages.Remove((string)k!); Changed("logo/" + (string)k!); }
+        foreach (var k in Arr(news["logos"])) { logoImages.Remove(Text(k)); Changed("logo/" + Text(k)); }
         if (news["notice"] is { } notice) Front?.Notice(notice);
-        Front?.ShowFileNotices(Arr(news["notices"]).Select(n => (string?)n ?? "").ToList());
+        Front?.ShowFileNotices(Texts(news["notices"]));
         if (news["brokers"] is { } brokers) foreach (var w in OpenWindows) w.ShowBrokers(brokers);
         // What only the app can do: decode images, keep secrets, serve AI control's pipe and show what a command asks for.
         foreach (var i in Arr(news["images"])) KeepLogo(i!);

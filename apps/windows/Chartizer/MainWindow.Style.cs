@@ -21,7 +21,7 @@ public sealed partial class MainWindow
         syncingHeader = was;
         ToolTipService.SetToolTip(TypeBox, (string?)b?["tip"]);
         TypeBox.Opacity = b?["note"] != null ? 0.45 : 1;
-        var note = (string?)b?["note"] ?? "";
+        var note = Text(b, "note");
         if (note == TypeNote.Text) return;
         TypeNote.Text = note;
         QueueFit();
@@ -73,18 +73,18 @@ public sealed partial class MainWindow
 
     private void StyleRow(StackPanel panel, Grid grid, JsonNode r, Action rebuild)
     {
-        var id = (string?)r["id"] ?? "";
-        var label = (string?)r["label"] ?? "";
+        var id = Text(r, "id");
+        var label = Text(r, "label");
         string? Send(string row, JsonNode? v)
         {
             var text = EditStyle(row, v);
-            if ((bool?)r["redraw"] == true) DispatcherQueue.TryEnqueue(() => rebuild());
+            if (On(r, "redraw")) DispatcherQueue.TryEnqueue(() => rebuild());
             return text;
         }
-        TextBlock Text(string? t) => new() { Text = t ?? "", VerticalAlignment = VerticalAlignment.Center };
+        TextBlock Label(string t) => new() { Text = t, VerticalAlignment = VerticalAlignment.Center };
         Button Swatch(JsonNode? c, bool enabled = true)
         {
-            var b = ColorButton((string?)c?["color"], hex => Send((string?)c?["id"] ?? "", hex));
+            var b = ColorButton(Text(c, "color"), hex => Send(Text(c, "id"), hex));
             b.IsEnabled = enabled;
             return b;
         }
@@ -98,7 +98,7 @@ public sealed partial class MainWindow
                 grid.Children.Add(e);
             }
         }
-        switch ((string?)r["kind"])
+        switch (Text(r, "kind"))
         {
             case "choice":
             {
@@ -110,24 +110,24 @@ public sealed partial class MainWindow
             }
             case "columns":
                 panel.Children.Add(grid);
-                Line((Caption((string?)r["up"]), 1, 1), (Caption((string?)r["down"]), 2, 1));
+                Line((Caption(Text(r, "up")), 1, 1), (Caption(Text(r, "down")), 2, 1));
                 break;
             case "part":
             {
-                var on = new CheckBox { Content = label, IsChecked = (bool?)r["shown"] == true, MinWidth = 0 };
+                var on = new CheckBox { Content = label, IsChecked = On(r, "shown"), MinWidth = 0 };
                 on.Click += (_, _) => Send(id, on.IsChecked == true);
                 Line((on, 0, 1), (Swatch(r["up"]), 1, 1), (Swatch(r["down"]), 2, 1));
                 break;
             }
             case "colors":
             {
-                var enabled = (bool?)r["enabled"] == true;
-                Line((Text(label), 0, 1), (Swatch(r["up"], enabled), 1, 1), (Swatch(r["down"], enabled), 2, 1));
+                var enabled = On(r, "enabled");
+                Line((Label(label), 0, 1), (Swatch(r["up"], enabled), 1, 1), (Swatch(r["down"], enabled), 2, 1));
                 break;
             }
             case "toggle":
             {
-                var on = new CheckBox { Content = label, IsChecked = (bool?)r["value"] == true, MinWidth = 0 };
+                var on = new CheckBox { Content = label, IsChecked = On(r, "value"), MinWidth = 0 };
                 on.Click += (_, _) => Send(id, on.IsChecked == true);
                 Line((on, 1, 2));
                 break;
@@ -135,9 +135,9 @@ public sealed partial class MainWindow
             case "line":
             {
                 var w = r["width"]!;
-                var width = Number(label, (double?)w["value"] ?? 0, (double?)w["min"] ?? 0, (double?)w["max"] ?? 0, (double?)w["step"] ?? 0, v => Send((string?)w["id"] ?? "", v));
+                var width = Number(label, Num(w, "value"), Num(w, "min"), Num(w, "max"), Num(w, "step"), v => Send(Text(w, "id"), v));
                 ToolTipService.SetToolTip(width, (string?)r["help"]);
-                Line((Text(label), 0, 1), (Swatch(r), 1, 1), (width, 2, 1));
+                Line((Label(label), 0, 1), (Swatch(r), 1, 1), (width, 2, 1));
                 break;
             }
             case "percent":
@@ -146,28 +146,28 @@ public sealed partial class MainWindow
                 g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(110) });
                 g.ColumnDefinitions.Add(new ColumnDefinition());
                 g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(44) });
-                var percent = Text((string?)r["text"]);
+                var percent = Label(Text(r, "text"));
                 percent.HorizontalAlignment = HorizontalAlignment.Right;
-                var s = new Slider { Minimum = (double?)r["min"] ?? 0, Maximum = (double?)r["max"] ?? 0, StepFrequency = 1, Value = (double?)r["value"] ?? 0, VerticalAlignment = VerticalAlignment.Center };
-                AutomationProperties.SetName(s, label);
+                var s = new Slider { Minimum = Num(r, "min"), Maximum = Num(r, "max"), StepFrequency = 1, Value = Num(r, "value"), VerticalAlignment = VerticalAlignment.Center };
+                AutomationNameOf(s, label);
                 s.ValueChanged += (_, a) => { percent.Text = Send(id, a.NewValue) ?? ""; };
                 Grid.SetColumn(s, 1); Grid.SetColumn(percent, 2);
-                g.Children.Add(Text(label)); g.Children.Add(s); g.Children.Add(percent);
+                g.Children.Add(Label(label)); g.Children.Add(s); g.Children.Add(percent);
                 panel.Children.Add(g);
                 break;
             }
             case "tint":
             {
                 var top = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
-                var name = Text(label);
+                var name = Label(label);
                 name.Width = 110;
                 var color = Swatch(r);
                 ToolTipService.SetToolTip(color, (string?)r["help"]);
                 top.Children.Add(name);
                 top.Children.Add(color);
-                if ((bool?)r["custom"] == true)
+                if (On(r, "custom"))
                 {
-                    var theme = new HyperlinkButton { Content = (string?)r["reset"], FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
+                    var theme = new HyperlinkButton { Content = Text(r, "reset"), FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
                     theme.Click += (_, _) => Send(id, "");
                     top.Children.Add(theme);
                 }

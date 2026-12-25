@@ -41,7 +41,7 @@ public sealed partial class MainWindow
         }
         // The Portfolios list follows the saved portfolios: its rows have a menu but don't move.
         Watchlist.CanDragItems = Watchlist.CanReorderItems = !On(listView, "readOnly");
-        EmptyList.Visibility = rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        EmptyList.Visibility = Shown(rows.Count == 0);
         (EmptyTitle.Text, EmptyText.Text) = (Text(listView, "emptyTitle"), Text(listView, "emptyText"));
         ListButton.Content = Text(listView, "name");
         ShowAddButton();
@@ -58,10 +58,10 @@ public sealed partial class MainWindow
             if (r.IsSection || only?.Contains(r.Symbol) == false || !quotes.TryGetValue(r.Symbol, out var q)) continue;
             r.Price = Text(q, "price");
             r.Change = Text(q, "change");
-            r.ChangeBrush = MoveBrush((int?)q["dir"] ?? 0, IsDark);
+            r.ChangeBrush = MoveBrush((int)Num(q, "dir"), IsDark);
             r.Ext = Text(q, "ext");
             r.ExtChange = Text(q, "extChange");
-            r.ExtBrush = MoveBrush((int?)q["extDir"] ?? 0, IsDark);
+            r.ExtBrush = MoveBrush((int)Num(q, "extDir"), IsDark);
             r.Subtitle = Text(q, "name");
             r.Tip = (string?)q["tip"];
             r.Delay = Text(q["delay"], "badge");
@@ -76,8 +76,8 @@ public sealed partial class MainWindow
     private static Brush MoveBrush(int dir, bool dark)
     {
         if (dir != 0) return MoveBrush(dir);
-        return dark ? darkFlat ??= HexBrush((string?)moveColors.Value?["flat"]?["dark"])
-                    : lightFlat ??= HexBrush((string?)moveColors.Value?["flat"]?["light"]);
+        return dark ? darkFlat ??= HexBrush(Text(moveColors.Value?["flat"], "dark"))
+                    : lightFlat ??= HexBrush(Text(moveColors.Value?["flat"], "light"));
     }
 
     private void Watchlist_ItemClick(object sender, ItemClickEventArgs e)
@@ -118,15 +118,15 @@ public sealed partial class MainWindow
             if (await AskName(ask) is not { } name) return null;
             r = Run(name);
         }
-        if ((string?)r["problem"] is { } problem)
+        if (Text(r, "problem") is { Length: > 0 } problem)
         {
             if (say != null) say(problem); else Notice(new JsonObject { ["text"] = problem });
         }
         if (On(r, "done")) LeaveSearch();
         // It shows on the chart: the panel over it closes.
         if (On(r, "close")) await CloseDialogs();
-        if ((string?)r["panel"] == "flagColors") FlagColorsDialog();
-        else if ((string?)r["panel"] is { } panel) _ = Open(panel);
+        if (Text(r, "panel") == "flagColors") FlagColorsDialog();
+        else if (Text(r, "panel") is { Length: > 0 } panel) _ = Open(panel);
         return r;
     }
 
@@ -204,7 +204,7 @@ public sealed partial class MainWindow
         AddSection.Items.Clear();
         foreach (var p in Places()) AddSection.Items.Add(Text(p, "label"));
         AddSection.SelectedIndex = 0;
-        AddSection.Visibility = Places().Count > 1 ? Visibility.Visible : Visibility.Collapsed;
+        AddSection.Visibility = Shown(Places().Count > 1);
     }
 
     private async void AddFromFlyout(string sym)
@@ -269,7 +269,7 @@ public sealed partial class MainWindow
     {
         if (news["style"] is JsonObject st) flashStyle = st;
         if (news["flash"] is not JsonObject { Count: > 0 } f) return;
-        foreach (var (sym, dir) in f) flashes[sym] = (flashClock.ElapsedMilliseconds, (string?)dir == "up");
+        foreach (var (sym, dir) in f) flashes[sym] = (flashClock.ElapsedMilliseconds, Text(dir) == "up");
         StepFlashes();
         flashTimer.Start();
     }
@@ -281,11 +281,11 @@ public sealed partial class MainWindow
         // (The core sends the style with the first flash.)
         if (flashStyle is not { } style) return;
         var now = flashClock.ElapsedMilliseconds;
-        var step = Math.Max(30.0, (double)style["stepMs"]!);
-        var strength = (double)style["strength"]!;
-        var half = (double)style["half"]!;
-        var upColor = ParseColor((string?)style["up"]);
-        var downColor = ParseColor((string?)style["down"]);
+        var step = Math.Max(30.0, Num(style, "stepMs"));
+        var strength = Num(style, "strength");
+        var half = Num(style, "half");
+        var upColor = ParseColor(Text(style, "up"));
+        var downColor = ParseColor(Text(style, "down"));
         foreach (var sym in flashes.Keys.ToList())
         {
             var (start, up) = flashes[sym];

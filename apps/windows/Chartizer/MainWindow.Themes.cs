@@ -24,7 +24,7 @@ public sealed partial class MainWindow
         said.Text = (string?)r?["error"] ?? Text(r, "said");
         if (r?["export"] is { } file) said.Text = await SaveTheme(file);
         said.Visibility = Shown(said.Text.Length > 0);
-        if ((string?)r?["edit"] is { } id) edit(id);
+        if (Text(r, "edit") is { Length: > 0 } id) edit(id);
     }
 
     /// <summary>The theme picker at the top of the chart style settings (the Mac's ThemePicker): the appearance, then a tile
@@ -38,8 +38,8 @@ public sealed partial class MainWindow
         var modes = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
         foreach (var a in Arr(all?["appearances"]))
         {
-            var value = (string)a![0]!;
-            var b = new RadioButton { Content = (string?)a[1], GroupName = "theme-appearance", IsChecked = Text(all, "appearance") == value, MinWidth = 0, Margin = new Thickness(0, 0, 12, 0) };
+            var value = Text(a, 0);
+            var b = new RadioButton { Content = Text(a, 1), GroupName = "theme-appearance", IsChecked = Text(all, "appearance") == value, MinWidth = 0, Margin = new Thickness(0, 0, 12, 0) };
             b.Checked += (_, _) => { Call(new { fn = "themeDo", op = "appearance", value }); changed(); };
             modes.Children.Add(b);
         }
@@ -121,7 +121,7 @@ public sealed partial class MainWindow
         Fill = new LinearGradientBrush
         {
             StartPoint = new Windows.Foundation.Point(0, 0), EndPoint = new Windows.Foundation.Point(1, 0),
-            GradientStops = { new GradientStop { Color = ParseColor((string?)colors?[0]), Offset = 0.6 }, new GradientStop { Color = ParseColor((string?)colors?[1]), Offset = 0.6 } },
+            GradientStops = { new GradientStop { Color = ParseColor(Text(colors, 0)), Offset = 0.6 }, new GradientStop { Color = ParseColor(Text(colors, 1)), Offset = 0.6 } },
         },
         Stroke = Res("CardStrokeColorDefaultBrush"),
     };
@@ -240,10 +240,10 @@ public sealed partial class MainWindow
             var variants = Arr(t["variants"]);
             var which = new ComboBox
             {
-                Header = W("themes.editing"), ItemsSource = variants.Select(v => (string?)v![1]).ToList(), HorizontalAlignment = HorizontalAlignment.Stretch,
-                SelectedIndex = Math.Max(0, variants.ToList().FindIndex(v => (string?)v![0] == Text(t, "variant"))),
+                Header = W("themes.editing"), ItemsSource = variants.Select(v => Text(v, 1)).ToList(), HorizontalAlignment = HorizontalAlignment.Stretch,
+                SelectedIndex = Math.Max(0, variants.ToList().FindIndex(v => Text(v, 0) == Text(t, "variant"))),
             };
-            which.SelectionChanged += (_, _) => { Do(which, "variant", new { value = (string?)variants[which.SelectedIndex]![0] }); DispatcherQueue.TryEnqueue(Show); };
+            which.SelectionChanged += (_, _) => { Do(which, "variant", new { value = Text(variants[which.SelectedIndex], 0) }); DispatcherQueue.TryEnqueue(Show); };
             panel.Children.Add(which);
             panel.Children.Add(Caption(W("themes.note")));
             panel.Children.Add(said);
@@ -262,7 +262,7 @@ public sealed partial class MainWindow
                 {
                     var (key, title) = (Text(k, "key"), Text(k, "title"));
                     Button b = null!;
-                    b = ColorButton((string?)k?["color"], color => Set(b, "color", new { key, color }));
+                    b = ColorButton(Text(k, "color"), color => Set(b, "color", new { key, color }));
                     if (swatches) ToolTipService.SetToolTip(b, title);
                     grid.Children.Add(swatches ? b : new StackPanel
                     {

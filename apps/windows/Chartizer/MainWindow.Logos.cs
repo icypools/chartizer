@@ -52,23 +52,23 @@ public sealed partial class MainWindow
             case "remote" when k["png"] != null:
                 return RemoteLogo(k, size);
             case "flag":
-                return Flag((string?)k["code"] ?? "", size);
+                return Flag(Text(k, "code"), size);
             case "symbol":
-                return Disc(size, HexBrush((string?)k["color"]), Glyph((string?)k["icon"] ?? "", size * 0.52));
+                return Disc(size, HexBrush(Text(k, "color")), Glyph(Text(k, "icon"), size * 0.52));
             case "metal":
             {
-                var c = ParseColor((string?)k["color"]);
+                var c = ParseColor(Text(k, "color"));
                 var fill = new LinearGradientBrush { StartPoint = new Windows.Foundation.Point(0, 0), EndPoint = new Windows.Foundation.Point(1, 1) };
                 fill.GradientStops.Add(new GradientStop { Color = Windows.UI.Color.FromArgb(191, c.R, c.G, c.B), Offset = 0 });
                 fill.GradientStops.Add(new GradientStop { Color = c, Offset = 1 });
-                return Disc(size, fill, Text((string?)k["text"] ?? "", size * 0.42, new SolidColorBrush(Microsoft.UI.Colors.White)));
+                return Disc(size, fill, Ink(Text(k, "text"), size * 0.42, new SolidColorBrush(Microsoft.UI.Colors.White)));
             }
             default:
                 return Letter((string?)k["text"] ?? "?", size);
         }
     }
 
-    private static TextBlock Text(string t, double fontSize, Brush fg) => new()
+    private static TextBlock Ink(string t, double fontSize, Brush fg) => new()
     {
         Text = t, FontSize = Math.Max(6, fontSize), FontWeight = Microsoft.UI.Text.FontWeights.Bold, Foreground = fg,
         HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, TextLineBounds = TextLineBounds.Tight,
@@ -96,13 +96,13 @@ public sealed partial class MainWindow
     }
 
     private Grid Letter(string letter, double size) =>
-        Disc(size, new SolidColorBrush(Windows.UI.Color.FromArgb(77, 128, 128, 128)), Text(letter.ToUpperInvariant(), size * 0.5, new SolidColorBrush(Microsoft.UI.Colors.White)));
+        Disc(size, new SolidColorBrush(Windows.UI.Color.FromArgb(77, 128, 128, 128)), Ink(letter.ToUpperInvariant(), size * 0.5, new SolidColorBrush(Microsoft.UI.Colors.White)));
 
     private FrameworkElement RemoteLogo(JsonNode k, double size)
     {
         var host = new Grid { Width = size, Height = size };
         host.Children.Add(Letter(Text(k, "text"), size));
-        Windows.UI.Color disc = k[IsDark ? "dark" : "light"] is JsonArray { Count: 4 } c ? Windows.UI.Color.FromArgb((byte)(int)c[3]!, (byte)(int)c[0]!, (byte)(int)c[1]!, (byte)(int)c[2]!) : Microsoft.UI.Colors.White;
+        Windows.UI.Color disc = k[IsDark ? "dark" : "light"] is JsonArray { Count: 4 } c ? Windows.UI.Color.FromArgb((byte)(int)Num(c, 3), (byte)(int)Num(c, 0), (byte)(int)Num(c, 1), (byte)(int)Num(c, 2)) : Microsoft.UI.Colors.White;
         async void Show()
         {
             var key = Text(k, "key");
@@ -130,7 +130,7 @@ public sealed partial class MainWindow
         string? png = null, px = null;
         try
         {
-            var (side, dots) = ((double)image["px"]!, (int)image["dots"]!);
+            var (side, dots) = (Num(image, "px"), (int)Num(image, "dots"));
             using var input = new InMemoryRandomAccessStream();
             await input.WriteAsync(Convert.FromBase64String(Text(image, "data")).AsBuffer());
             input.Seek(0);
@@ -180,7 +180,7 @@ public sealed partial class MainWindow
             flagBytes[cc] = png = cc.Length == 2 && File.Exists(path) ? File.ReadAllBytes(path) : null;
         }
         var soft = new SolidColorBrush(Windows.UI.Color.FromArgb(40, 128, 128, 128));
-        if (png == null) return Disc(size, soft, Text(cc, size * 0.4, Secondary));
+        if (png == null) return Disc(size, soft, Ink(cc, size * 0.4, Secondary));
         var host = new Grid { Width = size, Height = size };
         host.Children.Add(new Ellipse { Fill = soft });
         async void Show()

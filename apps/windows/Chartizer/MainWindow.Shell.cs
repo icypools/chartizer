@@ -22,7 +22,7 @@ public sealed partial class MainWindow
     private void FitWatchlist(double? to = null)
     {
         if (Root.ActualWidth is not (> 0 and var total)) return;
-        SideColumn.Width = new GridLength(On(view, "showWatchlist") ? (double)Call(new { fn = "watchlistWidth", total, to })!["width"]! : 0);
+        SideColumn.Width = new GridLength(On(view, "showWatchlist") ? Num(Call(new { fn = "watchlistWidth", total, to }), "width") : 0);
     }
 
     /// <summary>The strip at the watchlist's left edge, to drag it wider or narrower.</summary>
@@ -69,12 +69,12 @@ public sealed partial class MainWindow
         var shown = q?["price"] != null;
         QuotePrice.Text = Text(q, "price");
         QuoteChange.Text = Text(q, "move");
-        QuoteChange.Foreground = MoveBrush((int?)q?["dir"] ?? 0, IsDark);
+        QuoteChange.Foreground = MoveBrush((int)Num(q, "dir"), IsDark);
         QuoteExt.Text = Text(q, "ext");
         QuoteExtChange.Text = Text(q, "extChange");
-        QuoteExtChange.Foreground = MoveBrush((int?)q?["extDir"] ?? 0, IsDark);
+        QuoteExtChange.Foreground = MoveBrush((int)Num(q, "extDir"), IsDark);
         var was = (QuotePanel.Visibility == Visibility.Visible, quoteHasExt);
-        QuotePanel.Visibility = shown ? Visibility.Visible : Visibility.Collapsed;
+        QuotePanel.Visibility = Shown(shown);
         quoteHasExt = QuoteExt.Text.Length > 0;
         if (was != (shown, quoteHasExt)) FitHeader(Root.ActualWidth);
     }

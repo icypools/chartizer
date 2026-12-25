@@ -33,16 +33,18 @@ public sealed partial class MainWindow
     private async Task OpenShortcuts()
     {
         var panel = new StackPanel { Spacing = 6, MinWidth = 380 };
-        foreach (var g in Call(new { fn = "shortcuts" })?["groups"]?.AsArray() ?? new JsonArray())
+        foreach (var g in Arr(Call(new { fn = "shortcuts" })?["groups"]))
         {
-            panel.Children.Add(new TextBlock { Text = (string?)g?["title"], Style = (Microsoft.UI.Xaml.Style)Microsoft.UI.Xaml.Application.Current.Resources["BodyStrongTextBlockStyle"], Margin = new Microsoft.UI.Xaml.Thickness(0, 8, 0, 0) });
-            foreach (var i in g?["items"]?.AsArray() ?? new JsonArray())
+            var title = Strong(Text(g, "title"));
+            title.Margin = new Microsoft.UI.Xaml.Thickness(0, 8, 0, 0);
+            panel.Children.Add(title);
+            foreach (var i in Arr(g?["items"]))
                 panel.Children.Add(new Grid
                 {
                     Children =
                     {
-                        new TextBlock { Text = (string?)i?["label"] },
-                        new TextBlock { Text = (string?)i?["text"], Foreground = Secondary, HorizontalAlignment = Microsoft.UI.Xaml.HorizontalAlignment.Right },
+                        new TextBlock { Text = Text(i, "label") },
+                        new TextBlock { Text = Text(i, "text"), Foreground = Secondary, HorizontalAlignment = Microsoft.UI.Xaml.HorizontalAlignment.Right },
                     },
                 });
         }

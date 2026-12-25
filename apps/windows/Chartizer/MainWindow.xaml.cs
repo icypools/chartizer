@@ -102,7 +102,7 @@ public sealed partial class MainWindow : Window
         InitTabs();
         InitNotices();
 
-        chart = (ulong)view["charts"]![(int)view["active"]!]!["chart"]!;
+        chart = (ulong)view["charts"]![(int)Num(view, "active")]!["chart"]!;
         LegendPanel.SizeChanged += (_, _) => Canvas.Invalidate();
         Root.ActualThemeChanged += (_, _) =>
         {

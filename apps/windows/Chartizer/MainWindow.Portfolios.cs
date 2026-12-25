@@ -229,7 +229,7 @@ public sealed partial class MainWindow
                 weights.Text = Text(v, "weightSummary");
                 weights.Foreground = On(v, "overLong") ? Of("warn") : Secondary;
                 problems.Children.Clear();
-                foreach (var p in Arr(v["problems"])) problems.Children.Add(new TextBlock { Text = (string?)p, FontSize = 12, Foreground = error, TextWrapping = TextWrapping.Wrap });
+                foreach (var p in Arr(v["problems"])) problems.Children.Add(new TextBlock { Text = Text(p), FontSize = 12, Foreground = error, TextWrapping = TextWrapping.Wrap });
                 problems.Visibility = Shown(problems.Children.Count > 0);
                 var rows = Arr(v["holdings"]);
                 for (int k = 0; k < rows.Count && k < names.Count; k++)
@@ -267,7 +267,7 @@ public sealed partial class MainWindow
             }
             g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             int c = 1;
-            foreach (var h in Arr(now["columns"])) Cell((string?)h ?? "", c++, Secondary);
+            foreach (var h in Arr(now["columns"])) Cell(Text(h), c++, Secondary);
             foreach (var r in Arr(now["rows"]))
             {
                 line++; g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });

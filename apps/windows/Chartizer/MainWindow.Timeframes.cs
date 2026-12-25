@@ -97,7 +97,7 @@ public sealed partial class MainWindow
     }
 
     /// <summary>What the header folds as the window narrows, step by step (`toolbarSteps`).</summary>
-    private static readonly string[][] FoldSteps = Arr(Call(new { fn = "toolbarSteps" })?["steps"]).Select(s => Arr(s).Select(f => (string)f!).ToArray()).ToArray();
+    private static readonly List<string>[] FoldSteps = Arr(Call(new { fn = "toolbarSteps" })?["steps"]).Select(s => Texts(s)).ToArray();
 
     /// <summary>Fits the header's controls beside the quote and the caption buttons, at the first step that does. The buttons
     /// folded away are in the More menu.</summary>
@@ -111,7 +111,6 @@ public sealed partial class MainWindow
             Controls.Measure(endless);
             return Controls.DesiredSize.Width <= width - TitleBar.Padding.Right - HeaderEnd.DesiredSize.Width - HeaderEnd.Margin.Left - HeaderEnd.Margin.Right - Controls.Margin.Left - 8;
         }
-        static Visibility Shown(bool on) => on ? Visibility.Visible : Visibility.Collapsed;
         var chips = IntervalChips.Children.OfType<ToggleButton>().ToList();
         var panels = PanelButtons.Children.OfType<Button>().ToList();
         foreach (var folded in FoldSteps)
@@ -170,19 +169,19 @@ public sealed partial class MainWindow
         var tf = Cmd(new { cmd = "timeframes" });
         var columns = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
         var transparent = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
-        foreach (var g in tf?["groups"]?.AsArray() ?? new JsonArray())
+        foreach (var g in Arr(tf?["groups"]))
         {
             var col = new StackPanel { Spacing = 2, MinWidth = 140 };
-            var title = (string?)g?["title"] ?? "";
-            var folded = (bool?)g?["collapsed"] == true;
+            var title = Text(g, "title");
+            var folded = On(g, "collapsed");
             // The heading folds its group.
             var head = new Button
             {
                 Content = new TextBlock
                 {
-                    Text = (folded ? "\u25B8  " : "\u25BE  ") + (string?)g?["heading"],
+                    Text = (folded ? "\u25B8  " : "\u25BE  ") + Text(g, "heading"),
                     Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
-                    Foreground = Res("TextFillColorSecondaryBrush"),
+                    Foreground = Secondary,
                 },
                 HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left,
                 Background = transparent, BorderThickness = new Thickness(0), Padding = new Thickness(10, 3, 10, 3), Margin = new Thickness(0, 0, 0, 2),
@@ -194,7 +193,7 @@ public sealed partial class MainWindow
                 fly.Content = TimeframePanel(fly);
             };
             col.Children.Add(head);
-            foreach (var iv in folded ? new JsonArray() : g?["intervals"]?.AsArray() ?? new JsonArray())
+            foreach (var iv in folded ? new JsonArray() : Arr(g?["intervals"]))
             {
                 var name = Text(iv, "name");
                 var (current, starred) = (On(iv, "current"), On(iv, "starred"));
@@ -222,7 +221,7 @@ public sealed partial class MainWindow
                 star.Click += (_, _) => { Cmd(new { cmd = "toggleFavorite", interval = name }); fly.Content = TimeframePanel(fly); };
                 Grid.SetColumn(star, 2);
                 row.Children.Add(pick);
-                if ((bool?)iv?["custom"] == true)
+                if (On(iv, "custom"))
                 {
                     var remove = new Button
                     {
@@ -268,7 +267,7 @@ public sealed partial class MainWindow
         addRow.Children.Add(new TextBlock
         {
             Text = W("addTimeframe"), VerticalAlignment = VerticalAlignment.Center, Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
-            Foreground = Res("TextFillColorSecondaryBrush"),
+            Foreground = Secondary,
         });
         addRow.Children.Add(count);
         addRow.Children.Add(unit);

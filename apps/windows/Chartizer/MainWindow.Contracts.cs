@@ -10,8 +10,8 @@ public sealed partial class MainWindow
 {
     private void ShowContractButton()
     {
-        JsonArray? Items() => Here(new { fn = "listMenu", menu = "contract", symbol })?["items"] as JsonArray;
-        ContractButton.Visibility = Items() is { Count: > 0 } ? Visibility.Visible : Visibility.Collapsed;
+        JsonArray Items() => Arr(Here(new { fn = "listMenu", menu = "contract", symbol })?["items"]);
+        ContractButton.Visibility = Shown(Items().Count > 0);
         if (ContractButton.Flyout != null) return;
         // (Its months come from the exchange's list, which may arrive after the symbol.)
         var menu = new MenuFlyout();

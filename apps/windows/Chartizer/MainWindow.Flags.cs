@@ -29,18 +29,18 @@ public sealed partial class MainWindow
         {
             list.Children.Clear();
             var view = FlagsView();
-            foreach (var c in view?["colors"] as JsonArray ?? new JsonArray())
+            foreach (var c in Arr(view?["colors"]))
             {
-                var id = (string?)c?["id"] ?? "";
+                var id = Text(c, "id");
                 var row = new Grid { ColumnSpacing = 8 };
                 row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
                 row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
                 row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-                row.Children.Add(new Border { Width = 14, Height = 14, CornerRadius = new CornerRadius(7), Background = HexBrush((string?)c?["hex"]), VerticalAlignment = VerticalAlignment.Center });
-                var name = new TextBlock { Text = (string?)c?["name"] ?? id, VerticalAlignment = VerticalAlignment.Center };
+                row.Children.Add(new Border { Width = 14, Height = 14, CornerRadius = new CornerRadius(7), Background = HexBrush(Text(c, "hex")), VerticalAlignment = VerticalAlignment.Center });
+                var name = new TextBlock { Text = Text(c, "name"), VerticalAlignment = VerticalAlignment.Center };
                 Grid.SetColumn(name, 1);
                 row.Children.Add(name);
-                if ((bool?)c?["custom"] == true)
+                if (On(c, "custom"))
                 {
                     var rm = IconButton("\uE738", W("flagRemoveHelp"), size: 12);
                     AutomationNameOf(rm, W("removeNamed", name.Text));
@@ -50,7 +50,7 @@ public sealed partial class MainWindow
                 }
                 list.Children.Add(row);
             }
-            reset.IsEnabled = (bool?)view?["canReset"] == true;
+            reset.IsEnabled = On(view, "canReset");
         }
         // (Why it is refused, under the colors.)
         void Edit(object op)
@@ -60,7 +60,7 @@ public sealed partial class MainWindow
             Fill();
         }
         Fill();
-        var picker = new ColorPicker { IsAlphaEnabled = false, IsColorSpectrumVisible = true, IsColorPreviewVisible = false, IsColorChannelTextInputVisible = false, IsHexInputVisible = true, Color = ParseColor((string?)FlagsView()?["newColor"]) };
+        var picker = new ColorPicker { IsAlphaEnabled = false, IsColorSpectrumVisible = true, IsColorPreviewVisible = false, IsColorChannelTextInputVisible = false, IsHexInputVisible = true, Color = ParseColor(Text(FlagsView(), "newColor")) };
         var add = new Button { Content = W("addColor") };
         add.Click += (_, _) => Edit(new { op = "addColor", color = Hex(picker.Color) });
         reset.Click += (_, _) => Edit(new { op = "resetColors" });

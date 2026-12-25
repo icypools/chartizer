@@ -9,6 +9,9 @@ platform has in [parity.md](parity.md), the features in [features.md](features.m
 - **Calls.** Everything goes through one JSON call, `{"fn": …}` → answer (`cz_call`, core/chartizer-ffi/src/lib.rs;
   Linux: `chartizer_ffi::call`), plus the functions about a chart, which take its number (`cz_chart_command`,
   `cz_chart_draw`). `open` comes first: the data folder, the cache folder and what kind of app it is.
+- **Reading an answer.** Through the app's few helpers (`text`, `on`, a number, a list: RustCore.swift, Native.kt, Linux's
+  widgets.rs, MainWindow.Widgets.cs), which give "", no, 0 or an empty list for what isn't there. As it is only where
+  something missing means something else.
 - **Files and settings.** The core reads, keeps, writes and syncs the person's files (docs.rs, docs_call.rs). An app
   never sees a file's text, only answers made from it, and never says which of them a step changed.
 - **Windows and charts.** windows.rs has the open windows, their grids and charts, with bars, live prices, loads and

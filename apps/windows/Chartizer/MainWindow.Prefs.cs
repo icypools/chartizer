@@ -201,14 +201,14 @@ public sealed partial class MainWindow
                 break;
             case "choice":
                 var choices = Arr(r["choices"]);
-                var c = new ComboBox { Header = label, HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = choices.Select(x => (string?)x![1]).ToList() };
-                c.SelectionChanged += (_, _) => { if (c.SelectedIndex >= 0) Set((string?)choices[c.SelectedIndex]![0]); };
-                (control, put) = (c, now => c.SelectedIndex = Math.Max(0, choices.ToList().FindIndex(x => (string?)x![0] == Text(now, "value"))));
+                var c = new ComboBox { Header = label, HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = choices.Select(x => Text(x, 1)).ToList() };
+                c.SelectionChanged += (_, _) => { if (c.SelectedIndex >= 0) Set(Text(choices[c.SelectedIndex], 0)); };
+                (control, put) = (c, now => c.SelectedIndex = Math.Max(0, choices.ToList().FindIndex(x => Text(x, 0) == Text(now, "value"))));
                 break;
             case "stepper":
                 // "Right Margin: 6 bars".
-                var n = Number(name, (double)r["value"]!, (double)r["min"]!, (double)r["max"]!, 1, v => Set(v));
-                (control, put) = (n, now => (n.Header, n.Value) = (Text(now, "text"), (double)now["value"]!));
+                var n = Number(name, Num(r, "value"), Num(r, "min"), Num(r, "max"), 1, v => Set(v));
+                (control, put) = (n, now => (n.Header, n.Value) = (Text(now, "text"), Num(now, "value")));
                 break;
             default:
                 var zone = new DropDownButton { Flyout = ZoneFlyout() };

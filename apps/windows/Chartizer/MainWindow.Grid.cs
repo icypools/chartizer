@@ -51,19 +51,19 @@ public sealed partial class MainWindow
         var v = CommandOn(cell, new { cmd = "legendLines" });
         var plain = IsDark ? Microsoft.UI.Colors.Gainsboro : Microsoft.UI.Colors.DimGray;
         var box = Windows.Foundation.Rect.Empty;
-        foreach (var l in v?["lines"] as JsonArray ?? new JsonArray())
+        foreach (var l in Arr(v?["lines"]))
         {
-            var runs = (l?["runs"] as JsonArray ?? new JsonArray()).ToList();
-            var texts = runs.Select((r, k) => (k > 0 ? "  " : "") + ((string?)r?[0] ?? "")).ToList();
-            using var line = new CanvasTextLayout(ds, string.Concat(texts), CellFormat, (float)(double)l!["width"]!, 20);
+            var runs = Arr(l?["runs"]).ToList();
+            var texts = runs.Select((r, k) => (k > 0 ? "  " : "") + Text(r, 0)).ToList();
+            using var line = new CanvasTextLayout(ds, string.Concat(texts), CellFormat, (float)Num(l, "width"), 20);
             for (int k = 0, at = 0; k < runs.Count; at += texts[k++].Length)
             {
-                var c = (string?)runs[k]?[1] is { } hex ? ParseColor(hex) : plain;
-                if ((bool?)runs[k]?[2] == true) c.A = (byte)((string?)runs[k]?[1] is null ? 160 : 90);
+                var c = (string?)At(runs[k], 1) is { } hex ? ParseColor(hex) : plain;
+                if (On(runs[k], 2)) c.A = (byte)((string?)At(runs[k], 1) is null ? 160 : 90);
                 if (texts[k].Length > 0) line.SetColor(at, texts[k].Length, c);
             }
-            ds.DrawTextLayout(line, (float)(double)l["x"]!, (float)((double)l["y"]! - 8), plain);
-            box.Union(new Windows.Foundation.Rect((double)l["x"]!, (double)l["y"]! - 8, line.LayoutBounds.Width, 16));
+            ds.DrawTextLayout(line, (float)Num(l, "x"), (float)(Num(l, "y") - 8), plain);
+            box.Union(new Windows.Foundation.Rect(Num(l, "x"), Num(l, "y") - 8, line.LayoutBounds.Width, 16));
         }
         KeepClear(cell, box.IsEmpty ? default : box);
     }
@@ -94,16 +94,16 @@ public sealed partial class MainWindow
                 Content = new StackPanel
                 {
                     Orientation = Orientation.Horizontal, Spacing = 3,
-                    Children = { new FontIcon { Glyph = "\uE718", FontSize = 9, Foreground = accent }, new TextBlock { Text = (string?)m["label"], FontSize = 11, Foreground = accent } },
+                    Children = { new FontIcon { Glyph = "\uE718", FontSize = 9, Foreground = accent }, new TextBlock { Text = Text(m, "label"), FontSize = 11, Foreground = accent } },
                 },
                 Padding = new Thickness(7, 1, 7, 2), MinWidth = 0, MinHeight = 0, CornerRadius = new CornerRadius(10),
                 HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom,
                 Background = Res("AcrylicInAppFillColorDefaultBrush"),
             };
             ToolTipService.SetToolTip(b, (string?)m["tooltip"]);
-            AutomationNameOf(b, (string?)m["item"] ?? "");
+            AutomationNameOf(b, Text(m, "item"));
             b.Click += (_, _) => Back();
-            var back = new MenuFlyoutItem { Text = (string?)m["item"] };
+            var back = new MenuFlyoutItem { Text = Text(m, "item") };
             back.Click += (_, _) => Back();
             b.ContextFlyout = new MenuFlyout { Items = { back } };
             pins.Add((cell, b));
@@ -127,7 +127,7 @@ public sealed partial class MainWindow
     {
         var before = frames;
         frames = Arr(Here(new { fn = "windowFrames", w = sender.ActualWidth, h = sender.ActualHeight, tools = ToolsBox() })?["frames"])
-            .Select(r => new Windows.Foundation.Rect((double)r![0]!, (double)r[1]!, (double)r[2]!, (double)r[3]!)).ToList();
+            .Select(r => new Windows.Foundation.Rect(Num(r, 0), Num(r, 1), Num(r, 2), Num(r, 3))).ToList();
         // The legend and the source label follow the active chart when the frames move (a resize, a divider drag).
         if (!before.SequenceEqual(frames)) DispatcherQueue.TryEnqueue(PlaceLegend);
         // The charts that follow each other's pointer or dates do; once more when they moved.
@@ -140,12 +140,12 @@ public sealed partial class MainWindow
             var parts = CommandOn(cells[i], new { cmd = "parts", w = f.Width, h = f.Height });
             // Where the source label sits: on the price chart, above indicator panes and the time axis (core
             // Chart::source_label_bottom at this size).
-            var bottom = (double?)parts?["sourceLabelBottom"] ?? 0;
+            var bottom = Num(parts, "sourceLabelBottom");
             if (i == active)
             {
                 // The price chart's top (the legend's place) moves when a pane goes above or below it.
-                var top = (double?)parts?["plot"]?[1] ?? 0;
-                axisWidth = (double?)parts?["axis"] ?? 0;
+                var top = Num(parts?["plot"], 1);
+                axisWidth = Num(parts, "axis");
                 if (Math.Abs(bottom - sourceBottom) > 0.5 || Math.Abs(top - plotTop) > 0.5) { (sourceBottom, plotTop) = (bottom, top); DispatcherQueue.TryEnqueue(PlaceLegend); }
             }
             ds.Transform = Matrix3x2.CreateTranslation((float)f.X, (float)f.Y);
@@ -236,7 +236,7 @@ public sealed partial class MainWindow
     /// axis and the lowest row of event bubbles), clear of the drawing tools.</summary>
     private void DrawCellSource(CanvasDrawingSession ds, ulong cell, Windows.Foundation.Rect f, double bottom)
     {
-        if ((string?)Call(new { fn = "chartSource", chart = cell })?["label"] is not { Length: > 0 } text) return;
+        if (Text(Call(new { fn = "chartSource", chart = cell }), "label") is not { Length: > 0 } text) return;
         const double h = SourceHeight;
         var y = f.Height - bottom - h;
         var left = ClearLeft(cell, y, h);
@@ -266,15 +266,15 @@ public sealed partial class MainWindow
         panel.Children.Clear();
         var m = Reads(new { op = "panel" });
         void Edit(object op) { Does(op); DispatcherQueue.TryEnqueue(() => FillGridPanel(panel)); }
-        TextBlock Dim(JsonNode? text) => new() { Text = (string?)text ?? "", VerticalAlignment = VerticalAlignment.Center, Opacity = 0.6 };
-        foreach (var group in m?["presets"] as JsonArray ?? new JsonArray())
+        TextBlock Dim(JsonNode? text) => new() { Text = Text(text), VerticalAlignment = VerticalAlignment.Center, Opacity = 0.6 };
+        foreach (var group in Arr(m?["presets"]))
         {
             var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
-            row.Children.Add(new TextBlock { Text = ((int)group!["count"]!).ToString(), Width = 22, VerticalAlignment = VerticalAlignment.Center, Opacity = 0.6 });
-            foreach (var p in group["presets"]!.AsArray())
+            row.Children.Add(new TextBlock { Text = ((int)Num(group, "count")).ToString(), Width = 22, VerticalAlignment = VerticalAlignment.Center, Opacity = 0.6 });
+            foreach (var p in Arr(group!["presets"]))
             {
                 var preset = p!["preset"]!;
-                var on = (bool?)p["selected"] == true;
+                var on = On(p, "selected");
                 var b = new ToggleButton { Content = PresetIcon(preset), IsChecked = on, Padding = new Thickness(6, 4, 6, 4), BorderThickness = new Thickness(0) };
                 if (!on) b.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
                 ToolTipService.SetToolTip(b, (string?)p["name"]);
@@ -287,15 +287,15 @@ public sealed partial class MainWindow
         var cu = m?["custom"];
         NumberBox Side(string key) => new()
         {
-            Header = (string?)cu?[key + "Label"], Value = (int?)cu?[key] ?? 1, Minimum = 1, Maximum = (int?)cu?["side"] ?? 1, Width = 96,
+            Header = Text(cu, key + "Label"), Value = (int?)cu?[key] ?? 1, Minimum = 1, Maximum = (int?)cu?["side"] ?? 1, Width = 96,
             SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Compact,
         };
         var (nr, nc) = (Side("rows"), Side("cols"));
-        var apply = new Button { Content = (string?)cu?["apply"], VerticalAlignment = VerticalAlignment.Bottom };
-        var many = new TextBlock { Text = (string?)cu?["tooMany"] ?? "", Visibility = Visibility.Collapsed, Foreground = Res("SystemFillColorCriticalBrush") };
+        var apply = new Button { Content = Text(cu, "apply"), VerticalAlignment = VerticalAlignment.Bottom };
+        var many = new TextBlock { Text = Text(cu, "tooMany"), Visibility = Visibility.Collapsed, Foreground = Res("SystemFillColorCriticalBrush") };
         int Count(NumberBox b) => double.IsNaN(b.Value) ? 1 : (int)b.Value;
         JsonNode? Own() => Call(new { fn = "gridCustom", rows = Count(nr), cols = Count(nc) })?["preset"];
-        void Fits() { apply.IsEnabled = Own() != null; many.Visibility = apply.IsEnabled ? Visibility.Collapsed : Visibility.Visible; }
+        void Fits() { apply.IsEnabled = Own() != null; many.Visibility = Shown(!apply.IsEnabled); }
         nr.ValueChanged += (_, _) => Fits();
         nc.ValueChanged += (_, _) => Fits();
         apply.Click += (_, _) => Edit(new JsonObject { ["op"] = "preset", ["preset"] = Own()?.DeepClone() });
@@ -305,19 +305,19 @@ public sealed partial class MainWindow
         panel.Children.Add(many);
         panel.Children.Add(new MenuFlyoutSeparator());
         // What the charts follow.
-        panel.Children.Add(new TextBlock { Text = (string?)m?["sync"]?["title"] ?? "", Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"] });
-        foreach (var it in m?["sync"]?["items"] as JsonArray ?? new JsonArray())
+        panel.Children.Add(Strong(Text(m?["sync"], "title")));
+        foreach (var it in Arr(m?["sync"]?["items"]))
         {
-            var id = (string?)it!["id"];
-            var c = new CheckBox { Content = (string?)it["label"], IsChecked = (bool?)it["checked"] == true };
-            ToolTipService.SetToolTip(c, (string?)it["help"]);
+            var id = Text(it, "id");
+            var c = new CheckBox { Content = Text(it, "label"), IsChecked = On(it, "checked") };
+            ToolTipService.SetToolTip(c, (string?)it!["help"]);
             c.Click += (_, _) => Edit(new { op = "menu", id });
             panel.Children.Add(c);
         }
         if (m?["shared"] is JsonObject sh)
         {
-            var options = (sh["options"] as JsonArray ?? new JsonArray()).Select(o => ((string?)o?["id"] ?? "", (string?)o?["label"] ?? "")).ToList();
-            var box = new ComboBox { ItemsSource = options.Select(o => o.Item2).ToList(), SelectedIndex = options.FindIndex(o => o.Item1 == (string?)sh["value"]), VerticalAlignment = VerticalAlignment.Center };
+            var options = Arr(sh["options"]).Select(o => (Text(o, "id"), Text(o, "label"))).ToList();
+            var box = new ComboBox { ItemsSource = options.Select(o => o.Item2).ToList(), SelectedIndex = options.FindIndex(o => o.Item1 == Text(sh, "value")), VerticalAlignment = VerticalAlignment.Center };
             box.SelectionChanged += (_, _) => { if (box.SelectedIndex >= 0) Edit(new { op = "shared", interval = options[box.SelectedIndex].Item1 }); };
             var follow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
             follow.Children.Add(Dim(sh["label"]));
@@ -330,10 +330,10 @@ public sealed partial class MainWindow
                 panel.Children.Add(clear);
             }
         }
-        var help = Caption((string?)m?["help"]);
+        var help = Caption(Text(m, "help"));
         (help.MaxWidth, help.HorizontalAlignment) = (380, HorizontalAlignment.Left);
         panel.Children.Add(help);
-        var reset = new Button { Content = (string?)m?["reset"], HorizontalAlignment = HorizontalAlignment.Right };
+        var reset = new Button { Content = Text(m, "reset"), HorizontalAlignment = HorizontalAlignment.Right };
         reset.Click += (_, _) => Edit(new { op = "reset" });
         panel.Children.Add(reset);
     }
@@ -341,12 +341,12 @@ public sealed partial class MainWindow
     private static Canvas PresetIcon(JsonNode preset)
     {
         var c = new Canvas { Width = 28, Height = 20 };
-        var f = Call(new JsonObject { ["fn"] = "gridFrames", ["preset"] = preset.DeepClone(), ["w"] = 27, ["h"] = 19, ["gap"] = 2 })?.AsArray() ?? new JsonArray();
+        var f = Arr(Call(new JsonObject { ["fn"] = "gridFrames", ["preset"] = preset.DeepClone(), ["w"] = 27, ["h"] = 19, ["gap"] = 2 }));
         foreach (var r in f)
         {
-            var rect = new Rectangle { Width = (double)r![2]! - 1, Height = (double)r[3]! - 1, Stroke = Res("TextFillColorPrimaryBrush"), StrokeThickness = 1.2 };
-            Microsoft.UI.Xaml.Controls.Canvas.SetLeft(rect, (double)r[0]! + 0.5);
-            Microsoft.UI.Xaml.Controls.Canvas.SetTop(rect, (double)r[1]! + 0.5);
+            var rect = new Rectangle { Width = Num(r, 2) - 1, Height = Num(r, 3) - 1, Stroke = Res("TextFillColorPrimaryBrush"), StrokeThickness = 1.2 };
+            Microsoft.UI.Xaml.Controls.Canvas.SetLeft(rect, Num(r, 0) + 0.5);
+            Microsoft.UI.Xaml.Controls.Canvas.SetTop(rect, Num(r, 1) + 0.5);
             c.Children.Add(rect);
         }
         return c;

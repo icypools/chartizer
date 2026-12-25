@@ -40,14 +40,14 @@ public sealed partial class MainWindow
 
     private void BuildDrawTools()
     {
-        var tools = Cmd(new { cmd = "tools" })?.AsArray() ?? new JsonArray();
+        var tools = Arr(Cmd(new { cmd = "tools" }));
         var icons = Cmd(new { cmd = "icons" });
         var bar = new StackPanel { Spacing = 2, Padding = new Thickness(4) };
         Button Plain(UIElement content, string tip)
         {
             var b = new Button { Content = content, Width = 36, Height = 34, Padding = new Thickness(0), Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent), BorderThickness = new Thickness(0) };
             ToolTipService.SetToolTip(b, tip);
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(b, tip);
+            AutomationNameOf(b, tip);
             return b;
         }
         // Fold the strip to one button (as the Mac's chevron at its top).
@@ -58,16 +58,16 @@ public sealed partial class MainWindow
         // The cursor: lit while no tool is being placed; a click puts the tool down (the Mac's).
         cursorButton = new ToggleButton { Content = new FontIcon { Glyph = "\uE8B0", FontSize = 14 }, Width = 36, Height = 34, Padding = new Thickness(0), BorderThickness = new Thickness(0) };
         ToolTipService.SetToolTip(cursorButton, W("cursor"));
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(cursorButton, W("cursor"));
+        AutomationNameOf(cursorButton, W("cursor"));
         cursorButton.Click += (_, _) => { if (!syncingTools) SetTool(null); };
         bar.Children.Add(cursorButton);
         bar.Children.Add(new MenuFlyoutSeparator());
-        foreach (var t in tools.Where(t => (bool?)t!["favorite"] == true))
+        foreach (var t in tools.Where(t => On(t, "favorite")))
         {
-            var name = (string?)t!["name"] ?? "";
-            var b = new ToggleButton { Content = Glyph((string?)t["icon"] ?? ""), Width = 36, Height = 34, Padding = new Thickness(0), BorderThickness = new Thickness(0) };
-            ToolTipService.SetToolTip(b, (string?)t["title"]);
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(b, (string?)t["title"] ?? name);
+            var name = Text(t, "name");
+            var b = new ToggleButton { Content = Glyph(Text(t, "icon")), Width = 36, Height = 34, Padding = new Thickness(0), BorderThickness = new Thickness(0) };
+            ToolTipService.SetToolTip(b, Text(t, "title"));
+            AutomationNameOf(b, Text(t, "title"));
             b.Click += (_, _) => { if (!syncingTools) SetTool(name); };
             toolButtons.Add((name, b));
             bar.Children.Add(b);
@@ -75,11 +75,11 @@ public sealed partial class MainWindow
         var more = Plain(new FontIcon { Glyph = "", FontSize = 14 }, W("moreDrawingTools"));
         var menu = new MenuFlyout { Placement = FlyoutPlacementMode.Right };
         var moreItems = new List<(string Name, ToggleMenuFlyoutItem Item)>();
-        foreach (var t in tools.Where(t => (bool?)t!["favorite"] != true))
+        foreach (var t in tools.Where(t => !On(t, "favorite")))
         {
-            var name = (string?)t!["name"] ?? "";
+            var name = Text(t, "name");
             // The tool being placed is checked (MenuChoice on the Mac).
-            var item = new ToggleMenuFlyoutItem { Text = (string?)t["title"] ?? name, Icon = Glyph((string?)t["icon"] ?? "") };
+            var item = new ToggleMenuFlyoutItem { Text = Text(t, "title"), Icon = Glyph(Text(t, "icon")) };
             item.Click += (_, _) => SetTool(name);
             menu.Items.Add(item);
             moreItems.Add((name, item));
@@ -93,7 +93,7 @@ public sealed partial class MainWindow
         moreTools = (more, moreItems.Select(m => m.Name).ToList());
         bar.Children.Add(more);
         bar.Children.Add(new MenuFlyoutSeparator());
-        magnetButton = new ToggleButton { Content = Glyph((string?)icons?["magnet"] ?? ""), Width = 36, Height = 34, Padding = new Thickness(0), BorderThickness = new Thickness(0) };
+        magnetButton = new ToggleButton { Content = Glyph(Text(icons, "magnet")), Width = 36, Height = 34, Padding = new Thickness(0), BorderThickness = new Thickness(0) };
         magnetButton.Click += (_, _) => Cmd(new { cmd = "magnet", on = magnetButton.IsChecked == true });
         bar.Children.Add(magnetButton);
         // Lock chart in place: no moving, zooming or drawing by hand until unlocked (the core refuses the gestures).
@@ -149,18 +149,18 @@ public sealed partial class MainWindow
         syncingTools = true;
         foreach (var (name, b) in toolButtons) b.IsChecked = (string?)ds["tool"] == name;
         if (cursorButton != null) cursorButton.IsChecked = ds["tool"] == null;
-        magnetButton.IsChecked = (bool?)ds["magnet"] == true;
+        magnetButton.IsChecked = On(ds, "magnet");
         ToolTipService.SetToolTip(magnetButton, (string?)ds["magnetTip"]);
-        var locked = (bool?)ds["locked"] == true;
+        var locked = On(ds, "locked");
         lockButton!.IsChecked = locked;
         ((FontIcon)lockButton.Content).Glyph = locked ? "\uE72E" : "\uE785";
         ToolTipService.SetToolTip(lockButton, (string?)ds["lockTip"]);
-        clearDrawingsButton!.IsEnabled = (bool?)ds["canClear"] == true;
+        clearDrawingsButton!.IsEnabled = On(ds, "canClear");
         var selected = ds["selected"] != null;
-        drawColorButton!.Visibility = deleteDrawingButton!.Visibility = selected ? Visibility.Visible : Visibility.Collapsed;
+        drawColorButton!.Visibility = deleteDrawingButton!.Visibility = Shown(selected);
         if (selected)
         {
-            var swatch = ColorButton((string?)ds["color"], c => { Cmd(new { cmd = "setDrawingColor", color = c }); Canvas.Invalidate(); });
+            var swatch = ColorButton(Text(ds, "color"), c => { Cmd(new { cmd = "setDrawingColor", color = c }); Canvas.Invalidate(); });
             // Move the swatch and its picker onto the toolbar's button (detached first: an element has one parent).
             var (content, flyout) = (swatch.Content, swatch.Flyout);
             swatch.Content = null;

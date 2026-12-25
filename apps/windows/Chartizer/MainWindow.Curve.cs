@@ -71,7 +71,7 @@ public sealed partial class MainWindow
         static StackPanel Mark(JsonNode? o) => new()
         {
             Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center,
-            Children = { new Microsoft.UI.Xaml.Shapes.Ellipse { Width = 8, Height = 8, Fill = HexBrush((string?)o?["color"]), VerticalAlignment = VerticalAlignment.Center }, new TextBlock { Text = Text(o, "title") } },
+            Children = { new Microsoft.UI.Xaml.Shapes.Ellipse { Width = 8, Height = 8, Fill = HexBrush(Text(o, "color")), VerticalAlignment = VerticalAlignment.Center }, new TextBlock { Text = Text(o, "title") } },
         };
         toggles.Children.Add(Mark(v["today"]));
         foreach (var o in Arr(v["overlays"]))
@@ -86,26 +86,26 @@ public sealed partial class MainWindow
 
         var table = new Grid { ColumnSpacing = 18, RowSpacing = 3 };
         var t = v["table"]!;
-        var cols = t["columns"]!.AsArray();
+        var cols = Arr(t["columns"]);
         for (int c = 0; c < cols.Count; c++)
         {
             table.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            Cell(new TextBlock { Text = (string)cols[c]!, FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = Secondary }, 0, c);
+            Cell(new TextBlock { Text = Text(cols, c), FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = Secondary }, 0, c);
         }
         table.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        var rows = t["rows"]!.AsArray();
+        var rows = Arr(t["rows"]);
         for (int r = 0; r < rows.Count; r++)
         {
             table.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             var row = rows[r]!;
-            Cell(new TextBlock { Text = (string)row["label"]!, FontSize = 11, FontWeight = FontWeights.Medium }, r + 1, 0);
-            Cell(new TextBlock { Text = (string)row["symbol"]!, FontSize = 11, Foreground = Secondary }, r + 1, 1);
-            Cell(new TextBlock { Text = (string)row["last"]!, FontSize = 11 }, r + 1, 2);
-            var vs = row["vs"]!.AsArray();
+            Cell(new TextBlock { Text = Text(row, "label"), FontSize = 11, FontWeight = FontWeights.Medium }, r + 1, 0);
+            Cell(new TextBlock { Text = Text(row, "symbol"), FontSize = 11, Foreground = Secondary }, r + 1, 1);
+            Cell(new TextBlock { Text = Text(row, "last"), FontSize = 11 }, r + 1, 2);
+            var vs = Arr(row["vs"]);
             for (int k = 0; k < vs.Count; k++)
             {
-                var tb = new TextBlock { Text = (string)vs[k]![0]!, FontSize = 11 };
-                tb.Foreground = (string?)vs[k]![1] is string c ? HexBrush(c) : Secondary;
+                var tb = new TextBlock { Text = Text(vs[k], 0), FontSize = 11 };
+                tb.Foreground = (string?)At(vs[k], 1) is { } c ? HexBrush(c) : Secondary;
                 Cell(tb, r + 1, 3 + k);
             }
         }

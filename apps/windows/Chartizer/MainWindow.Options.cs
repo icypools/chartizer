@@ -93,7 +93,7 @@ public sealed partial class MainWindow
         var side = new ContentControl { HorizontalContentAlignment = HorizontalAlignment.Stretch, Width = Width() };
         // The chain or a price is on its way.
         var busy = new ProgressRing { Width = 16, Height = 16, MinWidth = 0, MinHeight = 0, IsActive = false };
-        double Width() => (double)Call(new { fn = "strategyWidth", total = host.Width })!["width"]!;
+        double Width() => Num(Call(new { fn = "strategyWidth", total = host.Width }), "width");
         var body = new Grid { ColumnSpacing = 4, RowSpacing = 10 };
         step = Act;
 
@@ -136,7 +136,7 @@ public sealed partial class MainWindow
             allToggle.IsChecked = On(set, "allStrikes");
             expiryBox.Visibility = chainBar.Visibility = Shown(r["table"] != null);
             if (r["chain"] is JsonNode c) ApplyChain(c);
-            else if (r["table"] == null && ((string?)old["note"] != (string?)r["note"] || old["table"] != null))
+            else if (r["table"] == null && (Text(old, "note") != Text(r, "note") || old["table"] != null))
                 chainHost.Content = new TextBlock { Text = Text(r, "note"), Foreground = Secondary, TextWrapping = TextWrapping.Wrap, MaxWidth = 420, Margin = new Thickness(0, 40, 0, 0), HorizontalAlignment = HorizontalAlignment.Center };
             if (r["strategy"] is JsonNode st && !JsonNode.DeepEquals(st, old["strategy"])) ApplyLegs(st);
             var pay = r["payoff"];
@@ -149,12 +149,12 @@ public sealed partial class MainWindow
             zoomedNote.Visibility = Shown(pay["zoomed"] != null);
             payoff.Show(Text(pay, "ops"));
             daysSlider.Maximum = (double?)pay["maxDays"] ?? 1;
-            daysSlider.Value = (double?)pay["days"] ?? 0;
-            daysLabel.Text = $"{W("options.date")}  {(string?)pay["dateLabel"]}";
+            daysSlider.Value = Num(pay, "days");
+            daysLabel.Text = $"{W("options.date")}  {Text(pay, "dateLabel")}";
             ivSlider.Maximum = (double?)pay["ivRange"] ?? 1;
             ivSlider.Minimum = -ivSlider.Maximum;
-            ivSlider.Value = (double?)pay["ivPercent"] ?? 0;
-            ivLabel.Text = $"{W("options.ivChange")}  {(string?)pay["ivShiftText"]}";
+            ivSlider.Value = Num(pay, "ivPercent");
+            ivLabel.Text = $"{W("options.ivChange")}  {Text(pay, "ivShiftText")}";
             note.Text = Text(pay, "note");
             if (JsonNode.DeepEquals(pay["groups"], old["payoff"]?["groups"])) return;
             stats.Children.Clear();
@@ -164,11 +164,11 @@ public sealed partial class MainWindow
         // The expiries and the chain table.
         void ApplyChain(JsonNode c)
         {
-            var exps = c["expiries"]!.AsArray();
-            expiryTimes = exps.Select(e => (double)e!["t"]!).ToList();
+            var exps = Arr(c["expiries"]);
+            expiryTimes = exps.Select(e => Num(e, "t")).ToList();
             expiryBox.Items.Clear();
-            foreach (var e in exps) expiryBox.Items.Add((string)e!["text"]!);
-            expiryBox.SelectedIndex = exps.Select((e, i) => (e, i)).FirstOrDefault(x => (bool?)x.e!["selected"] == true).i;
+            foreach (var e in exps) expiryBox.Items.Add(Text(e, "text"));
+            expiryBox.SelectedIndex = exps.Select((e, i) => (e, i)).FirstOrDefault(x => On(x.e, "selected")).i;
             (chainTitles.Child, chainRows.Content) = ChainGrid(c, Act, out var money);
             chainHost.Content = chainTable;
             // Another expiry (or all strikes) opens at the money.
@@ -211,9 +211,9 @@ public sealed partial class MainWindow
                     top.Children.Add(e);
                 }
                 Put(Small("\uE738", W("options.fewer"), "bump", new JsonObject { ["i"] = idx, ["d"] = -1 }));
-                Put(new TextBlock { Text = (string)l["quantityText"]!, MinWidth = 28, TextAlignment = TextAlignment.Center, FontWeight = FontWeights.SemiBold, Foreground = HexBrush((string)l["quantityColor"]!), VerticalAlignment = VerticalAlignment.Center });
+                Put(new TextBlock { Text = Text(l, "quantityText"), MinWidth = 28, TextAlignment = TextAlignment.Center, FontWeight = FontWeights.SemiBold, Foreground = HexBrush(Text(l, "quantityColor")), VerticalAlignment = VerticalAlignment.Center });
                 Put(Small("\uE710", W("options.more"), "bump", new JsonObject { ["i"] = idx, ["d"] = 1 }));
-                Put(new TextBlock { Text = (string)l["kindName"]!, VerticalAlignment = VerticalAlignment.Center }, grow: true);
+                Put(new TextBlock { Text = Text(l, "kindName"), VerticalAlignment = VerticalAlignment.Center }, grow: true);
                 foreach (var k in Arr(l["picks"]))
                 {
                     var items = Arr(k!["items"]);
@@ -224,12 +224,12 @@ public sealed partial class MainWindow
                         continue;
                     }
                     var (op, now) = (Text(k, "op"), (int?)k["picked"] ?? -1);
-                    var cb = new ComboBox { MinWidth = 84, VerticalAlignment = VerticalAlignment.Center, ItemsSource = items.Select(it => (string?)it![1]).ToList(), SelectedIndex = now };
+                    var cb = new ComboBox { MinWidth = 84, VerticalAlignment = VerticalAlignment.Center, ItemsSource = items.Select(it => Text(it, 1)).ToList(), SelectedIndex = now };
                     ToolTipService.SetToolTip(cb, Text(k, "tip"));
                     AutomationNameOf(cb, Text(k, "label"));
                     cb.SelectionChanged += (_, _) =>
                     {
-                        if (cb.SelectedIndex >= 0 && cb.SelectedIndex != now) Act(op, new JsonObject { ["i"] = idx, ["v"] = items[cb.SelectedIndex]![0]!.DeepClone() });
+                        if (cb.SelectedIndex >= 0 && cb.SelectedIndex != now) Act(op, new JsonObject { ["i"] = idx, ["v"] = At(items[cb.SelectedIndex], 0)!.DeepClone() });
                     };
                     Put(cb);
                 }
@@ -321,11 +321,11 @@ public sealed partial class MainWindow
         var presets = new MenuFlyout();
         foreach (var g in Arr(Call(new { fn = "optionsPresets" })?["presets"]))
         {
-            var sub = new MenuFlyoutSubItem { Text = (string)g!["group"]! };
-            foreach (var p in g["presets"]!.AsArray())
+            var sub = new MenuFlyoutSubItem { Text = Text(g, "group") };
+            foreach (var p in Arr(g!["presets"]))
             {
-                var pname = (string)p!["name"]!;
-                var item = new MenuFlyoutItem { Text = pname, KeyboardAcceleratorTextOverride = (string?)p["blurb"] ?? "" };
+                var pname = Text(p, "name");
+                var item = new MenuFlyoutItem { Text = pname, KeyboardAcceleratorTextOverride = Text(p, "blurb") };
                 item.Click += (_, _) => Act("preset", new JsonObject { ["name"] = pname });
                 sub.Items.Add(item);
             }
@@ -341,8 +341,8 @@ public sealed partial class MainWindow
             if (list.Count == 0) savedMenu.Items.Add(new MenuFlyoutItem { Text = W("options.noSaved"), IsEnabled = false });
             foreach (var st in list)
             {
-                var id = (string?)st!["id"];
-                var sub = new MenuFlyoutSubItem { Text = (string?)st["label"] ?? "" };
+                var id = Text(st, "id");
+                var sub = new MenuFlyoutSubItem { Text = Text(st, "label") };
                 foreach (var (op, word) in new[] { ("load", "options.load"), ("delete", "delete") })
                 {
                     var item = new MenuFlyoutItem { Text = W(word) };
@@ -366,7 +366,7 @@ public sealed partial class MainWindow
         {
             CheckBox Check(string title, JsonNode? on, string op, string? key = null)
             {
-                var cb = new CheckBox { Content = title, IsChecked = (bool?)on == true, MinWidth = 0 };
+                var cb = new CheckBox { Content = title, IsChecked = On(on), MinWidth = 0 };
                 cb.Click += (_, _) => { Act(op, new JsonObject { ["key"] = key, ["on"] = cb.IsChecked == true }); BuildColumns(); };
                 return cb;
             }
@@ -375,8 +375,8 @@ public sealed partial class MainWindow
             colPanel.Children.Add(Strong(W("options.columnsTitle")));
             foreach (var col in Arr(set?["columns"]))
             {
-                var cb = Check((string)col!["title"]!, col["on"], "column", (string)col["key"]!);
-                cb.IsEnabled = (bool?)col["enabled"] == true;
+                var cb = Check(Text(col, "title"), col!["on"], "column", Text(col, "key"));
+                cb.IsEnabled = On(col, "enabled");
                 colPanel.Children.Add(cb);
             }
             colPanel.Children.Add(new MenuFlyoutSeparator());
@@ -435,7 +435,7 @@ public sealed partial class MainWindow
         divider.PointerMoved += (_, e) =>
         {
             if (grabbed is not { } from) return;
-            side.Width = Math.Clamp(from - e.GetCurrentPoint(body).Position.X, (double)limits!["min"]!, (double)limits["max"]!);
+            side.Width = Math.Clamp(from - e.GetCurrentPoint(body).Position.X, Num(limits, "min"), Num(limits, "max"));
         };
         divider.PointerReleased += (_, e) => divider.ReleasePointerCapture(e.Pointer);
         divider.PointerCaptureLost += (_, _) => { if (grabbed != null) { grabbed = null; Call(new { fn = "strategyWidth", total = host.Width, to = side.Width }); } };
@@ -473,20 +473,20 @@ public sealed partial class MainWindow
     private (UIElement Titles, UIElement Rows) ChainGrid(JsonNode c, Action<string, JsonObject> act, out FrameworkElement? money)
     {
         money = null;
-        var cols = c["columns"]!.AsArray().Select(x => (Title: (string)x!["title"]!, Tap: (int?)x["tap"] ?? 0)).ToList();
+        var cols = Arr(c["columns"]).Select(x => (Title: Text(x, "title"), Tap: (int)Num(x, "tap"))).ToList();
         int n = cols.Count;
         const double cellWidth = 58;
         Grid Columns()
         {
             var g = new Grid();
             // The strike's column has a margin on both sides.
-            for (int i = 0; i < 2 * n + 1; i++) g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(i == n ? (double)c["strikeWidth"]! + 14 : cellWidth) });
+            for (int i = 0; i < 2 * n + 1; i++) g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(i == n ? Num(c, "strikeWidth") + 14 : cellWidth) });
             return g;
         }
         var titles = Columns();
         var grid = titles;
-        var tint = HexBrush((string)c["itmTint"]!);
-        var held = Soft((SolidColorBrush)HexBrush((string)c["accent"]!), 56);
+        var tint = HexBrush(Text(c, "itmTint"));
+        var held = Soft((SolidColorBrush)HexBrush(Text(c, "accent")), 56);
         int r = 0;
         void Add(UIElement e, int row, int col, int span = 1) { Grid.SetRow((FrameworkElement)e, row); Grid.SetColumn((FrameworkElement)e, col); Grid.SetColumnSpan((FrameworkElement)e, span); grid.Children.Add(e); }
         void NewRow() => grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -502,14 +502,14 @@ public sealed partial class MainWindow
         Add(new TextBlock { Text = W("options.strike"), FontSize = 11, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 4), HorizontalAlignment = HorizontalAlignment.Center }, r, n);
         grid = Columns();
         r = 0;
-        var spot = (int?)c["spotIndex"] ?? 0;
-        var rows = c["rows"]!.AsArray();
+        var spot = (int)Num(c, "spotIndex");
+        var rows = Arr(c["rows"]);
         void SpotLine()
         {
             NewRow();
             var line = new Grid { Margin = new Thickness(0, 2, 0, 2) };
-            line.Children.Add(new Border { Height = 1, Background = HexBrush((string)c["accent"]!), VerticalAlignment = VerticalAlignment.Center });
-            line.Children.Add(new Border { Background = Res("SolidBackgroundFillColorBaseBrush"), HorizontalAlignment = HorizontalAlignment.Center, Padding = new Thickness(8, 0, 8, 0), Child = new TextBlock { Text = (string)c["spotText"]!, FontSize = 11, Foreground = HexBrush((string)c["accent"]!) } });
+            line.Children.Add(new Border { Height = 1, Background = HexBrush(Text(c, "accent")), VerticalAlignment = VerticalAlignment.Center });
+            line.Children.Add(new Border { Background = Res("SolidBackgroundFillColorBaseBrush"), HorizontalAlignment = HorizontalAlignment.Center, Padding = new Thickness(8, 0, 8, 0), Child = new TextBlock { Text = Text(c, "spotText"), FontSize = 11, Foreground = HexBrush(Text(c, "accent")) } });
             Add(line, r, 0, 2 * n + 1);
             r++;
         }
@@ -523,22 +523,22 @@ public sealed partial class MainWindow
                 var cell = row[side];
                 var panel = new Grid { Padding = new Thickness(0, 3, 0, 3) };
                 for (int i = 0; i < n; i++) panel.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(cellWidth) });
-                if ((bool?)cell?["held"] == true) panel.Background = held;
-                else if ((bool?)cell?["itm"] == true) panel.Background = tint;
+                if (On(cell, "held")) panel.Background = held;
+                else if (On(cell, "itm")) panel.Background = tint;
                 for (int i = 0; i < n; i++)
                 {
                     int ci = side == "call" ? i : n - 1 - i;
-                    var tb = new TextBlock { Text = (string?)cell?["text"]?[ci] ?? "", FontSize = 11, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 0, 6, 0) };
-                    if ((string?)cell?["color"]?[ci] is { } hex) tb.Foreground = HexBrush(hex);
+                    var tb = new TextBlock { Text = Text(cell?["text"], ci), FontSize = 11, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 0, 6, 0) };
+                    if ((string?)At(cell?["color"], ci) is { } hex) tb.Foreground = HexBrush(hex);
                     FrameworkElement shown = tb;
-                    if (cols[ci].Tap is var q && q != 0 && cell != null && tb.Foreground is SolidColorBrush color && (string?)cell["color"]?[ci] != null)
+                    if (cols[ci].Tap is var q && q != 0 && cell != null && tb.Foreground is SolidColorBrush color && At(cell["color"], ci) != null)
                     {
                         tb.Margin = new Thickness(0, 0, 4, 0);
                         var box = new Border { Child = tb, CornerRadius = new CornerRadius(3), Margin = new Thickness(2, 0, 2, 0), Background = Soft(color, 20) };
                         box.PointerEntered += (_, _) => box.Background = Soft(color, 60);
                         box.PointerExited += (_, _) => box.Background = Soft(color, 20);
-                        ToolTipService.SetToolTip(box, (string?)cell["hint"]?[ci]);
-                        var strike = (double)row["strike"]!;
+                        ToolTipService.SetToolTip(box, (string?)At(cell["hint"], ci));
+                        var strike = Num(row, "strike");
                         box.Tapped += (_, _) => act("quote", new JsonObject { ["kind"] = kind, ["strike"] = strike, ["quantity"] = q });
                         shown = box;
                     }
@@ -547,8 +547,8 @@ public sealed partial class MainWindow
                 }
                 Add(panel, r, side == "call" ? 0 : n + 1, n);
             }
-            var atm = (bool)row["atm"]!;
-            var strikeText = new TextBlock { Text = (string)row["strikeText"]!, FontWeight = FontWeights.SemiBold, FontSize = 12, Margin = new Thickness(0, 3, 0, 3), HorizontalAlignment = HorizontalAlignment.Center, Foreground = atm ? HexBrush((string)c["accent"]!) : Res("TextFillColorPrimaryBrush") };
+            var atm = On(row, "atm");
+            var strikeText = new TextBlock { Text = Text(row, "strikeText"), FontWeight = FontWeights.SemiBold, FontSize = 12, Margin = new Thickness(0, 3, 0, 3), HorizontalAlignment = HorizontalAlignment.Center, Foreground = atm ? HexBrush(Text(c, "accent")) : Res("TextFillColorPrimaryBrush") };
             if (atm) money = strikeText;
             Add(strikeText, r, n);
             r++;

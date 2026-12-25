@@ -31,11 +31,11 @@ public sealed partial class MainWindow
         shownLegendRows = json;
         var v = JsonNode.Parse(json);
         Legend.Inlines.Clear();
-        foreach (var r in v?["head"]?["runs"] as JsonArray ?? new JsonArray())
+        foreach (var r in Arr(v?["head"]?["runs"]))
         {
-            var run = new Run { Text = (Legend.Inlines.Count > 0 ? "  " : "") + ((string?)r?[0] ?? "") };
-            if ((string?)r?[1] is { } c) run.Foreground = HexBrush(c);
-            else if ((bool?)r?[2] == true) run.Foreground = Secondary;
+            var run = new Run { Text = (Legend.Inlines.Count > 0 ? "  " : "") + Text(r, 0) };
+            if ((string?)At(r, 1) is { } c) run.Foreground = HexBrush(c);
+            else if (On(r, 2)) run.Foreground = Secondary;
             Legend.Inlines.Add(run);
         }
         FillLines(LegendRows.Children, Arr(v?["rows"]));
@@ -44,7 +44,7 @@ public sealed partial class MainWindow
         // The bar's earnings and dividends: lines without a key, so without buttons.
         FillLines(LegendEvents.Children, Arr(v?["events"]));
         // Each indicator pane's line, at the top of its pane.
-        var panes = v?["panes"] as JsonArray ?? new JsonArray();
+        var panes = Arr(v?["panes"]);
         for (; paneLines.Count > panes.Count; paneLines.RemoveAt(paneLines.Count - 1)) ChartGrid.Children.Remove(paneLines[^1]);
         while (paneLines.Count < panes.Count)
         {
@@ -59,11 +59,11 @@ public sealed partial class MainWindow
         LegendFold.Visibility = Shown(fold != null);
         var label = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
         label.Children.Add(new FontIcon { Glyph = On(fold, "folded") ? "\uE70D" : "\uE70E", FontSize = 9 });
-        if ((string?)fold?["count"] is { } count) label.Children.Add(new TextBlock { Text = count, FontSize = 11 });
+        if (Text(fold, "count") is { Length: > 0 } count) label.Children.Add(new TextBlock { Text = count, FontSize = 11 });
         LegendFold.Content = label;
         var tip = Text(fold, "tip");
         ToolTipService.SetToolTip(LegendFold, tip);
-        AutomationProperties.SetName(LegendFold, tip);
+        AutomationNameOf(LegendFold, tip);
         ShowZoneCorner(v);
     }
 
@@ -149,46 +149,46 @@ public sealed partial class MainWindow
         private void Look()
         {
             Background = over && Key != "" ? Res("SubtleFillColorSecondaryBrush") : new SolidColorBrush(Microsoft.UI.Colors.Transparent);
-            capsule.Visibility = Key != "" && (over || hidden) && buttons.Children.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+            capsule.Visibility = Shown(Key != "" && (over || hidden) && buttons.Children.Count > 0);
         }
 
         /// <summary>Puts one of the core's rows on the line, touching only what changed.</summary>
         public void Fill(JsonNode? r)
         {
-            PaneTop = (double?)r?["y"] ?? 0;
+            PaneTop = Num(r, "y");
             var json = r?.ToJsonString() ?? "";
             if (json == shown) return;
             shown = json;
-            Key = (string?)r?["key"] ?? "";
-            hidden = (bool?)r?["hidden"] == true;
+            Key = Text(r, "key");
+            hidden = On(r, "hidden");
             // An event's line lets the pointer through to the chart.
             IsHitTestVisible = Key != "";
-            BorderBrush = (bool?)r?["selected"] == true ? Res("AccentFillColorDefaultBrush") : new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+            BorderBrush = On(r, "selected") ? Res("AccentFillColorDefaultBrush") : new SolidColorBrush(Microsoft.UI.Colors.Transparent);
             text.Opacity = hidden ? 0.4 : 1;
             text.Inlines.Clear();
-            var title = (string?)r?["title"] ?? "";
-            if ((string?)r?["dot"] is { Length: > 0 } dot)
+            var title = Text(r, "title");
+            if (Text(r, "dot") is { Length: > 0 } dot)
             {
                 // A compared symbol's line starts with its color.
                 text.Inlines.Add(new Run { Text = "● ", Foreground = HexBrush(dot) });
                 text.Inlines.Add(new Run { Text = title, FontWeight = FontWeights.SemiBold });
             }
             else if (title != "") text.Inlines.Add(new Run { Text = title, Foreground = Secondary });
-            foreach (var x in r?["values"] as JsonArray ?? new JsonArray())
+            foreach (var x in Arr(r?["values"]))
             {
-                var run = new Run { Text = (text.Inlines.Count > 0 ? "  " : "") + ((string?)x?["text"] ?? "") };
-                if ((string?)x?["color"] is { Length: > 0 } c)
+                var run = new Run { Text = (text.Inlines.Count > 0 ? "  " : "") + Text(x, "text") };
+                if (Text(x, "color") is { Length: > 0 } c)
                 {
                     var col = ParseColor(c);
-                    if ((bool?)x?["dim"] == true) col.A = 90;
+                    if (On(x, "dim")) col.A = 90;
                     run.Foreground = new SolidColorBrush(col);
                 }
-                else if ((bool?)x?["dim"] == true) run.Foreground = Secondary;
+                else if (On(x, "dim")) run.Foreground = Secondary;
                 text.Inlines.Add(run);
             }
-            if ((string?)r?["note"] is { Length: > 0 } note) text.Inlines.Add(new Run { Text = "  " + note, Foreground = Secondary });
+            if (Text(r, "note") is { Length: > 0 } note) text.Inlines.Add(new Run { Text = "  " + note, Foreground = Secondary });
             ToolTipService.SetToolTip(text, (string?)r?["tip"]);
-            var list = r?["buttons"] as JsonArray ?? new JsonArray();
+            var list = Arr(r?["buttons"]);
             var mark = list.ToJsonString();
             if (mark != shownButtons)
             {
@@ -196,15 +196,15 @@ public sealed partial class MainWindow
                 buttons.Children.Clear();
                 foreach (var b in list)
                 {
-                    var id = (string?)b?["id"] ?? "";
-                    var tip = (string?)b?["tip"] ?? "";
+                    var id = Text(b, "id");
+                    var tip = Text(b, "tip");
                     var button = new Button
                     {
-                        Content = new FontIcon { FontSize = 10, Glyph = Icon((string?)b?["icon"]) }, Width = 22, Height = 16, Padding = new Thickness(0), MinWidth = 0, MinHeight = 0,
+                        Content = new FontIcon { FontSize = 10, Glyph = Icon(Text(b, "icon")) }, Width = 22, Height = 16, Padding = new Thickness(0), MinWidth = 0, MinHeight = 0,
                         Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent), BorderThickness = new Thickness(0), IsTabStop = false,
                     };
                     ToolTipService.SetToolTip(button, tip);
-                    AutomationProperties.SetName(button, $"{tip} {title}");
+                    AutomationNameOf(button, $"{tip} {title}");
                     button.Click += (_, _) => window.Run(id, Key);
                     buttons.Children.Add(button);
                 }
@@ -212,7 +212,7 @@ public sealed partial class MainWindow
             Look();
         }
 
-        private static string Icon(string? name) => name switch
+        private static string Icon(string name) => name switch
         {
             "eye" => "\uE7B3", "eye.slash" => "\uED1A", "up" => "\uE70E", "down" => "\uE70D", "gear" => "\uE713", _ => "\uE711",
         };
@@ -241,13 +241,13 @@ public sealed partial class MainWindow
             zoneCorner.Flyout = ZoneFlyout();
             ChartGrid.Children.Add(zoneCorner);
         }
-        var zone = (string?)v?["zone"] ?? "";
-        zoneCorner.Content = (string?)v?["zone2"] is { Length: > 0 } second
+        var zone = Text(v, "zone");
+        zoneCorner.Content = Text(v, "zone2") is { Length: > 0 } second
             ? new StackPanel { Children = { Line(zone), Line(second) } }
             : zone;
         static TextBlock Line(string t) => new() { Text = t, FontSize = 9, LineHeight = 10, LineStackingStrategy = LineStackingStrategy.BlockLineHeight, HorizontalAlignment = HorizontalAlignment.Center };
-        var tip = (string?)v?["zoneTip"] ?? "";
+        var tip = Text(v, "zoneTip");
         ToolTipService.SetToolTip(zoneCorner, tip);
-        AutomationProperties.SetName(zoneCorner, tip);
+        AutomationNameOf(zoneCorner, tip);
     }
 }

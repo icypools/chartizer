@@ -9,14 +9,23 @@ namespace Chartizer;
 /// <summary>Small pieces that several parts of the window use.</summary>
 public sealed partial class MainWindow
 {
-    /// <summary>A list, a text and a yes of the core's answer (empty, "" and no when it isn't there).</summary>
+    /// <summary>What the core's answer has, by its key or its place: a list, a text, a yes and a number (empty, "", no and 0
+    /// when it isn't there). Where something missing means something else, the answer is read as it is.</summary>
     private static JsonArray Arr(JsonNode? n) => n as JsonArray ?? new JsonArray();
-    private static string Text(JsonNode? n, string k) => (string?)n?[k] ?? "";
-    private static bool On(JsonNode? n, string k) => (bool?)n?[k] == true;
+    private static JsonNode? At(JsonNode? n, int i) => (n as JsonArray)?.ElementAtOrDefault(i);
+    private static string Text(JsonNode? n) => (string?)n ?? "";
+    private static string Text(JsonNode? n, string k) => Text(n?[k]);
+    private static string Text(JsonNode? n, int i) => Text(At(n, i));
+    private static List<string> Texts(JsonNode? n) => Arr(n).Select(t => Text(t)).ToList();
+    private static bool On(JsonNode? n) => (bool?)n == true;
+    private static bool On(JsonNode? n, string k) => On(n?[k]);
+    private static bool On(JsonNode? n, int i) => On(At(n, i));
+    private static double Num(JsonNode? n, string k) => (double?)n?[k] ?? 0;
+    private static double Num(JsonNode? n, int i) => (double?)At(n, i) ?? 0;
 
     private static Visibility Shown(bool on) => on ? Visibility.Visible : Visibility.Collapsed;
 
-    private static void AutomationNameOf(UIElement e, string name) => AutomationProperties.SetName(e, name);
+    private static void AutomationNameOf(UIElement e, string? name) => AutomationProperties.SetName(e, name);
 
     /// <summary>"#RRGGBB" as a color; gray when there is none.</summary>
     private static Windows.UI.Color ParseColor(string? hex)
@@ -85,7 +94,7 @@ public sealed partial class MainWindow
         var b = new Button { Content = new FontIcon { Glyph = glyph, FontSize = size }, Padding = flat ? new Thickness(5) : new Thickness(8, 6, 8, 6), VerticalAlignment = VerticalAlignment.Center };
         if (flat) (b.Background, b.BorderThickness, b.MinWidth, b.MinHeight) = (new SolidColorBrush(Microsoft.UI.Colors.Transparent), new Thickness(0), 0, 0);
         ToolTipService.SetToolTip(b, tip);
-        AutomationProperties.SetName(b, tip);
+        AutomationNameOf(b, tip);
         return b;
     }
 
@@ -124,15 +133,14 @@ public sealed partial class MainWindow
     {
         var g = new Grid { ColumnSpacing = gap, RowSpacing = 10 };
         for (var c = 0; c < across; c++) g.ColumnDefinitions.Add(new ColumnDefinition());
-        foreach (var r in Arr(rows))
+        foreach (var f in Arr(rows))
         {
             var i = g.Children.Count;
             if (i % across == 0) g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            var f = r as JsonArray;
-            var value = new TextBlock { Text = (string?)f?[1], FontSize = 15, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap };
-            if ((string?)f?.ElementAtOrDefault(2) is { } color) value.Foreground = HexBrush(color);
-            var p = new StackPanel { Spacing = 2, Children = { Caption((string?)f?[0]), value } };
-            if ((string?)f?.ElementAtOrDefault(3) is { Length: > 0 } help) ToolTipService.SetToolTip(p, help);
+            var value = new TextBlock { Text = Text(f, 1), FontSize = 15, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap };
+            if ((string?)At(f, 2) is { } color) value.Foreground = HexBrush(color);
+            var p = new StackPanel { Spacing = 2, Children = { Caption(Text(f, 0)), value } };
+            if (Text(f, 3) is { Length: > 0 } help) ToolTipService.SetToolTip(p, help);
             Grid.SetRow(p, i / across);
             Grid.SetColumn(p, i % across);
             g.Children.Add(p);
@@ -144,7 +152,7 @@ public sealed partial class MainWindow
     private static NumberBox Number(string name, double value, double min, double max, double step, Action<double> changed)
     {
         var n = new NumberBox { Value = value, Minimum = min, Maximum = max, SmallChange = step, SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Inline };
-        AutomationProperties.SetName(n, name);
+        AutomationNameOf(n, name);
         n.ValueChanged += (_, e) => { if (!double.IsNaN(e.NewValue)) changed(e.NewValue); };
         return n;
     }

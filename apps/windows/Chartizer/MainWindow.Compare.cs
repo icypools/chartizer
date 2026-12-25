@@ -48,8 +48,8 @@ public sealed partial class MainWindow
         {
             // The core's text: the change over the bars in view (the axis tag's number), "loading…" or "unavailable".
             var change = Text(c, "changeText");
-            var brush = HexBrush((string?)c!["color"]);
-            var (id, label) = (Text(c["remove"], "id"), Text(c["remove"], "label"));
+            var brush = HexBrush(Text(c, "color"));
+            var (id, label) = (Text(c!["remove"], "id"), Text(c["remove"], "label"));
             var remove = IconButton("\uE711", label, flat: true, size: 10);
             remove.Click += (_, _) => Run(id);
             var panel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };

@@ -14,12 +14,12 @@ public sealed partial class MainWindow
     /// <summary>A move's green or red, the core's (format.rs `move_colors`).</summary>
     private static Brush MoveBrush(int dir) => dir >= 0 ? upBrush ??= Of("up") : downBrush ??= Of("down");
     private static Brush? upBrush, downBrush;
-    private static Brush Of(string k) => HexBrush((string?)moveColors.Value?[k]);
+    private static Brush Of(string k) => HexBrush(Text(moveColors.Value, k));
 
     /// <summary>A text in one of the core's tones ("title", "value", "secondary", "up", "down").</summary>
-    private static TextBlock Toned(string? text, string? tone, double size)
+    private static TextBlock Toned(string text, string tone, double size)
     {
-        var t = new TextBlock { Text = text ?? "", FontSize = size, FontWeight = tone == "title" ? FontWeights.SemiBold : FontWeights.Normal };
+        var t = new TextBlock { Text = text, FontSize = size, FontWeight = tone == "title" ? FontWeights.SemiBold : FontWeights.Normal };
         if (tone is "up" or "down" or "secondary") t.Foreground = tone == "secondary" ? Secondary : Of(tone);
         return t;
     }
@@ -44,7 +44,7 @@ public sealed partial class MainWindow
         var loading = new ProgressRing { IsActive = true, Width = 40, Height = 40 };
         var failed = new StackPanel { Spacing = 8, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         var tabs = new SelectorBar();
-        foreach (var t in Arr(first["tabs"])) tabs.Items.Add(new SelectorBarItem { Text = (string?)t![1], Tag = (string?)t[0] });
+        foreach (var t in Arr(first["tabs"])) tabs.Items.Add(new SelectorBarItem { Text = Text(t, 1), Tag = Text(t, 0) });
         // The copy kept from the last time shows at once, with a small ring while the fresh one loads.
         var refreshing = new ProgressRing { IsActive = true, Width = 18, Height = 18 };
         ToolTipService.SetToolTip(refreshing, W("fin.refreshing"));
@@ -94,7 +94,7 @@ public sealed partial class MainWindow
             if (pair != null) stack.Children.Add(pair);
             foreach (var id in Arr(v["cards"]))
             {
-                var name = (string?)id;
+                var name = Text(id);
                 var card = new FinCard((ask, w) =>
                 {
                     (ask["fn"], ask["symbol"], ask["card"], ask["w"]) = ("finCard", symbol, name, w);
@@ -109,7 +109,7 @@ public sealed partial class MainWindow
             if (v["next"] is { } next)
             {
                 var lines = new StackPanel { Spacing = 8, Children = { Strong(Text(next, "title")) } };
-                foreach (var l in Arr(next["lines"])) lines.Children.Add(new TextBlock { Text = (string?)l });
+                foreach (var l in Arr(next["lines"])) lines.Children.Add(new TextBlock { Text = Text(l) });
                 stack.Children.Add(Card(lines));
             }
             if (v["recent"] is { } recent) stack.Children.Add(Card(new StackPanel { Spacing = 8, Children = { Strong(Text(recent, "title")), Recent(recent) } }));
@@ -138,13 +138,13 @@ public sealed partial class MainWindow
         var g = new Grid { ColumnSpacing = 24, RowSpacing = 4 };
         for (var c = 0; c < 3; c++) g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var row = 0;
-        foreach (var h in Arr(v["columns"])) Put(g, new TextBlock { Text = (string?)h, Foreground = Secondary }, 0, g.Children.Count);
+        foreach (var h in Arr(v["columns"])) Put(g, new TextBlock { Text = Text(h), Foreground = Secondary }, 0, g.Children.Count);
         foreach (var d in Arr(v["rows"]))
         {
             row++;
-            Put(g, new TextBlock { Text = (string?)d![0] }, row, 0);
-            Put(g, new TextBlock { Text = (string?)d[1], HorizontalAlignment = HorizontalAlignment.Right }, row, 1);
-            if ((string?)d[2] is not { } mark) continue;
+            Put(g, new TextBlock { Text = Text(d, 0) }, row, 0);
+            Put(g, new TextBlock { Text = Text(d, 1), HorizontalAlignment = HorizontalAlignment.Right }, row, 1);
+            if ((string?)At(d, 2) is not { } mark) continue;
             Put(g, new Border
             {
                 CornerRadius = new CornerRadius(8), Padding = new Thickness(6, 1, 6, 1), VerticalAlignment = VerticalAlignment.Center,
@@ -222,9 +222,9 @@ public sealed partial class MainWindow
             drawn = v;
             chart.Show(Text(v, "ops"));
             lines.Children.Clear();
-            foreach (var l in Arr(v["tip"])) lines.Children.Add(Toned((string?)l![0], (string?)l[1], 12));
+            foreach (var l in Arr(v["tip"])) lines.Children.Add(Toned(Text(l, 0), Text(l, 1), 12));
             tip.Visibility = Shown(lines.Children.Count > 0);
-            tip.Margin = new Thickness((double?)v["tipX"] ?? 0, 20, 0, 0);
+            tip.Margin = new Thickness(Num(v, "tipX"), 20, 0, 0);
         }
 
         private void Show(JsonNode v)
@@ -245,7 +245,7 @@ public sealed partial class MainWindow
             foreach (var l in Arr(v["legend"])) legend.Children.Add(Mark(l!));
             legend.Visibility = Shown(legend.Children.Count > 0);
             plot.Visibility = Shown(v["ops"] != null && v["empty"] == null);
-            chart.Height = (double?)v["height"] ?? 0;
+            chart.Height = Num(v, "height");
             table.Children.Clear();
             table.ColumnDefinitions.Clear();
             table.RowDefinitions.Clear();
@@ -258,28 +258,28 @@ public sealed partial class MainWindow
         {
             bar.Visibility = Shown(c != null);
             if (c == null) return;
-            var names = Arr(c["names"]).Select(n => (string?)n).ToList();
+            var names = Texts(c["names"]);
             if (!names.SequenceEqual(bar.Items.Select(i => i.Text)))
             {
                 bar.Items.Clear();
                 foreach (var n in names) bar.Items.Add(new SelectorBarItem { Text = n });
             }
-            bar.SelectedItem = bar.Items.ElementAtOrDefault((int?)c["picked"] ?? 0);
+            bar.SelectedItem = bar.Items.ElementAtOrDefault((int)Num(c, "picked"));
         }
 
         /// <summary>A line of the legend ([title, color, "square" | "line" | "dashed"]).</summary>
         private static StackPanel Mark(JsonNode l)
         {
-            var color = HexBrush((string?)l[1]);
+            var color = HexBrush(Text(l, 1));
             FrameworkElement sign = new Border { Width = 10, Height = 10, CornerRadius = new CornerRadius(2), Background = color };
-            if ((string?)l[2] is "line" or "dashed")
+            if (Text(l, 2) is "line" or "dashed")
             {
                 var line = new Microsoft.UI.Xaml.Shapes.Line { X1 = 0, Y1 = 5, X2 = 14, Y2 = 5, Stroke = color, StrokeThickness = 2, Width = 14, Height = 10 };
-                if ((string?)l[2] == "dashed") line.StrokeDashArray = new DoubleCollection { 2, 1 };
+                if (Text(l, 2) == "dashed") line.StrokeDashArray = new DoubleCollection { 2, 1 };
                 sign = line;
             }
             sign.VerticalAlignment = VerticalAlignment.Center;
-            return new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Children = { sign, Caption((string?)l[0]) } };
+            return new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Children = { sign, Caption(Text(l, 0)) } };
         }
 
         /// <summary>The core's rows under a chart, each value under its column; the row's title has the axis's width.</summary>
@@ -290,10 +290,10 @@ public sealed partial class MainWindow
             {
                 var cells = Arr(row!["cells"]);
                 while (table.ColumnDefinitions.Count < cells.Count) table.ColumnDefinitions.Add(new ColumnDefinition());
-                if (table.ColumnDefinitions.Count == cells.Count) table.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength((double)v["axisWidth"]!) });
+                if (table.ColumnDefinitions.Count == cells.Count) table.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Num(v, "axisWidth")) });
                 for (var i = 0; i < cells.Count; i++)
                 {
-                    var t = Toned(Text(cells[i], "text"), (string?)cells[i]!["tone"], 11);
+                    var t = Toned(Text(cells[i], "text"), Text(cells[i], "tone"), 11);
                     t.HorizontalAlignment = HorizontalAlignment.Center;
                     Put(table, t, y, i);
                 }
@@ -309,7 +309,7 @@ public sealed partial class MainWindow
             foreach (var c in columns)
             {
                 table.ColumnDefinitions.Add(new ColumnDefinition());
-                Put(table, new TextBlock { Text = (string?)c, FontSize = 12, FontWeight = FontWeights.SemiBold, Foreground = Secondary, HorizontalAlignment = HorizontalAlignment.Right }, 0, table.ColumnDefinitions.Count - 1);
+                Put(table, new TextBlock { Text = Text(c), FontSize = 12, FontWeight = FontWeights.SemiBold, Foreground = Secondary, HorizontalAlignment = HorizontalAlignment.Right }, 0, table.ColumnDefinitions.Count - 1);
             }
             var rule = new Border { Height = 1, Background = Res("CardStrokeColorDefaultBrush") };
             Grid.SetColumnSpan(rule, columns.Count + 1);
@@ -321,7 +321,7 @@ public sealed partial class MainWindow
                 var x = 1;
                 foreach (var c in Arr(row!["cells"]))
                 {
-                    var t = Toned(Text(c, "text"), (string?)c!["tone"], 13);
+                    var t = Toned(Text(c, "text"), Text(c, "tone"), 13);
                     t.HorizontalAlignment = HorizontalAlignment.Right;
                     Put(table, t, y, x++);
                 }

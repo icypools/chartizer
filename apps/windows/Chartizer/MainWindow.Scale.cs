@@ -14,19 +14,19 @@ public sealed partial class MainWindow
     /// core's chips, each named by its setScale key.</summary>
     private void SyncScaleButtons()
     {
-        var chips = Cmd(new { cmd = "scale" })?["chips"]?.AsArray().OfType<JsonObject>().ToList() ?? new();
-        if (!ScaleChips.Children.OfType<ToggleButton>().Select(b => (string)b.Tag).SequenceEqual(chips.Select(c => (string?)c["key"] ?? "")))
+        var chips = Arr(Cmd(new { cmd = "scale" })?["chips"]);
+        if (!ScaleChips.Children.OfType<ToggleButton>().Select(b => (string)b.Tag).SequenceEqual(chips.Select(c => Text(c, "key"))))
         {
             ScaleChips.Children.Clear();
             foreach (var c in chips)
             {
-                var b = new ToggleButton { Content = (string?)c["label"], Tag = (string?)c["key"] ?? "", Padding = new Thickness(8, 1, 8, 1), MinHeight = 0, MinWidth = 0, FontSize = 12, CornerRadius = new CornerRadius(10) };
-                ToolTipService.SetToolTip(b, (string?)c["tip"]);
+                var b = new ToggleButton { Content = Text(c, "label"), Tag = Text(c, "key"), Padding = new Thickness(8, 1, 8, 1), MinHeight = 0, MinWidth = 0, FontSize = 12, CornerRadius = new CornerRadius(10) };
+                ToolTipService.SetToolTip(b, (string?)c!["tip"]);
                 b.Click += Scale_Click;
                 ScaleChips.Children.Add(b);
             }
         }
-        foreach (var (b, c) in ScaleChips.Children.OfType<ToggleButton>().Zip(chips)) b.IsChecked = (bool?)c["on"] == true;
+        foreach (var (b, c) in ScaleChips.Children.OfType<ToggleButton>().Zip(chips)) b.IsChecked = On(c, "on");
     }
 
     private void Scale_Click(object sender, RoutedEventArgs e)

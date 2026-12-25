@@ -20,7 +20,7 @@ public sealed partial class MainWindow
     private ContentDialog? dataSourcesDialog;
 
     private static readonly JsonNode? Stores = Call(new { fn = "brokerStores" });
-    private static string VaultResource => (string?)Stores?["service"] ?? "";
+    private static string VaultResource => Text(Stores, "service");
 
     private static PasswordCredential? VaultItem(string account)
     {
@@ -59,15 +59,15 @@ public sealed partial class MainWindow
         var st = Call(new { fn = "fredStatus" });
         var p = new StackPanel { Spacing = 6, Margin = new Thickness(0, 16, 0, 0) };
         p.Children.Add(Strong(W("data.fred")));
-        p.Children.Add(Caption((string?)st?["blurb"]));
-        var box = new PasswordBox { Header = (string?)st?["title"] ?? "" };
+        p.Children.Add(Caption(Text(st, "blurb")));
+        var box = new PasswordBox { Header = Text(st, "title") };
         var note = Caption();
         var save = new Button { Content = W("save") };
         var remove = new Button { Content = W("remove") };
         void Show(JsonNode? s)
         {
-            note.Text = (string?)s?["message"] ?? "";
-            box.PlaceholderText = (string?)s?["placeholder"] ?? "";
+            note.Text = Text(s, "message");
+            box.PlaceholderText = Text(s, "placeholder");
             remove.Visibility = Shown(On(s, "hasKey"));
         }
         void Set(string? key)
@@ -80,7 +80,7 @@ public sealed partial class MainWindow
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         buttons.Children.Add(save);
         buttons.Children.Add(remove);
-        buttons.Children.Add(new HyperlinkButton { Content = W("data.fredGet"), NavigateUri = new Uri((string)st!["keyPage"]!) });
+        buttons.Children.Add(new HyperlinkButton { Content = W("data.fredGet"), NavigateUri = new Uri(Text(st, "keyPage")) });
         p.Children.Add(box);
         p.Children.Add(buttons);
         p.Children.Add(note);
@@ -222,7 +222,7 @@ public sealed partial class MainWindow
         finally { if (dataSourcesDialog == dlg) dataSourcesDialog = null; }
     }
 
-    private static Brush StatusBrush(string? tone) => tone switch
+    private static Brush StatusBrush(string tone) => tone switch
     {
         "good" => Of("up"),
         "bad" => Of("down"),
@@ -249,7 +249,7 @@ public sealed partial class MainWindow
         on.Toggled += (_, _) => Call(new { fn = "brokerSetEnabled", broker = id, enabled = on.IsOn });
         Put(on);
         var status = Caption(Text(r["status"], "label"));
-        status.Foreground = StatusBrush((string?)r["status"]?["tone"]);
+        status.Foreground = StatusBrush(Text(r["status"], "tone"));
         Put(new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { Strong(Text(r, "name")), status } }, wide: true);
         var help = IconButton("\uE897", Of("helpTip"));
         help.Flyout = HelpFlyout(r);
@@ -276,7 +276,7 @@ public sealed partial class MainWindow
         {
             var warn = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
             warn.Children.Add(new TextBlock { Text = W("data.untested"), VerticalAlignment = VerticalAlignment.Center, Foreground = MainWindow.Of("warn") });
-            warn.Children.Add(new HyperlinkButton { Content = W("data.reportIssues"), NavigateUri = new Uri((string)list["issuesUrl"]!) });
+            warn.Children.Add(new HyperlinkButton { Content = W("data.reportIssues"), NavigateUri = new Uri(Text(list, "issuesUrl")) });
             body.Children.Add(warn);
         }
 
@@ -356,7 +356,7 @@ public sealed partial class MainWindow
     {
         var p = new StackPanel { Spacing = 8, MaxWidth = 360, Children = { Strong(Text(r["texts"], "helpTitle")) } };
         foreach (var s in Arr(r["steps"]))
-            p.Children.Add(new TextBlock { Text = (string?)s, TextWrapping = TextWrapping.Wrap });
+            p.Children.Add(new TextBlock { Text = Text(s), TextWrapping = TextWrapping.Wrap });
         p.Children.Add(new HyperlinkButton { Content = Text(r["texts"], "devPage"), NavigateUri = new Uri(Text(r, "setupUrl")) });
         p.Children.Add(Caption(W("data.helpFooter")));
         return new Flyout { Content = p };

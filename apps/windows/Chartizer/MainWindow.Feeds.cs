@@ -59,7 +59,7 @@ public sealed partial class MainWindow
         row.Children.Add(new TextBlock { Text = text, Opacity = 0.75, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 460 });
         row.Children.Add(new FontIcon { Glyph = "\uE70D", FontSize = 9, Opacity = 0.75 });
         feedButton.Content = row;
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(feedButton, W("dataSourceNamed", text));
+        AutomationNameOf(feedButton, W("dataSourceNamed", text));
     }
 
     /// <summary>What served the chart, as it reads now.</summary>
@@ -67,12 +67,12 @@ public sealed partial class MainWindow
     {
         var s = Call(new { fn = "chartSource", chart });
         var (label, line, menu) = (Text(s, "label"), Text(s, "line"), On(s, "menu"));
-        feedButton.Visibility = menu ? Visibility.Visible : Visibility.Collapsed;
-        sourceText.Visibility = menu ? Visibility.Collapsed : Visibility.Visible;
+        feedButton.Visibility = Shown(menu);
+        sourceText.Visibility = Shown(!menu);
         sourceText.Text = label;
         if (menu) SetFeedText(label);
         perpText.Text = line.Length > 0 ? "· " + line : "";
-        perpText.Visibility = line.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        perpText.Visibility = Shown(line.Length > 0);
         var warning = (string?)s?["warning"];
         sourceWarning.Content = "\u26A0 " + warning;
         sourceWarning.Visibility = Shown(warning != null);
