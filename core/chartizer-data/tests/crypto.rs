@@ -158,6 +158,7 @@ fn live(symbol: &str) {
 #[ignore]
 fn live_kraken() {
     let _serial = serial();
+    chartizer_data::crypto::directory();
     assert_eq!(pair("KRAKEN:BTCUSD").map(|p| p.venue), Some(Venue::Kraken));
     live("KRAKEN:BTCUSD");
 }
@@ -166,6 +167,7 @@ fn live_kraken() {
 #[ignore]
 fn live_binance() {
     let _serial = serial();
+    chartizer_data::crypto::directory();
     assert_eq!(pair("BINANCE:BTCUSDT").map(|p| p.venue), Some(Venue::Binance));
     live("BINANCE:BTCUSDT");
 }
@@ -174,6 +176,7 @@ fn live_binance() {
 #[ignore]
 fn live_okx() {
     let _serial = serial();
+    chartizer_data::crypto::directory();
     assert_eq!(pair("OKX:BTCUSDT").map(|p| p.venue), Some(Venue::Okx));
     live("OKX:BTCUSDT");
     let p = chartizer_data::bars("OKX:BTCUSDT.P", Interval::H1, false).unwrap();
@@ -184,6 +187,7 @@ fn live_okx() {
 #[ignore]
 fn live_search_lists_the_venues() {
     let _serial = serial();
+    chartizer_data::crypto::directory();
     let hits = chartizer_data::search("BTC", &[], true);
     for v in ["KRAKEN:BTC", "BINANCE:BTC", "OKX:BTC"] {
         assert!(hits.iter().any(|h| h.symbol.starts_with(v) && h.kind == "crypto"), "{v} missing");

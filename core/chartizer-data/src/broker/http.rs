@@ -47,7 +47,7 @@ pub struct Net;
 
 fn send(session: &str, r: &Req) -> Result<Resp, String> {
     let mut headers: Vec<(&str, &str)> = r.headers.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
-    headers.push(("User-Agent", "Chartizer"));
+    headers.push(("User-Agent", net::APP_UA));
     let req = net::Request { method: r.method, url: &r.url, headers: &headers, body: r.body.as_ref().map(|b| b.clone().into_bytes()), timeout: 15 };
     match net::send_in(session, false, &req) {
         Ok((status, body)) => Ok(Resp { status, body: String::from_utf8_lossy(&body).into_owned() }),

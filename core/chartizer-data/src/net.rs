@@ -259,14 +259,21 @@ fn log_request(r: &Request, out: &Result<Answer, String>) {
 fn ok(r: &Request) -> Result<Vec<u8>, DataError> {
     let (code, body) = send(r)?;
     if code != 200 {
-        return Err(DataError::Http(code, host(r.url).into()));
+        // Yahoo says what is wrong with a ticker's chart in words.
+        let said = json(&body).and_then(|v| Some(v["chart"]["error"]["description"].as_str()?.to_string()));
+        return Err(said.map_or_else(|| DataError::Http(code, host(r.url).into()), DataError::BadResponse));
     }
     Ok(body)
 }
 
 /// A GET read as JSON. Asked again after a dropped connection, and after a pause when the source says it was asked too
 /// often (OKX takes 20 pages in 2 seconds, and several charts can load at once).
-pub fn get_json(url: &str, agent: &str, timeout: u64) -> Result<Value, DataError> {
+pub fn get_json(url: &str) -> Result<Value, DataError> {
+    get_json_as(url, UA, 20)
+}
+
+/// `get_json` with another User-Agent (`APP_UA`) and more or less patience, in seconds.
+pub fn get_json_as(url: &str, agent: &str, timeout: u64) -> Result<Value, DataError> {
     let headers = [("User-Agent", agent), ("Accept", "application/json")];
     let mut tries = 0;
     loop {
@@ -328,6 +335,10 @@ pub use chartizer_core::unix_now as now;
 
 /// What most free sources are told the app is.
 pub const UA: &str = "Mozilla/5.0 (Macintosh) Chartizer";
+/// What FRED, SEC and the brokers are told: they want an app's own name (FRED drops one that passes for a browser).
+pub const APP_UA: &str = "Chartizer personal charting app";
+/// What Yahoo's session (the crumb) and Nasdaq are told: they answer browsers only.
+pub const BROWSER_UA: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15";
 
 /// Seconds since 1970 of a "yyyy-MM-dd" day's midnight in New York (DateFormatter with that format and zone).
 pub fn ny_day(s: &str) -> Option<f64> {

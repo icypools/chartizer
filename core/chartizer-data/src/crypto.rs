@@ -21,10 +21,6 @@ const KRAKEN: &str = "https://api.kraken.com/0/public";
 const BINANCE: &str = "https://data-api.binance.vision/api/v3";
 const OKX: &str = "https://www.okx.com/api/v5";
 
-pub(crate) fn get(url: &str) -> Result<Value, DataError> {
-    crate::net::get_json(url, "Chartizer/0.1", 30)
-}
-
 /// How long a chart's newest page of candles stands for (the pages behind it load right after it), and an older page,
 /// which its address pins to a time.
 pub(crate) const NEW_PAGE: f64 = 5.0;
@@ -113,17 +109,17 @@ pub fn parse_okx_instruments(spot: &Value, swap: &Value) -> HashMap<String, Stri
 fn fetch_lists(old: Option<&Directory>) -> Directory {
     let hyperliquid = std::thread::spawn(crate::hyperliquid::markets);
     let jobs: Vec<(Venue, std::thread::JoinHandle<HashMap<String, String>>)> = vec![
-        (Venue::Coinbase, std::thread::spawn(|| get("https://api.exchange.coinbase.com/products").map(|v| parse_coinbase_products(&v)).unwrap_or_default())),
-        (Venue::Kraken, std::thread::spawn(|| get(&format!("{KRAKEN}/AssetPairs")).map(|v| parse_kraken_pairs(&v)).unwrap_or_default())),
+        (Venue::Coinbase, std::thread::spawn(|| crate::net::get_json("https://api.exchange.coinbase.com/products").map(|v| parse_coinbase_products(&v)).unwrap_or_default())),
+        (Venue::Kraken, std::thread::spawn(|| crate::net::get_json(&format!("{KRAKEN}/AssetPairs")).map(|v| parse_kraken_pairs(&v)).unwrap_or_default())),
         (
             Venue::Binance,
-            std::thread::spawn(|| get(&format!("{BINANCE}/exchangeInfo?permissions=SPOT&symbolStatus=TRADING")).map(|v| parse_binance_exchange_info(&v)).unwrap_or_default()),
+            std::thread::spawn(|| crate::net::get_json(&format!("{BINANCE}/exchangeInfo?permissions=SPOT&symbolStatus=TRADING")).map(|v| parse_binance_exchange_info(&v)).unwrap_or_default()),
         ),
         (
             Venue::Okx,
             std::thread::spawn(|| {
-                let spot = get(&format!("{OKX}/public/instruments?instType=SPOT")).unwrap_or(Value::Null);
-                let swap = get(&format!("{OKX}/public/instruments?instType=SWAP")).unwrap_or(Value::Null);
+                let spot = crate::net::get_json(&format!("{OKX}/public/instruments?instType=SPOT")).unwrap_or(Value::Null);
+                let swap = crate::net::get_json(&format!("{OKX}/public/instruments?instType=SWAP")).unwrap_or(Value::Null);
                 parse_okx_instruments(&spot, &swap)
             }),
         ),
@@ -274,7 +270,7 @@ fn kraken_bars(p: &Pair, interval: Interval) -> Result<Vec<Bar>, DataError> {
     let m = interval.base(&[1, 5, 15, 30, 60, 240, 1440]);
     let url = format!("{KRAKEN}/OHLC?pair={}&interval={m}", p.rest);
     page(&url, NEW_PAGE, || {
-        let v = get(&url)?;
+        let v = crate::net::get_json(&url)?;
         kraken_error(&v).map_or(Ok(parse_kraken_ohlc(&v)), |e| Err(DataError::BadResponse(e)))
     })
 }
@@ -302,7 +298,7 @@ fn binance_bars(p: &Pair, interval: Interval, first: bool) -> Result<Vec<Bar>, D
         if let Some(e) = end {
             url.push_str(&format!("&endTime={e}"));
         }
-        let page = match page(&url, if k == 0 { NEW_PAGE } else { OLD_PAGE }, || Ok(parse_binance_klines(&get(&url)?))) {
+        let page = match page(&url, if k == 0 { NEW_PAGE } else { OLD_PAGE }, || Ok(parse_binance_klines(&crate::net::get_json(&url)?))) {
             Ok(b) => b,
             Err(e) if k == 0 => return Err(e),
             Err(_) => break,
@@ -341,7 +337,7 @@ fn okx_bars(p: &Pair, interval: Interval, first: bool) -> Result<Vec<Bar>, DataE
             url.push_str(&format!("&after={a}"));
         }
         let fetch = || {
-            let v = get(&url)?;
+            let v = crate::net::get_json(&url)?;
             if v["code"].as_str().is_some_and(|c| c != "0") {
                 return Err(DataError::BadResponse(format!("OKX: {}", v["msg"].as_str().unwrap_or("error"))));
             }
@@ -523,9 +519,9 @@ pub fn market_quote(p: &Pair) -> Result<Quote, DataError> {
     let none = || DataError::BadResponse(format!("No price for {}", p.label()));
     match p.venue {
         Venue::Coinbase => coinbase::quote(&p.rest),
-        Venue::Kraken => parse_kraken_ticker(&get(&format!("{KRAKEN}/Ticker?pair={}", p.rest))?).ok_or_else(none),
-        Venue::Binance => parse_binance_quote(&get(&format!("{BINANCE}/klines?symbol={}&interval=1d&limit=1", p.rest))?).ok_or_else(none),
-        Venue::Okx => parse_okx_ticker(&get(&format!("{OKX}/market/ticker?instId={}", p.rest))?).ok_or_else(none),
+        Venue::Kraken => parse_kraken_ticker(&crate::net::get_json(&format!("{KRAKEN}/Ticker?pair={}", p.rest))?).ok_or_else(none),
+        Venue::Binance => parse_binance_quote(&crate::net::get_json(&format!("{BINANCE}/klines?symbol={}&interval=1d&limit=1", p.rest))?).ok_or_else(none),
+        Venue::Okx => parse_okx_ticker(&crate::net::get_json(&format!("{OKX}/market/ticker?instId={}", p.rest))?).ok_or_else(none),
         // Hyperliquid's daily change is over the last 24 hours.
         Venue::Hyperliquid => crate::hyperliquid::quote(p),
     }
@@ -539,8 +535,8 @@ pub fn market_perp_stats(p: &Pair) -> Option<Value> {
     match p.venue {
         Venue::Hyperliquid => crate::hyperliquid::context(p).map(|c| crate::hyperliquid::stats_from(&c)),
         Venue::Okx => {
-            let f = get(&format!("{OKX}/public/funding-rate?instId={}", p.rest)).ok()?;
-            let o = get(&format!("{OKX}/public/open-interest?instId={}", p.rest)).ok()?;
+            let f = crate::net::get_json(&format!("{OKX}/public/funding-rate?instId={}", p.rest)).ok()?;
+            let o = crate::net::get_json(&format!("{OKX}/public/open-interest?instId={}", p.rest)).ok()?;
             okx_perp_stats(&f, &o)
         }
         _ => None,

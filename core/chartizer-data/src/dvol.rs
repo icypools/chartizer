@@ -29,7 +29,7 @@ fn candles(cur: &str, resolution: &str, seconds: f64) -> Result<Vec<Bar>, DataEr
         let url = format!(
             "https://www.deribit.com/api/v2/public/get_volatility_index_data?currency={cur}&start_timestamp={start_ms}&end_timestamp={end_ms}&resolution={resolution}"
         );
-        let (page, cont) = parse_page(&net::get_json(&url, "Chartizer/0.1", 15)?);
+        let (page, cont) = parse_page(&net::get_json(&url)?);
         out.extend(page);
         match cont.map(|c| c as i64) {
             Some(c) if c > start_ms && c < end_ms => end_ms = c,

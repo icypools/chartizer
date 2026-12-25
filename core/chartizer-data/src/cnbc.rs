@@ -70,7 +70,7 @@ fn load(sym: &str, tf: &str, start: f64) -> Result<Vec<Bar>, DataError> {
         net::ny_format(start, f),
         net::ny_format(net::now() + 86_400.0, f)
     );
-    let b = parse_bars(&net::get_json(&url, net::UA, 15)?);
+    let b = parse_bars(&net::get_json(&url)?);
     if b.is_empty() {
         return Err(DataError::BadResponse(format!("No CNBC data for {sym}")));
     }
@@ -128,5 +128,5 @@ pub fn quotes(symbols_in: &[String]) -> HashMap<String, Quote> {
         "https://quote.cnbc.com/quote-html-webservice/restQuote/symbolType/symbol?symbols={}&requestMethod=itv&noform=1&partnerId=2&fund=1&exthrs=1&output=json",
         net::query_encode(&list)
     );
-    net::get_json(&url, net::UA, 15).map(|v| parse_quotes(&v, &pairs)).unwrap_or_default()
+    net::get_json(&url).map(|v| parse_quotes(&v, &pairs)).unwrap_or_default()
 }

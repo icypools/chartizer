@@ -197,10 +197,10 @@ pub fn points_from(s: &str, inp: &Inputs, now: f64) -> Vec<P> {
         "USDT.D" | "USDC.D" => {
             let mut by_day: HashMap<i64, f64> = HashMap::new();
             for x in &inp.stable {
-                by_day.insert(swift_int(x.t / 86_400.0), x.v);
+                by_day.insert((x.t / 86_400.0) as i64, x.v);
             }
             let mut pts: Vec<P> =
-                inp.daily.iter().filter_map(|x| by_day.get(&swift_int(x.t / 86_400.0)).map(|v| P { t: x.t, v: v / x.total * 100.0 })).collect();
+                inp.daily.iter().filter_map(|x| by_day.get(&((x.t / 86_400.0) as i64)).map(|v| P { t: x.t, v: v / x.total * 100.0 })).collect();
             let coin = if s == "USDT.D" { "USDT" } else { "USDC" };
             if let Some(g) = &inp.gecko {
                 if let Some(live) = g.top.iter().find(|x| x.0 == coin).map(|x| x.1) {
@@ -219,11 +219,6 @@ pub fn points_from(s: &str, inp: &Inputs, now: f64) -> Vec<P> {
         },
         _ => vec![],
     }
-}
-
-/// Swift's `Int(x)` (toward zero) for the day numbers.
-fn swift_int(x: f64) -> i64 {
-    x.trunc() as i64
 }
 
 /// A series' latest value and the one about a day before (the market series: CoinMarketCap's yesterday values).

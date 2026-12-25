@@ -151,7 +151,7 @@ fn scrub(m: String, key: &str) -> String {
 fn api(id: &str, key: &str) -> Result<Vec<Bar>, DataError> {
     let base = BASES.read().map(|b| b.0.clone()).unwrap_or_default();
     let url = format!("{base}/fred/series/observations?series_id={}&api_key={}&file_type=json", net::query_encode(id), net::query_encode(key));
-    let headers = [("User-Agent", "Chartizer personal charting app"), ("Accept", "application/json")];
+    let headers = [("User-Agent", net::APP_UA), ("Accept", "application/json")];
     let (code, body) = net::send(&net::Request { method: "GET", url: &url, headers: &headers, body: None, timeout: 15 })
         .map_err(|e| DataError::Network(scrub(e.to_string(), key)))?;
     match code {
@@ -168,7 +168,7 @@ fn api(id: &str, key: &str) -> Result<Vec<Bar>, DataError> {
 fn download(id: &str) -> Result<Vec<Bar>, DataError> {
     let base = BASES.read().map(|b| b.1.clone()).unwrap_or_default();
     let url = format!("{base}/graph/fredgraph.csv?id={id}");
-    let body = net::get(&url, &[("User-Agent", "Chartizer personal charting app")], 15).map_err(|e| match e {
+    let body = net::get(&url, &[("User-Agent", net::APP_UA)], 15).map_err(|e| match e {
         DataError::Http(code, _) => DataError::Http(code, "FRED".into()),
         e => e,
     })?;
@@ -268,7 +268,7 @@ pub fn search(q: &str) -> Vec<chartizer_core::search::SearchHit> {
         net::query_encode(text),
         net::query_encode(&k)
     );
-    let headers = [("User-Agent", "Chartizer personal charting app"), ("Accept", "application/json")];
+    let headers = [("User-Agent", net::APP_UA), ("Accept", "application/json")];
     match net::send(&net::Request { method: "GET", url: &url, headers: &headers, body: None, timeout: 10 }) {
         Ok((200, body)) => parse_search(&body),
         _ => vec![],

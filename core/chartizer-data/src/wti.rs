@@ -167,7 +167,7 @@ fn contract2() -> Arc<HashMap<String, f64>> {
     let bad = || DataError::BadResponse("No settlements from EIA".into());
     KEPT.get_if((), |_, age| age < 86_400.0, || {
         let (b, at) = cache::fetched(net::cache_dir().map(|d| d.join("eia-rclc2.json")), 86_400.0, || {
-            let m = parse_page(&net::get("https://www.eia.gov/dnav/pet/hist/RCLC2D.htm", &[("User-Agent", "Mozilla/5.0 (Macintosh)")], 20)?);
+            let m = parse_page(&net::get("https://www.eia.gov/dnav/pet/hist/RCLC2D.htm", &[("User-Agent", net::UA)], 20)?);
             serde_json::to_vec(&m).ok().filter(|_| m.len() > 1000).ok_or_else(bad)
         })?;
         Ok((Arc::new(serde_json::from_slice(&b).map_err(|_| bad())?), at))
