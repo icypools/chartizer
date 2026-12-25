@@ -72,11 +72,11 @@ pub fn keys(id: &str) -> &'static [&'static str] {
 }
 
 /// What keys pressed at a place ("mod+shift+k") run there. `held`: they stay down, which only steps from one to the next
-/// go on with; `typing`: in a text field, which has an undo of its own.
+/// go on with; `typing`: in a text field, which has an undo of its own and takes the keys a chart would.
 pub fn pressed(at: At, keys: &str, held: bool, typing: bool) -> Option<&'static str> {
     let s = every().find(|s| s.at == at && s.keys.contains(&keys))?;
     let steps = matches!(s.id, "undo" | "redo" | "previousSymbol" | "nextSymbol");
-    let own = matches!(s.id, "undo" | "redo");
+    let own = at == At::Chart || matches!(s.id, "undo" | "redo");
     ((steps || !held) && !(own && typing)).then_some(s.id)
 }
 
@@ -158,5 +158,9 @@ mod tests {
         assert_eq!(pressed(At::Window, "mod+k", false, true), Some("search"));
         assert_eq!(asked(&json!({"at": "chart", "keys": "escape"})), json!({"id": "stopDrawing"}));
         assert_eq!(asked(&json!({"at": "chart", "keys": "x"})), json!({}));
+        for k in ["backspace", "delete"] {
+            assert_eq!(pressed(At::Chart, k, false, false), Some("deleteDrawing"));
+            assert_eq!(pressed(At::Chart, k, false, true), None);
+        }
     }
 }

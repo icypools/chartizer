@@ -163,6 +163,7 @@ keep android/app/src/main/java/io/github/chartizer/Options.kt val optionPresets
 
 # The system's own things behind the views: native windows and tabs, an animation's step, what is typed in a field or
 # unfolded in a page, the system's names of keys.
+math apple/Sources/Chartizer/App.swift .reduce(into: EventModifiers()) { if e.modifierFlags.contains($1.0)
 keep apple/Sources/ChartizerCore/Grid.swift static var opening
 keep apple/Sources/ChartizerCore/Grid.swift static var closing
 keep apple/Sources/ChartizerCore/CoreMenu.swift static let named

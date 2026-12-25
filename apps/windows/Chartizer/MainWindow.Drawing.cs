@@ -129,7 +129,7 @@ public sealed partial class MainWindow
         (toolRailHost, toolRail, toolRailFolded) = (host, bar, new Border { Child = open, Padding = new Thickness(4) });
         Root.KeyDown += (_, e) =>
         {
-            if (InField(e.OriginalSource) || Shortcut("chart", e) is not { } id) return;
+            if (Shortcut("chart", e) is not { } id) return;
             Run(id);
             e.Handled = true;
         };

@@ -132,18 +132,20 @@ enum Shortcut {
     static func key(_ id: String) -> KeyboardShortcut? { keys[id]?.first }
     /// The combinations that work beside the one the menu shows.
     static func others(_ id: String) -> [KeyboardShortcut] { Array((keys[id] ?? []).dropFirst()) }
-    /// What a key press runs at a `place` that takes its own keys ("list", "chart", "search"). `again`: it is held down.
-    static func at(_ place: String, _ key: KeyEquivalent, _ held: EventModifiers, again: Bool = false) -> String? {
+    /// What a key press runs at a `place` that takes its own keys ("list", "chart", "search"). `again`: it is held down;
+    /// `window`: whose chart it is, nothing when that has nothing selected and no tool.
+    static func at(_ place: String, _ key: KeyEquivalent, _ held: EventModifiers, again: Bool = false, window: String? = nil) -> String? {
         let mods = [(EventModifiers.control, "ctrl"), (.command, "mod"), (.shift, "shift"), (.option, "alt")].filter { held.contains($0.0) }.map(\.1)
-        let name = named.first { $0.value == key }?.key ?? String(key.character)
-        return RustCore.answer("shortcut", ["at": place, "keys": (mods + [name]).joined(separator: "+"), "held": again]).textOrNil("id")
+        let name = named.first { $0.value.contains(key) }?.key ?? String(key.character)
+        return RustCore.answer("shortcut", ["at": place, "keys": (mods + [name]).joined(separator: "+"), "held": again, "window": window as Any? ?? NSNull()]).textOrNil("id")
     }
 
-    private static let named: [String: KeyEquivalent] = ["return": .return, "escape": .escape, "backspace": .delete, "delete": .delete,
-                                                         "up": .upArrow, "down": .downArrow]
+    /// (The Mac's Backspace arrives as U+007F, SwiftUI's `.delete` is U+0008.)
+    private static let named: [String: [KeyEquivalent]] = ["return": [.return], "escape": [.escape], "backspace": [.delete, "\u{7F}"],
+                                                           "delete": [.deleteForward], "up": [.upArrow], "down": [.downArrow]]
     private static func shortcut(_ keys: String) -> KeyboardShortcut? {
         let parts = keys.split(separator: "+").map(String.init)
-        guard let last = parts.last, let key = named[last] ?? last.first.map({ KeyEquivalent($0) }) else { return nil }
+        guard let last = parts.last, let key = named[last]?.first ?? last.first.map({ KeyEquivalent($0) }) else { return nil }
         var held: EventModifiers = []
         for (name, m) in [("mod", .command), ("shift", .shift), ("alt", .option)] as [(String, EventModifiers)] where parts.contains(name) { held.insert(m) }
         return KeyboardShortcut(key, modifiers: held)

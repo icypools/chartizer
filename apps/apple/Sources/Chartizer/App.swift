@@ -275,8 +275,14 @@ struct ContentView: View {
         // Only over a chart: not with a panel or Settings in front.
         guard let key = NSApp.keyWindow, !(key.firstResponder is NSTextView), key.attachedSheet == nil,
               key.sheetParent == nil, WindowTracker.id(of: key) != nil else { return e }
-        let mods = e.modifierFlags.intersection([.command, .control, .option])
-        guard mods.isEmpty, let ch = e.charactersIgnoringModifiers,
+        // The chart's own keys work whatever had the keys before: what is selected on it goes with Backspace or Delete.
+        let held = [(NSEvent.ModifierFlags.command, EventModifiers.command), (.control, .control), (.option, .option), (.shift, .shift)]
+            .reduce(into: EventModifiers()) { if e.modifierFlags.contains($1.0) { $0.insert($1.1) } }
+        if let c = e.charactersIgnoringModifiers?.first, let id = Shortcut.at("chart", KeyEquivalent(c), held, again: e.isARepeat, window: store.id) {
+            store.run(id)
+            return nil
+        }
+        guard held.subtracting(.shift).isEmpty, let ch = e.charactersIgnoringModifiers,
               let start = RustCore.answer("searchStart", ["key": ch]).textOrNil("query") else { return e }
         store.search(start)
         return nil

@@ -49,7 +49,6 @@ struct ChartView: View {
     @GestureState private var pressing = false
     @StateVar private var pressed = false
     @StateVar private var scrollMonitor: Any?
-    @FocusState private var chartFocused: Bool
     @StateVar private var ref = ChartRef()
     @StateVar private var legendHover: String?
     @StateVar private var cardSize = CGSize(width: 294, height: 160)
@@ -140,9 +139,11 @@ struct ChartView: View {
                 .onChanged(press))
             .onChange(of: pressing) { _, on in if !on { released() } }
             .focusable()
-            .focused($chartFocused)
             .focusEffectDisabled()
+            #if os(iOS)
+            // (On the Mac they are the window's: App.swift, WindowKeys.)
             .keys("chart") { if editable { run($0) } }
+            #endif
             .stableContextMenu(chartMenu) { run($0, ref.menuOf) }
             .accessibilityElement(children: .contain)
             .accessibilityLabel(spoken)
@@ -280,7 +281,7 @@ struct ChartView: View {
         DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
             if let what = Platform.debug("SELECT") {
                 let keys = chart.command(["cmd": "layers"]).list("items").map(\.key)
-                if let k = keys.first(where: { ($0 == "volume") == (what == "volume") }) { select(k); chartFocused = true }
+                if let k = keys.first(where: { ($0 == "volume") == (what == "volume") }) { select(k) }
             }
             if let kind = Platform.debug("CARD") {
                 let spot = chart.command(["cmd": "eventSpots", "last": kind])
@@ -421,9 +422,7 @@ struct ChartView: View {
         #endif
         #if os(macOS)
         // A click selects the line (Delete removes it); the buttons on the row still work.
-        .simultaneousGesture(TapGesture().onEnded {
-            select(key); chartFocused = true
-        })
+        .simultaneousGesture(TapGesture().onEnded { select(key) })
         #endif
         #if os(iOS)
         // No hover on the phone: a tap on a legend line does what the core says (it opens its settings).

@@ -905,6 +905,16 @@ pub(crate) fn placed(v: &Value) -> Value {
     json!({"front": all().last})
 }
 
+/// What the keys pressed run (shortcuts.rs `asked`); a "window" given with "at": "chart" has its chart asked first: with
+/// nothing selected and no tool in hand they are not its keys.
+pub(crate) fn shortcut(v: &Value) -> Value {
+    let idle = |id| chart_state(id).and_then(|(c, _)| with(c, |s| s.chart.active_tool.is_none() && s.chart.selected.is_none() && s.chart.selected_series.is_none())) != Some(false);
+    if v["at"] == "chart" && v["window"].as_str().is_some_and(idle) {
+        return json!({});
+    }
+    chartizer_core::shortcuts::asked(v)
+}
+
 fn list_width(v: &Value) -> Value {
     use chartizer_core::ui_state::{list_limits, list_width, saved_width};
     let total = v["total"].as_f64().unwrap_or(0.0);

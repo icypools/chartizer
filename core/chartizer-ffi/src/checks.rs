@@ -84,6 +84,7 @@ fn probe(window: &str) -> Value {
             "size": [s.size.0, s.size.1], "view": [s.chart.visible_count, s.chart.right_offset], "auto": s.chart.options.auto_scale,
             "crosshair": s.chart.hover_time(s.size.0, s.size.1),
             "spot": s.command(&json!({"cmd": "eventSpots"})).as_array().and_then(|l| l.last()).map(|p| json!([p["x"], p["y"]])),
+            "line": Some(s.command(&json!({"cmd": "seriesSpot"}))).filter(Value::is_object).map(|p| json!([p["x"], p["y"]])), "selected": s.chart.selected_series,
         })
     })
     .unwrap_or_default();

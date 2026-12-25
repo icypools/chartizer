@@ -92,8 +92,8 @@ A hook stays only while a script or a test sets it.
 
 ## Measuring tools
 
-- `scripts/mac-gestures.py [app]`: the mouse on the Mac's chart (zoom, crosshair, drags, axes), as real events in a test
-  copy. Run it before every install after a change to how the chart is drawn or takes the pointer.
+- `scripts/mac-gestures.py [app]`: the mouse and the keys on the Mac's chart (zoom, crosshair, drags, axes, Delete, Esc), as
+  real events in a test copy. Run it before every install after a change to how the chart is drawn or takes them.
 - `cargo test --release -p chartizer-core --test frame_bench -- --ignored --nocapture`: what a frame costs in the core.
 - `scripts/test-copy.sh run v -- CHARTIZER_VALIDATE=1`: every feed and timeframe checked for gaps, bad candles and
   spikes; `CHARTIZER_VALIDATE="SYMBOL|tf|time"` prints the bars around a time.

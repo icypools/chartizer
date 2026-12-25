@@ -142,7 +142,7 @@ pub fn install(ui: &Rc<Ui>) {
     }));
     area.add_controller(hold);
 
-    shortcuts::at(area, chartizer_core::shortcuts::At::Chart, clone!(#[weak] ui, move |id| {
+    shortcuts::at(&ui.root, chartizer_core::shortcuts::At::Chart, clone!(#[weak] ui, move |id| {
         ui.run(id, Value::Null);
         after(&ui);
     }));

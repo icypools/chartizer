@@ -1,6 +1,7 @@
 // The mouse of scripts/mac-gestures.py, loaded into a test copy of the Mac app (DYLD_INSERT_LIBRARIES), so that nothing of
 // it is in the app itself. It does each line added to the file $CHARTIZER_MOUSE once, in points from the window's bottom left:
-//   move x y | scroll x y dx dy steps | drag x y x2 y2 | click x y | double x y
+//   move x y | scroll x y dx dy steps | drag x y x2 y2 | click x y | double x y |
+//   key code character mods (of NSEvent, as numbers)
 // A window nobody can see is not drawn, so the copy's stands at the screen's right edge with three points of it in view.
 #import <AppKit/AppKit.h>
 #import <objc/runtime.h>
@@ -14,6 +15,8 @@ static void after(int step, dispatch_block_t f) { dispatch_after(dispatch_time(D
 
 static void nothing(id self, SEL _cmd) {}
 static BOOL yes(id self, SEL _cmd, id e) { return YES; }
+static BOOL isKey(NSWindow *self, SEL _cmd) { return self == window(); }
+static NSWindow *theKeyWindow(id self, SEL _cmd) { return window(); }
 static void put(Class c, SEL s, IMP f) { method_setImplementation(class_getInstanceMethod(c, s), f); }
 
 static void mouse(NSEventType t, double x, double y, int clicks) {
@@ -48,8 +51,24 @@ static void scroll(double x, double y, int dx, int dy) {
     CFRelease(c);
 }
 
+static void key(NSEventType t, int code, int c, NSEventModifierFlags mods) {
+    NSString *s = [NSString stringWithFormat:@"%C", (unichar)c];
+    // (The menu of an app behind others isn't kept: it is asked anew, as when it opens.)
+    if (mods & NSEventModifierFlagCommand) for (NSMenuItem *m in NSApp.mainMenu.itemArray) {
+        if ([m.submenu.delegate respondsToSelector:@selector(menuNeedsUpdate:)]) [m.submenu.delegate menuNeedsUpdate:m.submenu];
+        if ([m.submenu.delegate respondsToSelector:@selector(menuWillOpen:)]) [m.submenu.delegate menuWillOpen:m.submenu];
+        [m.submenu update];
+    }
+    [NSApp sendEvent:[NSEvent keyEventWithType:t location:NSZeroPoint modifierFlags:mods timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:window().windowNumber
+                                       context:nil characters:s charactersIgnoringModifiers:s isARepeat:NO keyCode:code]];
+}
+
 static void run(NSArray<NSString *> *l) {
     NSString *what = l[0];
+    if ([what isEqual:@"key"]) {
+        key(NSEventTypeKeyDown, [l[1] intValue], [l[2] intValue], [l[3] integerValue]);
+        return after(3, ^{ key(NSEventTypeKeyUp, [l[1] intValue], [l[2] intValue], [l[3] integerValue]); });
+    }
     double x = [l[1] doubleValue], y = [l[2] doubleValue], a = l.count > 4 ? [l[3] doubleValue] : 0, b = l.count > 4 ? [l[4] doubleValue] : 0;
     if ([what isEqual:@"move"]) for (int i = 0; i <= 10; i++) after(i, ^{ hover(window().contentView.superview, x - 10 + i, y); });
     if ([what isEqual:@"scroll"]) for (int i = 0; i < [l[5] intValue]; i++) after(i, ^{ scroll(x, y, a, b); });
@@ -72,6 +91,9 @@ __attribute__((constructor)) static void start(void) {
     // A hidden copy keeps its windows below the desktop picture.
     put(NSWindow.class, @selector(setLevel:), (IMP)nothing);
     put(NSWindow.class, @selector(orderBack:), (IMP)nothing);
+    // The keys go to the key window, which an app behind others has none of.
+    put(NSWindow.class, @selector(isKeyWindow), (IMP)isKey);
+    put(NSApplication.class, @selector(keyWindow), (IMP)theKeyWindow);
     dispatch_async(dispatch_get_main_queue(), ^{ [NSTimer scheduledTimerWithTimeInterval:.05 repeats:YES block:^(NSTimer *t) {
         if (NSApp.isHidden) [NSApp unhideWithoutActivation];
         NSWindow *w = window();

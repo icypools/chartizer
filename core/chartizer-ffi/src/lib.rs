@@ -250,7 +250,7 @@ fn answer(v: &serde_json::Value) -> serde_json::Value {
             json!({"prefs": t})
         }
         "shortcuts" => chartizer_core::shortcuts::all(),
-        "shortcut" => chartizer_core::shortcuts::asked(v),
+        "shortcut" => windows::shortcut(v),
         // The cache folder (Settings): {"bytes","files","limit","text"}; "Clear cache" → {"files","bytes"} removed.
         "cacheStatus" => chartizer_data::cache::status().to_json(),
         "cacheClear" => {

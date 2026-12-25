@@ -1,16 +1,18 @@
 #!/usr/bin/env python3
-"""The Mac app under a mouse: real events in a test copy (scripts/mac-gestures.m), what they do read from the app's state
-(CHARTIZER_UITEST), and how often the chart is drawn meanwhile. Run it before every install. Up to three tries: someone
-switching apps on the Mac meanwhile can take the hover away.
+"""The Mac app under a mouse and its keys: real events in a test copy (scripts/mac-gestures.m), what they do read from the
+app's state (CHARTIZER_UITEST), and how often the chart is drawn meanwhile. Run it before every install. Up to three
+tries: someone switching apps on the Mac meanwhile can take the hover away.
 
   scripts/mac-gestures.py [app, default dist/Chartizer.app]
 
 A two-finger pinch can't be made on a Mac: scripts/ios-ui-tests.sh pinches the same chart code on the iPhone.
 """
-import json, os, pathlib, subprocess, sys, tempfile, time
+import importlib, json, os, pathlib, re, subprocess, sys, tempfile, time
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 COPY = "gestures"
+# A key's code, character and what is held (NSEvent).
+BACKSPACE, DELETE, ESCAPE, UNDO = "key 51 127 0", "key 117 63272 0", "key 53 27 0", "key 6 122 1048576"
 
 
 def main(app):
@@ -38,14 +40,14 @@ def main(app):
             good = bool(s) and ok(was, s) and s["paints"] - was.get("paints", 0) >= draws
             if good or time.time() > end:
                 break
-        print("PASS" if good else "FAIL", name, "" if good else f"(drawn {s.get('paints', 0) - was.get('paints', 0)} times; {({k: (was.get(k), s.get(k)) for k in s if was.get(k) != s.get(k)})})")
+        print("PASS" if good else "FAIL", name, "" if good else f"(drawn {s.get('paints', 0) - was.get('paints', 0)} times; {({k: (was.get(k), s.get(k)) for k in s if was.get(k) != s.get(k)})})", flush=True)
         failed.extend([] if good else [name])
         time.sleep(0.5)
 
     tc = str(ROOT / "scripts/test-copy.sh")
     try:
-        subprocess.run([tc, "start", COPY, app, "--", f"DYLD_INSERT_LIBRARIES={lib}", f"CHARTIZER_MOUSE={mouse}", f"CHARTIZER_UITEST={state}",
-                        "CHARTIZER_SYMBOL=AAPL", "CHARTIZER_INTERVAL=D"], check=True, stdout=subprocess.DEVNULL)
+        said = subprocess.run([tc, "start", COPY, app, "--", f"DYLD_INSERT_LIBRARIES={lib}", f"CHARTIZER_MOUSE={mouse}", f"CHARTIZER_UITEST={state}",
+                               "CHARTIZER_SYMBOL=AAPL", "CHARTIZER_INTERVAL=D"], check=True, capture_output=True, text=True).stdout
         subprocess.run(["osascript", "-e", f'tell application id "local.chartizer.tc-{COPY}" to reopen'], check=True)
         step("the chart opens", None, lambda a, b: b["bars"] > 100 and b["spot"], wait=40)
         time.sleep(2)
@@ -65,6 +67,38 @@ def main(app):
         ex, ey = now()["spot"] or (0, 0)
         step("a click on an event bubble opens its card", f"click {ex} {h - ey}", lambda a, b: b["card"])
         step("a click beside it closes it", f"click {x} {y}", lambda a, b: not b["card"])
+
+        # What is selected goes with Backspace or Delete, whatever had the keys before.
+        os.environ["CHARTIZER_SOCKET"] = re.search(r"^socket\S*\s+(\S+)", said, re.M)[1]
+        ask = importlib.import_module("app-check").Bridge([str(ROOT / app / "Contents/MacOS/chartizer-mcp")])
+        ask("add_indicator", name="VWAP", anchor="month")
+        step("an anchored VWAP is on the chart", None, lambda a, b: "VWAP" in str(b["studies"]).upper() and b["line"])
+        study = lambda s: (s["selected"] or "").startswith("st:")
+
+        def by_line(name):
+            lx, ly = now()["line"] or (0, 0)
+            step(f"{name}: a click on its line selects it", f"click {lx} {h - ly}", lambda a, b: study(b))
+
+        def by_legend(name):
+            for ly in range(100, 20, -8):
+                if not study(now()):
+                    with mouse.open("a") as f:
+                        f.write(f"click 90 {h - ly}\n")
+                    time.sleep(1)
+            step(f"{name}: a click on its legend line selects it", None, lambda a, b: study(b))
+
+        def gone(name, key):
+            step(f"{name}: the key removes it", key, lambda a, b: a["studies"] and not b["studies"] and not b["selected"])
+            step(f"{name}: undo brings it back", UNDO, lambda a, b: not a["studies"] and b["studies"] and b["line"])
+
+        for name, before in (("after the chart", f"click {x} {y}"), ("after the watchlist", f"click {w + 90} {h - 150}")):
+            for select, key in ((by_line, BACKSPACE), (by_legend, BACKSPACE), (by_line, DELETE)):
+                step(f"{name}: a click there", before, lambda a, b: b["bars"] > 100 and b["line"], wait=20)
+                select(name)
+                gone(name, key)
+            step(f"{name}: a click there", before, lambda a, b: b["bars"] > 100 and b["line"], wait=20)
+            by_line(name)
+            step(f"{name}: Escape deselects it", ESCAPE, lambda a, b: a["selected"] and not b["selected"] and b["studies"])
     finally:
         subprocess.run([tc, "stop", COPY], stdout=subprocess.DEVNULL)
         subprocess.run(["rm", "-rf", str(tmp)])

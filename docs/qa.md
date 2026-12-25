@@ -11,8 +11,8 @@ Priority when something fails: crashes > wrong data > broken interactions > layo
 - [ ] No new reports in `~/Library/Logs/DiagnosticReports/Chartizer-*.ips` (Mac and simulator apps)
 - [ ] `CHARTIZER_DATA_DIR=$(mktemp -d) TZ=America/New_York swift test --package-path apps/apple` passes (without
   the data folder some tests reach the real Keychain); `cargo test --workspace` in `core/` passes; `scripts/check-dod.sh` prints "Definition of done: OK"
-- [ ] `scripts/mac-gestures.py [app]` prints "Mac gestures: OK": a mouse on the Mac app's chart (hover, scroll, drag, clicks), and
-  the chart drawn with every step of it. Before every install, not only here: a screenshot or AI control draws the chart
+- [ ] `scripts/mac-gestures.py [app]` prints "Mac gestures: OK": the mouse and the keys on the Mac app's
+  chart (hover, scroll, drag, clicks, Delete, Esc), and the chart drawn with every step of it. Before every install, not only here: a screenshot or AI control draws the chart
   anew, so neither shows a chart that stands still. A pinch on the Mac's trackpad is by hand
 - [ ] `CHARTIZER_VALIDATE=1`: no bad candles, out-of-order times or unexplained spikes on any feed / timeframe
 - [ ] CPU near zero when idle (markets closed), memory stable after switching 30 symbols

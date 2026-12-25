@@ -48,7 +48,8 @@ pub fn typing(widget: &impl IsA<gtk::Widget>) -> bool {
     widget.root().and_then(|r| r.focus()).is_some_and(|w| w.is::<gtk::Editable>() || w.is::<gtk::TextView>())
 }
 
-/// The core's keys at a place, for as long as `on` has them: `run` gets what they are for.
+/// The core's keys at a place, for as long as `on` or something in it has them: `run` gets what they are for. The chart's
+/// come after what is in it had them.
 pub fn at(on: &impl IsA<gtk::Widget>, at: At, run: impl Fn(&'static str) + 'static) {
     let trigger = |k: &str| {
         let a = accelerator(k);
@@ -57,7 +58,7 @@ pub fn at(on: &impl IsA<gtk::Widget>, at: At, run: impl Fn(&'static str) + 'stat
     };
     let all: Vec<_> = GROUPS.iter().flat_map(|g| g.1).filter(|s| s.at == at).flat_map(|s| s.keys).filter_map(|k| Some((trigger(k)?, *k))).collect();
     let keys = gtk::EventControllerKey::new();
-    keys.set_propagation_phase(gtk::PropagationPhase::Capture);
+    keys.set_propagation_phase(if at == At::Chart { gtk::PropagationPhase::Bubble } else { gtk::PropagationPhase::Capture });
     keys.connect_key_pressed(move |c, _, code, _| {
         let Some(event) = c.current_event() else { return glib::Propagation::Proceed };
         let Some((_, k)) = all.iter().find(|(t, _)| t.trigger(&event, false) == gtk::gdk::KeyMatch::Exact) else { return glib::Propagation::Proceed };
