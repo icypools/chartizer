@@ -25,6 +25,7 @@ pub mod exchanges;
 pub mod extras;
 pub mod fred;
 pub mod fresh;
+pub mod hours;
 pub mod hyperliquid;
 pub mod index;
 pub mod listings;
@@ -427,12 +428,8 @@ pub fn yahoo_quote_meta(symbol: &str) -> Result<(Quote, QuoteMeta), DataError> {
     let r = if ext { chart(symbol, "1d", "15m", true)? } else { chart(symbol, "1d", "1d", false)? };
     note_currency(symbol, &r["meta"]);
     if let Some(m) = r["meta"].as_object() {
-        // A future trades nearly round the clock from Sunday evening to Friday afternoon; Yahoo's periods for one
-        // are the calendar day, which left Sunday evening and the hour after midnight counted as closed.
-        let y = symbols::yahoo(symbol, t);
-        let future = y.ends_with("=F") || [".NYM", ".CME", ".CBT", ".CMX"].iter().any(|x| y.ends_with(x));
-        let mut h = if future { index::futures_hours(t.t) } else { pace::yahoo_hours(m, has_ext) };
-        if has_ext && !future {
+        let mut h = hours::of(symbol, t.t).unwrap_or_else(|| pace::yahoo_hours(m, has_ext));
+        if has_ext {
             // The overnight session isn't among Yahoo's periods: asked at the open cadence through it too.
             h.periods.extend(symbols::us_overnight_periods(t.t));
         }

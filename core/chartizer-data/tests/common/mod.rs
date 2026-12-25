@@ -30,3 +30,9 @@ pub fn note_markets() {
         note(key, Market { minutes: Some(minutes), name: exchange.into(), ..Default::default() });
     }
 }
+
+/// When a future's 15-minute bars that traded began (yahoo/futures-hours.json: [the first quarter hour, how many in a row]).
+pub fn quarter_hours(root: &str) -> Vec<f64> {
+    let runs: Vec<(u64, u64)> = serde_json::from_value(json("yahoo", "futures-hours.json")[root].clone()).unwrap();
+    runs.into_iter().flat_map(|(from, n)| from..from + n).map(|q| q as f64 * 900.0).collect()
+}

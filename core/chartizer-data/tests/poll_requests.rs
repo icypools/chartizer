@@ -15,6 +15,14 @@ fn one_request_for_one_thing() {
     let (contexts, candles) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
     let (c1, c2) = (contexts.clone(), candles.clone());
     net::set_transport(Some(Box::new(move |r: &net::Request| {
+        if r.url.contains("NQ=F") && r.url.contains("interval=15m") {
+            // The future whose session an index name's day starts with.
+            let t = common::quarter_hours("ES");
+            let ones = vec![1.0; t.len()];
+            let quote = serde_json::json!({"open": ones, "high": ones, "low": ones, "close": ones});
+            let v = serde_json::json!({"chart": {"result": [{"meta": {}, "timestamp": t, "indicators": {"quote": [quote]}}]}});
+            return Ok((200, v.to_string().into_bytes()).into());
+        }
         if !r.url.contains("api.hyperliquid.xyz") {
             return Ok((500, b"down".to_vec()).into());
         }

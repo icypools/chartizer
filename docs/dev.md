@@ -59,7 +59,7 @@ format.rs (`NONE` where there is none); colors: `theme::palette`; JSON written i
 - **Screener** (screener.rs in both crates, screener_desk.rs): a market screen asks Yahoo with the filters it knows
   (250 rows a page, 2,000 at most) and checks the rest itself, those on price history for the first 300 candidates; a
   watchlist or basket screen quotes its symbols; a basket's come from members.rs.
-- **What the world decides** (contracts.rs, exchanges.rs, crypto.rs `LISTS`, members.rs, listings.rs, router.rs
+- **What the world decides** (contracts.rs, hours.rs, exchanges.rs, crypto.rs `LISTS`, members.rs, listings.rs, router.rs
   `learn_sessions`): the data crate fetches it when it is first needed and notes it in the core (`note_…` in futures.rs, exchanges.rs,
   symbols.rs, names.rs), which answers without it until then. A list a whole day holds for is a `DayList`.
 - **App icon:** apps/shared/icon-1024.png. `python apps/shared/make_icon.py --install` draws it and writes every platform's

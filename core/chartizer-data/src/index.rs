@@ -54,45 +54,14 @@ pub fn fallback(raw: &str) -> Option<&'static str> {
     f.perp
 }
 
-/// When the futures session that `now` belongs to opened: the latest 5 PM Central on a Sunday to Thursday (CME's
-/// index and commodity futures trade from 5 PM to 4 PM Central the next day; Friday's session opened Thursday at 5 PM
-/// and stands until Sunday's open).
-pub fn futures_session_open(now: f64) -> f64 {
-    use chrono::{Datelike, TimeZone, Weekday};
-    let tz = chrono_tz::America::Chicago;
-    let local = chartizer_core::timezones::at(now, tz);
-    let mut day = local.date_naive();
-    for _ in 0..8 {
-        let opens = !matches!(day.weekday(), Weekday::Fri | Weekday::Sat);
-        if let Some(t) = day.and_hms_opt(17, 0, 0).and_then(|d| tz.from_local_datetime(&d).earliest()) {
-            if opens && (t.timestamp() as f64) <= now {
-                return t.timestamp() as f64;
-            }
-        }
-        day = day.pred_opt().unwrap_or(day);
-    }
-    now - 86_400.0
-}
-
-/// The futures sessions around `now` as trading periods: each from 5 PM Central to 4 PM Central the next day (the
-/// daily one-hour break between them), Sunday evening to Friday afternoon. The session under way or last ended, and
-/// the next one.
-pub fn futures_hours(now: f64) -> crate::pace::Hours {
-    let open = futures_session_open(now);
-    // The next open: 5 PM Central on the next day that has one (a day and a bit later, found by the same rule).
-    let next = (1..=4).map(|d| futures_session_open(open + d as f64 * 86_400.0 + 7_200.0)).find(|t| *t > open);
-    let periods: Vec<(f64, f64)> = std::iter::once(open).chain(next).map(|s| (s, s + 23.0 * 3_600.0)).collect();
-    crate::pace::Hours { regular: periods.clone(), periods }
-}
-
-/// The day's change of an index name shown from a perpetual (NAS100 on Hyperliquid): against the futures session's
-/// open at 5 PM Central, as the index's future on CME counts it, not the crypto day (00:00 UTC, or the last 24
-/// hours), so the row reads what the future's row reads. The price at the open comes from the perpetual's hourly
+/// The day's change of an index name shown from a perpetual (NAS100 on Hyperliquid): against the open
+/// of its future's session (the S&P's for one without a future), not the crypto day (00:00 UTC, or the last 24 hours), so the row reads what the future's row reads. The price at the open comes from the perpetual's hourly
 /// bars, fetched once a session per market; a lookup that fails is tried again `REFERENCE_RETRY` later (every quote
 /// poll asks for the reference: without the wait a failing market's hourly bars were requested on each).
 pub fn session_reference(perp: &str) -> Option<f64> {
     static KEPT: Memo<(String, i64), Option<f64>> = Memo::new(32);
-    let open = futures_session_open(crate::net::now());
+    let future = symbols::INDEX_FAMILIES.iter().find(|f| f.perp == Some(perp)).and_then(|f| f.futures);
+    let open = crate::hours::session_open(future.unwrap_or("ES1!"), crate::net::now())?;
     KEPT.get_if((perp.to_string(), open as i64), |p, age| p.is_some() || age < REFERENCE_RETRY, || {
         let bars = crate::crypto::bars(perp, chartizer_core::Interval::H1).unwrap_or_default();
         // The hour that starts at the open opens at the session's first price; without it, the last close before.
@@ -194,16 +163,5 @@ mod tests {
         assert!(fallback("NAS100").is_none() && fallback("AAPL").is_none());
         let s = json!({"funding_rate": 0.0000125, "funding_period": "1h", "open_interest_usd": 1.24e9});
         assert_eq!(perp_line(&s), "funding 0.0013%/1h · OI $1.24B");
-        // Saturday 2026-12-19 11:00 Central: Friday's session, opened Thursday 17:00 Central (23:00 UTC).
-        let at = |d: u32, h: u32| chrono::TimeZone::with_ymd_and_hms(&chrono_tz::America::Chicago, 2026, 12, d, h, 0, 0).unwrap().timestamp() as f64;
-        assert_eq!(futures_session_open(at(19, 11)), at(17, 17));
-        assert_eq!(futures_session_open(at(20, 16)), at(17, 17));
-        assert_eq!(futures_session_open(at(20, 17)), at(20, 17));
-        assert_eq!(futures_session_open(at(16, 9)), at(15, 17));
-        // The weekend: closed from Friday 4 PM to Sunday 5 PM Central, open on Sunday evening and after midnight.
-        let h = futures_hours(at(19, 11));
-        assert_eq!(h.periods, vec![(at(17, 17), at(18, 16)), (at(20, 17), at(21, 16))]);
-        assert!(!h.open_at(at(19, 11)) && !h.open_at(at(20, 16)));
-        assert!(futures_hours(at(20, 18)).open_at(at(20, 18)) && futures_hours(at(21, 1)).open_at(at(21, 1)));
     }
 }
