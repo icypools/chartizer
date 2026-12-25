@@ -12,7 +12,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
 
@@ -28,10 +27,10 @@ private fun place(ctx: Context, uri: String, ask: JSONObject) = PickedPlace(ctx,
  *  their names). */
 fun restoreFiles(ctx: Context, ask: JSONObject) {
     val (from, files) = runCatching { place(ctx, ask.text("place"), ask).let { it to it.list() } }.getOrNull() ?: (null to emptyMap())
-    for (name in ask.optJSONArray("names").strings()) {
+    for (name in ask.texts("names")) {
         val text = runCatching {
             if (from?.fileOnly != true) files[name]?.let { from!!.read(it.first) }
-            else files.values.first().let { from.read(it.first) }?.let { core("syncFromFile", "text" to it, "name" to name).text("text").ifEmpty { null } }
+            else files.values.first().let { from.read(it.first) }?.let { core("syncFromFile", "text" to it, "name" to name).textOrNull("text") }
         }.getOrNull()
         core("restore", "name" to name, "text" to text)
     }
@@ -40,7 +39,7 @@ fun restoreFiles(ctx: Context, ask: JSONObject) {
 /** What the core wants to know of the picked place: when its files changed ("times"), else what is in them, for a pass
  *  whose changes are then written here. */
 fun syncPlace(ctx: Context, ask: JSONObject) {
-    if (ask.optBoolean("times")) {
+    if (ask.on("times")) {
         val times = runCatching { place(ctx, ask.text("read"), ask).list() }.getOrDefault(emptyMap())
         core("syncTimes", "times" to JSONObject(times.mapValues { it.value.second }))
         return
@@ -49,13 +48,13 @@ fun syncPlace(ctx: Context, ask: JSONObject) {
         val at = place(ctx, ask.text("read"), ask)
         val files = at.list()
         val remote = JSONObject()
-        for (n in if (at.fileOnly) files.keys else ask.optJSONArray("names").strings()) {
+        for (n in if (at.fileOnly) files.keys else ask.texts("names")) {
             val (doc, modified) = files[n] ?: continue
             val text = runCatching { at.read(doc) }.getOrNull()
             // There, but not to be read now: left alone, not taken for missing.
             remote.put(n, if (text == null) JSONObject().put("unread", true) else JSONObject().put("text", text).put("modified", modified))
         }
-        for ((n, text) in core("syncNow", "remote" to remote, "fileOnly" to at.fileOnly).optJSONArray("writeRemote").pairs()) at.write(files[n]?.first, n, text)
+        for ((n, text) in core("syncNow", "remote" to remote, "fileOnly" to at.fileOnly).pairs("writeRemote")) at.write(files[n]?.first, n, text)
     }.exceptionOrNull()   // (The permission was revoked, the provider is gone…)
     core("syncCommit", "error" to failed?.let { it.message ?: it.toString() })
 }
@@ -151,17 +150,17 @@ fun SyncSection(model: ChartModel) {
         )
         ListItem(
             headlineContent = { Text(w("sync.on")) },
-            trailingContent = { Switch(s.optBoolean("enabled"), { took(core("syncSet", "enabled" to it)) }) },
+            trailingContent = { Switch(s.on("enabled"), { took(core("syncSet", "enabled" to it)) }) },
         )
-        if (s.optBoolean("enabled")) {
+        if (s.on("enabled")) {
             ListItem(
                 headlineContent = { Text(w("sync.folder")) },
                 supportingContent = { Text(s.text("folderText")) },
                 trailingContent = {
                     Box {
-                        TextButton(onClick = { choosing = true }, enabled = !s.optBoolean("envFolder")) { Text(w("sync.choose")) }
+                        TextButton(onClick = { choosing = true }, enabled = !s.on("envFolder")) { Text(w("sync.choose")) }
                         DropdownMenu(choosing, { choosing = false }) {
-                            CoreMenuItems(remember { core("syncChoices").optJSONArray("items") ?: JSONArray() }, { choosing = false }, run = { took(core("syncChoose", "id" to it)) })
+                            CoreMenuItems(remember { core("syncChoices").list("items") }, { choosing = false }, run = { took(core("syncChoose", "id" to it)) })
                         }
                     }
                 },
@@ -169,14 +168,14 @@ fun SyncSection(model: ChartModel) {
             ListItem(
                 headlineContent = { Text(w("sync.status")) },
                 supportingContent = { Text(s.text("text")) },
-                trailingContent = { TextButton(onClick = { core("syncNow"); tick++ }, enabled = s.optBoolean("canSync")) { Text(w("sync.now")) } },
+                trailingContent = { TextButton(onClick = { core("syncNow"); tick++ }, enabled = s.on("canSync")) { Text(w("sync.now")) } },
             )
         }
         // Export and import to a file: one document with every file in it, merged in on import.
         var fileStatus by remember { mutableStateOf("") }
         val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
             if (uri != null) fileStatus = runCatching {
-                ctx.writeText(uri, core("syncExport").optString("text"))
+                ctx.writeText(uri, core("syncExport").text("text"))
                 w("sync.exported")
             }.getOrElse { it.message ?: it.toString() }
         }

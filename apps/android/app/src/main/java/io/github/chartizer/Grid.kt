@@ -31,12 +31,12 @@ fun besideTools(chart: Long, base: Float, top: Float, height: Float): Float =
  *  and where the drawing tools are on it, which the legends keep clear of. */
 fun DrawScope.drawCharts(model: ChartModel, accent: androidx.compose.ui.graphics.Color) {
     val tools = model.toolsBox?.let { JSONObject().put("x", it.left).put("y", it.top).put("w", it.width).put("h", it.height) }
-    val at = model.here("windowFrames", "w" to size.width / density.toDouble(), "h" to size.height / density.toDouble(), "tools" to tools).optJSONArray("frames")
-    val frames = List(at?.length() ?: 0) { i -> at!!.getJSONArray(i).let { r -> FloatArray(4) { r.getDouble(it).toFloat() } } }
+    val at = model.here("windowFrames", "w" to size.width / density.toDouble(), "h" to size.height / density.toDouble(), "tools" to tools)
+    val frames = at.rows("frames").map { r -> FloatArray(4) { r.getDouble(it).toFloat() } }
     // Only a change: what sits over the active chart is laid out again then.
     if (frames.size != model.frames.size || frames.indices.any { !frames[it].contentEquals(model.frames[it]) }) model.frames = frames
     val nc = drawContext.canvas.nativeCanvas
-    val text = hexColor(model.theme.text("text"))
+    val text = model.theme.color("text")
     model.charts.forEachIndexed { i, c ->
         val f = frames.getOrNull(i) ?: return@forEachIndexed
         val chart = c.optLong("chart")
@@ -50,7 +50,7 @@ fun DrawScope.drawCharts(model: ChartModel, accent: androidx.compose.ui.graphics
         if (i != model.active) {
             drawCellLegend(nc, chart, f, density, text)
             val bottom = chartAsk(chart, "parts")?.optDouble("sourceLabelBottom")?.toFloat() ?: 0f
-            model.sources.getOrNull(i)?.text("label")?.ifEmpty { null }?.let { drawCellSource(nc, it, f[2], f[3], besideTools(chart, 14f, f[3] - bottom - 20f, 20f), bottom, density, text, hexColor(model.theme.text("background"))) }
+            model.sources.getOrNull(i)?.textOrNull("label")?.let { drawCellSource(nc, it, f[2], f[3], besideTools(chart, 14f, f[3] - bottom - 20f, 20f), bottom, density, text, model.theme.color("background")) }
         }
         nc.restore()
     }
@@ -65,9 +65,9 @@ fun DrawScope.drawCharts(model: ChartModel, accent: androidx.compose.ui.graphics
 @Composable
 fun OwnTimeframes(model: ChartModel) {
     if (model.charts.size <= 1) return
-    val marks = remember(model.view) { model.reads("marks").optJSONArray("result") } ?: return
-    for (k in 0 until marks.length()) {
-        val m = marks.optJSONObject(k) ?: continue
+    val marks = remember(model.view) { model.reads("marks").optJSONArray("result").each { optJSONObject(it) } }
+    for ((k, m) in marks.withIndex()) {
+        if (m == null) continue
         val f = model.frames.getOrNull(k) ?: continue
         val chart = model.charts.getOrNull(k)?.optLong("chart") ?: continue
         val (axis, bottom) = remember(model.version, model.frames) {
@@ -79,12 +79,12 @@ fun OwnTimeframes(model: ChartModel) {
             Box {
                 Surface(onClick = { menu = true }, shape = MaterialTheme.shapes.small, tonalElevation = 3.dp) {
                     Row(Modifier.padding(horizontal = 6.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Filled.PushPin, m.optString("tooltip"), Modifier.size(12.dp), tint = MaterialTheme.colorScheme.primary)
-                        Text(m.optString("label"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                        Icon(Icons.Filled.PushPin, m.text("tooltip"), Modifier.size(12.dp), tint = MaterialTheme.colorScheme.primary)
+                        Text(m.text("label"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                     }
                 }
                 DropdownMenu(menu, { menu = false }) {
-                    DropdownMenuItem(text = { Text(m.optString("item")) }, onClick = { menu = false; model.does("interval", "cell" to k) })
+                    DropdownMenuItem(text = { Text(m.text("item")) }, onClick = { menu = false; model.does("interval", "cell" to k) })
                 }
             }
         }

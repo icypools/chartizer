@@ -19,7 +19,7 @@ import org.json.JSONObject
 
 /** One edit (flags.rs `edit`); the core's message when it is refused. */
 private fun flagEdit(op: String, color: String? = null): String? =
-    core("flagEdit", "op" to JSONObject().put("op", op).put("color", color)).text("error").ifEmpty { null }
+    core("flagEdit", "op" to JSONObject().put("op", op).put("color", color)).textOrNull("error")
 
 /** The marker a flagged row starts with. */
 @Composable
@@ -30,9 +30,9 @@ fun FlagMarker(color: Color) {
 /** The flag colors: the seven built in, the ones added (with Remove), a new one by its hex value, Reset to defaults. */
 @Composable
 fun FlagColorsDialog(model: ChartModel, onDismiss: () -> Unit) {
-    var hex by remember { mutableStateOf(model.flagView.optString("newColor")) }
+    var hex by remember { mutableStateOf(model.flagView.text("newColor")) }
     var error by remember { mutableStateOf<String?>(null) }
-    val colors = model.flagView.optJSONArray("colors").objects()
+    val colors = model.flagView.list("colors")
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(w("flagColors")) },
@@ -40,11 +40,11 @@ fun FlagColorsDialog(model: ChartModel, onDismiss: () -> Unit) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 colors.forEach { c ->
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Box(Modifier.size(16.dp).background(hexColor(c.optString("hex")), CircleShape))
-                        Text(c.optString("name"), Modifier.weight(1f))
-                        if (c.optBoolean("custom")) {
-                            IconButton(onClick = { error = flagEdit("removeColor", c.optString("id")) }) {
-                                Icon(Icons.Filled.Delete, contentDescription = w("removeFlagNamed", c.optString("name")))
+                        Box(Modifier.size(16.dp).background(c.color("hex"), CircleShape))
+                        Text(c.text("name"), Modifier.weight(1f))
+                        if (c.on("custom")) {
+                            IconButton(onClick = { error = flagEdit("removeColor", c.text("id")) }) {
+                                Icon(Icons.Filled.Delete, contentDescription = w("removeFlagNamed", c.text("name")))
                             }
                         }
                     }
@@ -60,7 +60,7 @@ fun FlagColorsDialog(model: ChartModel, onDismiss: () -> Unit) {
         confirmButton = { TextButton(onClick = onDismiss) { Text(w("done")) } },
         dismissButton = {
             TextButton(
-                enabled = model.flagView.optBoolean("canReset"),
+                enabled = model.flagView.on("canReset"),
                 onClick = { error = flagEdit("resetColors") },
             ) { Text(w("resetToDefaults")) }
         },

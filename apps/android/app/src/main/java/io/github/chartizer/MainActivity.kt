@@ -40,7 +40,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
-import org.json.JSONArray
 import kotlinx.coroutines.withTimeoutOrNull
 
 class MainActivity : ComponentActivity() {
@@ -55,7 +54,7 @@ class MainActivity : ComponentActivity() {
             val ctx = LocalContext.current
             val system = isSystemInDarkTheme()
             remember(system) { model.systemDark(system) }
-            val dark = model.theme.optBoolean("showsDark")
+            val dark = model.theme.on("showsDark")
             val scheme = when {
                 Build.VERSION.SDK_INT >= 31 -> if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
                 dark -> darkColorScheme()
@@ -89,7 +88,7 @@ fun App(model: ChartModel, extra: (String) -> String?) {
     val screen = remember(window.screenWidthDp, window.screenHeightDp) {
         model.here("screenLayout", "width" to window.screenWidthDp, "height" to window.screenHeightDp)
     }
-    val beside = screen.optBoolean("beside")
+    val beside = screen.on("beside")
     model.beside = beside
     // Opened or closed, a foldable stays on the chart: the watchlist joins it or leaves it.
     LaunchedEffect(beside) { if (beside && tab == 0) tab = 1 }
@@ -104,7 +103,7 @@ fun App(model: ChartModel, extra: (String) -> String?) {
     LaunchedEffect(model.notice) {
         val n = model.notice ?: return@LaunchedEffect
         val tapped = if (!n.has("seconds")) notices.showSnackbar(n.text("text"))
-            else withTimeoutOrNull(n.optLong("seconds") * 1000) { notices.showSnackbar(n.text("text"), w("undo").takeIf { n.optBoolean("undo") }, duration = SnackbarDuration.Indefinite) }
+            else withTimeoutOrNull(n.optLong("seconds") * 1000) { notices.showSnackbar(n.text("text"), w("undo").takeIf { n.on("undo") }, duration = SnackbarDuration.Indefinite) }
         model.notice = null
         if (tapped == SnackbarResult.ActionPerformed) model.run("undo")
     }
@@ -200,7 +199,7 @@ fun ChartScreen(model: ChartModel, popup: String? = null, drawDemo: Boolean = fa
     LaunchedEffect(selectHook, model.version) {
         if (selectHook == null || model.selectedSeries != null || model.loading) return@LaunchedEffect
         Ci.delay(600)
-        val key = if (selectHook == "pane") model.studies.firstOrNull { !it.optBoolean("overlay") }?.let { "st:" + it.text("id") } else selectHook
+        val key = if (selectHook == "pane") model.studies.firstOrNull { !it.on("overlay") }?.let { "st:" + it.text("id") } else selectHook
         if (key != null) model.edit("selectSeries", "key" to key)
     }
     // Debug hook: popup=draw-tools opens the drawing tools with magnet on and the more-tools menu open.
@@ -227,7 +226,7 @@ fun ChartScreen(model: ChartModel, popup: String? = null, drawDemo: Boolean = fa
     androidx.activity.compose.BackHandler(searching) { endSearch() }
     val type = remember(model.version) { model.ask("chartType") }
     // Drawn as a line whatever the type picked: the symbol only has closes.
-    val lineNote = type?.takeUnless { it.isNull("note") }?.optString("note")
+    val lineNote = type?.textOrNull("note")
     Column(Modifier.fillMaxSize()) {
         TopAppBar(
             windowInsets = WindowInsets(0, 0, 0, 0),
@@ -251,7 +250,7 @@ fun ChartScreen(model: ChartModel, popup: String? = null, drawDemo: Boolean = fa
                 // A future: its other contracts (front, next, third month and the dated ones).
                 // (Asked for again as it opens: the months come from the exchange's list, which may arrive after the symbol.)
                 val contracts = remember(model.symbol, contractMenu) { model.listMenu("contract", "symbol" to model.symbol) }
-                if (contracts.length() > 0) {
+                if (contracts.isNotEmpty()) {
                     Box {
                         IconButton(onClick = { contractMenu = true }) { Icon(Icons.Filled.UnfoldMore, w("switchContract")) }
                         DropdownMenu(expanded = contractMenu, onDismissRequest = { contractMenu = false }) {
@@ -260,10 +259,10 @@ fun ChartScreen(model: ChartModel, popup: String? = null, drawDemo: Boolean = fa
                     }
                 }
                 Box {
-                    IconButton(onClick = { typeMenu = true }) { Icon(Icons.Filled.CandlestickChart, type?.optString("tip"), Modifier.alpha(if (lineNote != null) 0.45f else 1f)) }
+                    IconButton(onClick = { typeMenu = true }) { Icon(Icons.Filled.CandlestickChart, type?.text("tip"), Modifier.alpha(if (lineNote != null) 0.45f else 1f)) }
                     DropdownMenu(expanded = typeMenu, onDismissRequest = { typeMenu = false }) {
                         // The core's chart type menu (menus.rs `chart_type_button`): the types, then Style Settings….
-                        CoreMenuItems(type?.optJSONArray("items") ?: org.json.JSONArray(), close = { typeMenu = false }, run = { model.run(it) })
+                        CoreMenuItems(type?.list("items") ?: emptyList(), close = { typeMenu = false }, run = { model.run(it) })
                     }
                 }
                 IconButton(onClick = { model.sheet = "indicators" }) { Icon(Icons.Filled.Functions, w("indicators")) }
@@ -295,13 +294,13 @@ fun ChartScreen(model: ChartModel, popup: String? = null, drawDemo: Boolean = fa
         var spoken by remember { mutableStateOf("") }
         LaunchedEffect(Unit) {
             snapshotFlow { model.version }.collect {
-                spoken = model.ask("spoken")?.optString("text") ?: ""
+                spoken = model.ask("spoken")?.text("text") ?: ""
                 delay(1000)
             }
         }
         Box(Modifier.fillMaxSize().padding(horizontal = 8.dp).padding(bottom = 8.dp)) {
             // While a drawing tool is picked every tap is a point of it: none waits to see if a second follows.
-            val placing = !model.drawState.isNull("tool")
+            val placing = model.drawState.text("tool").isNotEmpty()
             Surface(shape = MaterialTheme.shapes.large, tonalElevation = 1.dp, modifier = Modifier.fillMaxSize()) {
                 Canvas(
                     Modifier.fillMaxSize()

@@ -1,5 +1,6 @@
 package io.github.chartizer
 
+import androidx.compose.ui.graphics.Color
 import org.json.JSONArray
 import org.json.JSONObject
 import com.sun.jna.Library
@@ -54,7 +55,7 @@ object Core {
     var turned: (String) -> Unit = {}
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
     fun told(answer: JSONObject?): JSONObject? {
-        val names = answer?.optJSONArray("turned").strings()
+        val names = answer?.texts("turned") ?: emptyList()
         if (names.isNotEmpty()) { if (main.looper.isCurrentThread) names.forEach(turned) else main.post { names.forEach(turned) } }
         return answer
     }
@@ -85,7 +86,7 @@ private fun request(name: String, value: String, kv: Array<out Pair<String, Any?
 
 /** A call to the core (an argument that is null is left out) with its answer: an object, or a list. */
 fun core(fn: String, vararg kv: Pair<String, Any?>): JSONObject = Core.told(json(coreText(fn, kv))) ?: JSONObject()
-fun coreList(fn: String, vararg kv: Pair<String, Any?>): List<JSONObject> = jsonList(coreText(fn, kv)).objects()
+fun coreList(fn: String, vararg kv: Pair<String, Any?>): List<JSONObject> = jsonList(coreText(fn, kv))
 private fun coreText(fn: String, kv: Array<out Pair<String, Any?>>) = Core.take(Core.lib.cz_call(request("fn", fn, kv).toString()))
 
 /** A command on one chart (Session::command): the answer's text, an object's or a list's. */
@@ -94,22 +95,31 @@ fun chartText(chart: Long, name: String, vararg kv: Pair<String, Any?>): String?
 
 fun chartAsk(chart: Long, name: String, vararg kv: Pair<String, Any?>): JSONObject? = Core.told(json(chartText(chart, name, *kv)))
 
-/** One of the core's switches that its answers leave out while it is on ("enabled" of a menu's item). */
-fun JSONObject.on(key: String): Boolean = opt(key) != false
 /** An answer read (null: none, or not JSON). */
 fun json(t: String?): JSONObject? = t?.let { runCatching { JSONObject(it) }.getOrNull() }
-fun jsonList(t: String?): JSONArray? = t?.let { runCatching { JSONArray(it) }.getOrNull() }
-fun JSONArray?.objects(): List<JSONObject> = this?.let { a -> List(a.length()) { a.getJSONObject(it) } } ?: emptyList()
-fun JSONArray?.strings(): List<String> = this?.let { a -> List(a.length()) { a.getString(it) } } ?: emptyList()
-/** The core's choices, [[id, name], …]. */
-fun JSONArray?.pairs(): List<Pair<String, String>> = this?.let { a -> List(a.length()) { a.getJSONArray(it).let { p -> p.getString(0) to p.getString(1) } } } ?: emptyList()
-/** A text, or "" when the core has none (null). */
+fun jsonList(t: String?): List<JSONObject> = t?.let { runCatching { JSONArray(it) }.getOrNull() }.each { getJSONObject(it) }
+
+// What is in an answer. What the core leaves out or has none of (null) reads as "", off, no items.
 fun JSONObject.text(key: String): String = if (isNull(key)) "" else optString(key)
+fun JSONObject.textOrNull(key: String): String? = text(key).ifEmpty { null }
+fun JSONObject.on(key: String): Boolean = optBoolean(key)
+/** Whether an item can be used: the core leaves "enabled" out while it can. */
+val JSONObject.enabled: Boolean get() = opt("enabled") != false
+/** One of the core's "#RRGGBB" colors, or `none`. */
+fun JSONObject.color(key: String, none: Color = Color.Gray): Color = textOrNull(key)?.let(::hexColor) ?: none
+fun JSONObject.list(key: String): List<JSONObject> = optJSONArray(key).each { getJSONObject(it) }
+fun JSONObject.texts(key: String): List<String> = optJSONArray(key).each { text(it) }
+fun JSONObject.rows(key: String): List<JSONArray> = optJSONArray(key).each { getJSONArray(it) }
+/** The core's choices, [[id, name], …]. */
+fun JSONObject.pairs(key: String): List<Pair<String, String>> = rows(key).map { it.text(0) to it.text(1) }
+fun <T> JSONArray?.each(read: JSONArray.(Int) -> T): List<T> = this?.let { a -> List(a.length()) { a.read(it) } } ?: emptyList()
+fun JSONArray.text(i: Int): String = if (isNull(i)) "" else optString(i)
+fun JSONArray.color(i: Int, none: Color): Color = text(i).ifEmpty { null }?.let(::hexColor) ?: none
 
 private val words by lazy { core("words") }
 
 /** A label, tooltip or prompt from the core's table (words.rs), the same words in every app. */
-fun w(key: String): String = words.optString(key)
+fun w(key: String): String = words.text(key)
 
 /** A text with a name in it. */
 fun w(key: String, name: String): String = w(key).replace("{name}", name)

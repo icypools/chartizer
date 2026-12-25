@@ -53,7 +53,7 @@ private const val BROKER_STORE_PREFS = "chartizer_brokers"
 
 /** Secrets the core changed, into the store; it is told of one that couldn't be kept. */
 fun keepSecrets(ctx: Context, secrets: List<JSONObject>) {
-    for (s in secrets) runCatching { storeSet(ctx, s.text("account"), if (s.isNull("secret")) null else s.optString("secret")) }
+    for (s in secrets) runCatching { storeSet(ctx, s.text("account"), s.textOrNull("secret")) }
         .onFailure { core("secretFailed", "account" to s.text("account"), "reason" to (it.message ?: "")) }
 }
 
@@ -65,7 +65,7 @@ private fun openPage(ctx: Context, url: String) = runCatching { ctx.startActivit
 private fun brokerDo(model: ChartModel, ctx: Context, act: String, broker: String, vararg args: Pair<String, Any?>, form: () -> Unit) {
     model.runs {
         val r = Ci.io { core("brokerDo", "act" to act, "broker" to broker, *args) }
-        if (r.optBoolean("form")) form()
+        if (r.on("form")) form()
         if (r.has("open") && !openPage(ctx, r.text("open"))) core("brokerDo", "act" to "noPage", "broker" to broker)
     }
 }
@@ -122,7 +122,7 @@ fun DataSourcesEffect(model: ChartModel, popup: String?) {
     LaunchedEffect(Unit) {
         Ci.io {
             val stored = JSONObject()
-            for (a in core("brokerStores").optJSONArray("accounts").strings()) storeGet(ctx, a)?.let { stored.put(a, it) }
+            for (a in core("brokerStores").texts("accounts")) storeGet(ctx, a)?.let { stored.put(a, it) }
             core("brokerLoad", "stored" to stored)
         }
         if (popup == "data-sources" || popup == "cache") dataSourcesOpen.value = true
@@ -139,17 +139,17 @@ fun ReconnectBar(model: ChartModel, modifier: Modifier = Modifier) {
     val ctx = LocalContext.current
     val cur = model.brokerPrompt ?: return
     val id = cur.text("broker")
-    val busy = cur.optBoolean("busy")
+    val busy = cur.on("busy")
     ElevatedCard(modifier.padding(horizontal = 12.dp, vertical = 8.dp).widthIn(max = 520.dp)) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.Top) {
                 Text(cur.text("text"), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
                 TextButton(onClick = { core("brokerDismissPrompt", "broker" to id) }) { Text(w("close")) }
             }
-            cur.text("button").ifEmpty { null }?.let {
+            cur.textOrNull("button")?.let {
                 Button(enabled = !busy, onClick = { brokerDo(model, ctx, "reconnect", id) { dataSourcesOpen.value = true } }) { Text(it) }
             }
-            cur.text("code").ifEmpty { null }?.let { BrokerCode(model, id, it, busy) }
+            cur.textOrNull("code")?.let { BrokerCode(model, id, it, busy) }
         }
     }
 }
@@ -188,9 +188,9 @@ private fun CacheEntry() {
 private fun DamagedFilesEntry() {
     var aside by remember { mutableStateOf(core("userFilesAside")) }
     var confirm by remember { mutableStateOf(false) }
-    if (aside.optString("text").isEmpty()) return
+    if (aside.text("text").isEmpty()) return
     ListItem(
-        headlineContent = { Text(aside.optString("text")) },
+        headlineContent = { Text(aside.text("text")) },
         trailingContent = { TextButton(onClick = { confirm = true }) { Text(w("data.asideRemove")) } },
     )
     if (confirm) ConfirmDialog(aside.optJSONObject("ask") ?: JSONObject(), { confirm = false }) { aside = core("userFilesAsideRemove") }
@@ -213,15 +213,15 @@ private fun DataSourcesSheet(model: ChartModel, atEnd: Boolean, onDismiss: () ->
                 w("data.footer"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             )
-            for (r in list.optJSONArray("sources").objects()) {
-                if (!r.isNull("heading")) {
+            for (r in list.list("sources")) {
+                r.textOrNull("heading")?.let {
                     Text(
-                        r.optString("heading"), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary,
+                        it, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 2.dp),
                     )
                 }
-                key(r.optString("id")) {
-                    BrokerCard(model, r, list, open == r.optString("id")) { open = if (open == r.optString("id")) null else r.optString("id") }
+                key(r.text("id")) {
+                    BrokerCard(model, r, list, open == r.text("id")) { open = if (open == r.text("id")) null else r.text("id") }
                 }
             }
             Text(w("data.freeTitle"), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 2.dp))
@@ -248,21 +248,21 @@ private fun FredKeyCard() {
     }
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(w("data.fred"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium)
-        Text(st.optString("blurb"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(st.text("blurb"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         OutlinedTextField(
             value = draft, onValueChange = { draft = it }, singleLine = true,
-            label = { Text(st.optString("title")) },
-            placeholder = { Text(st.optString("placeholder")) },
+            label = { Text(st.text("title")) },
+            placeholder = { Text(st.text("placeholder")) },
             visualTransformation = PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
             modifier = Modifier.fillMaxWidth(),
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Button(onClick = { set(draft) }) { Text(w("save")) }
-            if (st.optBoolean("hasKey")) OutlinedButton(onClick = { set(null) }) { Text(w("remove")) }
-            TextButton(onClick = { openPage(ctx, st.optString("keyPage")) }) { Text(w("data.fredGet")) }
+            if (st.on("hasKey")) OutlinedButton(onClick = { set(null) }) { Text(w("remove")) }
+            TextButton(onClick = { openPage(ctx, st.text("keyPage")) }) { Text(w("data.fredGet")) }
         }
-        Text(st.optString("message"), style = MaterialTheme.typography.bodySmall)
+        Text(st.text("message"), style = MaterialTheme.typography.bodySmall)
     }
 }
 
@@ -277,9 +277,9 @@ private fun statusColor(tone: String, scheme: ColorScheme): Color = when (tone) 
 @Composable
 private fun BrokerCard(model: ChartModel, r: JSONObject, list: JSONObject, expanded: Boolean, toggle: () -> Unit) {
     val ctx = LocalContext.current
-    val id = r.optString("id")
-    fun text(k: String) = r.optJSONObject("texts")?.optString(k) ?: ""
-    val available = r.optBoolean("available")
+    val id = r.text("id")
+    fun text(k: String) = r.optJSONObject("texts")?.text(k) ?: ""
+    val available = r.on("available")
     val st = r.optJSONObject("status") ?: JSONObject()
     var help by remember { mutableStateOf(false) }
     // Where connecting it stands moves on by itself, under what was typed here.
@@ -290,35 +290,35 @@ private fun BrokerCard(model: ChartModel, r: JSONObject, list: JSONObject, expan
         Column(Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 // Off and disabled until the broker is connected (Connect / Sign in below switches it on).
-                Switch(r.optBoolean("enabled"), { core("brokerSetEnabled", "broker" to id, "enabled" to it) }, Modifier.semantics { contentDescription = r.text("switchTip") }, enabled = r.optBoolean("switchable"))
+                Switch(r.on("enabled"), { core("brokerSetEnabled", "broker" to id, "enabled" to it) }, Modifier.semantics { contentDescription = r.text("switchTip") }, enabled = r.on("switchable"))
                 Column(Modifier.weight(1f).padding(start = 8.dp).clickable(enabled = available) { toggle() }) {
-                    Text(r.optString("name"), fontWeight = FontWeight.Medium)
+                    Text(r.text("name"), fontWeight = FontWeight.Medium)
                     Text(
-                        st.optString("label"),
-                        style = MaterialTheme.typography.bodySmall, color = statusColor(st.optString("tone"), MaterialTheme.colorScheme),
+                        st.text("label"),
+                        style = MaterialTheme.typography.bodySmall, color = statusColor(st.text("tone"), MaterialTheme.colorScheme),
                     )
                 }
                 IconButton(onClick = { help = true }) { Icon(Icons.Outlined.Info, contentDescription = text("helpLabel")) }
                 if (!r.isNull("position")) {
-                    IconButton(onClick = { core("brokerMove", "broker" to id, "delta" to -1) }, enabled = r.optBoolean("canUp")) {
+                    IconButton(onClick = { core("brokerMove", "broker" to id, "delta" to -1) }, enabled = r.on("canUp")) {
                         Icon(Icons.Filled.KeyboardArrowUp, contentDescription = w("data.up"))
                     }
-                    IconButton(onClick = { core("brokerMove", "broker" to id, "delta" to 1) }, enabled = r.optBoolean("canDown")) {
+                    IconButton(onClick = { core("brokerMove", "broker" to id, "delta" to 1) }, enabled = r.on("canDown")) {
                         Icon(Icons.Filled.KeyboardArrowDown, contentDescription = w("data.down"))
                     }
                 }
             }
             Column(Modifier.padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (expanded && available) {
-                    Text(r.optString("blurb"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(r.text("blurb"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(text("serves"), style = MaterialTheme.typography.labelSmall)
-                    if (!r.optBoolean("testedLive")) {
+                    if (!r.on("testedLive")) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(w("data.untested"), style = MaterialTheme.typography.bodySmall, color = warnColor)
-                            TextButton(onClick = { openPage(ctx, list.optString("issuesUrl")) }) { Text(w("data.reportIssues")) }
+                            TextButton(onClick = { openPage(ctx, list.text("issuesUrl")) }) { Text(w("data.reportIssues")) }
                         }
                     }
-                    for (f in r.optJSONArray("fields").objects()) {
+                    for (f in r.list("fields")) {
                         val k = f.text("key")
                         if (f.text("kind") == "toggle") Row(verticalAlignment = Alignment.CenterVertically) {
                             Checkbox(typed[k] == "1", { typed[k] = if (it) "1" else "" })
@@ -335,17 +335,17 @@ private fun BrokerCard(model: ChartModel, r: JSONObject, list: JSONObject, expan
                         }
                     }
                 }
-                for (b in step.optJSONArray("buttons").objects().filter { expanded || it.optBoolean("folded") }) {
+                for (b in step.list("buttons").filter { expanded || it.on("folded") }) {
                     val act = { brokerDo(model, ctx, b.text("id"), id, "values" to JSONObject(typed as Map<*, *>)) { if (!expanded) toggle() } }
-                    val enabled = !step.optBoolean("busy")
+                    val enabled = !step.on("busy")
                     when (b.text("look")) {
                         "main" -> Button(act, enabled = enabled) { Text(b.text("label")) }
                         "danger" -> TextButton(act, enabled = enabled, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text(b.text("label")) }
                         else -> OutlinedButton(act, enabled = enabled) { Text(b.text("label")) }
                     }
                 }
-                step.text("code").ifEmpty { null }?.let { BrokerCode(model, id, it, step.optBoolean("busy")) }
-                step.text("message").ifEmpty { null }?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                step.textOrNull("code")?.let { BrokerCode(model, id, it, step.on("busy")) }
+                step.textOrNull("message")?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
             }
         }
     }
@@ -355,14 +355,14 @@ private fun BrokerCard(model: ChartModel, r: JSONObject, list: JSONObject, expan
             title = { Text(text("helpTitle")) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (!available) Text(st.optString("label"), color = MaterialTheme.colorScheme.error)
-                    for (step in r.optJSONArray("steps").strings()) Text(step)
+                    if (!available) Text(st.text("label"), color = MaterialTheme.colorScheme.error)
+                    for (step in r.texts("steps")) Text(step)
                     Text(w("data.helpFooter"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             },
             confirmButton = { TextButton(onClick = { help = false }) { Text(w("close")) } },
             dismissButton = {
-                TextButton(onClick = { openPage(ctx, r.optString("setupUrl")) }) { Text(text("devPage")) }
+                TextButton(onClick = { openPage(ctx, r.text("setupUrl")) }) { Text(text("devPage")) }
             },
         )
     }

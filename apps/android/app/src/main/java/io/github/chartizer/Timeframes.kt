@@ -23,7 +23,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import org.json.JSONArray
 import org.json.JSONObject
 
 // Timeframes: the starred ones as chips, every timeframe in a sheet grouped Minutes … Months with a star each. A group's
@@ -41,12 +40,12 @@ private fun rememberTimeframes(model: ChartModel): JSONObject =
 fun TimeframeChips(model: ChartModel, onPick: (String) -> Unit, onMore: () -> Unit) {
     val tf = rememberTimeframes(model)
     // The core's chips: the starred timeframes and the current one, in order (the same on every platform).
-    val shown = tf.optJSONArray("chips").objects()
+    val shown = tf.list("chips")
     // The current timeframe's chip scrolled into view, as on the iPhone (a timeframe from the sheet is the last chip).
     val current = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
     LaunchedEffect(model.interval, shown.size) { runCatching { current.bringIntoView() } }
     shown.forEach { iv ->
-        val on = iv.optBoolean("current")
+        val on = iv.on("current")
         FilterChip(selected = on, onClick = { if (!on) onPick(iv.text("name")) }, label = { Text(iv.text("name"), Modifier.semantics { contentDescription = iv.text("long") }) },
             modifier = if (on) Modifier.bringIntoViewRequester(current) else Modifier)
     }
@@ -58,46 +57,43 @@ fun TimeframeChips(model: ChartModel, onPick: (String) -> Unit, onMore: () -> Un
 @Composable
 fun TimeframeSheet(model: ChartModel, onPick: (String) -> Unit, onDismiss: () -> Unit) {
     val tf = rememberTimeframes(model)
-    val groups = tf.optJSONArray("groups") ?: JSONArray()
+    val groups = tf.list("groups")
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Text(w("timeframes"), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
         LazyColumn(Modifier.padding(bottom = 24.dp)) {
-            for (g in 0 until groups.length()) {
-                val group = groups.getJSONObject(g)
-                val title = group.optString("title")
-                val folded = group.optBoolean("collapsed")
-                val ivs = group.optJSONArray("intervals") ?: JSONArray()
+            for (group in groups) {
+                val title = group.text("title")
+                val folded = group.on("collapsed")
                 item(key = "h$title") {
                     // The heading folds its group.
                     Row(
-                        Modifier.fillMaxWidth().clickable(onClickLabel = group.optString("tip")) { model.edit("toggleTimeframeGroup", "title" to title) }
+                        Modifier.fillMaxWidth().clickable(onClickLabel = group.text("tip")) { model.edit("toggleTimeframeGroup", "title" to title) }
                             .padding(start = 16.dp, top = 14.dp, bottom = 6.dp, end = 24.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(if (folded) Icons.Filled.KeyboardArrowRight else Icons.Filled.KeyboardArrowDown, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
-                        Text(group.optString("heading"), style = MaterialTheme.typography.titleSmall,
+                        Text(group.text("heading"), style = MaterialTheme.typography.titleSmall,
                             color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 4.dp))
                     }
                 }
                 if (folded) continue
-                for (i in 0 until ivs.length()) {
-                    val iv = ivs.getJSONObject(i)
-                    val name = iv.optString("name")
-                    val on = iv.optBoolean("current")
+                for (iv in group.list("intervals")) {
+                    val name = iv.text("name")
+                    val on = iv.on("current")
                     item(key = "i$name") {
                         ListItem(
                             headlineContent = {
-                                Text(iv.optString("long"), fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
+                                Text(iv.text("long"), fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
                                     color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
                             },
                             leadingContent = { Text(name, style = MaterialTheme.typography.labelLarge, modifier = Modifier.width(36.dp)) },
                             trailingContent = {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    if (iv.optBoolean("custom")) {
+                                    if (iv.on("custom")) {
                                         IconButton(onClick = { model.edit("removeTimeframe", "interval" to name) }) { Icon(Icons.Filled.Delete, iv.text("removeTip")) }
                                     }
                                     IconButton(onClick = { model.edit("toggleFavorite", "interval" to name) }) {
-                                        if (iv.optBoolean("starred")) Icon(Icons.Filled.Star, iv.text("starTip"), tint = MaterialTheme.colorScheme.primary)
+                                        if (iv.on("starred")) Icon(Icons.Filled.Star, iv.text("starTip"), tint = MaterialTheme.colorScheme.primary)
                                         else Icon(Icons.Filled.StarBorder, iv.text("starTip"))
                                     }
                                 }
@@ -118,7 +114,7 @@ private fun AddTimeframeRow(model: ChartModel, tf: JSONObject) {
     var count by remember { mutableStateOf(tf.text("count")) }
     var unit by remember { mutableIntStateOf(0) }
     var error by remember { mutableStateOf<String?>(null) }
-    val units = tf.optJSONArray("units").objects()
+    val units = tf.list("units")
     Column(Modifier.padding(horizontal = 24.dp, vertical = 12.dp)) {
         HorizontalDivider(Modifier.padding(bottom = 12.dp))
         Text(w("addTimeframe"), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
@@ -128,7 +124,7 @@ private fun AddTimeframeRow(model: ChartModel, tf: JSONObject) {
                 label = { Text(w("timeframeCount")) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.width(120.dp),
             )
             Button(onClick = {
-                error = model.edit("addTimeframe", "count" to count, "unit" to units.getOrNull(unit)?.text("suffix"))?.text("error")?.ifEmpty { null }
+                error = model.edit("addTimeframe", "count" to count, "unit" to units.getOrNull(unit)?.text("suffix"))?.textOrNull("error")
                 if (error == null) count = tf.text("count")
             }) { Text(w("add")) }
         }
@@ -143,13 +139,13 @@ private fun AddTimeframeRow(model: ChartModel, tf: JSONObject) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ScaleChips(model: ChartModel) {
-    model.scale.optJSONArray("chips").objects().forEach { c ->
-        val on = c.optBoolean("on")
-        val tip = c.optString("tip")
+    model.scale.list("chips").forEach { c ->
+        val on = c.on("on")
+        val tip = c.text("tip")
         // Held, a chip says what it does.
         TooltipBox(TooltipDefaults.rememberPlainTooltipPositionProvider(), tooltip = { PlainTooltip { Text(tip) } }, state = rememberTooltipState()) {
-            FilterChip(selected = on, onClick = { model.edit("setScale", c.optString("key") to !on) },
-                label = { Text(c.optString("label"), Modifier.semantics { contentDescription = tip }) })
+            FilterChip(selected = on, onClick = { model.edit("setScale", c.text("key") to !on) },
+                label = { Text(c.text("label"), Modifier.semantics { contentDescription = tip }) })
         }
     }
 }

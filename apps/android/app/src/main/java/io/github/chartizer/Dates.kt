@@ -41,7 +41,7 @@ fun DateField(row: JSONObject, modifier: Modifier = Modifier, live: Boolean = fa
     var draft by remember { mutableStateOf<String?>(null) }
     val zone = ZoneId.systemDefault()
     fun dayOf(key: String) = Instant.ofEpochSecond(row.optLong(key)).atZone(zone)
-    val (at, time) = dayOf("value") to row.optBoolean("time")
+    val (at, time) = dayOf("value") to row.on("time")
     val shown = formatDate(at.toLocalDate()) + if (time) " " + row.text("clock") else ""
     /** The date that makes (null: it isn't one). */
     fun change(what: Pair<String, Any>): Long? = core("dateChange", "row" to row, what, "dayFirst" to dayFirst).takeIf { it.has("value") }?.optLong("value")

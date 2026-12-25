@@ -24,7 +24,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.style.TextAlign
-import org.json.JSONArray
 import org.json.JSONObject
 
 // Portfolios on the phone: the saved ones (a tap charts one, the pencil edits it) and the editor: name, start, holdings,
@@ -41,14 +40,14 @@ private fun Typed(form: Any?, value: String, label: String, modifier: Modifier =
 
 /** A button with a menu of the core's `items`; `pin`: a pin before it, and what it says. */
 @Composable
-private fun PickMenu(label: String, items: JSONArray?, pin: String? = null, onPick: (String) -> Unit) {
+private fun PickMenu(label: String, items: List<JSONObject>, pin: String? = null, onPick: (String) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
         TextButton(onClick = { open = true }, contentPadding = PaddingValues(horizontal = 8.dp)) {
             if (pin != null) Icon(Icons.Filled.PushPin, pin, Modifier.size(14.dp))
             Text(label)
         }
-        DropdownMenu(open, { open = false }) { CoreMenuItems(items ?: JSONArray(), close = { open = false }, run = onPick) }
+        DropdownMenu(open, { open = false }) { CoreMenuItems(items, close = { open = false }, run = onPick) }
     }
 }
 
@@ -69,14 +68,14 @@ fun PortfoliosSheet(model: ChartModel, startEditing: Boolean = false, onDismiss:
     // (Opened on a portfolio's chart: that one.)
     val desk = remember { Desk(model, "portfolioDo", "portfolios").apply { act("open") } }
     // A new one is asked for, or the debug hook popup=portfolio-edit: opens in the editor.
-    var editing by remember { mutableStateOf(startEditing || desk.page.optBoolean("editing")) }
+    var editing by remember { mutableStateOf(startEditing || desk.page.on("editing")) }
     desk.Follow()
     // A portfolio was put on the chart.
     LaunchedEffect(desk.page) { if (desk.page.text("open").isNotEmpty()) onDismiss() }
     val p = desk.page
     val dim = MaterialTheme.colorScheme.onSurfaceVariant
     // A sector basket is weighted online: the editor waits for it. One that can't be made: back to the list, which says why.
-    val making = p.optBoolean("running")
+    val making = p.on("running")
     var made by remember { mutableStateOf(false) }
     LaunchedEffect(making) {
         if (made && !making && p.text("problem").isNotEmpty()) editing = false
@@ -102,7 +101,7 @@ fun PortfoliosSheet(model: ChartModel, startEditing: Boolean = false, onDismiss:
                     Box {
                         IconButton(onClick = { from = true }) { Icon(Icons.AutoMirrored.Filled.List, w("newPortfolioHelp")) }
                         DropdownMenu(from, { from = false }) {
-                            CoreMenuItems(p.optJSONArray("from") ?: JSONArray(), close = { from = false }, run = { runItem(it) })
+                            CoreMenuItems(p.list("from"), close = { from = false }, run = { runItem(it) })
                         }
                     }
                     IconButton(onClick = { desk.act("new"); editing = true }) { Icon(Icons.Filled.Add, w("newPortfolio")) }
@@ -113,24 +112,24 @@ fun PortfoliosSheet(model: ChartModel, startEditing: Boolean = false, onDismiss:
                 return@Column
             }
             if (!editing) {
-                p.text("problem").takeIf { it.isNotEmpty() }?.let { Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.error) }
-                for (x in p.optJSONArray("portfolios").objects()) Box {
+                p.textOrNull("problem")?.let { Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.error) }
+                for (x in p.list("portfolios")) Box {
                   DropdownMenu(rowMenu == x.text("id"), { rowMenu = null }) {
-                      CoreMenuItems(x.optJSONArray("menu") ?: JSONArray(), close = { rowMenu = null }, run = { runItem(it, x.text("id")) })
+                      CoreMenuItems(x.list("menu"), close = { rowMenu = null }, run = { runItem(it, x.text("id")) })
                   }
                   ListItem(
                     headlineContent = { Text(x.text("name"), fontWeight = FontWeight.SemiBold) },
                     supportingContent = { Text(x.text("summary"), maxLines = 1) },
                     trailingContent = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            x.text("gainText").takeIf { it.isNotEmpty() }?.let { Text(it, color = moveColor(if (x.optBoolean("up")) 1 else -1)) }
+                            x.textOrNull("gainText")?.let { Text(it, color = moveColor(if (x.on("up")) 1 else -1)) }
                             IconButton(onClick = { runItem("edit", x.text("id")) }) { Icon(Icons.Filled.Edit, x.text("editHelp")) }
                         }
                     },
                     modifier = Modifier.combinedClickable(onLongClick = { rowMenu = x.text("id") }) { runItem("chart", x.text("id")) },
                   )
                 }
-                p.text("draftName").takeIf { it.isNotEmpty() }?.let { d -> ListItem(headlineContent = { Text(d, color = dim) }, modifier = Modifier.clickable { editing = true }) }
+                p.textOrNull("draftName")?.let { d -> ListItem(headlineContent = { Text(d, color = dim) }, modifier = Modifier.clickable { editing = true }) }
                 Text(p.text("note"), fontSize = 12.sp, color = dim)
                 return@Column
             }
@@ -143,50 +142,48 @@ fun PortfoliosSheet(model: ChartModel, startEditing: Boolean = false, onDismiss:
             e.optJSONObject("startDate")?.let { key(form) { DateField(it, Modifier.fillMaxWidth(), live = true) { t -> desk.set("start", t) } } }
             Typed(form, e.text("startText"), w("startingValue"), Modifier.fillMaxWidth(), number = true) { desk.set("startValue", it) }
             Text(w("rebalance"), fontSize = 13.sp)
-            val opts = e.optJSONArray("rebalanceOptions").objects()
+            val opts = e.list("rebalanceOptions")
             Segments(opts.map { it.text("title") }, opts.indexOfFirst { it.text("value") == e.text("rebalance") }, size = 12.sp) { desk.set("rebalance", opts[it].text("value")) }
-            SwitchRow(w("reinvest"), w("reinvestHelp"), e.optBoolean("dividends")) { desk.set("dividends", it) }
+            SwitchRow(w("reinvest"), w("reinvestHelp"), e.on("dividends")) { desk.set("dividends", it) }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(w("baseCurrency"), Modifier.weight(1f))
-                PickMenu(e.text("base"), e.optJSONArray("currencies")) { desk.set("base", it) }
+                PickMenu(e.text("base"), e.list("currencies")) { desk.set("base", it) }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(w("holdings"), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                 IconButton(onClick = { desk.act("addHolding") }) { Icon(Icons.Filled.Add, w("addHolding")) }
             }
-            e.optJSONArray("holdings").objects().forEachIndexed { i, h -> key(h.text("id")) {
+            e.list("holdings").forEachIndexed { i, h -> key(h.text("id")) {
                 // What is typed as a symbol, and its suggestions while it is; a picked one fills the field in again.
                 val search = rememberSearch(model, "form")
                 var picks by remember(form) { mutableIntStateOf(0) }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Typed(form to picks, h.text("symbol"), w("symbol"), Modifier.weight(1.3f).onFocusChanged { if (!it.isFocused) search.text = "" }) { search.text = it; desk.act("holding", "i" to i, "symbol" to it) }
                     Typed(form, h.text("weightText"), "%", Modifier.weight(0.8f), number = true) { desk.act("holding", "i" to i, "weight" to it) }
-                    FilterChip(selected = h.optBoolean("short"), onClick = { desk.act("holding", "i" to i, "short" to !h.optBoolean("short")) },
-                        label = { Text(if (h.optBoolean("short")) w("sideShort") else w("sideLong")) })
+                    FilterChip(selected = h.on("short"), onClick = { desk.act("holding", "i" to i, "short" to !h.on("short")) },
+                        label = { Text(if (h.on("short")) w("sideShort") else w("sideLong")) })
                     IconButton(onClick = { desk.act("removeHolding", "i" to i) }) { Icon(Icons.Filled.Delete, w("removeHolding")) }
                 }
                 if (search.text.isNotBlank()) SymbolSuggestions(model, search) { sym -> search.text = ""; desk.act("holding", "i" to i, "symbol" to sym); picks++ }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(h.text("display"), Modifier.weight(1f), fontSize = 12.sp, color = dim, maxLines = 1)
-                    PickMenu(h.text("shown"), h.optJSONArray("currencies"), pin = if (h.optBoolean("pinned")) h.text("currencyHelp") else null) { desk.act("holding", "i" to i, "currency" to it) }
+                    PickMenu(h.text("shown"), h.list("currencies"), pin = if (h.on("pinned")) h.text("currencyHelp") else null) { desk.act("holding", "i" to i, "currency" to it) }
                 }
             } }
-            Text(e.text("weightSummary"), fontSize = 12.sp, color = if (e.optBoolean("overLong")) warnColor else dim)
-            val problems = e.optJSONArray("problems") ?: JSONArray()
-            for (t in problems.strings()) Text(t, fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
+            Text(e.text("weightSummary"), fontSize = 12.sp, color = if (e.on("overLong")) warnColor else dim)
+            for (t in e.texts("problems")) Text(t, fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
             Text(w("holdingsNote"), fontSize = 12.sp, color = dim)
             e.optJSONObject("now")?.let { now ->
                 // The core's table: a row a holding (weight at the start, now, P&L), then the value line.
                 Row {
                     Text(w("now"), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                    val cols = now.optJSONArray("columns") ?: JSONArray()
-                    for (i in 0 until cols.length()) Text(cols.getString(i), Modifier.width(if (i == 2) 84.dp else 64.dp), color = dim, fontSize = 12.sp, textAlign = TextAlign.End)
+                    now.texts("columns").forEachIndexed { i, title -> Text(title, Modifier.width(if (i == 2) 84.dp else 64.dp), color = dim, fontSize = 12.sp, textAlign = TextAlign.End) }
                 }
-                for (r in now.optJSONArray("rows").objects()) Row {
+                for (r in now.list("rows")) Row {
                     Text(r.text("symbol"), Modifier.weight(1f))
                     Text(r.text("start"), Modifier.width(64.dp), color = dim, textAlign = TextAlign.End)
                     Text(r.text("now"), Modifier.width(64.dp), textAlign = TextAlign.End)
-                    Text(r.text("pnl"), Modifier.width(84.dp), textAlign = TextAlign.End, color = moveColor(if (r.optBoolean("up")) 1 else -1))
+                    Text(r.text("pnl"), Modifier.width(84.dp), textAlign = TextAlign.End, color = moveColor(if (r.on("up")) 1 else -1))
                 }
                 Row {
                     Text(w("portfolioValue"), Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
@@ -194,13 +191,13 @@ fun PortfoliosSheet(model: ChartModel, startEditing: Boolean = false, onDismiss:
                 }
                 Text(now.text("note"), fontSize = 12.sp, color = dim)
             }
-            SwitchRow(w("compareGeo"), null, e.optBoolean("geo")) { desk.set("geo", it) }
-            SwitchRow(w("showNetVolume"), null, e.optBoolean("netVolume")) { desk.set("netVolume", it) }
+            SwitchRow(w("compareGeo"), null, e.on("geo")) { desk.set("geo", it) }
+            SwitchRow(w("showNetVolume"), null, e.on("netVolume")) { desk.set("netVolume", it) }
             Text(w("openChartNote"), fontSize = 12.sp, color = dim)
-            e.text("addToList").takeIf { it.isNotEmpty() }?.let { TextButton(onClick = { desk.act("addToList") }) { Text(it) } }
+            e.textOrNull("addToList")?.let { TextButton(onClick = { desk.act("addToList") }) { Text(it) } }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Button(onClick = { desk.act("chart") }, enabled = p.optBoolean("canChart")) { Text(w("openChart")) }
-                OpenItemActions(p.optJSONArray("actions")) { runItem(it) }
+                Button(onClick = { desk.act("chart") }, enabled = p.on("canChart")) { Text(w("openChart")) }
+                OpenItemActions(p.list("actions")) { runItem(it) }
             }
         }
     }

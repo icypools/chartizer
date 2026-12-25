@@ -23,7 +23,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import org.json.JSONObject
-import org.json.JSONArray
 
 /** A color's dot: opens the picker (Themes.kt `ColorSheet`). */
 @Composable
@@ -56,7 +55,7 @@ fun DraftField(label: String, value: String, modifier: Modifier = Modifier, keyb
 @Composable
 fun ChartSettingsSheet(model: ChartModel, only: String?, onDismiss: () -> Unit) {
     val all = remember(only, model.version) { model.ask("studyPages", "only" to only) ?: JSONObject() }
-    val pages = all.optJSONArray("pages").objects()
+    val pages = all.list("pages")
     // Its indicator removed, the sheet has nothing left to show.
     if (only != null && pages.isEmpty()) { LaunchedEffect(Unit) { onDismiss() }; return }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
@@ -84,29 +83,29 @@ private fun StudyPage(model: ChartModel, id: String, page: JSONObject) {
                 Text(page.text("title"), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                 page.optJSONObject("remove")?.let { Remove(it) }
             }
-            for (line in listOf("help", "empty")) page.text(line).ifEmpty { null }?.let { Small(it) }
+            for (line in listOf("help", "empty")) page.textOrNull(line)?.let { Small(it) }
             page.optJSONObject("defaults")?.let { DefaultButtons(model, id, it) }
-            for (m in page.optJSONArray("items").objects()) key(m.text("id")) {
+            for (m in page.list("items")) key(m.text("id")) {
                 OutlinedCard(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Switch(checked = m.optBoolean("shown"), onCheckedChange = { send(m.text("id"), it, "shown") })
+                            Switch(checked = m.on("shown"), onCheckedChange = { send(m.text("id"), it, "shown") })
                             ColorChoice(m.text("color"), m.text("title")) { send(m.text("id"), it, "color") }
                             Text(m.text("title"), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
                             m.optJSONObject("remove")?.let { Remove(it) }
                         }
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            for (r in m.optJSONArray("rows").objects()) PageRow(r, narrow = true, send = ::send)
+                            for (r in m.list("rows")) PageRow(r, narrow = true, send = ::send)
                         }
                     }
                 }
             }
-            page.text("add").ifEmpty { null }?.let { add ->
+            page.textOrNull("add")?.let { add ->
                 FilledTonalButton(onClick = { model.edit("averageAdd") }) { Icon(Icons.Filled.Add, null); Spacer(Modifier.width(4.dp)); Text(add) }
             }
-            for (section in page.optJSONArray("sections").objects()) {
-                section.text("title").ifEmpty { null }?.let { Text(it, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary) }
-                for (r in section.optJSONArray("rows").objects()) key(r.text("id")) { PageRow(r, send = ::send) }
+            for (section in page.list("sections")) {
+                section.textOrNull("title")?.let { Text(it, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary) }
+                for (r in section.list("rows")) key(r.text("id")) { PageRow(r, send = ::send) }
             }
             Small(page.text("footer"))
         }
@@ -123,32 +122,32 @@ private fun PageRow(r: JSONObject, narrow: Boolean = false, send: (row: String, 
     when (r.text("kind")) {
         "number", "percent" -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             DraftField(label, r.text("text"), Modifier.width(if (narrow) 104.dp else 150.dp), if (r.optInt("digits") == 0) KeyboardType.Number else KeyboardType.Decimal) { set(it) }
-            r.text("hint").ifEmpty { null }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = quiet) }
+            r.textOrNull("hint")?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = quiet) }
         }
         "stepper" -> Row(verticalAlignment = Alignment.CenterVertically) {
             Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
             Steps(r.text("text"), r.optDouble("value"), r.optDouble("min")..r.optDouble("max"), r.optDouble("step", 1.0)) { set(it) }
         }
-        "choice" -> OptionChoice(label, r.optJSONArray("options").objects(), r.text("value"), Modifier.width(if (narrow) 180.dp else 220.dp)) { set(it) }
+        "choice" -> OptionChoice(label, r.list("options"), r.text("value"), Modifier.width(if (narrow) 180.dp else 220.dp)) { set(it) }
         "line" -> Column {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Switch(checked = r.optBoolean("shown"), onCheckedChange = { set(it, "shown") })
+                Switch(checked = r.on("shown"), onCheckedChange = { set(it, "shown") })
                 ColorChoice(r.text("color"), label) { set(it, "color") }
                 Text(label, modifier = Modifier.weight(1f))
-                if (r.optBoolean("dashable")) FilterChip(selected = r.optBoolean("dashed"), onClick = { set(!r.optBoolean("dashed"), "dashed") }, label = { Text(w("dashed")) })
+                if (r.on("dashable")) FilterChip(selected = r.on("dashed"), onClick = { set(!r.on("dashed"), "dashed") }, label = { Text(w("dashed")) })
             }
             if (r.on("sized")) Steps(r.text("widthText"), r.optDouble("width"), r.optDouble("minWidth")..r.optDouble("maxWidth"), r.optDouble("widthStep")) { set(it, "width") }
         }
         "levels" -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Switch(checked = r.optBoolean("shown"), onCheckedChange = { set(it) })
+            Switch(checked = r.on("shown"), onCheckedChange = { set(it) })
             DraftField(label, r.text("text"), Modifier.weight(1f), help = r.text("help")) { set(it) }
         }
-        "toggle" -> if (narrow) FilterChip(selected = r.optBoolean("value"), onClick = { set(!r.optBoolean("value")) }, label = { Text(label) })
-            else OptionSwitch(label, r.optBoolean("value"), r.text("detail")) { set(it) }
-        "toggles" -> Column { for (it in r.optJSONArray("items").objects()) OptionSwitch(it.text("long"), it.optBoolean("value")) { on -> send(it.text("id"), on, null) } }
+        "toggle" -> if (narrow) FilterChip(selected = r.on("value"), onClick = { set(!r.on("value")) }, label = { Text(label) })
+            else OptionSwitch(label, r.on("value"), r.text("detail")) { set(it) }
+        "toggles" -> Column { for (it in r.list("items")) OptionSwitch(it.text("long"), it.on("value")) { on -> send(it.text("id"), on, null) } }
         "date" -> DateField(r, Modifier.fillMaxWidth()) { set(it) }
         "heading" -> Text(label, style = MaterialTheme.typography.labelLarge, color = quiet)
-        "caption" -> if (!r.optBoolean("pointer")) Text(label, style = MaterialTheme.typography.bodySmall, color = quiet)
+        "caption" -> if (!r.on("pointer")) Text(label, style = MaterialTheme.typography.bodySmall, color = quiet)
         "note" -> Text(label, style = MaterialTheme.typography.bodyMedium, color = quiet)
     }
 }
@@ -158,12 +157,12 @@ private fun PageRow(r: JSONObject, narrow: Boolean = false, send: (row: String, 
 private fun DefaultButtons(model: ChartModel, id: String, d: JSONObject) {
     var menu by remember { mutableStateOf(false) }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        OutlinedButton(onClick = { model.edit("saveStudyDefault", "id" to id) }, enabled = d.optBoolean("canSave")) { Text(d.text("save")) }
+        OutlinedButton(onClick = { model.edit("saveStudyDefault", "id" to id) }, enabled = d.on("canSave")) { Text(d.text("save")) }
         Spacer(Modifier.width(8.dp))
         Box {
             TextButton(onClick = { menu = true }) { Text(d.text("reset")) }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                CoreMenuItems(d.optJSONArray("resets") ?: JSONArray(), close = { menu = false }, run = { model.edit("resetStudy", "id" to id, "to" to it) })
+                CoreMenuItems(d.list("resets"), close = { menu = false }, run = { model.edit("resetStudy", "id" to id, "to" to it) })
             }
         }
     }

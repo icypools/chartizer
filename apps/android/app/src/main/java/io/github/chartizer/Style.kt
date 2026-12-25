@@ -52,13 +52,12 @@ fun ChartStyleSheet(model: ChartModel, onDismiss: () -> Unit) {
     fun edit(row: String, value: Any?) { model.edit("styleEdit", "row" to row, "value" to value) }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(page.optString("title"), style = MaterialTheme.typography.titleLarge)
+            Text(page.text("title"), style = MaterialTheme.typography.titleLarge)
             ThemePicker(model)
             HorizontalDivider()
-            val rows = page.optJSONArray("rows") ?: org.json.JSONArray()
-            for (i in 0 until rows.length()) StyleRow(rows.getJSONObject(i), ::edit)
+            for (r in page.list("rows")) StyleRow(r, ::edit)
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-                TextButton(onClick = { edit("reset", null) }) { Text(page.optString("reset")) }
+                TextButton(onClick = { edit("reset", null) }) { Text(page.text("reset")) }
             }
         }
     }
@@ -66,22 +65,22 @@ fun ChartStyleSheet(model: ChartModel, onDismiss: () -> Unit) {
 
 @Composable
 private fun StyleRow(r: JSONObject, edit: (String, Any?) -> Unit) {
-    val id = r.optString("id")
-    val label = r.optString("label")
+    val id = r.text("id")
+    val label = r.text("label")
     @Composable
-    fun Swatch(c: JSONObject?) = Box(Modifier.width(44.dp)) { if (c != null) ColorChoice(c.optString("color"), label) { edit(c.optString("id"), it) } }
-    when (r.optString("kind")) {
+    fun Swatch(c: JSONObject?) = Box(Modifier.width(44.dp)) { if (c != null) ColorChoice(c.text("color"), label) { edit(c.text("id"), it) } }
+    when (r.text("kind")) {
         "choice" -> {
             var menu by remember { mutableStateOf(false) }
-            val options = r.optJSONArray("options").let { a -> List(a?.length() ?: 0) { a!!.getJSONObject(it) } }
+            val options = r.list("options")
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(label, modifier = Modifier.weight(1f))
                 Box {
-                    OutlinedButton(onClick = { menu = true }) { Text(options.firstOrNull { it.optString("value") == r.optString("value") }?.optString("title") ?: "") }
+                    OutlinedButton(onClick = { menu = true }) { Text(options.firstOrNull { it.text("value") == r.text("value") }?.text("title") ?: "") }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         options.forEach { o ->
-                            DropdownMenuItem(text = { Text(o.optString("title")) }, onClick = { menu = false; edit(id, o.opt("value")) },
-                                trailingIcon = { if (o.optString("value") == r.optString("value")) Icon(androidx.compose.material.icons.Icons.Filled.Check, null) })
+                            DropdownMenuItem(text = { Text(o.text("title")) }, onClick = { menu = false; edit(id, o.opt("value")) },
+                                trailingIcon = { if (o.text("value") == r.text("value")) Icon(androidx.compose.material.icons.Icons.Filled.Check, null) })
                         }
                     }
                 }
@@ -89,35 +88,35 @@ private fun StyleRow(r: JSONObject, edit: (String, Any?) -> Unit) {
         }
         "columns" -> Row(verticalAlignment = Alignment.CenterVertically) {
             Spacer(Modifier.weight(1f))
-            for (k in listOf("up", "down")) Text(r.optString(k), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(44.dp))
+            for (k in listOf("up", "down")) Text(r.text(k), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(44.dp))
         }
         "part" -> Row(verticalAlignment = Alignment.CenterVertically) {
             Text(label, modifier = Modifier.weight(1f))
-            Switch(r.optBoolean("shown"), { edit(id, it) }, modifier = Modifier.padding(end = 12.dp))
+            Switch(r.on("shown"), { edit(id, it) }, modifier = Modifier.padding(end = 12.dp))
             Swatch(r.optJSONObject("up"))
             Swatch(r.optJSONObject("down"))
         }
         "colors" -> Row(verticalAlignment = Alignment.CenterVertically) {
             Text(label, modifier = Modifier.weight(1f))
-            Swatch(r.optJSONObject("up").takeIf { r.optBoolean("enabled") })
-            Swatch(r.optJSONObject("down").takeIf { r.optBoolean("enabled") })
+            Swatch(r.optJSONObject("up").takeIf { r.on("enabled") })
+            Swatch(r.optJSONObject("down").takeIf { r.on("enabled") })
         }
         "toggle" -> Row(verticalAlignment = Alignment.CenterVertically) {
             Text(label, modifier = Modifier.weight(1f))
-            Switch(r.optBoolean("value"), { edit(id, it) })
+            Switch(r.on("value"), { edit(id, it) })
         }
         "line" -> r.optJSONObject("width")?.let { w ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(label, modifier = Modifier.weight(1f))
-                ColorChoice(r.optString("color"), label) { edit(id, it) }
-                Steps(w.optString("text"), w.optDouble("value"), w.optDouble("min")..w.optDouble("max"), w.optDouble("step")) { edit(w.optString("id"), it) }
+                ColorChoice(r.text("color"), label) { edit(id, it) }
+                Steps(w.text("text"), w.optDouble("value"), w.optDouble("min")..w.optDouble("max"), w.optDouble("step")) { edit(w.text("id"), it) }
             }
         }
-        "percent" -> PercentSlider(label, r.optDouble("value").toFloat(), r.optDouble("min").toFloat()..r.optDouble("max").toFloat(), text = r.optString("text")) { edit(id, it.toDouble()) }
+        "percent" -> PercentSlider(label, r.optDouble("value").toFloat(), r.optDouble("min").toFloat()..r.optDouble("max").toFloat(), text = r.text("text")) { edit(id, it.toDouble()) }
         "tint" -> Row(verticalAlignment = Alignment.CenterVertically) {
             Text(label, modifier = Modifier.weight(1f))
-            if (r.optBoolean("custom")) TextButton(onClick = { edit(id, "") }) { Text(r.optString("reset")) }
-            ColorChoice(r.optString("color"), label) { edit(id, it) }
+            if (r.on("custom")) TextButton(onClick = { edit(id, "") }) { Text(r.text("reset")) }
+            ColorChoice(r.text("color"), label) { edit(id, it) }
         }
         "divider" -> HorizontalDivider()
     }

@@ -9,7 +9,6 @@ import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.json.JSONArray
 import org.json.JSONObject
 
 /**
@@ -30,14 +29,14 @@ class ChartModel(private val ctx: Context, extra: (String) -> String?) {
     private val window: String = core("windowSaved").text("front")
     var view: JSONObject by mutableStateOf(core("windowOpen", "window" to window))
         private set
-    val charts: List<JSONObject> by derivedStateOf { view.optJSONArray("charts").objects() }
+    val charts: List<JSONObject> by derivedStateOf { view.list("charts") }
     val active: Int get() = view.optInt("active")
     private val front: JSONObject get() = charts.getOrNull(active) ?: JSONObject()
     /** The active chart: its number in the core, what it shows, whether that is on its way. */
     val chart: Long get() = front.optLong("chart")
     val symbol: String get() = front.text("symbol")
     val interval: String get() = front.text("interval")
-    val loading: Boolean get() = front.optBoolean("loading")
+    val loading: Boolean get() = front.on("loading")
     /** Why its bars didn't load ("": they did). */
     val failed: String get() = front.text("failed")
     /** Whether the watchlist shows beside the charts. */
@@ -105,10 +104,10 @@ class ChartModel(private val ctx: Context, extra: (String) -> String?) {
     val drawState by told("drawState")
     val compares by told("compares", live = true)
     /** The indicators on the chart. */
-    val studies by told("studies") { jsonList(it).objects() }
+    val studies by told("studies") { jsonList(it) }
     /** The line, volume, profile or pane selected by a tap ("ma:<id>", "st:<id>", "cmp:<symbol>", "volume"; Layers.kt). */
     val selection by told("selection")
-    val selectedSeries get() = selection.text("series").ifEmpty { null }
+    val selectedSeries get() = selection.textOrNull("series")
 
     /** Each chart's source label with the line under it (`chartSource`), and the active one's name and price. */
     val sources: List<JSONObject> by derivedStateOf { heard; charts.map { core("chartSource", "chart" to it.optLong("chart")) } }
@@ -129,7 +128,7 @@ class ChartModel(private val ctx: Context, extra: (String) -> String?) {
     fun ask(name: String, vararg kv: Pair<String, Any?>): JSONObject? = chartAsk(chart, name, *kv)
     /** The charts were moved, not changed: they are drawn again, in step with each other. */
     fun redraw() {
-        if (charts.size > 1 && here("windowSync").optBoolean("again")) scope.launch { redraw() }
+        if (charts.size > 1 && here("windowSync").on("again")) scope.launch { redraw() }
         version++
     }
     private fun refresh() { edits++; redraw() }
@@ -148,19 +147,19 @@ class ChartModel(private val ctx: Context, extra: (String) -> String?) {
     fun page(name: String): Int = revision("$name/$window")
 
     /** A menu of the window's (windows/menu.rs): "legend", "phone". */
-    fun menu(name: String, vararg about: Pair<String, Any?>): JSONArray = here("windowMenu", "menu" to name, *about).optJSONArray("items") ?: JSONArray()
+    fun menu(name: String, vararg about: Pair<String, Any?>): List<JSONObject> = here("windowMenu", "menu" to name, *about).list("items")
     /** Runs an item of one of them, a legend line's (`key`) or its button, or of the indicator picker: a name it asks for
      *  is asked for (`nameAsk`), a page it names is shown (`sheet`). */
     fun run(item: String, vararg about: Pair<String, Any?>) {
         val r = here("windowRun", "id" to item, *about)
         again()
         r.optJSONObject("ask")?.let { q -> nameAsk = q to { name -> run(item, *about, "name" to name) } }
-        r.text("open").ifEmpty { null }?.let { sheet = it }
+        r.textOrNull("open")?.let { sheet = it }
     }
     /** Fingers on the charts' area (windows/pointer.rs), `at` in its pixels; drawn again when that moved something. */
     fun pointer(phase: String, at: Offset, density: Float, vararg more: Pair<String, Any?>): JSONObject =
         here("windowPointer", "phase" to phase, "x" to (at.x / density).toDouble(), "y" to (at.y / density).toDouble(), "touch" to true, *more)
-            .also { if (it.optBoolean("moved")) redraw() }
+            .also { if (it.on("moved")) redraw() }
 
     fun open(symbol: String) { does("symbol", "symbol" to symbol) }
     fun timeframe(interval: String) { does("interval", "interval" to interval) }
@@ -177,23 +176,23 @@ class ChartModel(private val ctx: Context, extra: (String) -> String?) {
     fun runList(item: String, vararg about: Pair<String, Any?>, problem: (String) -> Unit = { notice = JSONObject().put("text", it) }, open: () -> Unit = {}): Boolean {
         val r = here("listRun", "id" to item, *about)
         r.optJSONObject("ask")?.let { q -> nameAsk = q to { name -> runList(item, *about, "name" to name, problem = problem, open = open) } }
-        if (r.has("problem")) problem(r.text("problem")) else if (r.optBoolean("close")) open()
+        if (r.has("problem")) problem(r.text("problem")) else if (r.on("close")) open()
         when (val panel = r.text("panel")) {
             "" -> {}
             "search" -> adding = true
             "flagColors" -> flagColorsShown = true
             else -> sheet = panel
         }
-        return r.optBoolean("done")
+        return r.on("done")
     }
     /** A watchlist menu's items (list_ui.rs `menu`), the same on every platform. */
-    fun listMenu(menu: String, vararg about: Pair<String, Any?>): JSONArray = here("listMenu", "menu" to menu, *about).optJSONArray("items") ?: JSONArray()
+    fun listMenu(menu: String, vararg about: Pair<String, Any?>): List<JSONObject> = here("listMenu", "menu" to menu, *about).list("items")
 
     /** What the app knows of its window: whether it is in front, and its watchlist on the screen. */
     fun place(vararg kv: Pair<String, Any?>) { core("windowPlace", "window" to window, *kv) }
 
     /** Until the charts have what they show (or it failed). */
-    suspend fun loaded() { snapshotFlow { charts.none { it.optBoolean("loading") } }.first { it } }
+    suspend fun loaded() { snapshotFlow { charts.none { it.on("loading") } }.first { it } }
 
     fun runs(block: suspend kotlinx.coroutines.CoroutineScope.() -> Unit) { scope.launch(block = block) }
 
@@ -208,7 +207,7 @@ class ChartModel(private val ctx: Context, extra: (String) -> String?) {
     }
 
     private fun take(r: JSONObject) {
-        if (r.optJSONArray("windows").strings().isNotEmpty()) again()
+        if (r.texts("windows").isNotEmpty()) again()
         else if ((r.optJSONArray("charts")?.length() ?: 0) > 0) { heard++; redraw() }
         r.optJSONObject("rows")?.takeIf { it.length() > 0 }?.let { m -> quotes = quotes + m.keys().asSequence().associateWith { m.getJSONObject(it) } }
         r.optJSONObject("style")?.let { if (it.toString() != flashStyle.toString()) flashStyle = it }
@@ -216,16 +215,16 @@ class ChartModel(private val ctx: Context, extra: (String) -> String?) {
             val now = System.currentTimeMillis()
             flashes = flashes + f.keys().asSequence().associateWith { (f.getString(it) == "up") to now }
         }
-        val files = r.optJSONArray("files").strings()
-        (files + r.optJSONArray("pages").strings() + r.optJSONArray("logos").strings().map { "logo/$it" }).forEach(::turned)
+        val files = r.texts("files")
+        (files + r.texts("pages") + r.texts("logos").map { "logo/$it" }).forEach(::turned)
         if (files.isNotEmpty()) refresh()
-        r.optJSONObject("undo")?.let { canUndo = it.optBoolean("can_undo"); canRedo = it.optBoolean("can_redo") }
+        r.optJSONObject("undo")?.let { canUndo = it.on("can_undo"); canRedo = it.on("can_redo") }
         r.optJSONObject("notice")?.let { notice = it }
-        fileNotices = fileNotices + r.optJSONArray("notices").strings()
+        fileNotices = fileNotices + r.texts("notices")
         r.optJSONObject("brokers")?.let { brokerPrompt = it.optJSONObject("prompt") }
         // What only the app can do: decode images, keep secrets, reach a picked folder.
-        r.optJSONArray("images").objects().let { a -> if (a.isNotEmpty()) scope.launch(Dispatchers.IO) { a.forEach(::keepLogo) } }
-        r.optJSONArray("secrets").objects().let { a -> if (a.isNotEmpty()) scope.launch(secrets) { keepSecrets(ctx, a) } }
+        r.list("images").let { a -> if (a.isNotEmpty()) scope.launch(Dispatchers.IO) { a.forEach(::keepLogo) } }
+        r.list("secrets").let { a -> if (a.isNotEmpty()) scope.launch(secrets) { keepSecrets(ctx, a) } }
         r.optJSONObject("sync")?.let { s -> scope.launch(Dispatchers.IO) { syncPlace(ctx, s) } }
     }
 

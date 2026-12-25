@@ -30,7 +30,6 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import org.json.JSONArray
 import org.json.JSONObject
 import androidx.compose.ui.text.AnnotatedString
 
@@ -45,14 +44,12 @@ fun drawCellLegend(nc: android.graphics.Canvas, chart: Long, f: FloatArray, dens
     val v = chartAsk(chart, "legendLines") ?: return
     val paint = android.text.TextPaint().apply { textSize = 11 * density; isAntiAlias = true }
     val boxes = mutableListOf<Rect>()
-    for (l in v.optJSONArray("lines").objects()) {
+    for (l in v.list("lines")) {
         var x = l.optDouble("x").toFloat() * density
         val end = x + l.optDouble("width").toFloat() * density
-        val runs = l.getJSONArray("runs")
-        for (i in 0 until runs.length()) {
-            val r = runs.getJSONArray(i)
-            val run = r.optString(0)
-            paint.color = (if (r.isNull(1)) text else hexColor(r.optString(1))).toArgb()
+        for (r in l.rows("runs")) {
+            val run = r.text(0)
+            paint.color = r.color(1, text).toArgb()
             if (r.optBoolean(2)) paint.alpha = if (r.isNull(1)) 160 else 90
             val cut = android.text.TextUtils.ellipsize(run, paint, end - x, android.text.TextUtils.TruncateAt.END).toString()
             nc.drawText(cut, x, (l.optDouble("y").toFloat() + 4) * density, paint)
@@ -79,10 +76,10 @@ fun LegendRows(model: ChartModel) {
     // How far in `lines` rows at `top` of the chart start, and how wide they are up to the price axis.
     fun left(top: Float, lines: Int) = besideTools(model.chart, 4f, top, lines * 22f)
     fun width(left: Float) = Modifier.widthIn(max = (plot.optDouble(2).toFloat() - left - 4f).coerceAtLeast(60f).dp)
-    val rows = v.optJSONArray("rows").objects()
+    val rows = v.list("rows")
     val fold = v.optJSONObject("fold")
-    val compares = v.optJSONArray("compares").objects()
-    val events = v.optJSONArray("events").objects()
+    val compares = v.list("compares")
+    val events = v.list("events")
     val top = plot.optDouble(1).toFloat() + 2f
     val start = left(top, 1 + rows.size + (if (fold == null) 0 else 1) + compares.size + events.size)
     val most = width(start)
@@ -91,12 +88,11 @@ fun LegendRows(model: ChartModel) {
         model.legendBox = c.boundsInParent().let { Rect(it.left / density, it.top / density, it.right / density, it.bottom / density) }
     }) {
         // The first line: the prices of the bar (the symbol and timeframe too where there is room).
-        val head = v.optJSONObject("head")?.optJSONArray("runs") ?: JSONArray()
+        val head = v.optJSONObject("head")?.rows("runs") ?: emptyList()
         val line = buildAnnotatedString {
-            for (i in 0 until head.length()) {
-                val r = head.getJSONArray(i)
-                val c = if (!r.isNull(1)) hexColor(r.optString(1)) else if (r.optBoolean(2)) MaterialTheme.colorScheme.onSurfaceVariant else Color.Unspecified
-                withStyle(SpanStyle(color = c)) { append((if (i > 0) "  " else "") + r.optString(0)) }
+            for (r in head) {
+                val c = r.color(1, if (r.optBoolean(2)) MaterialTheme.colorScheme.onSurfaceVariant else Color.Unspecified)
+                withStyle(SpanStyle(color = c)) { append((if (length == 0) "" else "  ") + r.text(0)) }
             }
         }
         // Down to 80% before it is cut, as the core reckons (legend_rows.rs `legend_head`).
@@ -106,7 +102,7 @@ fun LegendRows(model: ChartModel) {
             onTextLayout = { if (it.hasVisualOverflow && small > 0.8f) small -= 0.05f }, modifier = most.padding(horizontal = 4.dp, vertical = 2.dp))
         for (r in rows) LegendRow(model, r, most)
         if (fold != null) {
-            val folded = fold.optBoolean("folded")
+            val folded = fold.on("folded")
             Row(Modifier.clickable(onClickLabel = fold.text("tip")) { model.run("foldLegend") }.padding(horizontal = 4.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(if (folded) Icons.Filled.KeyboardArrowDown else Icons.Filled.KeyboardArrowUp, fold.text("tip"), Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (folded) Text(fold.text("count"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -115,7 +111,7 @@ fun LegendRows(model: ChartModel) {
         for (r in compares) LegendRow(model, r, most)
         for (r in events) Text(buildAnnotatedString { values(r) }, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = most.padding(horizontal = 4.dp, vertical = 2.dp))
     }
-    for (r in v.optJSONArray("panes").objects()) {
+    for (r in v.list("panes")) {
         val at = (r.optDouble("y", 0.0).toFloat() + 2f).coerceAtLeast(0f)
         val paneStart = left(at, 1)
         Box(Modifier.padding(start = (x + paneStart).dp, top = (y + at).dp)) { LegendRow(model, r, width(paneStart)) }
@@ -124,32 +120,32 @@ fun LegendRows(model: ChartModel) {
 
 /** A row's numbers in their colors. */
 private fun AnnotatedString.Builder.values(r: JSONObject) {
-    for (x in r.optJSONArray("values").objects()) {
-        val c = if (x.isNull("color")) Color.Unspecified else hexColor(x.optString("color"))
-        withStyle(SpanStyle(color = if (x.optBoolean("dim") && c != Color.Unspecified) c.copy(alpha = 0.35f) else c)) { append((if (length == 0) "" else "  ") + x.optString("text")) }
+    for (x in r.list("values")) {
+        val c = x.color("color", Color.Unspecified)
+        withStyle(SpanStyle(color = if (x.on("dim") && c != Color.Unspecified) c.copy(alpha = 0.35f) else c)) { append((if (length == 0) "" else "  ") + x.text("text")) }
     }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun LegendRow(model: ChartModel, r: JSONObject, modifier: Modifier) {
-    val key = r.optString("key")
-    val hidden = r.optBoolean("hidden")
+    val key = r.text("key")
+    val hidden = r.on("hidden")
     var menu by remember(key) { mutableStateOf(false) }
     val quiet = MaterialTheme.colorScheme.onSurfaceVariant
     val shape = RoundedCornerShape(4.dp)
     Box {
         Row(
-            modifier.combinedClickable(onLongClick = { menu = true }) { r.text("tap").ifEmpty { null }?.let { model.run(it, "key" to key) } ?: run { menu = true } }
-                .then(if (r.optBoolean("selected")) Modifier.border(1.dp, MaterialTheme.colorScheme.primary, shape) else Modifier)
+            modifier.combinedClickable(onLongClick = { menu = true }) { r.textOrNull("tap")?.let { model.run(it, "key" to key) } ?: run { menu = true } }
+                .then(if (r.on("selected")) Modifier.border(1.dp, MaterialTheme.colorScheme.primary, shape) else Modifier)
                 .padding(horizontal = 4.dp, vertical = 3.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (!r.isNull("dot")) { Box(Modifier.size(8.dp).background(hexColor(r.optString("dot")), CircleShape)); Spacer(Modifier.width(6.dp)) }
+            if (!r.isNull("dot")) { Box(Modifier.size(8.dp).background(r.color("dot"), CircleShape)); Spacer(Modifier.width(6.dp)) }
             Text(buildAnnotatedString {
-                withStyle(if (r.isNull("dot")) SpanStyle(color = quiet) else SpanStyle(fontWeight = FontWeight.SemiBold)) { append(r.optString("title")) }
+                withStyle(if (r.isNull("dot")) SpanStyle(color = quiet) else SpanStyle(fontWeight = FontWeight.SemiBold)) { append(r.text("title")) }
                 values(r)
-                if (!r.isNull("note")) withStyle(SpanStyle(color = quiet)) { append("  " + r.optString("note")) }
+                r.textOrNull("note")?.let { withStyle(SpanStyle(color = quiet)) { append("  $it") } }
             }, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false).alpha(if (hidden) 0.4f else 1f))
             // What is hidden says so, and the eye brings it back.
             r.optJSONObject("eye")?.let { eye ->

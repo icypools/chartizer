@@ -39,7 +39,7 @@ fun NameDialog(q: JSONObject, onDismiss: () -> Unit, onSave: (String) -> Unit) {
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(value = text, onValueChange = { text = it }, placeholder = { Text(q.text("placeholder")) }, singleLine = true)
-                q.text("message").ifEmpty { null }?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                q.textOrNull("message")?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
             }
         },
         confirmButton = { TextButton(onClick = { onDismiss(); onSave(text) }) { Text(w("save")) } },
@@ -57,7 +57,7 @@ fun WatchlistScreen(model: ChartModel, popup: String?, open: () -> Unit) {
     LaunchedEffect(Unit) { if (popup == "add") model.adding = true }
     // Debug hook: popup=row:<i> opens that row's menu.
     var rowMenu by remember { mutableStateOf(popup?.removePrefix("row:")?.toIntOrNull() ?: -1) }
-    val lists = model.listView.optJSONArray("lists").objects().map { it.text("id") to it.text("name") }
+    val lists = model.listView.list("lists").map { it.text("id") to it.text("name") }
     val listId = model.listView.text("id")
     var tabMenu by remember { mutableStateOf<String?>(null) }
     /** The item picked in the menu of the `about` row, section or list. */
@@ -81,7 +81,7 @@ fun WatchlistScreen(model: ChartModel, popup: String?, open: () -> Unit) {
             // A symbol, or on the Portfolios list a new portfolio.
             actions = {
                 val add = model.listView.optJSONObject("add") ?: JSONObject()
-                IconButton(onClick = { run(add.optString("id")) }) { Icon(Icons.Filled.Add, add.optString("label")) }
+                IconButton(onClick = { run(add.text("id")) }) { Icon(Icons.Filled.Add, add.text("label")) }
             },
         )
         // Every watchlist as a tab, like the Mac's tab strip; tap one to show it.
@@ -104,17 +104,17 @@ fun WatchlistScreen(model: ChartModel, popup: String?, open: () -> Unit) {
         if (model.listView.optInt("count") == 0) Column(
             Modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Text(model.listView.optString("emptyTitle"), style = MaterialTheme.typography.titleMedium)
-            Text(model.listView.optString("emptyText"), color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+            Text(model.listView.text("emptyTitle"), style = MaterialTheme.typography.titleMedium)
+            Text(model.listView.text("emptyText"), color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
         }
         // Pulled down, everything shown is asked for again.
         var pulled by remember { mutableStateOf(false) }
         PullToRefreshBox(pulled, onRefresh = { pulled = true; scope.launch { model.run("reload"); delay(600); pulled = false } }, Modifier.fillMaxSize()) {
             LazyColumn(Modifier.fillMaxSize()) {
-                items(model.listView.optJSONArray("rows").objects(), key = { it.text("symbol") }) { r ->
+                items(model.listView.list("rows"), key = { it.text("symbol") }) { r ->
                     val i = r.optInt("index")
                     val (symbol, section) = r.text("symbol") to r.text("section")
-                    val folded = r.optBoolean("collapsed")
+                    val folded = r.on("collapsed")
                     Box {
                         if (section.isNotEmpty()) {
                             // Tap to fold it; long-press to rename or remove it.
@@ -135,7 +135,7 @@ fun WatchlistScreen(model: ChartModel, popup: String?, open: () -> Unit) {
                                 false
                             })
                             SwipeToDismissBox(
-                                state = dismiss, enableDismissFromStartToEnd = false, gesturesEnabled = !model.listView.optBoolean("readOnly"),
+                                state = dismiss, enableDismissFromStartToEnd = false, gesturesEnabled = !model.listView.on("readOnly"),
                                 backgroundContent = {
                                     Box(Modifier.fillMaxSize().padding(horizontal = 20.dp), contentAlignment = Alignment.CenterEnd) {
                                         Icon(Icons.Filled.Delete, w("remove"), tint = MaterialTheme.colorScheme.error)
@@ -161,16 +161,11 @@ fun WatchlistScreen(model: ChartModel, popup: String?, open: () -> Unit) {
     if (model.adding) AddDialog(model) { model.adding = false }
 }
 
-/** A delayed feed's small superscript right of a symbol: an orange "D", a grey "EOD" (`color` null). */
-@Composable
-internal fun DelayBadge(text: String, color: String?) =
-    Text(text, fontSize = 8.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 3.dp),
-        color = color?.let { hexColor(it) } ?: MaterialTheme.colorScheme.onSurfaceVariant)
-
-/** The same from a search row's "delay". */
+/** A delayed feed's small superscript right of a symbol, from its row's "delay": an orange "D", a grey "EOD". */
 @Composable
 internal fun DelayBadge(row: JSONObject) {
-    row.optJSONObject("delay")?.let { DelayBadge(it.optString("badge"), if (it.isNull("color")) null else it.optString("color")) }
+    val delay = row.optJSONObject("delay") ?: return
+    Text(delay.text("badge"), fontSize = 8.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 3.dp), color = delay.color("color", MaterialTheme.colorScheme.onSurfaceVariant))
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -196,12 +191,12 @@ private fun QuoteRow(model: ChartModel, r: JSONObject, onClick: () -> Unit, onLo
         level.animateTo(0f, tween(step.toInt()))
     }
     val up = flash?.first != false
-    val tint = style.optString(if (up) "up" else "down").takeIf { it.isNotEmpty() }?.let { hexColor(it) } ?: moveColor(if (up) 1 else -1)
+    val tint = style.color(if (up) "up" else "down", moveColor(if (up) 1 else -1))
     ListItem(
         leadingContent = {
             // A flagged symbol's marker at the row's left edge (Flags.kt).
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (!r.isNull("flag")) { FlagMarker(hexColor(r.optString("flag"))); Spacer(Modifier.width(5.dp)) }
+                if (!r.isNull("flag")) { FlagMarker(r.color("flag")); Spacer(Modifier.width(5.dp)) }
                 TickerLogo(model, sym, 28.dp)
             }
         },
@@ -211,7 +206,7 @@ private fun QuoteRow(model: ChartModel, r: JSONObject, onClick: () -> Unit, onLo
                 DelayBadge(q)
             }
         },
-        supportingContent = q.text("name").ifEmpty { null }?.let {
+        supportingContent = q.textOrNull("name")?.let {
             { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }
         },
         trailingContent = {
@@ -228,14 +223,14 @@ private fun QuoteRow(model: ChartModel, r: JSONObject, onClick: () -> Unit, onLo
                             modifier = Modifier
                                 .background(tint.copy(alpha = (style.optDouble("strength", 0.0).toFloat() * level.value).coerceIn(0f, 1f)), RoundedCornerShape(6.dp))
                                 .padding(horizontal = 5.dp))
-                        q.text("ext").takeIf { it.isNotEmpty() }?.let {
+                        q.textOrNull("ext")?.let {
                             Text(it, style = small, maxLines = 1,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 5.dp))
                         }
                     }
                     Column(horizontalAlignment = Alignment.End, modifier = Modifier.width(80.dp)) {
                         Text(q.text("change"), style = digits, maxLines = 1, textAlign = TextAlign.End, color = move(q.optInt("dir")))
-                        q.text("extChange").takeIf { it.isNotEmpty() }?.let {
+                        q.textOrNull("extChange")?.let {
                             Text(it, style = small, maxLines = 1, textAlign = TextAlign.End, color = move(q.optInt("extDir")))
                         }
                     }
@@ -254,7 +249,7 @@ private fun QuoteRow(model: ChartModel, r: JSONObject, onClick: () -> Unit, onLo
 private fun AddDialog(model: ChartModel, onDismiss: () -> Unit) {
     val search = rememberSearch(model, "form")
     // Where it goes: the core's places, the sections and then the end.
-    val places = model.listView.optJSONArray("places").objects()
+    val places = model.listView.list("places")
     var place by remember { mutableIntStateOf(0) }
     // Refused (it is in the list already), the dialog stays and says why.
     var why by remember { mutableStateOf("") }
@@ -265,7 +260,7 @@ private fun AddDialog(model: ChartModel, onDismiss: () -> Unit) {
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (places.size > 1) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    places.forEachIndexed { i, p -> FilterChip(selected = place == i, onClick = { place = i }, label = { Text(p.optString("label")) }) }
+                    places.forEachIndexed { i, p -> FilterChip(selected = place == i, onClick = { place = i }, label = { Text(p.text("label")) }) }
                 }
                 if (why.isNotEmpty()) Text(why, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 SymbolField(model, search, w("symbolOrFormula"), wrong = why.isNotEmpty(), typed = { why = "" }, pick = ::add)

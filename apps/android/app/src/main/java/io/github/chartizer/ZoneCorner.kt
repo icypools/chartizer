@@ -22,7 +22,7 @@ fun ZoneCorner(model: ChartModel, modifier: Modifier = Modifier, onZone: () -> U
     val z = remember(model.version) { model.ask("legendRows") } ?: return
     val zones = listOf(z.text("zone"), z.text("zone2")).filter { it.isNotEmpty() }
     if (zones.isEmpty()) return
-    Row(modifier.size(width = 76.dp, height = 24.dp).clickable(onClickLabel = z.optString("zoneTip"), onClick = onZone), horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier.size(width = 76.dp, height = 24.dp).clickable(onClickLabel = z.text("zoneTip"), onClick = onZone), horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
         for (zone in zones) Text(zone, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
     }
 }

@@ -2,7 +2,6 @@ package io.github.chartizer
 
 import android.content.Context
 import android.system.Os
-import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 

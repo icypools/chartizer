@@ -23,27 +23,22 @@ fun EventCard(model: ChartModel) {
     ModalBottomSheet(onDismissRequest = { model.place("cardClosed" to open) }) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(card.optString("title"), style = MaterialTheme.typography.titleLarge, color = hexColor(card.optString("color")), fontWeight = FontWeight.SemiBold)
-                if (!card.isNull("side")) Text(card.optString("side"), style = MaterialTheme.typography.titleLarge, color = quiet)
+                Text(card.text("title"), style = MaterialTheme.typography.titleLarge, color = card.color("color"), fontWeight = FontWeight.SemiBold)
+                card.textOrNull("side")?.let { Text(it, style = MaterialTheme.typography.titleLarge, color = quiet) }
             }
-            if (!card.isNull("subtitle")) Text(card.optString("subtitle"), style = MaterialTheme.typography.bodyMedium, color = quiet)
-            val sections = card.optJSONArray("sections")
-            for (i in 0 until (sections?.length() ?: 0)) {
-                val s = sections!!.getJSONObject(i)
+            card.textOrNull("subtitle")?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = quiet) }
+            for (s in card.list("sections")) {
                 HorizontalDivider()
-                if (!s.isNull("heading")) Text(s.optString("heading"), style = MaterialTheme.typography.titleSmall)
-                val rows = s.getJSONArray("rows")
-                for (k in 0 until rows.length()) {
-                    val r = rows.getJSONArray(k)
+                s.textOrNull("heading")?.let { Text(it, style = MaterialTheme.typography.titleSmall) }
+                for (r in s.rows("rows")) {
                     Row(Modifier.fillMaxWidth()) {
-                        Text(r.optString(0), Modifier.weight(1f), color = quiet)
-                        Text(r.optString(1), color = if (r.isNull(2)) MaterialTheme.colorScheme.onSurface else hexColor(r.optString(2)))
+                        Text(r.text(0), Modifier.weight(1f), color = quiet)
+                        Text(r.text(1), color = r.color(2, MaterialTheme.colorScheme.onSurface))
                     }
                 }
             }
-            if (card.optBoolean("loading")) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-            val notes = card.optJSONArray("notes")
-            for (i in 0 until (notes?.length() ?: 0)) Text(notes!!.optString(i), style = MaterialTheme.typography.bodySmall, color = quiet)
+            if (card.on("loading")) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+            for (note in card.texts("notes")) Text(note, style = MaterialTheme.typography.bodySmall, color = quiet)
         }
     }
 }

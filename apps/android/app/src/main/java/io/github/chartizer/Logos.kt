@@ -71,7 +71,7 @@ fun TickerLogo(model: ChartModel, symbol: String, size: Dp = 28.dp, modifier: Mo
     // (Asked again when the core has another image for it.)
     val kind = remember(symbol) {
         derivedStateOf {
-            core("logo", "symbol" to symbol).also { k -> for (p in listOf(k, k.optJSONObject("a"), k.optJSONObject("b"))) p?.text("key")?.ifEmpty { null }?.let { p.put("turn", model.revision("logo/$it")) } }
+            core("logo", "symbol" to symbol).also { k -> for (p in listOf(k, k.optJSONObject("a"), k.optJSONObject("b"))) p?.textOrNull("key")?.let { p.put("turn", model.revision("logo/$it")) } }
         }
     }.value
     Box(modifier.size(size)) { LogoView(kind, size) }
@@ -81,7 +81,7 @@ fun TickerLogo(model: ChartModel, symbol: String, size: Dp = 28.dp, modifier: Mo
 private fun LogoView(k: JSONObject, size: Dp) {
     val fontScale = LocalDensity.current.fontScale
     fun sp(d: Dp) = (d.value / fontScale).sp
-    when (k.optString("kind")) {
+    when (k.text("kind")) {
         "pair" -> Box(Modifier.size(size)) {
             Box(Modifier.size(size * 0.68f).clip(CircleShape)) { LogoView(k.optJSONObject("a") ?: JSONObject(), size * 0.68f) }
             Box(Modifier.offset(size * 0.32f, size * 0.32f).size(size * 0.68f).clip(CircleShape).border(1.dp, MaterialTheme.colorScheme.surface, CircleShape)) {
@@ -90,18 +90,18 @@ private fun LogoView(k: JSONObject, size: Dp) {
         }
         "remote" -> RemoteLogo(k, size)
         "flag" -> Box(Modifier.size(size).clip(CircleShape).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)), contentAlignment = Alignment.Center) {
-            Text(k.optString("text"), fontSize = sp(size * 0.95f), softWrap = false, maxLines = 1)
+            Text(k.text("text"), fontSize = sp(size * 0.95f), softWrap = false, maxLines = 1)
         }
-        "symbol" -> Box(Modifier.size(size).clip(CircleShape).background(hexColor(k.optString("color"))), contentAlignment = Alignment.Center) {
-            Icon(ICONS[k.optString("icon")] ?: Icons.Filled.Inventory2, null, tint = Color.White, modifier = Modifier.size(size * 0.55f))
+        "symbol" -> Box(Modifier.size(size).clip(CircleShape).background(k.color("color")), contentAlignment = Alignment.Center) {
+            Icon(ICONS[k.text("icon")] ?: Icons.Filled.Inventory2, null, tint = Color.White, modifier = Modifier.size(size * 0.55f))
         }
         "metal" -> {
-            val t = hexColor(k.optString("color"))
+            val t = k.color("color")
             Box(Modifier.size(size).clip(CircleShape).background(Brush.linearGradient(listOf(t.copy(alpha = 0.75f), t))), contentAlignment = Alignment.Center) {
-                Text(k.optString("text"), color = Color.White, fontWeight = FontWeight.Bold, fontSize = sp(size * 0.42f))
+                Text(k.text("text"), color = Color.White, fontWeight = FontWeight.Bold, fontSize = sp(size * 0.42f))
             }
         }
-        else -> LetterLogo(k.optString("text", "?"), size)
+        else -> LetterLogo(k.text("text"), size)
     }
 }
 
@@ -121,7 +121,7 @@ private fun RemoteLogo(k: JSONObject, size: Dp) {
     var img by remember(key) { mutableStateOf(images.get(key)) }
     LaunchedEffect(key) { if (img == null && file.isNotEmpty()) img = Ci.io { BitmapFactory.decodeFile(file) }?.also { images.put(key, it) } }
     val bmp = img
-    if (bmp == null) { LetterLogo(k.optString("text"), size); return }
+    if (bmp == null) { LetterLogo(k.text("text"), size); return }
     val dark = MaterialTheme.colorScheme.surface.let { (it.red + it.green + it.blue) / 3 < 0.5f }
     val disc = k.optJSONArray(if (dark) "dark" else "light")?.let { Color(it.getInt(0), it.getInt(1), it.getInt(2), it.getInt(3)) } ?: Color.White
     Box(Modifier.size(size).clip(CircleShape).background(disc), contentAlignment = Alignment.Center) {

@@ -23,7 +23,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import org.json.JSONArray
 import org.json.JSONObject
 
 // The stock screener on the phone: the saved and built-in screens, a screen's matches (tap one to chart it, or send them
@@ -55,7 +54,7 @@ fun ScreenerSheet(model: ChartModel, onDismiss: () -> Unit) {
             asking = null
             desk.act(op, *args, "list" to true)
             // Refused (a name that is taken), it stays open and says why.
-            if (list && desk.page.optString("problem").isEmpty()) desk.act("list")
+            if (list && desk.page.text("problem").isEmpty()) desk.act("list")
         }
     }
     val dim = MaterialTheme.colorScheme.onSurfaceVariant
@@ -63,24 +62,24 @@ fun ScreenerSheet(model: ChartModel, onDismiss: () -> Unit) {
         Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp).fillMaxHeight(0.92f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (ed != null) IconButton(onClick = { if (editing && desk.table != null) editing = false else desk.act("list") }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, w("back")) }
-                Text(if (ed == null) w("screener") else p.optString("title"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                Text(if (ed == null) w("screener") else p.text("title"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 if (ed == null) IconButton(onClick = { editing = true; desk.act("new") }) { Icon(Icons.Filled.Add, w("newScreen")) }
                 else if (!editing) {
                     var listMenu by remember { mutableStateOf(false) }
                     Box {
-                        val to = p.optJSONArray("addTo") ?: JSONArray()
-                        IconButton(onClick = { listMenu = true }, enabled = to.length() > 0) { Icon(Icons.AutoMirrored.Filled.PlaylistAdd, w("addToWatchlist")) }
+                        val to = p.list("addTo")
+                        IconButton(onClick = { listMenu = true }, enabled = to.isNotEmpty()) { Icon(Icons.AutoMirrored.Filled.PlaylistAdd, w("addToWatchlist")) }
                         DropdownMenu(listMenu, { listMenu = false }) { CoreMenuItems(to, close = { listMenu = false }, run = { runItem(it, null) }) }
                     }
                     IconButton(onClick = { editing = true }) { Icon(Icons.Filled.Tune, w("screener.edit")) }
                 }
             }
-            val error = p.optString("problem")
+            val error = p.text("problem")
             if (error.isNotEmpty()) Text(error, color = moveColor(-1), fontSize = 13.sp)
-            else p.optString("note").takeIf { it.isNotEmpty() }?.let { Text(it, color = dim, fontSize = 13.sp) }
+            else p.textOrNull("note")?.let { Text(it, color = dim, fontSize = 13.sp) }
             when {
                 ed == null -> Screens(p, ::runItem)
-                editing -> Editor(p, ed, desk, ::runItem) { desk.act("run"); if (desk.page.optBoolean("load")) editing = false }
+                editing -> Editor(p, ed, desk, ::runItem) { desk.act("run"); if (desk.page.on("load")) editing = false }
                 else -> Matches(desk, onDismiss)
             }
         }
@@ -92,21 +91,21 @@ fun ScreenerSheet(model: ChartModel, onDismiss: () -> Unit) {
 @Composable
 private fun ColumnScope.Screens(p: JSONObject, run: (item: String, id: String?) -> Unit) {
     var menu by remember { mutableStateOf<String?>(null) }
-    for (g in p.optJSONArray("sections").objects()) {
-        Text(g.optString("title"), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        for (s in g.optJSONArray("screens").objects()) Box {
-            val id = s.optString("id")
+    for (g in p.list("sections")) {
+        Text(g.text("title"), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        for (s in g.list("screens")) Box {
+            val id = s.text("id")
             ListItem(
-                headlineContent = { Text(s.optString("name"), fontWeight = FontWeight.SemiBold) },
-                supportingContent = { Text(s.optString("summary"), maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                headlineContent = { Text(s.text("name"), fontWeight = FontWeight.SemiBold) },
+                supportingContent = { Text(s.text("summary"), maxLines = 2, overflow = TextOverflow.Ellipsis) },
                 modifier = Modifier.combinedClickable(onLongClick = { menu = id }) { run("run", id) },
             )
             DropdownMenu(menu == id, { menu = null }) {
-                CoreMenuItems(s.optJSONArray("menu") ?: JSONArray(), close = { menu = null }, run = { run(it, id) })
+                CoreMenuItems(s.list("menu"), close = { menu = null }, run = { run(it, id) })
             }
         }
     }
-    p.optJSONArray("actions").objects().firstOrNull { it.optString("id") == "reset" }?.let { OutlinedButton(onClick = { run("reset", null) }) { Text(it.optString("label")) } }
+    p.list("actions").firstOrNull { it.text("id") == "reset" }?.let { OutlinedButton(onClick = { run("reset", null) }) { Text(it.text("label")) } }
 }
 
 /** One of `[{id, label}]`, as a button with a menu. */
@@ -116,10 +115,10 @@ private fun Pick(title: String, items: List<JSONObject>, now: String, set: (Stri
     Box {
         OutlinedButton(onClick = { menu = true }) {
             Text(title, Modifier.padding(end = 6.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(items.firstOrNull { it.optString("id") == now }?.optString("label") ?: "")
+            Text(items.firstOrNull { it.text("id") == now }?.text("label") ?: "")
         }
         DropdownMenu(menu, { menu = false }) {
-            for (u in items) DropdownMenuItem(text = { Text(u.optString("label")) }, leadingIcon = { CheckMark(u.optString("id") == now) }, onClick = { menu = false; set(u.optString("id")) })
+            for (u in items) DropdownMenuItem(text = { Text(u.text("label")) }, leadingIcon = { CheckMark(u.text("id") == now) }, onClick = { menu = false; set(u.text("id")) })
         }
     }
 }
@@ -129,27 +128,27 @@ private fun Pick(title: String, items: List<JSONObject>, now: String, set: (Stri
 @Composable
 private fun Editor(p: JSONObject, ed: JSONObject, desk: Desk, item: (String, String?) -> Unit, run: () -> Unit) {
     val dim = MaterialTheme.colorScheme.onSurfaceVariant
-    OutlinedTextField(p.optString("name"), { desk.set("name", it) }, label = { Text(w("name")) }, placeholder = { Text(p.optString("title")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-    Pick(w("screener.universe"), ed.optJSONArray("universes").objects(), ed.optString("universe")) { desk.set("universe", it) }
+    OutlinedTextField(p.text("name"), { desk.set("name", it) }, label = { Text(w("name")) }, placeholder = { Text(p.text("title")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+    Pick(w("screener.universe"), ed.list("universes"), ed.text("universe")) { desk.set("universe", it) }
     // The bars the moving-average, RSI, ADR and ATR filters are worked out on (the 50-day average is the 50-week one on Weekly).
-    val frames = ed.optJSONArray("timeframes").objects()
-    Segments(frames.map { it.optString("label") }, frames.indexOfFirst { it.optString("id") == ed.optString("timeframe") }, size = 12.sp) { desk.set("timeframe", frames[it].optString("id")) }
+    val frames = ed.list("timeframes")
+    Segments(frames.map { it.text("label") }, frames.indexOfFirst { it.text("id") == ed.text("timeframe") }, size = 12.sp) { desk.set("timeframe", frames[it].text("id")) }
     Text(w("screener.filters"), style = MaterialTheme.typography.titleMedium)
-    val filters = ed.optJSONArray("filters").objects()
+    val filters = ed.list("filters")
     if (filters.isEmpty()) Text(w("screener.noFilters"), fontSize = 13.sp, color = dim)
     filters.forEachIndexed { i, f ->
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(f.optString("label"), fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+            Text(f.text("label"), fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
             IconButton(onClick = { desk.act("removeFilter", "i" to i) }) { Icon(Icons.Filled.Close, w("screener.removeFilter")) }
         }
-        if (f.optBoolean("choice")) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            for (c in f.optJSONArray("choices").objects()) {
-                val on = c.optBoolean("on")
-                FilterChip(selected = on, onClick = { desk.act("choice", "i" to i, "v" to c.optString("label"), "on" to !on) }, label = { Text(c.optString("label"), fontSize = 12.sp) })
+        if (f.on("choice")) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            for (c in f.list("choices")) {
+                val on = c.on("on")
+                FilterChip(selected = on, onClick = { desk.act("choice", "i" to i, "v" to c.text("label"), "on" to !on) }, label = { Text(c.text("label"), fontSize = 12.sp) })
             }
         }
         else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (k in listOf("min", "max")) OutlinedTextField(f.optString(k), { desk.act(k, "i" to i, "v" to it) }, label = { Text(f.optString(k + "Label")) }, singleLine = true,
+            for (k in listOf("min", "max")) OutlinedTextField(f.text(k), { desk.act(k, "i" to i, "v" to it) }, label = { Text(f.text(k + "Label")) }, singleLine = true,
                 modifier = Modifier.weight(1f), keyboardActions = KeyboardActions(onDone = { run() }))
         }
     }
@@ -158,21 +157,21 @@ private fun Editor(p: JSONObject, ed: JSONObject, desk: Desk, item: (String, Str
     Box {
         OutlinedButton(onClick = { addMenu = true; group = null }) { Text(w("screener.addFilter")) }
         DropdownMenu(addMenu, { addMenu = false }) {
-            val groups = ed.optJSONArray("addFilter").objects()
-            val g = groups.firstOrNull { it.optString("title") == group }
-            if (g == null) for (x in groups) DropdownMenuItem(text = { Text(x.optString("title")) }, onClick = { group = x.optString("title") })
-            else for (f in g.optJSONArray("fields").objects()) DropdownMenuItem(text = { Text(f.optString("label")) }, onClick = { addMenu = false; desk.act("addFilter", "id" to f.optString("id")) })
+            val groups = ed.list("addFilter")
+            val g = groups.firstOrNull { it.text("title") == group }
+            if (g == null) for (x in groups) DropdownMenuItem(text = { Text(x.text("title")) }, onClick = { group = x.text("title") })
+            else for (f in g.list("fields")) DropdownMenuItem(text = { Text(f.text("label")) }, onClick = { addMenu = false; desk.act("addFilter", "id" to f.text("id")) })
         }
     }
     // A flow row: a long field name pushes the order chip onto its own line instead of crushing it.
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.Center) {
-        Pick(w("screener.sortBy"), ed.optJSONArray("sorts").objects(), ed.optString("sort")) { desk.set("sort", it) }
-        val desc = ed.optBoolean("desc")
+        Pick(w("screener.sortBy"), ed.list("sorts"), ed.text("sort")) { desk.set("sort", it) }
+        val desc = ed.on("desc")
         FilterChip(selected = desc, onClick = { desk.set("desc", !desc) }, label = { Text(w(if (desc) "screener.highest" else "screener.lowest")) })
     }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Button(onClick = run) { Text(w("screener.runShort")) }
-        OpenItemActions(p.optJSONArray("actions")) { item(it, null) }
+        OpenItemActions(p.list("actions")) { item(it, null) }
     }
 }
 
@@ -185,8 +184,8 @@ private fun ColumnScope.Matches(desk: Desk, onDismiss: () -> Unit) {
     val dim = MaterialTheme.colorScheme.onSurfaceVariant
     val end = androidx.compose.ui.text.style.TextAlign.End
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (p.optBoolean("running")) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-        Text(p.optString("status"), color = dim, fontSize = 13.sp)
+        if (p.on("running")) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+        Text(p.text("status"), color = dim, fontSize = 13.sp)
     }
     p.optJSONObject("empty")?.let {
         Text(it.text("title"), style = MaterialTheme.typography.titleMedium)
@@ -194,38 +193,38 @@ private fun ColumnScope.Matches(desk: Desk, onDismiss: () -> Unit) {
         return
     }
     if (table == null) return
-    val rows = table.optJSONArray("rows").objects()
-    val cols = table.optJSONArray("columns").objects()
-    val shown = table.optJSONArray("compact")?.let { a -> List(a.length()) { a.getInt(it) } } ?: emptyList()
+    val rows = table.list("rows")
+    val cols = table.list("columns")
+    val shown = table.optJSONArray("compact").each { getInt(it) }
     Row {
         Text(w("symbol"), Modifier.weight(1.6f), fontSize = 11.sp, color = dim)
-        for (c in shown) Row(Modifier.weight(1f).clickable(onClickLabel = cols[c].optString("help")) { desk.act("sortBy", "id" to cols[c].optString("id")) }.padding(vertical = 6.dp),
+        for (c in shown) Row(Modifier.weight(1f).clickable(onClickLabel = cols[c].text("help")) { desk.act("sortBy", "id" to cols[c].text("id")) }.padding(vertical = 6.dp),
             horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-            when (cols[c].optString("arrow")) {
+            when (cols[c].text("arrow")) {
                 "up" -> Icon(Icons.Filled.ArrowDropUp, null, Modifier.size(14.dp), tint = dim)
                 "down" -> Icon(Icons.Filled.ArrowDropDown, null, Modifier.size(14.dp), tint = dim)
             }
-            Text(cols[c].optString("label"), fontSize = 11.sp, color = dim, maxLines = 1)
+            Text(cols[c].text("label"), fontSize = 11.sp, color = dim, maxLines = 1)
         }
     }
     var menu by remember { mutableStateOf<String?>(null) }
-    for (row in rows) Column(Modifier.fillMaxWidth().combinedClickable(onClickLabel = row.optString("chartHelp"), onLongClick = { menu = row.optString("symbol") }) { model.runList("open", "symbol" to row.optString("symbol"), open = onDismiss) }.padding(vertical = 6.dp)) {
-        val sym = row.optString("symbol")
+    for (row in rows) Column(Modifier.fillMaxWidth().combinedClickable(onClickLabel = row.text("chartHelp"), onLongClick = { menu = row.text("symbol") }) { model.runList("open", "symbol" to row.text("symbol"), open = onDismiss) }.padding(vertical = 6.dp)) {
+        val sym = row.text("symbol")
         DropdownMenu(menu == sym, { menu = null }) {
             CoreMenuItems(remember(sym, model.listView) { model.listMenu("match", "symbol" to sym) }, close = { menu = null },
                 run = { model.runList(it, "symbol" to sym, open = onDismiss) })
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.weight(1.6f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TickerLogo(model, row.optString("symbol"), 24.dp)
+                TickerLogo(model, row.text("symbol"), 24.dp)
                 Column {
-                    Text(row.optString("symbol"), fontWeight = FontWeight.SemiBold)
-                    Text(row.optString("name"), fontSize = 11.sp, color = dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(row.text("symbol"), fontWeight = FontWeight.SemiBold)
+                    Text(row.text("name"), fontSize = 11.sp, color = dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
-            for (c in shown) Text(row.optJSONArray("cells")?.optString(c) ?: "", Modifier.weight(1f), textAlign = end, maxLines = 1, color = moveColor(row.optJSONArray("tones")?.optInt(c) ?: 0, MaterialTheme.colorScheme.onSurface))
+            for (c in shown) Text(row.optJSONArray("cells")?.text(c) ?: "", Modifier.weight(1f), textAlign = end, maxLines = 1, color = moveColor(row.optJSONArray("tones")?.optInt(c) ?: 0, MaterialTheme.colorScheme.onSurface))
         }
-        row.optString("detail").takeIf { it.isNotEmpty() }?.let { Text(it, fontSize = 11.sp, color = dim) }
+        row.textOrNull("detail")?.let { Text(it, fontSize = 11.sp, color = dim) }
     }
-    p.optString("notes").takeIf { it.isNotEmpty() }?.let { Text(it, fontSize = 11.sp, color = dim) }
+    p.textOrNull("notes")?.let { Text(it, fontSize = 11.sp, color = dim) }
 }

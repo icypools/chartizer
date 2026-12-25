@@ -32,9 +32,9 @@ class SymbolSearch(private val model: ChartModel, typed: String, private val fie
     var text by mutableStateOf(typed)
     private fun ask(q: String) = core("searchView", "desk" to desk, "q" to q, "field" to field, "compare" to compare)
     val view: JSONObject by derivedStateOf { model.revision("search/$desk"); ask(text) }
-    val hits: List<JSONObject> by derivedStateOf { view.optJSONArray("hits").objects() }
+    val hits: List<JSONObject> by derivedStateOf { view.list("hits") }
     /** What the keyboard's key takes for what is typed. */
-    val choice: String? get() = core("searchChoice", "desk" to desk, "q" to text).text("symbol").ifEmpty { null }
+    val choice: String? get() = core("searchChoice", "desk" to desk, "q" to text).textOrNull("symbol")
     fun end() { ask("") }
 }
 
@@ -68,7 +68,7 @@ private fun HitRow(model: ChartModel, hit: JSONObject, pick: () -> Unit, under: 
 /** What the core says of the results: what a formula is, the list's name, that there are none. */
 @Composable
 private fun SearchNote(search: SymbolSearch, modifier: Modifier) {
-    search.view.text("note").ifEmpty { null }?.let { Text(it, modifier, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+    search.view.textOrNull("note")?.let { Text(it, modifier, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
 }
 
 /** The chart's search results under its field: a tap opens one, the buttons add it to a watchlist or compare it; `close`
@@ -80,7 +80,7 @@ fun SearchResults(model: ChartModel, search: SymbolSearch, modifier: Modifier = 
     val list = rememberLazyListState()
     LaunchedEffect(search.hits) { list.scrollToItem(0) }
     ElevatedCard(modifier.fillMaxWidth().padding(horizontal = 4.dp).heightIn(max = 480.dp)) {
-        if (search.view.optBoolean("searching")) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (search.view.on("searching")) LinearProgressIndicator(Modifier.fillMaxWidth())
         SearchNote(search, Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
         LazyColumn(state = list) {
             search.view.optJSONObject("formula")?.let { f ->
@@ -93,12 +93,12 @@ fun SearchResults(model: ChartModel, search: SymbolSearch, modifier: Modifier = 
                 val sym = h.text("symbol")
                 HitRow(model, h, pick = { run("open", sym) }, under = {
                     Column {
-                        for (line in listOf("where", "lists")) h.text(line).ifEmpty { null }?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                        for (line in listOf("where", "lists")) h.textOrNull(line)?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                     }
                 }) {
                     Row {
                         // The +: a place in the shown list, or another list; a check once it is in.
-                        val listed = h.optBoolean("inList")
+                        val listed = h.on("inList")
                         var adding by remember { mutableStateOf(false) }
                         Box {
                             IconButton(enabled = !listed, onClick = { adding = true }) { Icon(if (listed) Icons.Filled.CheckCircle else Icons.Filled.Add, h.text("addTip")) }

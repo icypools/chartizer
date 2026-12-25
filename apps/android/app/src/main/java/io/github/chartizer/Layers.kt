@@ -63,14 +63,14 @@ fun ArrangeAllSheet(model: ChartModel, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         confirmButton = { TextButton(onClick = onDismiss) { Text(w("done")) } },
-        dismissButton = { page.optJSONObject("reset")?.let { r -> TextButton(onClick = { model.run(r.optString("id")) }) { Text(r.optString("label")) } } },
-        title = { Text(page.optString("title")) },
+        dismissButton = { page.optJSONObject("reset")?.let { r -> TextButton(onClick = { model.run(r.text("id")) }) { Text(r.text("label")) } } },
+        title = { Text(page.text("title")) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                for (r in page.optJSONArray("rows").objects()) Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(r.optString("title"), Modifier.weight(1f), maxLines = 1)
-                    for (m in r.optJSONArray("moves").objects())
-                        IconButton(enabled = m.on("enabled"), onClick = { model.run(m.optString("id")) }) { Icon(moveIcon(m.optString("icon")), m.optString("label")) }
+                for (r in page.list("rows")) Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(r.text("title"), Modifier.weight(1f), maxLines = 1)
+                    for (m in r.list("moves"))
+                        IconButton(enabled = m.enabled, onClick = { model.run(m.text("id")) }) { Icon(moveIcon(m.text("icon")), m.text("label")) }
                 }
             }
         },

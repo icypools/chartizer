@@ -29,7 +29,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import org.json.JSONArray
 import org.json.JSONObject
 
 // The futures curve sheet (FuturesCurveView): summary tiles, overlay chips (1W / 1M / 3M / 1Y ago), the curve drawn
@@ -49,70 +48,55 @@ fun CurveSheet(model: ChartModel, onDismiss: () -> Unit) {
             val m = v
             // The title switches the symbol in place (the chart follows).
             PanelSymbolSwitcher(model) {
-                Text(m?.optString("title")?.takeIf { it.isNotEmpty() && it != "null" } ?: w("futuresCurve"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                Text(m?.textOrNull("title") ?: w("futuresCurve"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
             }
-            m?.optString("subtitle")?.takeIf { it.isNotEmpty() && it != "null" }?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            m?.textOrNull("subtitle")?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             Spacer(Modifier.height(12.dp))
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val w = (constraints.maxWidth / density).toInt()
                 LaunchedEffect(w) { width = w }
             }
             when {
-                m == null || m.optBoolean("loading") -> Box(Modifier.fillMaxWidth().height(200.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-                !m.isNull("empty") -> Text(m.optString("empty"), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(24.dp))
+                m == null || m.on("loading") -> Box(Modifier.fillMaxWidth().height(200.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                m.textOrNull("empty") != null -> Text(m.text("empty"), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(24.dp))
                 // A tap beside the chart puts its numbers away.
                 else -> Column(Modifier.verticalScroll(rememberScrollState()).pointerInput(Unit) { detectTapGestures { hoverX = null } }, verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    val summary = m.optJSONArray("summary") ?: JSONArray()
-                    for (r in 0 until (summary.length() + 1) / 2) {
-                        Row(Modifier.fillMaxWidth()) {
-                            for (c in 0..1) {
-                                val i = r * 2 + c
-                                Column(Modifier.weight(1f)) {
-                                    if (i < summary.length()) {
-                                        val s = summary.getJSONArray(i)
-                                        Text(s.getString(0), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        Text(s.getString(1), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
-                                            color = if (s.isNull(2)) MaterialTheme.colorScheme.onSurface else hexColor(s.getString(2)))
-                                    }
-                                }
-                            }
+                    for (pair in m.rows("summary").chunked(2)) Row(Modifier.fillMaxWidth()) {
+                        for (s in pair) Column(Modifier.weight(1f)) {
+                            Text(s.text(0), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(s.text(1), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = s.color(2, MaterialTheme.colorScheme.onSurface))
                         }
+                        if (pair.size == 1) Spacer(Modifier.weight(1f))
                     }
                     // Overlay chips that scroll sideways, as on the iPhone.
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                         val today = m.getJSONObject("today")
-                        Dot(hexColor(today.getString("color"))); Text(" " + today.getString("title"), fontSize = 13.sp, modifier = Modifier.padding(end = 6.dp))
-                        val os = m.optJSONArray("overlays") ?: JSONArray()
-                        for (i in 0 until os.length()) {
-                            val o = os.getJSONObject(i)
-                            val on = o.optBoolean("on")
-                            val col = hexColor(o.getString("color"))
+                        Dot(today.color("color")); Text(" " + today.text("title"), fontSize = 13.sp, modifier = Modifier.padding(end = 6.dp))
+                        for (o in m.list("overlays")) {
+                            val on = o.on("on")
+                            val col = o.color("color")
                             Row(
                                 Modifier.background(if (on) col.copy(alpha = 0.18f) else MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(50))
                                     .border(1.dp, if (on) col else Color.Transparent, RoundedCornerShape(50))
-                                    .clickable { core("curveToggle", "id" to o.getString("id")) }
+                                    .clickable { core("curveToggle", "id" to o.text("id")) }
                                     .padding(horizontal = 10.dp, vertical = 5.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                            ) { Dot(col); Text(" " + o.getString("title"), fontSize = 13.sp) }
+                            ) { Dot(col); Text(" " + o.text("title"), fontSize = 13.sp) }
                         }
                     }
                     Canvas(Modifier.fillMaxWidth().height(260.dp).pointerInput(Unit) {
                         detectReading { x -> hoverX = (x / density).toDouble() }
-                    }) { drawIntoCanvas { ChartPainter.paint(it.nativeCanvas, Core.draw(m.optString("ops")), density) } }
+                    }) { drawIntoCanvas { ChartPainter.paint(it.nativeCanvas, Core.draw(m.text("ops")), density) } }
                     m.optJSONObject("tip")?.let { tip ->
                         Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
                             Column(Modifier.padding(10.dp)) {
-                                Text(tip.optString("title"), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                                val ls = tip.optJSONArray("lines") ?: JSONArray()
-                                for (i in 0 until ls.length()) {
-                                    val l = ls.getJSONArray(i)
-                                    Text(l.getString(0), fontSize = 12.sp, color = if (l.isNull(1)) MaterialTheme.colorScheme.onSurface else hexColor(l.getString(1)))
-                                }
+                                Text(tip.text("title"), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                for (l in tip.rows("lines")) Text(l.text(0), fontSize = 12.sp, color = l.color(1, MaterialTheme.colorScheme.onSurface))
                             }
                         }
                     }
                     CurveTable(m.getJSONObject("table"))
-                    Text(m.optString("source"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(m.text("source"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
@@ -134,23 +118,15 @@ private fun Dot(c: Color) = Box(Modifier.size(8.dp).background(c, CircleShape))
 
 @Composable
 private fun CurveTable(t: JSONObject) {
-    val cols = t.optJSONArray("columns") ?: JSONArray()
-    val rows = t.optJSONArray("rows") ?: JSONArray()
     val widths = listOf(64, 92, 60, 54, 54, 54, 54)
+    val dim = MaterialTheme.colorScheme.onSurfaceVariant
     Column(Modifier.horizontalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        Row { for (c in 0 until cols.length()) Text(cols.getString(c), Modifier.width(widths[c].dp), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        for (r in 0 until rows.length()) {
-            val row = rows.getJSONObject(r)
-            Row {
-                Text(row.getString("label"), Modifier.width(widths[0].dp), fontSize = 11.sp, fontWeight = FontWeight.Medium)
-                Text(row.getString("symbol"), Modifier.width(widths[1].dp), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(row.getString("last"), Modifier.width(widths[2].dp), fontSize = 11.sp)
-                val vs = row.getJSONArray("vs")
-                for (k in 0 until vs.length()) {
-                    val x = vs.getJSONArray(k)
-                    Text(x.getString(0), Modifier.width(widths[3 + k].dp), fontSize = 11.sp, color = if (x.isNull(1)) MaterialTheme.colorScheme.onSurfaceVariant else hexColor(x.getString(1)))
-                }
-            }
+        Row { t.texts("columns").zip(widths) { title, width -> Text(title, Modifier.width(width.dp), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = dim) } }
+        for (row in t.list("rows")) Row {
+            Text(row.text("label"), Modifier.width(widths[0].dp), fontSize = 11.sp, fontWeight = FontWeight.Medium)
+            Text(row.text("symbol"), Modifier.width(widths[1].dp), fontSize = 11.sp, color = dim)
+            Text(row.text("last"), Modifier.width(widths[2].dp), fontSize = 11.sp)
+            row.rows("vs").zip(widths.drop(3)) { x, width -> Text(x.text(0), Modifier.width(width.dp), fontSize = 11.sp, color = x.color(1, dim)) }
         }
     }
 }

@@ -16,7 +16,7 @@ class Desk(val model: ChartModel, private val fn: String, private val name: Stri
 
     /** One step and its answer ("": only look). */
     fun act(op: String, vararg args: Pair<String, Any?>): JSONObject {
-        val r = model.here(fn, "op" to op, "have" to page.text(key).ifEmpty { null }, *args)
+        val r = model.here(fn, "op" to op, "have" to page.textOrNull(key), *args)
         if (r.text(key).isEmpty()) table = null else r.optJSONObject(body)?.let { table = it }
         page = r
         return r

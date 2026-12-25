@@ -32,15 +32,15 @@ fun SettingsScreen(model: ChartModel, startOnZones: Boolean = false, startOnThem
     }
     LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = 24.dp)) {
         item { Text(w("settings"), style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(start = 16.dp, top = 24.dp, bottom = 8.dp)) }
-        for (page in ui.optJSONArray("sections").objects()) {
+        for (page in ui.list("sections")) {
             val id = page.text("id")
             if (id == "data") item { DataSourcesEntry(page.text("title")) }
             if (id == "sync") item { SyncSection(model) }
-            val rows = page.optJSONArray("rows").objects()
+            val rows = page.list("rows")
             if (rows.isEmpty()) continue
             item { SectionTitle(page.text("title")) }
             items(rows, key = { it.text("key") }) { SettingsRow(model, it) { zones = true } }
-            page.text("footer").ifEmpty { null }?.let {
+            page.textOrNull("footer")?.let {
                 item { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) }
             }
             if (id == "appearance") item { CustomThemesSection(model, startOnThemeEditor) }
@@ -59,21 +59,21 @@ fun SettingsScreen(model: ChartModel, startOnZones: Boolean = false, startOnThem
 /** One of the core's rows as a Material list item; the help is the supporting text. */
 @Composable
 private fun SettingsRow(model: ChartModel, r: JSONObject, pickZone: () -> Unit) {
-    val help: (@Composable () -> Unit)? = r.text("help").ifEmpty { null }?.let { { Text(it) } }
+    val help: (@Composable () -> Unit)? = r.textOrNull("help")?.let { { Text(it) } }
     fun set(value: Any) = model.setPref(r.text("key"), value)
-    val dim = Modifier.alpha(if (r.on("enabled")) 1f else 0.38f)
+    val dim = Modifier.alpha(if (r.enabled) 1f else 0.38f)
     @Composable
     fun Opens(open: () -> Unit) = ListItem(headlineContent = { Text(r.text("label"), dim) }, supportingContent = { Text(r.text("text"), dim) },
-        modifier = Modifier.clickable(enabled = r.on("enabled"), onClick = open))
+        modifier = Modifier.clickable(enabled = r.enabled, onClick = open))
     when (r.text("kind")) {
         "toggle" -> ListItem(
             headlineContent = { Text(r.text("label")) }, supportingContent = help,
-            trailingContent = { Switch(r.optBoolean("value"), ::set, enabled = r.on("enabled")) },
+            trailingContent = { Switch(r.on("value"), ::set, enabled = r.enabled) },
         )
         "choice" -> {
             var picking by remember { mutableStateOf(false) }
             Opens { picking = true }
-            if (picking) ChoiceSheet(r.text("label"), r.optJSONArray("choices").pairs(), r.text("value"), onDismiss = { picking = false }) { picking = false; set(it) }
+            if (picking) ChoiceSheet(r.text("label"), r.pairs("choices"), r.text("value"), onDismiss = { picking = false }) { picking = false; set(it) }
         }
         "stepper" -> {
             val now = r.optInt("value")
@@ -122,15 +122,15 @@ private fun ZoneSheet(model: ChartModel, onDismiss: () -> Unit) {
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Text(w("timeZone"), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
         ListItem(headlineContent = { Text(page.text("also")) }, supportingContent = { Text(w("zonesNote")) },
-            trailingContent = { Switch(page.optBoolean("showsLocal"), { model.run("showLocalTime") }) })
+            trailingContent = { Switch(page.on("showsLocal"), { model.run("showLocalTime") }) })
         OutlinedTextField(q, { q = it }, placeholder = { Text(w("searchZones")) }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp))
         LazyColumn(Modifier.padding(bottom = 24.dp)) {
-            for (part in page.optJSONArray("sections").objects()) {
-                part.text("title").ifEmpty { null }?.let { item { Text(it, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) } }
-                items(part.optJSONArray("rows").objects()) { z ->
+            for (part in page.list("sections")) {
+                part.textOrNull("title")?.let { item { Text(it, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) } }
+                items(part.list("rows")) { z ->
                     ListItem(
                         headlineContent = { Text(z.text("title")) },
-                        trailingContent = { if (z.optBoolean("on")) Icon(Icons.Filled.Check, null) },
+                        trailingContent = { if (z.on("on")) Icon(Icons.Filled.Check, null) },
                         modifier = Modifier.clickable { model.run(z.text("id")); onDismiss() },
                     )
                 }

@@ -45,7 +45,7 @@ private fun themeHex(c: Color): String {
 private fun ThemePreview(model: ChartModel, id: String, modifier: Modifier = Modifier) {
     androidx.compose.foundation.layout.Spacer(modifier.height(44.dp).drawWithCache {
         model.revision("themes")  // an edited theme draws again
-        val list = Core.draw(core("themePreview", "id" to id, "w" to (size.width / density).toDouble(), "h" to (size.height / density).toDouble()).optString("ops"))
+        val list = Core.draw(core("themePreview", "id" to id, "w" to (size.width / density).toDouble(), "h" to (size.height / density).toDouble()).text("ops"))
         onDrawBehind { drawIntoCanvas { ChartPainter.paint(it.nativeCanvas, list, density) } }
     })
 }
@@ -62,7 +62,7 @@ class ThemeSteps {
 
     fun act(op: String, vararg args: Pair<String, Any?>) {
         val r = core("themeDo", "op" to op, *args)
-        r.text("edit").ifEmpty { null }?.let { editing = it }
+        r.textOrNull("edit")?.let { editing = it }
         r.optJSONObject("ask")?.let { q -> question = q to { act(op, *args, "sure" to true) } }
         r.optJSONObject("export")?.let { file = it }
         say(r.text("error").ifEmpty { r.text("said") }, r.has("error"))
@@ -98,7 +98,7 @@ private fun themes(model: ChartModel): JSONObject = remember(model.revision("the
  *  one to change. */
 @Composable
 private fun ThemeMenu(steps: ThemeSteps, f: JSONObject, open: Boolean, close: () -> Unit) {
-    DropdownMenu(open, close) { CoreMenuItems(f.optJSONArray("menu") ?: JSONArray(), close, run = { steps.act(it, "id" to f.text("id")) }) }
+    DropdownMenu(open, close) { CoreMenuItems(f.list("menu"), close, run = { steps.act(it, "id" to f.text("id")) }) }
 }
 
 /** The theme picker at the top of the chart style settings (the Mac's ThemePicker): the appearance, then a tile for
@@ -111,21 +111,21 @@ fun ThemePicker(model: ChartModel) {
     val steps = rememberThemeSteps()
     steps.editing?.let { key(it) { ThemeEditorSheet(model, it) { steps.editing = null } } }
     val page = themes(model)
-    val modes = page.optJSONArray("appearances").pairs()
+    val modes = page.pairs("appearances")
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(w("theme"), style = MaterialTheme.typography.titleSmall)
         // The core's full labels, as on the Mac; no check mark, so they fit a phone's width.
         Segments(modes.map { it.second }, modes.indexOfFirst { it.first == page.text("appearance") }, check = false) { steps.act("appearance", "value" to modes[it].first) }
         Text(page.text("note"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        for (row in page.optJSONArray("families").objects().chunked(3)) {
+        for (row in page.list("families").chunked(3)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (f in row) {
                     val id = f.text("id")
                     val shape = RoundedCornerShape(6.dp)
                     val used = Modifier.border(2.dp, MaterialTheme.colorScheme.primary, shape)
                     // Both halves are in use, or one theme's light half with another's dark.
-                    val both = f.optBoolean("picked")
-                    fun half(key: String) = if (!both && f.optBoolean(key)) used else Modifier
+                    val both = f.on("picked")
+                    fun half(key: String) = if (!both && f.on(key)) used else Modifier
                     Column(
                         Modifier.weight(1f).combinedClickable(onClickLabel = f.text("tile"), onLongClick = { menu = id }) { steps.act("use", "id" to id) },
                         verticalArrangement = Arrangement.spacedBy(3.dp),
@@ -148,10 +148,10 @@ fun ThemePicker(model: ChartModel) {
 }
 
 @Composable
-private fun ThemeSwatch(colors: List<String>) {
+private fun ThemeSwatch(colors: JSONArray) {
     Box(
         Modifier.size(width = 28.dp, height = 18.dp).clip(RoundedCornerShape(4.dp))
-            .background(Brush.horizontalGradient(0.6f to hexColor(colors[0]), 0.6f to hexColor(colors[1])))
+            .background(Brush.horizontalGradient(0.6f to colors.color(0, Color.Gray), 0.6f to colors.color(1, Color.Gray)))
             .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(4.dp))
     )
 }
@@ -165,7 +165,7 @@ fun CustomThemesSection(model: ChartModel, editAtStart: Boolean) {
     val steps = rememberThemeSteps()
     LaunchedEffect(Unit) { if (editAtStart) steps.act("edit") }
     steps.editing?.let { key(it) { ThemeEditorSheet(model, it) { steps.editing = null } } }
-    val families = themes(model).optJSONArray("families").objects()
+    val families = themes(model).list("families")
     var newFrom by remember { mutableStateOf(false) }
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
@@ -174,7 +174,7 @@ fun CustomThemesSection(model: ChartModel, editAtStart: Boolean) {
     }
     Column {
         Text(w("themes.customThemes"), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 16.dp, top = 20.dp, bottom = 4.dp))
-        for (f in families.filter { it.optBoolean("custom") }) key(f.text("id")) {
+        for (f in families.filter { it.on("custom") }) key(f.text("id")) {
             var menu by remember { mutableStateOf(false) }
             Box {
                 ThemeMenu(steps, f, menu) { menu = false }
@@ -182,8 +182,7 @@ fun CustomThemesSection(model: ChartModel, editAtStart: Boolean) {
                     headlineContent = { Text(f.text("name")) },
                     supportingContent = { Text(w("themes.customTheme")) },
                     trailingContent = {
-                        val swatches = f.optJSONArray("swatches")
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { for (i in 0 until (swatches?.length() ?: 0)) ThemeSwatch(swatches!!.getJSONArray(i).strings()) }
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { for (colors in f.rows("swatches")) ThemeSwatch(colors) }
                     },
                     modifier = Modifier.combinedClickable(onLongClick = { menu = true }) { steps.act("edit", "id" to f.text("id")) },
                 )
@@ -224,30 +223,30 @@ private fun ThemeEditorSheet(model: ChartModel, themeId: String, onDismiss: () -
         LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item { key(id) { DraftField(w("name"), t.text("name"), Modifier.fillMaxWidth()) { edit("rename", "name" to it) } } }
             item {
-                val variants = t.optJSONArray("variants").pairs()
+                val variants = t.pairs("variants")
                 Segments(variants.map { it.second }, variants.indexOfFirst { it.first == t.text("variant") }) { edit("variant", "value" to variants[it].first) }
                 Text(w("themes.note"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
             }
             item {
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for (it in t.optJSONArray("menu").objects().filter { it.has("id") })
-                        OutlinedButton(onClick = { edit(it.text("id")) }, colors = if (it.optBoolean("destructive")) ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error) else ButtonDefaults.outlinedButtonColors()) { Text(it.text("label")) }
+                    for (it in t.list("menu").filter { it.has("id") })
+                        OutlinedButton(onClick = { edit(it.text("id")) }, colors = if (it.on("destructive")) ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error) else ButtonDefaults.outlinedButtonColors()) { Text(it.text("label")) }
                 }
                 ThemeSaid(steps, Modifier.padding(top = 4.dp))
             }
             item {
-                ListItem(headlineContent = { Text(w("themes.monospaced")) }, trailingContent = { Switch(t.optBoolean("monospaced"), { edit("monospaced", "on" to it) }) })
+                ListItem(headlineContent = { Text(w("themes.monospaced")) }, trailingContent = { Switch(t.on("monospaced"), { edit("monospaced", "on" to it) }) })
             }
-            for (group in t.optJSONArray("groups").objects()) {
-                val keys = group.optJSONArray("keys").objects()
+            for (group in t.list("groups")) {
+                val keys = group.list("keys")
                 item { Text(group.text("group"), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 12.dp)) }
-                if (group.optBoolean("swatches")) {
+                if (group.on("swatches")) {
                     item {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             keys.chunked(8).forEach { row ->
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     row.forEach { k ->
-                                        Box(Modifier.size(32.dp).clip(CircleShape).background(hexColor(k.text("color")))
+                                        Box(Modifier.size(32.dp).clip(CircleShape).background(k.color("color"))
                                             .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape).clickable(onClickLabel = k.text("title")) { color = k })
                                     }
                                 }
@@ -256,7 +255,7 @@ private fun ThemeEditorSheet(model: ChartModel, themeId: String, onDismiss: () -
                     }
                 } else items(keys) { k ->
                     ListItem(headlineContent = { Text(k.text("title")) }, trailingContent = {
-                        Box(Modifier.size(28.dp).clip(CircleShape).background(hexColor(k.text("color"))).border(1.dp, MaterialTheme.colorScheme.outline, CircleShape))
+                        Box(Modifier.size(28.dp).clip(CircleShape).background(k.color("color")).border(1.dp, MaterialTheme.colorScheme.outline, CircleShape))
                     }, modifier = Modifier.clickable { color = k })
                 }
             }
@@ -302,7 +301,7 @@ fun ColorSheet(title: String, initial: String, onDismiss: () -> Unit, onPick: (S
             Slider(b, { b = it }, onValueChangeFinished = picked)
             OutlinedTextField(text, { t ->
                 text = t
-                core("color", "text" to t).text("hex").ifEmpty { null }?.let(::take)
+                core("color", "text" to t).textOrNull("hex")?.let(::take)
             }, label = { Text(w("hex")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
             TextButton(onClick = onDismiss, modifier = Modifier.align(Alignment.End)) { Text(w("done")) }
         }

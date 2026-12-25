@@ -54,12 +54,12 @@ suspend fun PointerInputScope.chartGestures(model: ChartModel) {
             on.firstOrNull()?.let { last = it.position }
             val takes = if (on.size > 1) {
                 pinched = true
-                moved && model.pointer("pinch", last, density, "fingers" to JSONArray(listOf(at(on[0].position), at(on[1].position)))).optBoolean("moved")
+                moved && model.pointer("pinch", last, density, "fingers" to JSONArray(listOf(at(on[0].position), at(on[1].position)))).on("moved")
             } else {
                 // The finger that stays goes on by itself.
                 if (pinched) model.pointer("pinchEnd", last, density)
                 pinched = false
-                moved && on.isNotEmpty() && model.pointer("move", last, density).optBoolean("moved")
+                moved && on.isNotEmpty() && model.pointer("move", last, density).on("moved")
             }
             if (takes) event.changes.forEach { it.consume() }
         } while (on.isNotEmpty())
@@ -74,14 +74,14 @@ suspend fun PointerInputScope.chartTaps(model: ChartModel, placing: Boolean, hel
     detectTapGestures(
         onDoubleTap = double.takeUnless { placing },
         onTap = { model.pointer("tap", it, density) },
-        onLongPress = { if (model.pointer("hold", it, density).optBoolean("held")) held() },
+        onLongPress = { if (model.pointer("hold", it, density).on("held")) held() },
     )
 }
 
 /** What to tap for the drawing tool picked, while it is. */
 @Composable
 fun ToolHint(model: ChartModel, modifier: Modifier = Modifier) {
-    val hint = model.drawState.takeUnless { it.isNull("hint") }?.optString("hint") ?: return
+    val hint = model.drawState.textOrNull("hint") ?: return
     Surface(modifier, shape = MaterialTheme.shapes.large, tonalElevation = 3.dp, shadowElevation = 2.dp) {
         Text(hint, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
     }
@@ -91,7 +91,7 @@ fun ToolHint(model: ChartModel, modifier: Modifier = Modifier) {
  *  a selection, and remove-all. */
 @Composable
 fun DrawingTools(model: ChartModel, modifier: Modifier = Modifier, moreOpen: Boolean = false) {
-    val tools = remember { model.cmd("tools")?.let { JSONArray(it) } ?: JSONArray() }
+    val tools = remember { jsonList(model.cmd("tools")) }
     val icons = remember { model.ask("icons") }
     val ds = model.drawState
     var more by remember { mutableStateOf(moreOpen) }
@@ -116,46 +116,41 @@ fun DrawingTools(model: ChartModel, modifier: Modifier = Modifier, moreOpen: Boo
                 Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, w("hideDrawingTools"), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             // The cursor: lit while no tool is being placed; a tap puts the tool down (the Mac's).
-            val noTool = !ds.has("tool") || ds.isNull("tool")
-            IconToggleButton(checked = noTool, onCheckedChange = { setTool(null) }) { Icon(glyph(icons?.optString("cursor") ?: ""), w("cursor")) }
+            IconToggleButton(checked = ds.text("tool").isEmpty(), onCheckedChange = { setTool(null) }) { Icon(glyph(icons?.text("cursor") ?: ""), w("cursor")) }
             HorizontalDivider(Modifier.width(40.dp).padding(vertical = 2.dp))
-            for (i in 0 until tools.length()) {
-                val t = tools.getJSONObject(i)
-                if (!t.optBoolean("favorite")) continue
-                val name = t.getString("name")
-                IconToggleButton(checked = ds.optString("tool") == name, onCheckedChange = { setTool(name) }) {
-                    Icon(glyph(t.getString("icon")), t.optString("title"))
+            for (t in tools.filter { it.on("favorite") }) {
+                val name = t.text("name")
+                IconToggleButton(checked = ds.text("tool") == name, onCheckedChange = { setTool(name) }) {
+                    Icon(glyph(t.text("icon")), t.text("title"))
                 }
             }
             Box {
                 IconButton(onClick = { more = true }) { Icon(Icons.Filled.MoreVert, w("moreDrawingTools")) }
                 DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
-                    for (i in 0 until tools.length()) {
-                        val t = tools.getJSONObject(i)
-                        if (t.optBoolean("favorite")) continue
-                        DropdownMenuItem(text = { Text(t.optString("title")) }, leadingIcon = { Icon(glyph(t.getString("icon")), null) },
-                            trailingIcon = { if (ds.optString("tool") == t.getString("name")) Icon(Icons.Filled.Check, w("selected")) },
-                            onClick = { more = false; setTool(t.getString("name")) })
+                    for (t in tools.filterNot { it.on("favorite") }) {
+                        DropdownMenuItem(text = { Text(t.text("title")) }, leadingIcon = { Icon(glyph(t.text("icon")), null) },
+                            trailingIcon = { if (ds.text("tool") == t.text("name")) Icon(Icons.Filled.Check, w("selected")) },
+                            onClick = { more = false; setTool(t.text("name")) })
                     }
                 }
             }
             HorizontalDivider(Modifier.width(40.dp).padding(vertical = 2.dp))
-            IconToggleButton(checked = ds.optBoolean("magnet"), onCheckedChange = { model.edit("magnet", "on" to it) }) {
-                Icon(glyph(icons?.optString("magnet") ?: ""), ds.optString("magnetTip"))
+            IconToggleButton(checked = ds.on("magnet"), onCheckedChange = { model.edit("magnet", "on" to it) }) {
+                Icon(glyph(icons?.text("magnet") ?: ""), ds.text("magnetTip"))
             }
             // Lock chart in place: no moving, zooming or drawing by touch until unlocked (the core refuses the gestures).
-            val locked = ds.optBoolean("locked")
+            val locked = ds.on("locked")
             IconToggleButton(checked = locked, onCheckedChange = { model.edit("lock", "on" to it) }) {
-                Icon(Icons.Filled.Lock, ds.optString("lockTip"),
+                Icon(Icons.Filled.Lock, ds.text("lockTip"),
                     tint = if (locked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f))
             }
-            if (!ds.isNull("selected") && ds.has("selected")) {
+            if (!ds.isNull("selected")) {
                 Box(Modifier.size(48.dp), contentAlignment = androidx.compose.ui.Alignment.Center) {
-                    ColorChoice(ds.optString("color"), w("color")) { model.edit("setDrawingColor", "color" to it) }
+                    ColorChoice(ds.text("color"), w("color")) { model.edit("setDrawingColor", "color" to it) }
                 }
                 IconButton(onClick = { model.run("deleteDrawing") }) { Icon(Icons.Filled.Delete, w("deleteDrawing")) }
             }
-            IconButton(onClick = { model.edit("clearDrawings") }, enabled = ds.optBoolean("canClear")) {
+            IconButton(onClick = { model.edit("clearDrawings") }, enabled = ds.on("canClear")) {
                 Icon(Icons.Filled.DeleteSweep, w("removeDrawings"))
             }
         }

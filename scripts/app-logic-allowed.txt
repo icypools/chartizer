@@ -17,7 +17,7 @@ math apple/Sources/ChartizerCore/Hooks.swift p["listFlashes"] =
 rule apple/Sources/ChartizerCore/ChartView.swift k = keys.first(where: { ($0 == "volume"
 text linux/src/grid.rs let long = "SPY · State Street SPDR S&P 500 ETF Trust · NYSEArca · D O 736.05 H 742.45 L 734.59 C 741.69 +12.23 (+1.68%)"
 list linux/src/main.rs for t in ["8 EMAs & MAs", "P&L on <date>", "a > b"
-math android/app/src/main/java/io/github/chartizer/Options.kt " + (0 until groups.length()).sumOf {
+math android/app/src/main/java/io/github/chartizer/Options.kt " + groups.sumOf { it.list("presets").size }
 file apple/Sources/ChartizerCore/Hooks.swift *
 file linux/src/ci.rs *
 file windows/Chartizer/App.xaml.cs *

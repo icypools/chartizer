@@ -33,11 +33,11 @@ fun ChartHeader(model: ChartModel, onSearch: () -> Unit) {
                 val small = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum")
                 // One line: the extended-hours price is left out where it doesn't fit, then the change.
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), maxLines = 1) {
-                    Text(t.optString("price"), style = small, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                    Text(t.optString("change"), style = small, maxLines = 1, color = moveColor(t.optInt("dir"), quiet))
+                    Text(t.text("price"), style = small, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    Text(t.text("change"), style = small, maxLines = 1, color = moveColor(t.optInt("dir"), quiet))
                     if (t.text("ext").isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(t.optString("ext"), style = small, maxLines = 1, color = quiet)
-                        Text(t.optString("extChange"), style = small, maxLines = 1, color = moveColor(t.optInt("extDir"), quiet))
+                        Text(t.text("ext"), style = small, maxLines = 1, color = quiet)
+                        Text(t.text("extChange"), style = small, maxLines = 1, color = moveColor(t.optInt("extDir"), quiet))
                     }
                 }
             }

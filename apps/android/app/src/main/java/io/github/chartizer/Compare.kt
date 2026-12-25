@@ -16,27 +16,27 @@ import org.json.JSONObject
 private val moveColors: JSONObject by lazy { core("moveColors") }
 
 /** The orange of small marks (a special dividend). */
-val markColor: Color by lazy { hexColor(moveColors.optString("mark")) }
+val markColor: Color by lazy { moveColors.color("mark") }
 
 /** The orange of something that needs a look. */
-val warnColor: Color by lazy { hexColor(moveColors.optString("warn")) }
+val warnColor: Color by lazy { moveColors.color("warn") }
 
 /** A move's green or red, the core's (format.rs `move_colors`); `flat` when it is neither (the text's own when not given). */
 fun moveColor(dir: Int, flat: Color = Color.Unspecified): Color =
-    if (dir > 0) hexColor(moveColors.optString("up")) else if (dir < 0) hexColor(moveColors.optString("down")) else flat
+    if (dir > 0) moveColors.color("up") else if (dir < 0) moveColors.color("down") else flat
 
-/** One of the core's "#RRGGBB" colors; gray when there is none. */
+/** "#RRGGBB" as a color; gray when it isn't one. */
 fun hexColor(hex: String?): Color = runCatching { Color(android.graphics.Color.parseColor(hex!!.take(7))) }.getOrDefault(Color.Gray)
 
 /** The colors offered first where one is picked. */
-val swatches: List<String> by lazy { moveColors.optJSONArray("swatches").strings() }
+val swatches: List<String> by lazy { moveColors.texts("swatches") }
 
 /** The Compare dialog: a symbol or formula field with suggestions, and the compares with remove buttons. */
 @Composable
 fun CompareDialog(model: ChartModel, onDismiss: () -> Unit) {
     val search = rememberSearch(model, "form", compare = true)
     var why by remember { mutableStateOf<String?>(null) }
-    val list = model.compares.optJSONArray("compares").objects()
+    val list = model.compares.list("compares")
     fun add(symbol: String) { if (model.runList("compare", "symbol" to symbol, problem = { why = it })) search.text = "" }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -48,13 +48,13 @@ fun CompareDialog(model: ChartModel, onDismiss: () -> Unit) {
                 for (c in list) {
                     ListItem(
                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                        leadingContent = { Box(Modifier.size(10.dp).background(hexColor(c.optString("color")), CircleShape)) },
-                        headlineContent = { Text(c.optString("display"), fontWeight = FontWeight.SemiBold) },
+                        leadingContent = { Box(Modifier.size(10.dp).background(c.color("color"), CircleShape)) },
+                        headlineContent = { Text(c.text("display"), fontWeight = FontWeight.SemiBold) },
                         supportingContent = {
                             Column {
-                                Text(c.optString("changeText"))
+                                Text(c.text("changeText"))
                                 // Why there is no line for it.
-                                if (!c.isNull("error")) Text(c.optString("error"), color = MaterialTheme.colorScheme.error)
+                                c.textOrNull("error")?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                             }
                         },
                         trailingContent = {
