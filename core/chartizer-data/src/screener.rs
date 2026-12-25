@@ -3,8 +3,8 @@
 //! filters are checked here on the rows, and the technical ones on a year of daily bars per candidate.
 
 use chartizer_core::format::thousands;
-use crate::{memo::Memo, net, DataError};
-use chartizer_core::screener::{bar_metrics, Row, Screen};
+use crate::{day_list::DayList, memo::Memo, net, DataError};
+use chartizer_core::screener::{self, bar_metrics, Row, Screen};
 use chartizer_core::symbols;
 use chartizer_core::{bars::resample, Interval};
 use serde_json::{json, Value};
@@ -20,6 +20,29 @@ pub const DEFAULT_LIMIT: usize = 100;
 pub const MAX_LIMIT: usize = 500;
 /// How long a symbol's numbers from bars are reused.
 const BARS_TTL: f64 = 600.0;
+
+/// The sectors a stock screen can pick, from Yahoo's list of what its screener filters on, kept a day: when it was
+/// downloaded on the first line, then a sector a line.
+static SECTORS: DayList<Vec<String>> = DayList::new("sectors.txt", read_sectors, fetch_sectors, || ());
+
+fn read_sectors(file: &str) -> Option<(Vec<String>, f64)> {
+    let (t, rows) = file.split_once('\n')?;
+    Some((rows.lines().map(String::from).collect(), t.parse().ok()?))
+}
+
+fn fetch_sectors(_: Option<&Vec<String>>, t: f64) -> Option<(Vec<String>, String)> {
+    let v = crate::yahoo_crumb_json("https://query1.finance.yahoo.com/v1/finance/screener/instrument/equity/fields?lang=en-US&region=US").ok()?;
+    let sectors = Some(screener::read_sectors(&v)).filter(|s| !s.is_empty())?;
+    let file = format!("{t}\n{}", sectors.join("\n"));
+    Some((sectors, file))
+}
+
+/// The core knows the sectors from here on (waits a moment for the first download).
+pub fn know_sectors() {
+    if let Some(s) = SECTORS.soon() {
+        screener::note_sectors(s.to_vec());
+    }
+}
 
 type Metrics = Vec<(&'static str, f64)>;
 

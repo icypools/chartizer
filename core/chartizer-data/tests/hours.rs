@@ -62,3 +62,18 @@ fn live() {
         println!("{s} {} {:?}", (t - open) / 3600.0, hours::of(s, t).unwrap().next_start(t));
     }
 }
+
+/// Real requests: a bond of a country and term in no list, how late the market caps are, and the screener's sectors.
+#[test]
+#[ignore]
+fn live_lists() {
+    let t = chartizer_core::names::now();
+    let q = chartizer_data::quotes(&["ES10Y".into(), "DE02Y".into(), "TOTAL".into(), "USDT.D".into()]);
+    println!("{q:?} {:?}", chartizer_core::names::describe("ES10Y", t));
+    assert!(q.len() == 4 && chartizer_data::bars("ES10Y", chartizer_core::Interval::D1, false).unwrap().len() > 1000);
+    for s in ["TOTAL", "USDT.D"] {
+        println!("{:?}", chartizer_core::feeds::feed_delay(s, None, t).unwrap());
+    }
+    chartizer_data::screener::know_sectors();
+    assert_eq!(chartizer_core::screener::field("sector").unwrap().choices().len(), 11);
+}

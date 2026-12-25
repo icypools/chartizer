@@ -259,40 +259,27 @@ pub fn fred_series(raw: &str) -> Option<String> {
     if parts.len() == 1 { fred_alias(parts[0]).map(String::from) } else { None }
 }
 
-/// CNBC symbol for US government bond yields.
-pub fn cnbc_us(sym: &str) -> Option<&'static str> {
-    Some(match sym {
-        "US01MY" | "US1M" => "US1M",
-        "US03MY" | "US3M" => "US3M",
-        "US06MY" | "US6M" => "US6M",
-        "US01Y" | "US1Y" => "US1Y",
-        "US02Y" | "US2Y" => "US2Y",
-        "US05Y" | "US5Y" => "US5Y",
-        "US07Y" | "US7Y" => "US7Y",
-        "US10Y" | "TNX" => "US10Y",
-        "US20Y" => "US20Y",
-        "US30Y" => "US30Y",
+/// A government bond's yield: its country, how long, in years ('Y') or months ('M'): US10Y, DE02Y, US03MY.
+pub fn bond(sym: &str) -> Option<(&str, u32, char)> {
+    let (country, term) = sym.split_at_checked(2).filter(|(c, _)| c.bytes().all(|b| b.is_ascii_uppercase()))?;
+    let digits = term.bytes().take_while(u8::is_ascii_digit).count();
+    let unit = match &term[digits..] {
+        "Y" => 'Y',
+        "M" | "MY" => 'M',
         _ => return None,
-    })
+    };
+    Some((country, term[..digits].parse().ok().filter(|n| (1..100).contains(n) && digits < 3)?, unit))
 }
 
-/// CNBC symbol for government bond yields (real OHLC, unlike FRED's daily closes).
+/// CNBC's symbol for a government bond's yield (real OHLC, unlike FRED's daily closes): US3M, DE10Y-DE.
 pub fn cnbc_symbol(raw: &str) -> Option<String> {
     let u = raw.to_uppercase();
-    let parts = split(&u, ':');
-    let exch = if parts.len() > 1 { parts[0] } else { "" };
+    let (exch, sym) = u.rsplit_once(':').unwrap_or(("", &u));
     if !["", "TVC", "CNBC", "BONDS"].contains(&exch) {
         return None;
     }
-    let sym = *parts.last()?;
-    if let Some(s) = cnbc_us(sym) {
-        return Some(s.to_string());
-    }
-    let p2 = prefix(sym, 2);
-    if count(sym) == 5 && sym.ends_with("10Y") && ["DE", "GB", "JP", "FR", "IT", "CA", "AU", "CN"].contains(&p2.as_str()) {
-        return Some(format!("{sym}-{p2}"));
-    }
-    None
+    let (country, n, unit) = bond(if sym == "TNX" { "US10Y" } else { sym })?;
+    Some(if country == "US" { format!("US{n}{unit}") } else { format!("{country}{n}{unit}-{country}") })
 }
 
 /// Deribit volatility index currency for DVOL symbols.
@@ -768,14 +755,10 @@ pub const INDEX_FAMILIES: [IndexFamily; 15] = [
     },
 ];
 
-/// Cash indices CNBC serves with their full history where Yahoo keeps only days of it (Yahoo's ^KS200 has
-/// intraday bars but no daily ones): (symbol, CNBC's symbol, exchange, name, currency).
-pub const CNBC_INDICES: [(&str, &str, &str, &str, &str); 1] = [("^KS200", ".KS200", "KRX", "KOSPI 200 Index", "KRW")];
-
-/// CNBC's symbol for a cash index it serves (^KS200 → .KS200); not a bond (`cnbc_symbol`).
+/// CNBC's symbol for a cash index it serves with its full history where Yahoo has intraday bars and no daily ones; not a
+/// bond (`cnbc_symbol`).
 pub fn cnbc_index(raw: &str) -> Option<&'static str> {
-    let u = raw.trim().to_uppercase();
-    CNBC_INDICES.iter().find(|i| i.0 == u).map(|i| i.1)
+    raw.trim().eq_ignore_ascii_case("^KS200").then_some(".KS200")
 }
 
 /// The family of an index name, with or without a broker prefix (CAPITALCOM:NAS100, OANDA:NAS100USD).

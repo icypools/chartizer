@@ -12,7 +12,7 @@
 use chartizer_core::lock;
 use crate::{cache, memo::Memo, net, DataError, Quote};
 use chartizer_core::bars::{candles_from_samples, resample};
-use chartizer_core::{symbols, Bar, Interval};
+use chartizer_core::{feeds, symbols, Bar, Interval};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -45,6 +45,8 @@ pub struct Latest {
 pub struct Gecko {
     pub top: Vec<(String, f64)>,
     pub total: f64,
+    /// When the older of the two answers was made.
+    pub t: Option<f64>,
 }
 
 // MARK: - Reading the answers
@@ -114,8 +116,11 @@ pub fn parse_gecko(markets: &[u8], global: &[u8]) -> Option<Gecko> {
     let rows = m.as_ref().and_then(net::objects).unwrap_or_default();
     let top: Vec<(String, f64)> =
         rows.iter().filter_map(|r| Some((r.get("symbol")?.as_str()?.to_uppercase(), net::num(r.get("market_cap")?)?))).collect();
-    let total = net::json(global).and_then(|g| net::num(&g["data"]["total_market_cap"]["usd"])).unwrap_or(0.0);
-    (!top.is_empty() && total > 0.0).then_some(Gecko { top, total })
+    let global = net::json(global).unwrap_or_default();
+    let total = net::num(&global["data"]["total_market_cap"]["usd"]).unwrap_or(0.0);
+    let made = rows.iter().filter_map(|r| net::iso8601_ms(r.get("last_updated")?.as_str()?)).chain(net::num(&global["data"]["updated_at"]));
+    let t = made.min_by(f64::total_cmp);
+    (!top.is_empty() && total > 0.0).then_some(Gecko { top, total, t })
 }
 
 // MARK: - Series
@@ -243,7 +248,6 @@ pub fn quote_from(s: &str, inp: &Inputs, now: f64) -> Option<Quote> {
 
 // MARK: - Fetching with the disk cache
 
-
 fn dir() -> Option<PathBuf> {
     net::cache_dir().map(|d| d.join("cryptocap"))
 }
@@ -301,7 +305,10 @@ fn intraday(res: &str, minutes: f64, days: f64) -> Result<Vec<G>, DataError> {
 
 fn latest() -> Result<Latest, DataError> {
     let d = get("cmc-latest", "https://api.coinmarketcap.com/data-api/v3/global-metrics/quotes/latest", 60.0)?;
-    parse_latest(&d, net::now()).ok_or_else(|| DataError::BadResponse("No CoinMarketCap global data".into()))
+    let now = net::now();
+    let l = parse_latest(&d, now).ok_or_else(|| DataError::BadResponse("No CoinMarketCap global data".into()))?;
+    feeds::note_late("CoinMarketCap", now - l.g.t);
+    Ok(l)
 }
 
 fn stable(coin: &str) -> Result<Vec<P>, DataError> {
@@ -312,7 +319,11 @@ fn stable(coin: &str) -> Result<Vec<P>, DataError> {
 fn gecko() -> Result<Gecko, DataError> {
     let m = get("cg-markets", "https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=20&page=1", 60.0)?;
     let g = get("cg-global", "https://api.coingecko.com/api/v3/global", 60.0)?;
-    parse_gecko(&m, &g).ok_or_else(|| DataError::BadResponse("No CoinGecko market data".into()))
+    let g = parse_gecko(&m, &g).ok_or_else(|| DataError::BadResponse("No CoinGecko market data".into()))?;
+    if let Some(t) = g.t {
+        feeds::note_late("CoinGecko", net::now() - t);
+    }
+    Ok(g)
 }
 
 /// The recorded OTHERS file ([{"t":…,"v":…}], as JSONEncoder wrote it); unreadable as a whole when one entry is.

@@ -191,6 +191,9 @@ fn screener_call(f: &str, v: &serde_json::Value) -> serde_json::Value {
         }),
         "screenerRun" => {
             if let Some(w) = DESKS.with(desk, |d| d.wants()) {
+                if !w.demo {
+                    chartizer_data::screener::know_sectors();
+                }
                 let r = chartizer_data::screener::run(&w.screen, w.symbols.as_deref(), 0, w.demo).map_err(|e| e.to_string());
                 DESKS.with(desk, |d| d.took(&w, r));
             }

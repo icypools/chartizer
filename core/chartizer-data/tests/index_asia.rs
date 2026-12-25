@@ -38,7 +38,7 @@ fn picks_labels_and_undo_text() {
     assert_eq!(source::label("JP225").as_deref(), Some("Nikkei 225 cash index · 20-min delayed (Yahoo/Osaka)"));
     let t = index::set_choice(&t, "KR200", Some("cash")).unwrap();
     assert_eq!(index::effective("KR200"), Some("^KS200"));
-    assert_eq!(source::label("KR200").as_deref(), Some("KOSPI 200 cash index · 20-min delayed (CNBC/KRX)"));
+    assert_eq!(source::label("KR200").as_deref(), Some("KOSPI 200 cash index · 20-min delayed (CNBC/KSE)"));
     assert!(index::set_choice(&t, "KR200", Some("futures")).unwrap_err().contains("KOSPI 200 has perp, cash"));
     assert!(index::set_choice(&t, "NIKKEI", Some("perp")).is_err(), "plain NIKKEI has no picker");
     let t = index::set_choice(&t, "JP225", None).unwrap();
@@ -88,6 +88,8 @@ fn kospi200_cash_from_cnbc() {
     let q = cnbc::parse_quotes(&json("cnbc", "ks200-quote.json"), &pairs);
     let q = q["^KS200"];
     assert_eq!((q.price, q.previous_close), (761.68, 765.87));
+    let (name, exchange, _) = chartizer_core::names::describe("^KS200", chartizer_core::names::now()).unwrap();
+    assert_eq!((name.as_str(), exchange.as_deref()), ("KOSPI 200 Index", Some("Korea Stock Exchange")));
     // Thousands separators (KOSPI 200 above 1,000).
     let body = br#"{"FormattedQuoteResult":{"FormattedQuote":[{"symbol":".KS200","last":"1,012.50","previous_day_closing":"1,000.25"}]}}"#;
     let q = cnbc::parse_quotes(&chartizer_data::net::json(body).unwrap(), &pairs)["^KS200"];

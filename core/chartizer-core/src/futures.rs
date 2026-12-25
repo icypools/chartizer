@@ -52,7 +52,7 @@ pub const ROOTS: &[(&str, &str, &str)] = &[
     // Rates
     ("ZT", "2-Year T-Note", "CBOT"), ("Z3N", "3-Year T-Note", "CBOT"), ("ZF", "5-Year T-Note", "CBOT"), ("ZN", "10-Year T-Note", "CBOT"),
     ("TN", "Ultra 10-Year T-Note", "CBOT"), ("ZB", "30-Year T-Bond", "CBOT"), ("UB", "Ultra T-Bond", "CBOT"),
-    ("ZQ", "30-Day Fed Funds", "CBOT"), ("SR3", "3-Month SOFR", "CME"), ("SR1", "1-Month SOFR", "CME"), ("GE", "Eurodollar", "CME"),
+    ("ZQ", "30-Day Fed Funds", "CBOT"), ("SR3", "3-Month SOFR", "CME"), ("SR1", "1-Month SOFR", "CME"),
     ("FGBL", "Euro-Bund", "Eurex"), ("FGBM", "Euro-Bobl", "Eurex"), ("FGBS", "Euro-Schatz", "Eurex"), ("FGBX", "Euro-Buxl", "Eurex"),
     ("FOAT", "Euro-OAT", "Eurex"), ("FBTP", "Euro-BTP", "Eurex"),
     // Currencies
@@ -74,7 +74,7 @@ pub const ROOTS: &[(&str, &str, &str)] = &[
     ("ZM", "Soybean Meal", "CBOT"), ("ZL", "Soybean Oil", "CBOT"), ("ZO", "Oats", "CBOT"), ("ZR", "Rough Rice", "CBOT"),
     // Livestock and dairy
     ("LE", "Live Cattle", "CME"), ("GF", "Feeder Cattle", "CME"), ("HE", "Lean Hogs", "CME"), ("DC", "Class III Milk", "CME"),
-    ("LBR", "Lumber", "CME"), ("LBS", "Lumber", "CME"),
+    ("LBR", "Lumber", "CME"),
     // Softs
     ("KC", "Coffee", "ICE US"), ("CC", "Cocoa", "ICE US"), ("SB", "Sugar No. 11", "ICE US"), ("CT", "Cotton", "ICE US"),
     ("OJ", "Orange Juice", "ICE US"),
@@ -131,7 +131,7 @@ impl FuturesInfo {
             let r = prefix(&s, len);
             let Some((name, ex)) = root(&r) else { continue };
             let rest = drop_first(&s, len);
-            // A bare root (CL, GE, ZS…) is a stock ticker, not a future: a contract needs N! or a month and year.
+            // A bare root (CL, ZS…) is a stock ticker, not a future: a contract needs N! or a month and year.
             if rest.ends_with('!') {
                 if let Ok(n) = drop_last(&rest, 1).parse::<i64>() {
                     if n >= 1 {

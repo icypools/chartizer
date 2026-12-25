@@ -19,9 +19,10 @@ impl SearchHit {
     }
 }
 
-/// Common instruments, matched by symbol, name or keywords ("crude", "2 year", "euro"): symbol, name, kind, keywords.
+/// Common instruments, matched by symbol, name or keywords ("crude", "2 year", "euro"): symbol, name (a future's is its
+/// root's, futures.rs), kind, keywords.
 pub const BUILT_IN: &[(&str, &str, &str, &str)] = &[
-    ("CL1!", "Crude Oil WTI Futures", "futures", "crude oil wti usoil"),
+    ("CL1!", "", "futures", "crude oil wti usoil"),
     ("CRYPTOCAP:TOTAL", "Crypto total market cap", "index", "crypto total market cap"),
     ("CRYPTOCAP:TOTAL2", "Crypto market cap excluding BTC", "index", "crypto total2 altcoins market cap"),
     ("CRYPTOCAP:TOTAL3", "Crypto market cap excluding BTC and ETH", "index", "crypto total3 altcoins market cap"),
@@ -30,26 +31,26 @@ pub const BUILT_IN: &[(&str, &str, &str, &str)] = &[
     ("CRYPTOCAP:ETH.D", "Ether dominance, %", "index", "ether eth dominance"),
     ("CRYPTOCAP:USDT.D", "Tether dominance, %", "index", "tether usdt dominance stablecoin"),
     ("CRYPTOCAP:USDT + CRYPTOCAP:USDC", "USDT + USDC market cap", "index", "stablecoin usdt usdc market cap"),
-    ("BZ1!", "Brent Crude Oil Futures", "futures", "brent crude oil ukoil"),
-    ("NG1!", "Natural Gas Futures", "futures", "natural gas natgas"),
-    ("RB1!", "RBOB Gasoline Futures", "futures", "gasoline rbob"),
-    ("GC1!", "Gold Futures", "futures", "gold xau"),
-    ("SI1!", "Silver Futures", "futures", "silver xag"),
-    ("HG1!", "Copper Futures", "futures", "copper"),
-    ("PL1!", "Platinum Futures", "futures", "platinum"),
-    ("ZC1!", "Corn Futures", "futures", "corn"),
-    ("ZW1!", "Wheat Futures", "futures", "wheat"),
-    ("ZS1!", "Soybean Futures", "futures", "soybeans soy"),
-    ("KC1!", "Coffee Futures", "futures", "coffee"),
-    ("LE1!", "Live Cattle Futures", "futures", "cattle"),
-    ("ES1!", "E-mini S&P 500 Futures", "futures", "s&p sp500 spx es"),
-    ("NQ1!", "E-mini Nasdaq-100 Futures", "futures", "nasdaq ndx nq"),
-    ("YM1!", "E-mini Dow Futures", "futures", "dow"),
-    ("RTY1!", "E-mini Russell 2000 Futures", "futures", "russell"),
-    ("ZT1!", "2-Year T-Note Futures", "futures", "2 year treasury note"),
-    ("ZN1!", "10-Year T-Note Futures", "futures", "10 year treasury note"),
-    ("ZB1!", "30-Year T-Bond Futures", "futures", "30 year treasury bond"),
-    ("VX1!", "VIX Futures", "futures", "vix volatility"),
+    ("BZ1!", "", "futures", "brent crude oil ukoil"),
+    ("NG1!", "", "futures", "natural gas natgas"),
+    ("RB1!", "", "futures", "gasoline rbob"),
+    ("GC1!", "", "futures", "gold xau"),
+    ("SI1!", "", "futures", "silver xag"),
+    ("HG1!", "", "futures", "copper"),
+    ("PL1!", "", "futures", "platinum"),
+    ("ZC1!", "", "futures", "corn"),
+    ("ZW1!", "", "futures", "wheat"),
+    ("ZS1!", "", "futures", "soybeans soy"),
+    ("KC1!", "", "futures", "coffee"),
+    ("LE1!", "", "futures", "cattle"),
+    ("ES1!", "", "futures", "s&p sp500 spx es"),
+    ("NQ1!", "", "futures", "nasdaq ndx nq"),
+    ("YM1!", "", "futures", "dow"),
+    ("RTY1!", "", "futures", "russell"),
+    ("ZT1!", "", "futures", "2 year treasury note"),
+    ("ZN1!", "", "futures", "10 year treasury note"),
+    ("ZB1!", "", "futures", "30 year treasury bond"),
+    ("VX1!", "", "futures", "vix volatility"),
     ("SPX", "S&P 500 Index", "index", "s&p sp500"),
     ("NDX", "Nasdaq-100 Index", "index", "nasdaq"),
     ("DJI", "Dow Jones Industrial Average", "index", "dow"),
@@ -222,7 +223,7 @@ pub fn instrument_kind(s: &str, now: Now) -> &'static str {
 /// Name of a built-in instrument, e.g. US10Y → "US 10-Year Yield".
 pub fn built_in_name(s: &str) -> Option<&'static str> {
     let u = s.to_uppercase();
-    BUILT_IN.iter().find(|r| r.0.to_uppercase() == u || symbols::display(r.0).to_uppercase() == u).map(|r| r.1)
+    BUILT_IN.iter().find(|r| r.0.to_uppercase() == u || symbols::display(r.0).to_uppercase() == u).map(|r| r.1).filter(|n| !n.is_empty())
 }
 
 /// Adds a hit, or gives a known one the name a later source has when it had none.
@@ -300,12 +301,13 @@ pub fn search_local(q: &str, watchlist: &[String], now: Now) -> Vec<SearchHit> {
         if symbols::index_row_name(sym).is_some() {
             continue;
         }
+        let name = crate::names::futures(sym, now).map_or(name.to_string(), |f| format!("{} Futures", f.name));
         let disp = symbols::display(sym).to_lowercase();
         if disp.starts_with(&lq)
             || sym.to_lowercase().starts_with(&lq)
             || (lq.chars().count() >= 2 && (name.to_lowercase().contains(&lq) || words.contains(lq.as_str())))
         {
-            add_hit(&mut out, SearchHit { symbol: sym.to_string(), name: name.to_string(), exchange: exchange_name(sym, None, None, now), kind: kind.to_string() });
+            add_hit(&mut out, SearchHit { symbol: sym.to_string(), name, exchange: exchange_name(sym, None, None, now), kind: kind.to_string() });
         }
     }
     // The stock indices under their one name (SPX500, shown as "S&P 500"), found by any of their names (US500, SPX, NDX …) or

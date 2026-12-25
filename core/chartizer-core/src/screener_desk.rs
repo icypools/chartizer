@@ -347,7 +347,7 @@ impl ScreenerDesk {
             }
             "addFilter" => {
                 if let Some(f) = sc::field(st("id")).filter(|f| !d.filters.iter().any(|x| x.field == f.id)) {
-                    d.filters.push(DraftFilter { field: f.id.into(), values: f.choices().first().map(|c| c.to_string()).into_iter().collect(), ..Default::default() });
+                    d.filters.push(DraftFilter { field: f.id.into(), values: f.choices().into_iter().take(1).collect(), ..Default::default() });
                 }
             }
             "removeFilter" => {
@@ -575,6 +575,7 @@ mod tests {
 
     #[test]
     fn edits_filters_and_finds_the_watchlist() {
+        sc::tests::sectors();
         let mut d = desk();
         d.act(&json!({"op": "new"}), id);
         assert_eq!(d.view(None)["badge"], "New");

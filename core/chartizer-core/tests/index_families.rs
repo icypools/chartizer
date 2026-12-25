@@ -59,6 +59,13 @@ fn plain_names_keep_their_meaning() {
     // KOSPI Composite stays on Yahoo; only KOSPI 200's cash symbol goes to CNBC.
     assert_eq!(sm::cnbc_index("^KS11"), None);
     assert_eq!(sm::cnbc_symbol("^KS200"), None, "not a bond");
+    // Any country's bond of any term, as CNBC writes it.
+    for (s, cnbc) in [("US03MY", "US3M"), ("US2Y", "US2Y"), ("TNX", "US10Y"), ("TVC:DE02Y", "DE2Y-DE"), ("es10y", "ES10Y-ES"), ("JP30Y", "JP30Y-JP")] {
+        assert_eq!(sm::cnbc_symbol(s).as_deref(), Some(cnbc), "{s}");
+    }
+    for s in ["Y", "USY", "ESZ26", "ESH7", "ZN100Y", "NASDAQ:US10Y", "6E10Y", "É10Y"] {
+        assert_eq!(sm::cnbc_symbol(s), None, "{s}");
+    }
 }
 
 #[test]
@@ -106,10 +113,10 @@ fn titles_freshness_and_flags() {
     assert_eq!(fr(nk, IndexKind::Futures, Some("Schwab")), "live via Schwab");
     assert_eq!(fr(nk, IndexKind::Cash, None), "20-min delayed (Yahoo/Osaka)");
     assert_eq!(fr(ks, IndexKind::Perp, None), "live");
-    assert_eq!(fr(ks, IndexKind::Cash, None), "20-min delayed (CNBC/KRX)");
+    assert_eq!(fr(ks, IndexKind::Cash, None), "20-min delayed (CNBC/KSE)");
     // The index names' own badges are their market's.
     assert_eq!(feeds::feed_delay("JP225", feeds::index_effective("JP225", None, false), n), None);
-    assert_eq!(feeds::feed_delay("KR200", Some("^KS200"), n), Some(FeedDelay::Delayed { minutes: 20, source: "CNBC/KRX".into() }));
+    assert_eq!(feeds::feed_delay("KR200", Some("^KS200"), n), Some(FeedDelay::Delayed { minutes: 20, source: "CNBC/KSE".into() }));
     assert_eq!(sm::cnbc_index("^ks200"), Some(".KS200"));
     // Their flags, and the US families' still the US one.
     for (raw, f) in [("JP225", "🇯🇵"), ("JPN225", "🇯🇵"), ("KR200", "🇰🇷"), ("KOSPI200", "🇰🇷"), ("NAS100", "🇺🇸"), ("US30", "🇺🇸"), ("SPX", "🇺🇸")] {
@@ -120,8 +127,6 @@ fn titles_freshness_and_flags() {
     let d = chartizer_core::names::describe("JP225", n).unwrap();
     assert_eq!((d.0.as_str(), d.1.as_deref()), ("Hyperliquid perp (trade.xyz JP225, mark price)", None));
     assert_eq!(chartizer_core::symbols::display("KR200"), "KOSPI 200");
-    let d = chartizer_core::names::describe("^KS200", n).unwrap();
-    assert_eq!((d.0.as_str(), d.1.as_deref()), ("KOSPI 200 Index", Some("KRX")));
     // Exchange time zone of the KOSPI 200 cash index.
     assert_eq!(chartizer_core::timezones::exchange_zone_at("^KS200", n), chrono_tz::Asia::Seoul);
 }

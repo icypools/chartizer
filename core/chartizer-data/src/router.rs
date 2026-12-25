@@ -222,12 +222,6 @@ pub fn leaf_quotes(symbols0: &[String], r: Route) -> HashMap<String, Quote> {
         (yahoo, [j(cq), j(fq), j(dq), j(bq), j(kq)])
     });
     let mut out = yahoo;
-    // The cash indices CNBC serves: their names, as Yahoo's quotes would note them.
-    for i in symbols::CNBC_INDICES {
-        for s in symbols0.iter().filter(|s| symbols::cnbc_index(s) == Some(i.1)) {
-            chartizer_core::names::note_currency(s, i.4);
-        }
-    }
     for part in parts {
         for (k, q) in part {
             out.entry(k).or_insert(q);

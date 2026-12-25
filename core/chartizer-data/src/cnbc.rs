@@ -1,12 +1,12 @@
-//! CNBC: government bond yields with real OHLC (every US tenor, the foreign 10-years, China's) and the cash indices
-//! Yahoo keeps too little of (`symbols::CNBC_INDICES`: KOSPI 200), free, no key. Bars kept a minute per symbol and
+//! CNBC: government bond yields with real OHLC (any country's) and the cash index
+//! Yahoo keeps too little of (`symbols::cnbc_index`), free, no key. Bars kept a minute per symbol and
 //! resolution.
 
 use crate::{memo::Memo, net, DataError, Quote};
 use chartizer_core::bars::{complete_days, day_turn, resample, weekends_folded};
 use chartizer_core::lock;
 use chartizer_core::ta::{max2, min2};
-use chartizer_core::{symbols, Bar, Interval};
+use chartizer_core::{names, symbols, Bar, Interval};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex};
@@ -40,11 +40,17 @@ pub fn parse_quotes(v: &Value, pairs: &[(String, String)]) -> HashMap<String, Qu
         }
     };
     let mut by_sym: HashMap<String, Quote> = HashMap::new();
-    for q in list {
+    for q in &list {
         let (Some(s), Some(last)) = (q.get("symbol").and_then(|s| s.as_str()), pct(q.get("last"))) else { continue };
         by_sym.insert(s.to_uppercase(), Quote { price: last, previous_close: pct(q.get("previous_day_closing")).unwrap_or(last), time: q.get("last_time").and_then(|t| net::iso8601_ms(t.as_str()?)), ..Default::default() });
     }
     for (s, cs) in pairs {
+        let is = |q: &&&serde_json::Map<String, Value>| q.get("symbol").and_then(Value::as_str).is_some_and(|x| x.eq_ignore_ascii_case(cs));
+        if let Some(q) = list.iter().find(is) {
+            let text = |k: &str| q.get(k).and_then(Value::as_str);
+            names::note(s, text("name"), text("exchange").filter(|_| symbols::cnbc_index(s).is_some()));
+            names::note_currency(s, text("currencyCode").unwrap_or_default());
+        }
         if let Some(q) = by_sym.get(&cs.to_uppercase()) {
             out.insert(s.clone(), *q);
         }

@@ -5,12 +5,12 @@ financial advice. Respect each source's terms of use.
 
 | Source | What |
 |---|---|
-| Yahoo Finance | stock, ETF, index, futures and FX bars and quotes; search; option chains; estimates; dividends; which contracts a future has and which is its front month; each exchange's time zone, country, name and how late its prices are; the day's trading hours (a future's from when its own 15-minute bars traded in the last month); the 3-month Treasury yield as the options' interest rate (CNBC when it is down) |
+| Yahoo Finance | stock, ETF, index, futures and FX bars and quotes; search; option chains; estimates; dividends; which contracts a future has and which is its front month; each exchange's time zone, country, name and how late its prices are; the sectors a stock screen can pick; the day's trading hours (a future's from when its own 15-minute bars traded in the last month); the 3-month Treasury yield as the options' interest rate (CNBC when it is down) |
 | Nasdaq Trader | the daily list of US stocks and ETFs, so a search shows them as you type |
 | Wikipedia | the members of the S&P 500, with their sectors, and of the Nasdaq 100 |
 | SEC EDGAR | reported financials, and older earnings dates with their EPS (asked without any personal detail) |
 | Nasdaq | EPS forecasts, and the last four reports with their consensus; each report seen is kept for good, so older earnings bubbles keep their estimate and surprise. Mac and iPhone only: it doesn't answer the other platforms, which have the last four reports from Yahoo |
-| CNBC | government bond yields (FRED or Yahoo when it is down), the KOSPI 200 cash index |
+| CNBC | government bond yields of any country and term, such as ES10Y or DE02Y (FRED or Yahoo when it is down), the KOSPI 200 cash index |
 | EIA | the second-month WTI settlement, for Yahoo's front month on its expiry days |
 | FRED | economic series. On the Mac and iPhone free without a key; elsewhere FRED blocks that, so they need its free API key (Settings → Data Sources) |
 | Coinbase, Kraken, OKX, Binance, Hyperliquid | crypto bars and live ticks, perpetuals with funding and open interest; which markets each has |

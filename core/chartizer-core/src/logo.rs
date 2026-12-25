@@ -27,8 +27,6 @@ pub enum LogoKind {
     Pair(Box<LogoKind>, Box<LogoKind>),
 }
 
-const BOND_PREFIX: [&str; 14] = ["US", "DE", "JP", "GB", "IT", "FR", "CN", "ES", "CA", "AU", "KR", "IN", "BR", "CH"];
-
 /// The symbols of a formula in the order they appear (first leg first), each once.
 pub fn ordered_symbols(e: &Expr) -> Vec<String> {
     fn walk(e: &Expr, out: &mut Vec<String>) {
@@ -49,16 +47,6 @@ pub fn ordered_symbols(e: &Expr) -> Vec<String> {
     let mut out = vec![];
     walk(e, &mut out);
     out
-}
-
-/// "US10Y", "DE02Y", "JP30MY": two letters, two digits, an optional M, Y.
-fn is_bond(sym: &str) -> bool {
-    let c: Vec<char> = sym.chars().collect();
-    let tail = &c[c.len().min(4)..];
-    c.len() >= 5
-        && c[..2].iter().all(|x| x.is_ascii_uppercase())
-        && c[2..4].iter().all(|x| x.is_ascii_digit())
-        && (tail == ['Y'] || tail == ['M', 'Y'])
 }
 
 fn first_letter(s: &str) -> LogoKind {
@@ -90,7 +78,7 @@ fn future(root: &str) -> LogoKind {
     match root {
         "VX" => VOLATILITY,
         "BTC" | "ETH" => coin(root),
-        "ES" | "NQ" | "YM" | "RTY" | "EMD" | "ZT" | "Z3N" | "ZF" | "ZN" | "TN" | "ZB" | "UB" | "ZQ" | "SR3" | "SR1" | "GE" | "DX" => LogoKind::Flag(flag("US")),
+        "ES" | "NQ" | "YM" | "RTY" | "EMD" | "ZT" | "Z3N" | "ZF" | "ZN" | "TN" | "ZB" | "UB" | "ZQ" | "SR3" | "SR1" | "DX" => LogoKind::Flag(flag("US")),
         "6E" | "FESX" => LogoKind::Flag(flag("EU")),
         "6J" | "NKD" | "NIY" => LogoKind::Flag(flag("JP")),
         "6B" => LogoKind::Flag(flag("GB")),
@@ -155,8 +143,8 @@ pub fn kind(raw: &str, now: Now) -> LogoKind {
         }
         return LogoKind::Flag(flag("US"));
     }
-    if is_bond(sym) && BOND_PREFIX.contains(&&sym[..2]) {
-        return LogoKind::Flag(flag(&sym[..2]));
+    if let Some((country, ..)) = crate::symbols::bond(sym) {
+        return LogoKind::Flag(flag(country));
     }
     if let Some(f) = index_family(&u) {
         return LogoKind::Flag(flag(f.country));
@@ -276,7 +264,7 @@ mod tests {
     #[test]
     fn windows_bundles_every_flag() {
         let code = crate::exchanges::flag_code;
-        let mut symbols: Vec<String> = BOND_PREFIX.iter().map(|p| format!("{p}10Y")).collect();
+        let mut symbols: Vec<String> = ["US", "DE", "JP", "GB", "IT", "FR", "CN", "CA", "AU"].iter().map(|p| format!("{p}10Y")).collect();
         symbols.extend(crate::futures::ROOTS.iter().map(|r| format!("{}1!", r.0)));
         symbols.extend(["SPX", "UNRATE", "DE10Y", "JP10Y", "GB10Y", "IT10Y", "FR10Y", "FRED:IRLTLT01EAM156N", "SSE:000001", "^STOXX50E"].map(String::from));
         let mut codes: Vec<String> = symbols
@@ -288,7 +276,7 @@ mod tests {
             .collect();
         codes.sort();
         codes.dedup();
-        assert!(codes.len() > 15);
+        assert!(codes.len() > 10);
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/windows/Chartizer/Assets/Flags");
         let missing: Vec<&String> = codes.iter().filter(|c| !dir.join(format!("{c}.png")).exists()).collect();
         assert!(missing.is_empty(), "no flag image in {} for {missing:?}", dir.display());

@@ -6,10 +6,10 @@
 
 use crate::format::{compact, fmt, printf_f, trimmed};
 use crate::prefs::parse_file;
-use crate::{ta, Bar};
+use crate::{lock, ta, Bar};
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
-use std::sync::LazyLock;
+use std::sync::{LazyLock, Mutex};
 
 pub const KEY: &str = "screener.screens";
 /// How many screens a person can save.
@@ -109,8 +109,19 @@ pub const FIELDS: &[Field] = &[
     f("exchange", "Exchange", "Exchange", DE, Unit::Choice, Src::Row, Some("exchange")),
 ];
 
-pub const SECTORS: [&str; 11] =
-    ["Technology", "Financial Services", "Healthcare", "Consumer Cyclical", "Industrials", "Communication Services", "Consumer Defensive", "Energy", "Basic Materials", "Real Estate", "Utilities"];
+/// The sectors Yahoo files stocks under, as it names them (`note_sectors`); none while they aren't known.
+static SECTORS: Mutex<Vec<String>> = Mutex::new(vec![]);
+
+pub fn note_sectors(names: Vec<String>) {
+    *lock(&SECTORS) = names;
+}
+
+/// The sectors in Yahoo's list of what its screener filters on.
+pub fn read_sectors(v: &Value) -> Vec<String> {
+    let labels = v["finance"]["result"][0]["fields"]["sector"]["labels"].as_array();
+    labels.into_iter().flatten().filter_map(|l| Some(l["criteria"]["operands"][1].as_str()?.to_string())).collect()
+}
+
 /// The exchanges a stock screen covers (US listed, no OTC), with Yahoo's codes.
 pub const EXCHANGES: [(&str, &[&str]); 3] = [("Nasdaq", &["NMS", "NGM", "NCM"]), ("NYSE", &["NYQ"]), ("NYSE American", &["ASE"])];
 
@@ -142,10 +153,10 @@ pub fn field(id: &str) -> Option<&'static Field> {
 }
 
 impl Field {
-    pub fn choices(&self) -> Vec<&'static str> {
+    pub fn choices(&self) -> Vec<String> {
         match self.id {
-            "sector" => SECTORS.to_vec(),
-            "exchange" => EXCHANGES.iter().map(|e| e.0).collect(),
+            "sector" => lock(&SECTORS).clone(),
+            "exchange" => EXCHANGES.iter().map(|e| e.0.to_string()).collect(),
             _ => vec![],
         }
     }
@@ -243,7 +254,9 @@ impl Filter {
             };
             let choices = fd.choices();
             for r in raw.iter().map(|r| r.trim()).filter(|r| !r.is_empty()) {
-                let c = choices.iter().find(|c| c.eq_ignore_ascii_case(r)).ok_or_else(|| format!("{}: one of {}", fd.label, choices.join(", ")))?;
+                // (As typed while the choices aren't known.)
+                let c = choices.iter().map(String::as_str).find(|c| c.eq_ignore_ascii_case(r)).or(choices.is_empty().then_some(r));
+                let c = c.ok_or_else(|| format!("{}: one of {}", fd.label, choices.join(", ")))?;
                 if !out.values.iter().any(|x| x == c) {
                     out.values.push(c.to_string());
                 }
@@ -848,7 +861,7 @@ pub fn edit(text: &str, op: &Value) -> Result<String, String> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     fn quote() -> Value {
@@ -896,8 +909,15 @@ mod tests {
         assert_eq!(s.summary(), "US Stocks · Forward P/E ≤ 50");
     }
 
+    /// Yahoo's list of what its screener filters on, cut to three sectors (Dec 24 2026).
+    pub(crate) fn sectors() {
+        let label = |s: &str| json!({"criteria": {"operands": ["sector", s], "operator": "EQ"}, "displayName": s});
+        note_sectors(read_sectors(&json!({"finance": {"result": [{"fields": {"sector": {"labels": [label("Technology"), label("Energy"), label("Utilities")]}}}]}})));
+    }
+
     #[test]
     fn bad_screens() {
+        sectors();
         let e = |v: Value| Screen::parse(&v).unwrap_err();
         assert!(e(json!({"filters": [{"field": "nope", "min": 1}]})).contains("Unknown screener field"));
         assert!(e(json!({"filters": [{"field": "price"}]})).contains("minimum"));

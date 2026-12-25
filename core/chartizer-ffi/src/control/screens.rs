@@ -25,6 +25,9 @@ pub(super) fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
     if name == "get_cache_status" {
         return Ok(chartizer_data::cache::status().to_json());
     }
+    if !ctx.demo {
+        chartizer_data::screener::know_sectors();
+    }
     let text = more::prefs_text(ctx);
     let lists = ctx.lists();
     let view = |text: &str| sc::view(text, &lists.watchlists.iter().map(|w| w.name.clone()).collect::<Vec<_>>());

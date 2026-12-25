@@ -3,9 +3,11 @@
 //! the caller's: the picked market (prefs.json "index.feeds") and whether a connected broker carries the future.
 
 use crate::expr::Expr;
-use crate::exchanges;
 use crate::futures::Now;
 use crate::symbols::{self, IndexFamily, IndexKind};
+use crate::{exchanges, lock};
+use std::collections::BTreeMap;
+use std::sync::Mutex;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum FeedDelay {
@@ -26,6 +28,13 @@ impl FeedDelay {
     }
 }
 
+/// How many minutes old each market-cap source's numbers were when they last came.
+static LATE: Mutex<BTreeMap<&str, i64>> = Mutex::new(BTreeMap::new());
+
+pub fn note_late(source: &'static str, seconds: f64) {
+    lock(&LATE).insert(source, (seconds / 60.0).ceil().max(1.0) as i64);
+}
+
 /// None = real-time (or as close as the free feed gets): US stocks / ETFs, US indices, FX, crypto, CNBC's yields; or not
 /// known yet (`delay_known`). `effective`: the market an index name shows (`index_effective`), None for any other symbol.
 pub fn feed_delay(raw: &str, effective: Option<&str>, now: Now) -> Option<FeedDelay> {
@@ -39,16 +48,17 @@ pub fn feed_delay(raw: &str, effective: Option<&str>, now: Now) -> Option<FeedDe
         return Some(FeedDelay::EndOfDay { source: "FRED".into() });
     }
     if let Some(c) = symbols::cap_series(raw) {
-        return Some(match c {
-            "USDT" | "USDC" | "USDT.D" | "USDC.D" | "OTHERS" | "OTHERS.D" => FeedDelay::delayed(1, "CoinGecko / DefiLlama"),
-            _ => FeedDelay::delayed(5, "CoinMarketCap"),
-        });
+        let source = match c {
+            "USDT" | "USDC" | "USDT.D" | "USDC.D" | "OTHERS" | "OTHERS.D" => "CoinGecko",
+            _ => "CoinMarketCap",
+        };
+        return lock(&LATE).get(source).map(|m| FeedDelay::delayed(*m, source));
     }
     let m = exchanges::of(raw, now)?;
     let minutes = m.minutes.filter(|d| *d > 0)?;
     // An index CNBC serves is as late there as its exchange has it.
-    let from = symbols::CNBC_INDICES.iter().find(|i| symbols::cnbc_index(raw) == Some(i.1)).map_or(format!("Yahoo/{}", m.name), |i| format!("CNBC/{}", i.2));
-    Some(FeedDelay::delayed(minutes, &from))
+    let from = if symbols::cnbc_index(raw).is_some() { "CNBC" } else { "Yahoo" };
+    Some(FeedDelay::delayed(minutes, &format!("{from}/{}", m.name)))
 }
 
 /// Whether how late a symbol's prices are is known (`feed_delay`'s None then means live).
