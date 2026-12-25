@@ -28,7 +28,7 @@ struct TimeZonePicker: View {
                             }
                             .buttonStyle(.plain)
                         }
-                    } header: { if part["title"] is String { Text(part.title) } }
+                    } header: { if part.has("title") { Text(part.title) } }
                 }
             }
             #if os(macOS)
@@ -58,7 +58,7 @@ struct TimeZoneCornerButton: View {
             VStack(spacing: 1) {
                 Text(texts.text("zone"))
                     .font(.system(size: 10, weight: .medium)).foregroundStyle(color)
-                if let second = texts["zone2"] as? String {
+                if let second = texts.textOrNil("zone2") {
                     Text(second).font(.system(size: 9)).foregroundStyle(color.opacity(0.6))
                 }
             }

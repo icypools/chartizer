@@ -16,7 +16,7 @@ struct ScaleControls: View {
     }
 
     private func chip(_ c: [String: Any]) -> some View {
-        let on = c["on"] as? Bool == true, label = c.text("label")
+        let on = c.on("on"), label = c.text("label")
         return Button { store.edit(["cmd": "setScale", c.text("key"): !on]) } label: {
             Text(label).font(.system(size: compact ? 12 : 11, weight: .semibold))
                 .foregroundStyle(on ? Color.white : Color.primary)

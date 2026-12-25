@@ -8,12 +8,12 @@ struct EventCard: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline) {
                 Text(card.text("title")).font(.headline).foregroundStyle(Color(hex: card.text("color")))
-                if let side = card["side"] as? String { Text(side).font(.headline).foregroundStyle(.secondary) }
+                if let side = card.textOrNil("side") { Text(side).font(.headline).foregroundStyle(.secondary) }
             }
-            if let sub = card["subtitle"] as? String { Text(sub).font(.caption).foregroundStyle(.secondary) }
+            if let sub = card.textOrNil("subtitle") { Text(sub).font(.caption).foregroundStyle(.secondary) }
             ForEach(Array(card.list("sections").enumerated()), id: \.offset) { _, s in
                 Divider()
-                if let h = s["heading"] as? String { Text(h).font(.subheadline.weight(.semibold)) }
+                if let h = s.textOrNil("heading") { Text(h).font(.subheadline.weight(.semibold)) }
                 ForEach(Array(s.rows("rows").enumerated()), id: \.offset) { _, r in
                     HStack {
                         Text(r.said(0)).foregroundStyle(.secondary)

@@ -10,7 +10,7 @@ struct StudySettings: View {
     private var page: [String: Any] {
         _ = store.chart.drawn // (what it waits for has loaded: the venues of a net dollar volume)
         let p = store.chartAnswer(["cmd": "studyPage", "id": key])
-        return p["error"] == nil ? p : [:]
+        return !p.has("error") ? p : [:]
     }
     private func edit(_ row: String, _ value: Any, field: String? = nil) {
         store.edit(["cmd": "studyEdit", "id": key, "row": row, "value": value, "field": field as Any? ?? NSNull()])
@@ -22,8 +22,8 @@ struct StudySettings: View {
         let p = page
         if !p.isEmpty {
             Form {
-                if let help = p["help"] as? String { Section {} footer: { Text(help) } }
-                if let empty = p["empty"] as? String { Section { Text(empty).foregroundStyle(.secondary) } }
+                if let help = p.textOrNil("help") { Section {} footer: { Text(help) } }
+                if let empty = p.textOrNil("empty") { Section { Text(empty).foregroundStyle(.secondary) } }
                 ForEach(p.list("items"), id: \.id) { m in
                     Section {
                         HStack { shown(m); Spacer(); color(m) }
@@ -31,13 +31,13 @@ struct StudySettings: View {
                         remove(m)
                     } header: { Text(m.text("title")).foregroundStyle(Color(hex: m.text("color"))) }
                 }
-                if let add = p["add"] as? String { Section { Button { addAverage() } label: { Label(add, systemImage: "plus") } } }
+                if let add = p.textOrNil("add") { Section { Button { addAverage() } label: { Label(add, systemImage: "plus") } } }
                 ForEach(Array(p.list("sections").enumerated()), id: \.offset) { _, sec in
                     Section(sec.text("title")) { ForEach(sec.list("rows"), id: \.id) { row($0) } }
                 }
                 Section {
                     defaults(p)
-                    if p["remove"] != nil { remove(p) }
+                    if p.has("remove") { remove(p) }
                 } footer: { Text(p.text("footer")) }
             }
             .keyboardDoneButton()
@@ -45,14 +45,14 @@ struct StudySettings: View {
     }
     #else
     var body: some View {
-        let p = page, averages = p["items"] != nil
+        let p = page, averages = p.has("items")
         if !p.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
                 Text(p.text("title")).font(.headline)
-                if let help = p["help"] as? String { Text(help).font(.caption).foregroundStyle(.secondary) }
-                if let empty = p["empty"] as? String { Text(empty).font(.callout).foregroundStyle(.secondary) }
+                if let help = p.textOrNil("help") { Text(help).font(.caption).foregroundStyle(.secondary) }
+                if let empty = p.textOrNil("empty") { Text(empty).font(.callout).foregroundStyle(.secondary) }
                 ForEach(p.list("items"), id: \.id, content: average)
-                if let add = p["add"] as? String { Button { addAverage() } label: { Label(add, systemImage: "plus") } }
+                if let add = p.textOrNil("add") { Button { addAverage() } label: { Label(add, systemImage: "plus") } }
                 ForEach(Array(p.list("sections").enumerated()), id: \.offset) { _, sec in
                     Text(sec.text("title")).textCase(.uppercase).font(.caption.weight(.semibold)).foregroundStyle(.secondary).padding(.top, 4)
                     ForEach(sec.list("rows"), id: \.id) { row($0) }
@@ -61,7 +61,7 @@ struct StudySettings: View {
                 HStack {
                     defaults(p)
                     Spacer()
-                    if p["remove"] != nil { remove(p).font(.callout) }
+                    if p.has("remove") { remove(p).font(.callout) }
                 }
                 Text(p.text("footer")).font(.caption).foregroundStyle(.secondary)
             }
@@ -126,7 +126,7 @@ struct StudySettings: View {
             #else
             SettingRow(label) { ForEach(r.list("items"), id: \.id) { small($0, title: "title") } }
             #endif
-        case "toggle" where r["detail"] == nil: control(r).checkboxStyle()
+        case "toggle" where !r.has("detail"): control(r).checkboxStyle()
         case "heading": Text(label).font(.caption).foregroundStyle(.secondary)
         case "caption":
             if Platform.isMac || !r.on("pointer") {
@@ -139,7 +139,7 @@ struct StudySettings: View {
 
     /// A row's control. `steps`: a stepper beside a number's field.
     @ViewBuilder private func control(_ r: [String: Any], steps: Bool = false) -> some View {
-        let id = r.id, range = r.span("min", "max"), step = r["step"] == nil ? 1 : r.number("step")
+        let id = r.id, range = r.span("min", "max"), step = !r.has("step") ? 1 : r.number("step")
         let value = Binding(get: { r.number("value") }, set: { edit(id, $0) })
         switch r.text("kind") {
         case "number", "percent":
@@ -151,7 +151,7 @@ struct StudySettings: View {
                 .keyboardType(range.lowerBound < 0 ? .numbersAndPunctuation : .decimalPad).textFieldStyle(.roundedBorder)
                 #endif
             if steps, !percent { Stepper("", value: value, in: range, step: step).labelsHidden() }
-            if let h = r["hint"] as? String { Text(h).font(.caption).foregroundStyle(.secondary) }
+            if let h = r.textOrNil("hint") { Text(h).font(.caption).foregroundStyle(.secondary) }
         case "stepper": Stepper(r.text("text"), value: value, in: range, step: step)
         case "choice":
             let options = r.list("options")
@@ -163,7 +163,7 @@ struct StudySettings: View {
             Toggle("", isOn: Binding(get: { r.on("shown") }, set: { edit(id, $0) })).labelsHidden().checkboxStyle()
             CommitField(text: r.text("text")) { edit(id, $0) }.help(r.text("help"))
         case "toggle":
-            let title = r["detail"] as? String
+            let title = r.textOrNil("detail")
             Toggle(title.map { Platform.isMac ? $0 : "" } ?? r.text("label"), isOn: Binding(get: { r.on("value") }, set: { edit(id, $0) })).checkboxStyle()
         case "date": DateField(row: r) { edit(id, $0) }
         default: EmptyView()
@@ -176,7 +176,7 @@ struct StudySettings: View {
 
     /// One output line: shown, color, width, dashed.
     @ViewBuilder private func lineRow(_ r: [String: Any]) -> some View {
-        let label = r.text("label"), sized = r["sized"] as? Bool != false
+        let label = r.text("label"), sized = r.on("sized", absent: true)
         let width = Stepper(r.text("widthText"), value: Binding(get: { r.number("width") }, set: { edit(r.id, $0, field: "width") }),
                             in: r.span("minWidth", "maxWidth"), step: r.number("widthStep"))
         let dashed = Toggle(W("dashed"), isOn: Binding(get: { r.on("dashed") }, set: { edit(r.id, $0, field: "dashed") }))

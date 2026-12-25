@@ -27,7 +27,7 @@ struct IndicatorPicker: View {
     /// What's on the chart opens its settings and swipes away; the rest adds (or adds back).
     @ViewBuilder private func row(_ it: [String: Any]) -> some View {
         let label = it.text("label"), detail = it.text("detail")
-        if let remove = it["remove"] as? String {
+        if let remove = it.textOrNil("remove") {
             Group {
                 if it.key.isEmpty {
                     LabeledContent(label, value: detail)
@@ -62,7 +62,7 @@ struct IndicatorPicker: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 2) {
                     ForEach(Array(p.list("items").enumerated()), id: \.offset) { _, r in
-                        if r["section"] is String {
+                        if r.has("section") {
                             Text(r.section).font(.caption.weight(.semibold)).foregroundStyle(.secondary).padding(.top, 6)
                             ForEach(Array(r.list("items").enumerated()), id: \.offset) { _, it in row(it) }
                         } else {
@@ -72,7 +72,7 @@ struct IndicatorPicker: View {
                 }
             }
             .frame(height: 380)
-            if let footer = p["footer"] as? String {
+            if let footer = p.textOrNil("footer") {
                 Divider()
                 Text(footer).font(.caption).foregroundStyle(.secondary).lineLimit(2)
             }

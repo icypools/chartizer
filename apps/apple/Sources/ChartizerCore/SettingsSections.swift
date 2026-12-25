@@ -51,7 +51,7 @@ struct SettingsSectionContent: View {
             Section {
                 ForEach(page.list("rows"), id: \.key) { row($0) }
             } footer: {
-                if let f = page["footer"] as? String { Text(f) }
+                if let f = page.textOrNil("footer") { Text(f) }
             }
         }
     }
@@ -60,7 +60,7 @@ struct SettingsSectionContent: View {
     @ViewBuilder private func label(_ r: [String: Any], _ text: String? = nil) -> some View {
         let t = text ?? r.label
         #if os(iOS)
-        if let h = r["help"] as? String {
+        if let h = r.textOrNil("help") {
             VStack(alignment: .leading, spacing: 2) { Text(t); Text(h).font(.caption).foregroundStyle(.secondary) }
         } else { Text(t) }
         #else

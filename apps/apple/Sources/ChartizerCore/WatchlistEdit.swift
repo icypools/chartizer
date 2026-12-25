@@ -19,11 +19,11 @@ extension Store {
     /// search it came from closes.
     @discardableResult func runList(_ item: String, _ about: [String: Any] = [:], openChart: @escaping () -> Void = {}) -> Bool {
         let r = here("listRun", about.merging(["id": item]) { a, _ in a })
-        if let q = r["ask"] as? [String: Any] {
+        if let q = r.objectOrNil("ask") {
             nameAsk = NameAsk(q) { [weak self] n in self?.runList(item, about.merging(["name": n]) { $1 }, openChart: openChart) }
         }
-        if let p = r["problem"] as? String { Core.shared.notices.problem = p } else if r.on("close") { openChart() }
-        switch r["panel"] as? String {
+        if let p = r.textOrNil("problem") { Core.shared.notices.problem = p } else if r.on("close") { openChart() }
+        switch r.textOrNil("panel") {
         case "flagColors": flagColorsShown = true
         case let p?: open(p)
         default: break
@@ -65,8 +65,8 @@ struct StepQuestion {
 
     init() {}
     @MainActor init(_ r: [String: Any], act: @escaping @MainActor (_ op: String, _ args: [String: Any]) -> Void) {
-        if let q = r["ask"] as? [String: Any] { name = NameAsk(q) { act(q.text("op"), ["name": $0]) } }
-        if let c = r["confirm"] as? [String: Any] { confirm = Question(c) { act(c.text("op"), [:]) } }
+        if let q = r.objectOrNil("ask") { name = NameAsk(q) { act(q.text("op"), ["name": $0]) } }
+        if let c = r.objectOrNil("confirm") { confirm = Question(c) { act(c.text("op"), [:]) } }
     }
 }
 

@@ -83,7 +83,7 @@ struct ChartView: View {
                     // click (0.35 s), which the legend's arrow did.
                     // With a drawing tool in hand two quick clicks are two of its points: neither waits for the other.
                     .gesture(SpatialTapGesture(count: 2).onEnded { pointer("double", $0.location) },
-                             including: editable && store.chartAnswer(["cmd": "drawState"])["tool"] is String ? .subviews : .all)
+                             including: editable && store.chartAnswer(["cmd": "drawState"]).has("tool") ? .subviews : .all)
                 let left = legendLeft(top: plot.minY + 8, height: mainLegendHeight)
                 legend(shown)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { mainLegendHeight = $0 }
@@ -92,10 +92,10 @@ struct ChartView: View {
                     .frame(maxWidth: max(plot.maxX - left - 4, 0), alignment: .leading)
                     .padding(.leading, left).offset(y: plot.minY + 8)
                 paneLegends(shown)
-                if editable, store.view["card"] is [String: Any] { eventCard(plot: plot) }
+                if editable, store.view.has("card") { eventCard(plot: plot) }
                 #if os(iOS)
                 // The phone has no Delete key: the selected line gets a Remove button.
-                if editable, case let sel = chart.command(["cmd": "selection"]), let remove = sel["remove"] as? [String: Any] {
+                if editable, case let sel = chart.command(["cmd": "selection"]), let remove = sel.objectOrNil("remove") {
                     HStack(spacing: 10) {
                         Text(sel.title).font(.callout.weight(.medium)).lineLimit(1)
                         Button(role: .destructive) { run(remove.id) } label: { Label(remove.label, systemImage: "trash") }
@@ -123,7 +123,7 @@ struct ChartView: View {
             .onContinuousHover { phase in
                 if case .active(let p) = phase {
                     (pointerIn, ref.pointer) = (true, p)
-                    showCursor(pointer("move", p)["cursor"] as? String)
+                    showCursor(pointer("move", p).textOrNil("cursor"))
                 } else {
                     (pointerIn, ref.pointer) = (false, nil)
                     pointer("leave", .zero)
@@ -167,7 +167,7 @@ struct ChartView: View {
     private func press(_ g: DragGesture.Value) {
         if pressed { return _ = pointer("move", g.location) }
         pressed = true
-        let p = g.startLocation, hold = pointer("down", p)["hold"] as? Int
+        let p = g.startLocation, hold = pointer("down", p).intOrNil("hold")
         // (A legend line's own long press is its menu.)
         let inWindow = CGPoint(x: p.x + globalOrigin.x, y: p.y + globalOrigin.y)
         guard let hold, !ref.legendRows.values.contains(where: { $0.contains(inWindow) }) else { return }
@@ -230,8 +230,7 @@ struct ChartView: View {
     private struct Parts { var plot: CGRect, axis: CGFloat, timeAxis: CGFloat, labelBottom: CGFloat, volumeTop: CGFloat, corner: [String: Any] }
     private func parts(_ size: CGSize) -> Parts {
         let r = chart.command(["cmd": "parts", "w": Double(size.width), "h": Double(size.height)])
-        let p = r["plot"] as? [Double] ?? [0, 0, 0, 0]
-        return Parts(plot: CGRect(x: p[0], y: p[1], width: p[2], height: p[3]), axis: r.number("axis"), timeAxis: r.number("timeAxis"),
+        return Parts(plot: r.rect("plot"), axis: r.number("axis"), timeAxis: r.number("timeAxis"),
                      labelBottom: r.number("sourceLabelBottom"), volumeTop: r.number("volumeTop"), corner: r.object("corner"))
     }
 
@@ -258,7 +257,7 @@ struct ChartView: View {
     /// Each indicator pane's row, at the top of its pane.
     private func paneLegends(_ v: [String: Any]) -> some View {
         ForEach(Array(v.list("panes").enumerated()), id: \.offset) { _, r in
-            let top = CGFloat((r["y"] as? NSNumber)?.doubleValue ?? 0)
+            let top = CGFloat(r.number("y"))
             settingsRow(r)
                 .font(.system(size: 11).monospacedDigit())
                 .padding(.leading, legendLeft(top: top + 3, height: 18))
@@ -338,27 +337,27 @@ struct ChartView: View {
     private func legendData(_ size: CGSize) -> [String: Any] { chart.command(["cmd": "legendRows", "size": [size.width, size.height]]) }
 
     /// Texts beside each other: [text, color or null, dimmed].
-    private func runs(_ v: Any?) -> some View {
-        ForEach(Array((v as? [[Any]] ?? []).enumerated()), id: \.offset) { _, r in
-            Text(r.first as? String ?? "")
-                .foregroundStyle((r.count > 1 ? r[1] as? String : nil).map { AnyShapeStyle(Color(hex: $0)) }
+    private func runs(_ parts: [[Any]]) -> some View {
+        ForEach(Array(parts.enumerated()), id: \.offset) { _, r in
+            Text(r.said(0))
+                .foregroundStyle(r.color(1).map { AnyShapeStyle($0) }
                     ?? (r.last as? Bool == true ? AnyShapeStyle(.secondary) : AnyShapeStyle(T.textColor)))
         }
     }
 
     @ViewBuilder private func legend(_ v: [String: Any]) -> some View {
-        if let head = v["head"] as? [String: Any] {
+        if let head = v.objectOrNil("head") {
             VStack(alignment: .leading, spacing: 3) {
                 // What the chart is is shortened first when the chart is narrow.
-                HStack(spacing: 6) { runs(head["runs"]) }.lineLimit(1).truncationMode(.middle).minimumScaleFactor(0.8).allowsHitTesting(false)
+                HStack(spacing: 6) { runs(head.rows("runs")) }.lineLimit(1).truncationMode(.middle).minimumScaleFactor(0.8).allowsHitTesting(false)
                 ForEach(Array(v.list("rows").enumerated()), id: \.offset) { _, r in settingsRow(r) }
                 // The indicator rows fold to a count (the chevron under them), as one setting for every chart.
-                if let fold = v["fold"] as? [String: Any] {
+                if let fold = v.objectOrNil("fold") {
                     let folded = fold.on("folded"), tip = fold.text("tip")
                     Button { withAnimation(.snappy(duration: 0.15)) { run("foldLegend") } } label: {
                         HStack(spacing: 4) {
                             Image(systemName: folded ? "chevron.down" : "chevron.up").font(.system(size: 9, weight: .semibold))
-                            if let n = fold["count"] as? String { Text(n).font(.system(size: 11)) }
+                            if let n = fold.textOrNil("count") { Text(n).font(.system(size: 11)) }
                         }
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, 6).padding(.vertical, 3)
@@ -379,29 +378,29 @@ struct ChartView: View {
     /// A legend line: its title and values, and its buttons (hide, move, settings, remove) on hover. Hidden items stay,
     /// greyed out.
     private func legendRow(_ r: [String: Any]) -> some View {
-        let key = r["key"] as? String ?? "", isHidden = r["hidden"] as? Bool == true
-        let buttons = r.list("buttons"), dot = r["dot"] as? String
+        let key = r.text("key"), isHidden = r.on("hidden")
+        let buttons = r.list("buttons"), dot = r.textOrNil("dot")
         return HStack(spacing: 6) {
             HStack(spacing: 6) {
                 if let dot { Circle().fill(Color(hex: dot)).frame(width: 8, height: 8) }
-                Text(r["title"] as? String ?? "").fontWeight(dot == nil ? .regular : .medium)
+                Text(r.text("title")).fontWeight(dot == nil ? .regular : .medium)
                     .foregroundStyle(dot == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(T.textColor))
                 ForEach(Array(r.list("values").enumerated()), id: \.offset) { _, x in
-                    Text(x["text"] as? String ?? "").foregroundColor((x["color"] as? String).map { Color(hex: $0) } ?? T.textColor)
-                        .opacity(x["dim"] as? Bool == true ? 0.35 : 1)
-                        .help(x["name"] as? String ?? r["noteDetail"] as? String ?? "")
+                    Text(x.text("text")).foregroundColor(x.textOrNil("color").map { Color(hex: $0) } ?? T.textColor)
+                        .opacity(x.on("dim") ? 0.35 : 1)
+                        .help(x.textOrNil("name") ?? r.text("noteDetail"))
                 }
-                if let note = r["note"] as? String { Text(note).foregroundStyle(.secondary) }
+                if let note = r.textOrNil("note") { Text(note).foregroundStyle(.secondary) }
             }
             .lineLimit(1).minimumScaleFactor(0.8)
             // Why a compare or an indicator has no values.
-            .help(r["noteDetail"] as? String ?? "")
+            .help(r.text("noteDetail"))
             .opacity(isHidden ? 0.4 : 1)
-            if !buttons.isEmpty, legendHover == key || r["eye"] is [String: Any] {
+            if !buttons.isEmpty, legendHover == key || r.has("eye") {
                 HStack(spacing: 4) {
                     ForEach(Array(buttons.enumerated()), id: \.offset) { _, b in
-                        let tip = b["tip"] as? String ?? ""
-                        Button { run(b.id, key) } label: { Image(systemName: Self.legendIcon(b["icon"] as? String)) }
+                        let tip = b.text("tip")
+                        Button { run(b.id, key) } label: { Image(systemName: Self.legendIcon(b.textOrNil("icon"))) }
                             .help(tip).accessibilityLabel(tip)
                     }
                 }
@@ -412,7 +411,7 @@ struct ChartView: View {
         }
         .padding(.vertical, 1).padding(.trailing, 4)
         .background(RoundedRectangle(cornerRadius: 4).fill(legendHover == key ? Color(hex: T.hover) : .clear))
-        .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Color.accentColor.opacity(r["selected"] as? Bool == true ? 0.8 : 0), lineWidth: 1.5))
+        .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Color.accentColor.opacity(r.on("selected") ? 0.8 : 0), lineWidth: 1.5))
         .contentShape(Rectangle())
         .onHover { legendHover = $0 ? key : (legendHover == key ? nil : legendHover) }
         .stableContextMenu({ legendMenu(key) }) { run($0, key) }
@@ -428,7 +427,7 @@ struct ChartView: View {
         #endif
         #if os(iOS)
         // No hover on the phone: a tap on a legend line does what the core says (it opens its settings).
-        .highPriorityGesture(TapGesture().onEnded { run(r.text("tap"), key) }, including: r["tap"] is String ? .all : .subviews)
+        .highPriorityGesture(TapGesture().onEnded { run(r.text("tap"), key) }, including: r.has("tap") ? .all : .subviews)
         #endif
     }
 

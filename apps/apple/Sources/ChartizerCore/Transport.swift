@@ -63,13 +63,13 @@ enum Transport {
         let ask = request.flatMap { try? JSONSerialization.jsonObject(with: Data(bytes: $0, count: strlen($0))) } as? [String: Any] ?? [:]
         guard let url = URL(string: ask.text("url")) else { return cz_http_reply(slot, -1, nil, 0, nil, nil, W("badAnswer")) }
         var req = URLRequest(url: url)
-        if let t = (ask["timeout"] as? NSNumber)?.doubleValue { req.timeoutInterval = t }
-        req.httpMethod = ask["method"] as? String
-        var headers = ask["headers"] as? [String: String] ?? [:]
+        if let t = ask.numberOrNil("timeout") { req.timeoutInterval = t }
+        req.httpMethod = ask.textOrNil("method")
+        var headers = ask.object("headers").compactMapValues { $0 as? String }
         let name = headers.removeValue(forKey: "X-Chartizer-Session")
         let reset = headers.removeValue(forKey: "X-Chartizer-Session-Reset") != nil
         for (k, v) in headers { req.setValue(v, forHTTPHeaderField: k) }
-        req.httpBody = (ask["body"] as? String).flatMap { Data(base64Encoded: $0) }
+        req.httpBody = ask.textOrNil("body").flatMap { Data(base64Encoded: $0) }
         let reply = Reply(), done = DispatchSemaphore(value: 0)
         (name.map { session(named: $0, reset: reset) } ?? plain).dataTask(with: req) { data, resp, error in
             if let http = resp as? HTTPURLResponse {

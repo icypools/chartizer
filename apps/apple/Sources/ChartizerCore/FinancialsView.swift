@@ -22,7 +22,7 @@ struct FinancialsView: View {
 
     var body: some View {
         let _ = (Core.shared.turn("financials"), Core.shared.turn("prefs"))
-        let page = ask(), none = page["error"] as? String, shown = none == nil && !page.on("loading")
+        let page = ask(), none = page.textOrNil("error"), shown = none == nil && !page.on("loading")
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
                 PanelCloseButton()
@@ -65,19 +65,19 @@ struct FinancialsView: View {
 
     @ViewBuilder private func content(_ page: [String: Any]) -> some View {
         if page.on("waiting") { ProgressView().frame(maxWidth: .infinity, minHeight: 120) }
-        if let e = page["empty"] as? String { FinEmpty(text: e) }
+        if let e = page.textOrNil("empty") { FinEmpty(text: e) }
         let stats = page.rows("stats"), cards = page.texts("cards")
         if !stats.isEmpty { FinStats(stats: stats) }
         // The overview's two side by side, or one above the other on a phone.
         let pair = page.text("tab") == "overview" && !Platform.isPhone
         let layout = pair ? AnyLayout(HStackLayout(alignment: .top, spacing: 16)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 18))
         layout { ForEach(cards, id: \.self) { FinCard(symbol: symbol, id: $0) } }
-        if let n = page["next"] as? [String: Any] {
+        if let n = page.objectOrNil("next") {
             FinBox(title: n.title) {
                 VStack(alignment: .leading, spacing: 4) { ForEach(n.texts("lines"), id: \.self) { Text($0) } }.font(.callout)
             }
         }
-        if let r = page["recent"] as? [String: Any] { FinBox(title: r.title) { RecentDividends(columns: r.texts("columns"), rows: r.rows("rows")) } }
+        if let r = page.objectOrNil("recent") { FinBox(title: r.title) { RecentDividends(columns: r.texts("columns"), rows: r.rows("rows")) } }
         FinNote(text: page.text("source"))
     }
 }
@@ -137,7 +137,7 @@ private struct RecentDividends: View {
                 GridRow {
                     Text(rows[i].said(0))
                     Text(rows[i].said(1)).monospacedDigit()
-                    if let mark = rows[i][safe: 2] as? String {
+                    if let mark = rows[i].saidOrNil(2) {
                         Text(mark).font(.caption2.weight(.semibold)).foregroundStyle(Color.mark)
                             .padding(.horizontal, 5).padding(.vertical, 1).background(Capsule().fill(Color.mark.opacity(0.15)))
                     }
@@ -167,9 +167,9 @@ private struct FinCard: View {
         let card = ask()
         FinBox {
             header(card)
-            if let e = card["empty"] as? String {
+            if let e = card.textOrNil("empty") {
                 Text(e).font(.callout).foregroundStyle(.secondary)
-            } else if card["columns"] != nil {
+            } else if card.has("columns") {
                 Statement(card: card)
             } else {
                 legend(card.rows("legend"))
@@ -194,15 +194,15 @@ private struct FinCard: View {
 
     @ViewBuilder private func titleAndChoice(_ card: [String: Any]) -> some View {
         Text(card.title).font(.headline)
-        choice(card["choice"], "choice")
+        choice(card.objectOrNil("choice"), "choice")
     }
 
     @ViewBuilder private func periods(_ card: [String: Any]) -> some View {
-        if let s = card["steps"] as? [String: Any] {
+        if let s = card.objectOrNil("steps") {
             step("earlier", W("fin.earlier"), "chevron.left", s)
             step("later", W("fin.later"), "chevron.right", s)
         }
-        choice(card["periods"], "period")
+        choice(card.objectOrNil("periods"), "period")
     }
 
     private func step(_ way: String, _ title: String, _ icon: String, _ steps: [String: Any]) -> some View {
@@ -210,8 +210,8 @@ private struct FinCard: View {
             .disabled(!steps.on(way)).help(title).accessibilityLabel(title)
     }
 
-    @ViewBuilder private func choice(_ c: Any?, _ op: String) -> some View {
-        if let c = c as? [String: Any] {
+    @ViewBuilder private func choice(_ c: [String: Any]?, _ op: String) -> some View {
+        if let c {
             let names = c.texts("names")
             Picker("", selection: Binding(get: { c.int("picked") }, set: { pick([op: $0]) })) {
                 ForEach(names.indices, id: \.self) { Text(names[$0]).tag($0) }

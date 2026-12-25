@@ -22,10 +22,10 @@ import SwiftUI
         guard let store else { return [:] }
         var a = args
         a["op"] = op
-        if table != nil, let k = page[key] as? String { a["have"] = k }
+        if table != nil, let k = page.textOrNil(key) { a["have"] = k }
         let r = store.here(fn, a)
-        if let t = r[body] as? [String: Any] { table = t } else if !(r[key] is String) { table = nil }
-        let p = r["payoff"] as? [String: Any], rest = r.filter { $0.key != body && $0.key != "payoff" }
+        if let t = r.objectOrNil(body) { table = t } else if !r.has(key) { table = nil }
+        let p = r.objectOrNil("payoff"), rest = r.filter { $0.key != body && $0.key != "payoff" }
         if !Self.same(p ?? [:], payoff ?? [:]) { payoff = p }
         if !Self.same(rest, page) { page = rest }
         return r

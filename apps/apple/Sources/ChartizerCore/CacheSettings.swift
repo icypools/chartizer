@@ -26,7 +26,7 @@ struct CacheSettings: View {
                 HStack {
                     Text(aside.text("text")).font(.caption).foregroundStyle(.secondary)
                     Spacer()
-                    Button(W("data.asideRemove"), role: .destructive) { question = Question(aside["ask"]) { aside = RustCore.answer("userFilesAsideRemove") } }
+                    Button(W("data.asideRemove"), role: .destructive) { question = Question(aside.objectOrNil("ask")) { aside = RustCore.answer("userFilesAsideRemove") } }
                         .help(W("data.asideTip"))
                 }
                 .question($question)

@@ -8,7 +8,7 @@ struct DataSourcesSettings: View {
     /// The core's rows, a new section at each one with a heading.
     private func sections(_ l: [String: Any]) -> [(heading: String, rows: [[String: Any]])] {
         l.list("sources").reduce(into: []) { out, r in
-            if let h = r["heading"] as? String { out.append((h, [])) }
+            if let h = r.textOrNil("heading") { out.append((h, [])) }
             if !out.isEmpty { out[out.count - 1].rows.append(r) }
         }
     }
@@ -70,7 +70,7 @@ private struct BrokerRow: View {
                     .tip(words("helpTip"))
                     .popover(isPresented: $showHelp, arrowEdge: .trailing) { help }
                 Spacer()
-                if row["position"] is Int {
+                if row.has("position") {
                     arrow("chevron.up", "data.up", -1, row.on("canUp"))
                     arrow("chevron.down", "data.down", 1, row.on("canDown"))
                 }
@@ -93,7 +93,7 @@ private struct BrokerRow: View {
                     }
                     .disabled(step.on("busy"))
                 }
-                if let label = step["code"] as? String { BrokerCode(broker: row.id, label: label, busy: step.on("busy")) }
+                if let label = step.textOrNil("code") { BrokerCode(broker: row.id, label: label, busy: step.on("busy")) }
                 if case let said = step.text("message"), !said.isEmpty {
                     Text(said).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }

@@ -8,22 +8,22 @@ struct CoreMenuItems: View {
 
     var body: some View {
         ForEach(Array(items.enumerated()), id: \.offset) { _, it in
-            let id = it.id, off = it["enabled"] as? Bool == false
+            let id = it.id, off = !it.on("enabled", absent: true)
             if it.on("separator") {
                 Divider()
-            } else if let title = it["section"] as? String {
+            } else if let title = it.textOrNil("section") {
                 Section(title) { CoreMenuItems(items: it.list("items"), run: run) }
-            } else if it["items"] != nil {
+            } else if it.has("items") {
                 Menu { CoreMenuItems(items: it.list("items"), run: run) } label: { label(it) }.disabled(off)
-            } else if let hex = it["swatch"] as? String {
+            } else if let hex = it.textOrNil("swatch") {
                 Button { run(id) } label: {
                     Label { Text(it.text("label")) } icon: { FlagSwatch.image(hex, checked: it.on("checked")) }
                 }
-            } else if let on = it["checked"] as? Bool {
-                MenuChoice(it.text("label"), icon: Self.symbol(it), selected: on) { run(id) }
+            } else if it.has("checked") {
+                MenuChoice(it.text("label"), icon: Self.symbol(it), selected: it.on("checked")) { run(id) }
             } else {
                 Button(role: it.on("destructive") ? .destructive : nil) {
-                    if let q = Question(it["confirm"], run: { run(id) }) { CoreMenuConfirm.shared.pending = q } else { run(id) }
+                    if let q = Question(it.objectOrNil("confirm"), run: { run(id) }) { CoreMenuConfirm.shared.pending = q } else { run(id) }
                 } label: { label(it) }
                 .disabled(off)
             }
@@ -69,7 +69,7 @@ struct CoreMenuButton: View {
             Button(role: it.on("destructive") ? .destructive : nil) { run(id) } label: {
                 if let icon { Image(systemName: icon).frame(width: 22, height: 20) } else { Text(it.text("label")) }
             }
-            .disabled(it["enabled"] as? Bool == false)
+            .disabled(!it.on("enabled", absent: true))
             .help(icon == nil ? "" : it.text("label")).accessibilityLabel(it.text("label"))
         }
     }
@@ -86,8 +86,8 @@ struct Question {
     let title, message, button: String
     let run: () -> Void
     /// nil: nothing to ask.
-    init?(_ q: Any?, run: @escaping () -> Void) {
-        guard let q = q as? [String: Any] else { return nil }
+    init?(_ q: [String: Any]?, run: @escaping () -> Void) {
+        guard let q else { return nil }
         title = q.text("title"); message = q.text("message"); button = q.text("button"); self.run = run
     }
 }
@@ -126,7 +126,7 @@ enum Shortcut {
     /// The table's groups, as Help → Keyboard Shortcuts lists them.
     static let groups = (RustCore.call("shortcuts", [:]) ?? [:]).list("groups")
     private static let keys: [String: [KeyboardShortcut]] = Dictionary(groups.flatMap { $0.list("items") }.filter { $0.text("at") == "window" }.map {
-        ($0.text("id"), ($0["keys"] as? [String] ?? []).compactMap(shortcut))
+        ($0.text("id"), $0.texts("keys").compactMap(shortcut))
     }, uniquingKeysWith: { a, _ in a })
 
     static func key(_ id: String) -> KeyboardShortcut? { keys[id]?.first }
@@ -136,7 +136,7 @@ enum Shortcut {
     static func at(_ place: String, _ key: KeyEquivalent, _ held: EventModifiers, again: Bool = false) -> String? {
         let mods = [(EventModifiers.control, "ctrl"), (.command, "mod"), (.shift, "shift"), (.option, "alt")].filter { held.contains($0.0) }.map(\.1)
         let name = named.first { $0.value == key }?.key ?? String(key.character)
-        return RustCore.answer("shortcut", ["at": place, "keys": (mods + [name]).joined(separator: "+"), "held": again])["id"] as? String
+        return RustCore.answer("shortcut", ["at": place, "keys": (mods + [name]).joined(separator: "+"), "held": again]).textOrNil("id")
     }
 
     private static let named: [String: KeyEquivalent] = ["return": .return, "escape": .escape, "backspace": .delete, "delete": .delete,

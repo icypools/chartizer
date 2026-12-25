@@ -277,7 +277,7 @@ struct ContentView: View {
               key.sheetParent == nil, WindowTracker.id(of: key) != nil else { return e }
         let mods = e.modifierFlags.intersection([.command, .control, .option])
         guard mods.isEmpty, let ch = e.charactersIgnoringModifiers,
-              let start = RustCore.answer("searchStart", ["key": ch])["query"] as? String else { return e }
+              let start = RustCore.answer("searchStart", ["key": ch]).textOrNil("query") else { return e }
         store.search(start)
         return nil
     }
@@ -499,13 +499,13 @@ struct WatchlistView: View {
             List {
                 ForEach(visible, id: \.symbol) { row in
                     let sym = row.symbol
-                    if row["section"] is String {
+                    if row.has("section") {
                         SectionHeader(name: row.section, title: row.title, collapsed: row.on("collapsed"))
                             .listRowInsets(EdgeInsets(top: 0, leading: watchInset,
                                                       bottom: 0, trailing: watchInset))
                             .selectionDisabled()
                     } else {
-                        WatchRow(symbol: sym, flag: row["flag"] as? String, cell: Core.shared.cell(sym), widths: columns)
+                        WatchRow(symbol: sym, flag: row.textOrNil("flag"), cell: Core.shared.cell(sym), widths: columns)
                             .contentShape(Rectangle())
                             .onTapGesture { clickedSymbol = sym; listFocused = true; store.symbol = sym }
                             .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { rowFrames.rows[sym] = $0 }
@@ -737,7 +737,7 @@ struct SearchPanel: View {
                     TickerLogo(symbol: h.symbol).frame(width: 30, alignment: .leading)
                     HStack(spacing: 2) {
                         Text(h.text("display")).fontWeight(.semibold).lineLimit(1).truncationMode(.tail)
-                        DelayBadge(FeedDelay(h["delay"]))
+                        DelayBadge(FeedDelay(h.objectOrNil("delay")))
                         if case let lists = h.text("lists"), !lists.isEmpty {
                             Image(systemName: "list.bullet").font(.system(size: 9)).foregroundStyle(.secondary)
                                 .help(lists)
@@ -932,7 +932,7 @@ struct DetailView: View {
         .background(Color.clear.sheet(isPresented: shows("screener")) { ScreenerView().environment(store) })
         .onChange(of: store.panelRequest) { _, r in
             // Panels opened by an AI agent (open_panel) or a menu.
-            guard let r, panel == nil || r.asks["over"] as? Bool != false else { return }
+            guard let r, panel == nil || r.asks.on("over", absent: true) else { return }
             if r.name == "indicators" { showIndicators = true } else { panel = r.name.isEmpty ? nil : r.name }
         }
     }
@@ -1135,7 +1135,7 @@ struct SettingsView: View {
                     Divider()
                     HStack {
                         Spacer()
-                        Button(W("resetToDefaultsMore")) { question = Question(now["reset"]) { store.reset() } }
+                        Button(W("resetToDefaultsMore")) { question = Question(now.objectOrNil("reset")) { store.reset() } }
                     }
                     .padding(.horizontal, 20).padding(.vertical, 10)
                 }
@@ -1266,7 +1266,7 @@ struct TimeframePicker: View {
                     .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            if let remove = iv["removeTip"] as? String {
+            if let remove = iv.textOrNil("removeTip") {
                 Button { store.removeTimeframe(iv.name) } label: {
                     Image(systemName: "trash").foregroundStyle(.secondary).opacity(hover ? 1 : 0.35)
                 }

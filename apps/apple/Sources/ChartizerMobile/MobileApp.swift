@@ -181,7 +181,7 @@ struct WatchlistsTab: View {
     }
 
     @ViewBuilder private func row(_ r: [String: Any]) -> some View {
-        if r["section"] is String { sectionRow(r) } else { symbolRow(r.symbol, flag: r["flag"] as? String) }
+        if r.has("section") { sectionRow(r) } else { symbolRow(r.symbol, flag: r.textOrNil("flag")) }
     }
 
     /// A section header: tap to fold it; long-press to rename or remove it.
@@ -341,7 +341,7 @@ struct ChartTab: View {
                     try? await Task.sleep(for: .seconds(2))
                     switch name {
                     case "ma": store.run("builtin:ma"); store.open(name)
-                    case "study": store.lineSettings = (store.chart.command(any: ["cmd": "studies"]) as? [[String: Any]])?.first.map { "st:" + $0.id }
+                    case "study": store.lineSettings = store.chart.list("studies").first.map { "st:" + $0.id }
                     default: sheet = Page(id: name)
                     }
                 }
@@ -455,7 +455,7 @@ struct SearchTab: View {
                     }
                     .listRowBackground(Color.accentColor.opacity(0.1))
                 }
-                if let f = search.view["formula"] as? [String: Any] {
+                if let f = search.view.objectOrNil("formula") {
                     Button { open(f.symbol) } label: { Label(f.label, systemImage: "function") }
                 }
                 if !search.note.isEmpty { Text(search.note).font(.callout).foregroundStyle(.secondary) }
@@ -467,7 +467,7 @@ struct SearchTab: View {
                                 VStack(alignment: .leading, spacing: 1) {
                                     HStack(spacing: 4) {
                                         Text(h.text("display")).font(.body.weight(.semibold))
-                                        DelayBadge(FeedDelay(h["delay"]))
+                                        DelayBadge(FeedDelay(h.objectOrNil("delay")))
                                     }
                                     Text(h.name).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                                     if case let lists = h.text("lists"), !lists.isEmpty { Text(lists).font(.caption2).foregroundStyle(.secondary).lineLimit(1) }
@@ -542,7 +542,7 @@ struct MobileSettings: View {
                     }
                 }
                 Section {
-                    Button(W("resetToDefaultsMore"), role: .destructive) { question = Question(now["reset"]) { store.reset() } }
+                    Button(W("resetToDefaultsMore"), role: .destructive) { question = Question(now.objectOrNil("reset")) { store.reset() } }
                 } footer: {
                     Text(W("phoneSettingsNote"))
                 }

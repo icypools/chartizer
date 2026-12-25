@@ -3,11 +3,6 @@ import SwiftUI
 // The charts of a window and the windows themselves (the core's windows.rs has both): where each chart sits, the lines
 // between them, their corner tags, the grid's popover, and the Mac's native windows and tabs.
 
-private func rect(_ v: Any?) -> CGRect {
-    let r = v as? [Double] ?? []
-    return r.count == 4 ? CGRect(x: r[0], y: r[1], width: max(r[2], 0), height: max(r[3], 0)) : .zero
-}
-
 // MARK: - Grid view
 
 /// The charts of one window, with draggable dividers.
@@ -18,17 +13,17 @@ struct ChartGridView: View {
     var body: some View {
         GeometryReader { geo in
             let _ = store.touched
-            let at = store.here("windowFrames", ["w": geo.size.width, "h": geo.size.height, "tools": tools(in: geo)]), frames = (at["frames"] as? [Any] ?? []).map(rect)
+            let at = store.here("windowFrames", ["w": geo.size.width, "h": geo.size.height, "tools": tools(in: geo)]), frames = at.values("frames").map(CGRect.init(core:))
             // The charts with a timeframe of their own (window.rs `marks`).
-            let marks = store.charts.count > 1 ? store.reads("marks") as? [Any] ?? [] : []
+            let marks = store.charts.count > 1 ? store.reads("marks").values("result") : []
             ZStack(alignment: .topLeading) {
                 ForEach(Array(zip(store.charts, frames).enumerated()), id: \.element.0.cell) { i, c in
                     GridCellView(chart: c.0, index: i, mark: marks[safe: i] as? [String: Any])
                         .frame(width: c.1.width, height: c.1.height).offset(x: c.1.minX, y: c.1.minY)
                 }
                 ForEach(Array(at.list("dividers").enumerated()), id: \.offset) { _, d in
-                    GridDivider(vertical: d.on("vertical")).frame(width: rect(d["frame"]).width, height: rect(d["frame"]).height)
-                        .offset(x: rect(d["frame"]).minX, y: rect(d["frame"]).minY)
+                    let f = d.rect("frame")
+                    GridDivider(vertical: d.on("vertical")).frame(width: f.width, height: f.height).offset(x: f.minX, y: f.minY)
                 }
             }
             .coordinateSpace(.named("grid"))
@@ -168,11 +163,11 @@ struct GridPanel: View {
     @StateVar private var cols: Int?
 
     var body: some View {
-        let m = store.reads("panel") as? [String: Any] ?? [:]
+        let m = store.reads("panel").object("result")
         let custom = m.object("custom"), sync = m.object("sync")
         let side = Swift.max(1, custom.int("side"))
         let r = rows ?? custom.int("rows"), c = cols ?? custom.int("cols")
-        let own = RustCore.call("gridCustom", ["rows": r, "cols": c])?["preset"] as? [String: Any]
+        let own = RustCore.call("gridCustom", ["rows": r, "cols": c])?.objectOrNil("preset")
         VStack(alignment: .leading, spacing: 10) {
             Text(m.text("title")).font(.headline)
             ForEach(Array(m.list("presets").enumerated()), id: \.offset) { _, group in
@@ -204,14 +199,14 @@ struct GridPanel: View {
                 }
             }
             .checkboxStyle()
-            if let shared = m["shared"] as? [String: Any] {
+            if let shared = m.objectOrNil("shared") {
                 HStack(spacing: 8) {
                     Text(shared.text("label")).foregroundStyle(.secondary)
                     Picker("", selection: Binding(get: { shared.text("value") }, set: { store.does("shared", ["interval": $0]) })) {
                         ForEach(Array(shared.list("options").enumerated()), id: \.offset) { _, o in Text(o.text("label")).tag(o.text("id")) }
                     }
                     .labelsHidden().fixedSize()
-                    if let clear = shared["clear"] as? String { Button(clear) { store.does("clear") } }
+                    if let clear = shared.textOrNil("clear") { Button(clear) { store.does("clear") } }
                 }
                 .font(.callout)
             }
@@ -231,7 +226,7 @@ struct GridIcon: View {
     var selected = false
     var body: some View {
         GeometryReader { g in
-            Path { p in p.addRects((RustCore.answer("gridFrames", ["preset": preset, "w": g.size.width - 2, "h": g.size.height - 2, "gap": 2])["r"] as? [Any] ?? []).map(rect)) }
+            Path { p in p.addRects(RustCore.answer("gridFrames", ["preset": preset, "w": g.size.width - 2, "h": g.size.height - 2, "gap": 2]).values("r").map(CGRect.init(core:))) }
             .offset(x: 1, y: 1)
             .stroke(selected ? Color.accentColor : Color.secondary, lineWidth: selected ? 1.6 : 1)
         }
@@ -285,7 +280,7 @@ struct WindowTracker: NSViewRepresentable {
         }
         opening = opening.filter { id in open.contains { $0.id == id } }
         for w in open { show(w.id) }
-        for w in open where w["tabGroup"] is String && w.on("tabShown") { front(w.id) }
+        for w in open where w.has("tabGroup") && w.on("tabShown") { front(w.id) }
     }
     /// Brings a tab to the front of its window.
     @MainActor private static func front(_ id: String) {
@@ -295,8 +290,8 @@ struct WindowTracker: NSViewRepresentable {
 
     /// Joins the tabs of the window's group that are open already, in the core's order.
     @MainActor private static func join(_ w: NSWindow, _ store: Store) {
-        guard let g = store.view["tabGroup"] as? String else { return }
-        let group = Core.shared.windows.filter { $0.id == store.id || ($0.view["tabGroup"] as? String == g && nsWindow($0.id) != nil) }
+        guard let g = store.view.textOrNil("tabGroup") else { return }
+        let group = Core.shared.windows.filter { $0.id == store.id || ($0.view.textOrNil("tabGroup") == g && nsWindow($0.id) != nil) }
         guard let k = group.firstIndex(where: { $0.id == store.id }), group.count > 1 else { return }
         nsWindow(group[k > 0 ? k - 1 : 1].id)?.addTabbedWindow(w, ordered: k > 0 ? .above : .below)
         if let shown = group.first(where: { $0.view.on("tabShown") }) { front(shown.id) }
@@ -359,7 +354,7 @@ struct WindowTracker: NSViewRepresentable {
             // The app opens its windows and tabs itself; AppKit's own restoration would double them.
             w.isRestorable = false
             w.tabbingIdentifier = "ChartizerChart"
-            if case let f = rect(store.view["frame"]), f != .zero { w.setFrame(f, display: true) }
+            if case let f = store.view.rect("frame"), f != .zero { w.setFrame(f, display: true) }
             WindowTracker.join(w, store)
             DispatchQueue.main.async { WindowTracker.tellTabs(); WindowTracker.tellVisible() }
             let nc = NotificationCenter.default

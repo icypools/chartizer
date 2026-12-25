@@ -8,7 +8,7 @@ enum RustCore {
     /// The core's answer; nil when it is a failure.
     static func call(_ fn: String, _ args: [String: Any] = [:]) -> [String: Any]? {
         let r = answer(fn, args)
-        return r.isEmpty || r["error"] != nil ? nil : r
+        return r.isEmpty || r.has("error") ? nil : r
     }
 
     /// The same with a failure's "error" kept for the person to read. An answer that is no object is its "r".
@@ -69,11 +69,21 @@ private enum SharedWords {
 extension [String: Any] {
     func text(_ k: String) -> String { self[k] as? String ?? "" }
     func number(_ k: String) -> Double { (self[k] as? NSNumber)?.doubleValue ?? 0 }
-    func on(_ k: String) -> Bool { self[k] as? Bool == true }
+    /// `absent`: what a switch the core didn't mention means ("enabled" is left out where it is true).
+    func on(_ k: String, absent: Bool = false) -> Bool { self[k] as? Bool ?? absent }
     func object(_ k: String) -> [String: Any] { self[k] as? [String: Any] ?? [:] }
+    /// The same where nothing there means something of its own.
+    func textOrNil(_ k: String) -> String? { self[k] as? String }
+    func objectOrNil(_ k: String) -> [String: Any]? { self[k] as? [String: Any] }
+    func numberOrNil(_ k: String) -> Double? { (self[k] as? NSNumber)?.doubleValue }
+    func intOrNil(_ k: String) -> Int? { self[k] as? Int }
+    func has(_ k: String) -> Bool { self[k].map { !($0 is NSNull) } ?? false }
     func list(_ k: String) -> [[String: Any]] { self[k] as? [[String: Any]] ?? [] }
     func texts(_ k: String) -> [String] { self[k] as? [String] ?? [] }
     func numbers(_ k: String) -> [Double] { self[k] as? [Double] ?? [] }
+    func ints(_ k: String) -> [Int] { self[k] as? [Int] ?? [] }
+    /// Values of more than one kind, or some of them missing.
+    func values(_ k: String) -> [Any] { self[k] as? [Any] ?? [] }
     /// Rows of values, such as [title, value] or [text, color].
     func rows(_ k: String) -> [[Any]] { self[k] as? [[Any]] ?? [] }
     /// A whole number that can be missing.
@@ -82,6 +92,7 @@ extension [String: Any] {
     func pairs(_ k: String) -> [(String, String)] { rows(k).map { ($0.said(0), $0.said(1)) } }
     /// A control's limits, a range also when the core gave none.
     func span(_ lowest: String, _ highest: String) -> ClosedRange<Double> { let a = number(lowest); return a...Swift.max(a, number(highest)) }
+    func rect(_ k: String) -> CGRect { CGRect(core: self[k]) }
     /// The keys the core's rows go by, for ForEach.
     var id: String { text("id") }
     var key: String { text("key") }
@@ -93,11 +104,20 @@ extension [String: Any] {
     var section: String { text("section") }
 }
 
+extension CGRect {
+    /// The core's [x, y, width, height]; nothing where it has none.
+    init(core v: Any?) {
+        let r = v as? [Double] ?? []
+        self = r.count == 4 ? CGRect(x: r[0], y: r[1], width: max(r[2], 0), height: max(r[3], 0)) : .zero
+    }
+}
+
 /// Reading one row of values.
 extension [Any] {
-    func said(_ i: Int) -> String { self[safe: i] as? String ?? "" }
+    func said(_ i: Int) -> String { saidOrNil(i) ?? "" }
+    func saidOrNil(_ i: Int) -> String? { self[safe: i] as? String }
     /// nil: it has none of its own.
-    func color(_ i: Int) -> Color? { (self[safe: i] as? String).map { Color(hex: $0) } }
+    func color(_ i: Int) -> Color? { saidOrNil(i).map { Color(hex: $0) } }
 }
 
 extension Array {

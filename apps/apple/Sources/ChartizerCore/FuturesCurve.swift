@@ -19,7 +19,7 @@ struct FuturesCurveView: View {
             HStack {
                 PanelCloseButton()
                 PanelSymbolSwitcher(symbol: symbol) {
-                    Text(page["title"] as? String ?? SymbolMap.display(symbol)).font(.title3.weight(.semibold))
+                    Text(page.textOrNil("title") ?? SymbolMap.display(symbol)).font(.title3.weight(.semibold))
                         .lineLimit(1).minimumScaleFactor(0.7)
                 }
                 Text(page.text("subtitle")).foregroundStyle(.secondary).lineLimit(1)
@@ -27,7 +27,7 @@ struct FuturesCurveView: View {
             }
             if page.on("loading") {
                 ProgressView(W("curveLoading")).frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if let empty = page["empty"] as? String {
+            } else if let empty = page.textOrNil("empty") {
                 Text(empty).foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 summary(page.rows("summary"))
@@ -63,7 +63,7 @@ struct FuturesCurveView: View {
     private func chart(_ page: [String: Any]) -> some View {
         ZStack(alignment: .topLeading) {
             Canvas { ctx, _ in DrawListPainter.paint(ctx, ops: page.text("ops")) }
-            if let tip = page["tip"] as? [String: Any] {
+            if let tip = page.objectOrNil("tip") {
                 let lines = tip.rows("lines")
                 VStack(alignment: .leading, spacing: 2) {
                     Text(tip.text("title")).font(.caption.weight(.semibold))

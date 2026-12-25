@@ -6,10 +6,12 @@ import ChartizerFFI
 // platform's text and paths, as Linux, Windows and Android do.
 extension CoreChart {
     /// A session command (session.rs `command`) and its answer.
-    @discardableResult func command(_ args: [String: Any]) -> [String: Any] { command(any: args) as? [String: Any] ?? [:] }
+    @discardableResult func command(_ args: [String: Any]) -> [String: Any] { ask(args) as? [String: Any] ?? [:] }
 
-    /// `command` for an answer that may be a list.
-    func command(any args: [String: Any]) -> Any? {
+    /// A command whose answer is a list.
+    func list(_ cmd: String) -> [[String: Any]] { ask(["cmd": cmd]) as? [[String: Any]] ?? [] }
+
+    private func ask(_ args: [String: Any]) -> Any? {
         RustCore.text(args).flatMap { t in RustCore.value(t.withCString { cz_chart_command(number, $0) }) }
     }
 

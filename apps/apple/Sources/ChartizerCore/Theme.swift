@@ -133,10 +133,10 @@ struct ThemePicker: View {
     /// A step (look.rs `themeDo`), and what it leaves to the view.
     private func act(_ op: String, _ args: [String: Any] = [:]) {
         let r = RustCore.answer("themeDo", args.merging(["op": op]) { a, _ in a })
-        if let id = r["edit"] as? String { editing = id }
-        if let q = Question(r["ask"], run: { act(op, args.merging(["sure": true]) { a, _ in a }) }) { question = q }
-        if let f = r["export"] as? [String: Any] { exporting = (f.text("name"), SettingsDocument(f.text("text"))) }
-        said = (r["error"] as? String).map { ($0, true) } ?? (r["said"] as? String).map { ($0, false) }
+        if let id = r.textOrNil("edit") { editing = id }
+        if let q = Question(r.objectOrNil("ask"), run: { act(op, args.merging(["sure": true]) { a, _ in a }) }) { question = q }
+        if let f = r.objectOrNil("export") { exporting = (f.text("name"), SettingsDocument(f.text("text"))) }
+        said = r.textOrNil("error").map { ($0, true) } ?? r.textOrNil("said").map { ($0, false) }
     }
 
     @ViewBuilder private var grid: some View {

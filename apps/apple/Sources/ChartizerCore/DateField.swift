@@ -66,7 +66,7 @@ struct DateField: View {
     }
 
     private var picker: some View {
-        let first = (row["min"] as? Double).map(Date.init(timeIntervalSince1970:)) ?? .distantPast
+        let first = row.numberOrNil("min").map(Date.init(timeIntervalSince1970:)) ?? .distantPast
         return DatePicker("", selection: Binding(get: { date }, set: { change(["to": $0.timeIntervalSince1970]) }),
                           in: first...Date(timeIntervalSince1970: row.number("max")), displayedComponents: time ? [.date, .hourAndMinute] : [.date])
             .labelsHidden().environment(\.locale, locale)
@@ -78,7 +78,7 @@ struct DateField: View {
 
     private func change(_ what: [String: Any]) {
         let r = RustCore.answer("dateChange", what.merging(["row": row]) { a, _ in a })
-        guard r["value"] != nil else { return invalid = true }
+        guard r.has("value") else { return invalid = true }
         set(r.number("value"))
         show(Date(timeIntervalSince1970: r.number("value")))
     }

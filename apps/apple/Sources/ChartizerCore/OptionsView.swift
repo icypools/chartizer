@@ -95,7 +95,7 @@ private struct OptionChainView: View {
             } else {
                 VStack(spacing: 8) {
                     if o.page.on("load") { ProgressView() }
-                    if let e = o.page["note"] as? String { Text(e).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 420) }
+                    if let e = o.page.textOrNil("note") { Text(e).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 420) }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -127,7 +127,7 @@ private struct OptionChainView: View {
                 HStack(spacing: 4) {
                     ForEach(list, id: \.time) { e in
                         // A year marker where the year changes along the strip.
-                        if let year = e["newYear"] as? String {
+                        if let year = e.textOrNil("newYear") {
                             VStack(spacing: 1) {
                                 Rectangle().fill(Color.secondary.opacity(0.35)).frame(width: 1, height: 12)
                                 Text(year).font(.system(size: 9, weight: .semibold)).foregroundStyle(.secondary)
@@ -235,7 +235,7 @@ private struct OptionChainView: View {
                     }
                 }
                 // Another expiry (or all strikes) opens at the money.
-                .onChange(of: c["center"] as? String, initial: true) { _, _ in DispatchQueue.main.async { proxy.scrollTo(atm, anchor: .center) } }
+                .onChange(of: c.textOrNil("center"), initial: true) { _, _ in DispatchQueue.main.async { proxy.scrollTo(atm, anchor: .center) } }
             }
             if Platform.isPhone { Text(c.text("sourceLine")).font(.caption2).foregroundStyle(.secondary).padding(.vertical, 4) }
         }
@@ -260,13 +260,13 @@ private struct OptionChainView: View {
     /// A side of a row (empty where the contract isn't listed): in the money tinted, one of the strategy's legs marked.
     private func cells(_ row: [String: Any], _ side: String, _ cols: [Column], _ tint: Color, _ accent: Color) -> some View {
         let q = row.object(side)
-        let texts = q.texts("text"), colors = q["color"] as? [Any] ?? [], hints = q["hint"] as? [Any] ?? []
+        let texts = q.texts("text"), colors = q.values("color"), hints = q.values("hint")
         return HStack(spacing: 0) {
             ForEach(cols) { c in
-                let text = c.id < texts.count ? texts[c.id] : ""
-                let color = c.id < colors.count ? (colors[c.id] as? String).map { Color(hex: $0) } : nil
+                let text = texts[safe: c.id] ?? ""
+                let color = colors.color(c.id)
                 if c.tap != 0, !texts.isEmpty, let color {
-                    let hint = c.id < hints.count ? hints[c.id] as? String ?? "" : ""
+                    let hint = hints.said(c.id)
                     Button { o.act("quote", ["kind": side == "call" ? "C" : "P", "strike": row.number("strike"), "quantity": c.tap]) } label: {
                         Text(text).frame(width: c.width - 6, alignment: .trailing).padding(.horizontal, 3).padding(.vertical, 2)
                             .background(RoundedRectangle(cornerRadius: 3).fill(color.opacity(0.08)))
@@ -305,7 +305,7 @@ private struct StrategyBuilderView: View {
                             Section(g.group) {
                                 ForEach(g.list("presets"), id: \.name) { p in
                                     Button { o.act("preset", ["name": p.name]) } label: {
-                                        Label { Text(p.name); Text(p.text("blurb")) } icon: { Image(systemName: icon(p["view"] as? String)) }
+                                        Label { Text(p.name); Text(p.text("blurb")) } icon: { Image(systemName: icon(p.textOrNil("view"))) }
                                     }
                                 }
                             }
@@ -331,17 +331,17 @@ private struct StrategyBuilderView: View {
                     }
                     .fixedSize().help(W("options.addLegHint"))
                     Spacer()
-                    if let ask = s["save"] as? [String: Any] {
+                    if let ask = s.objectOrNil("save") {
                         Button(W("options.save")) { naming = NameAsk(ask) { o.act(ask.text("op"), ["name": $0]) } }.glassProminentButton()
                         Button(W("options.clear")) { o.act("clear") }.glassButton()
                     }
                 }
-                if let empty = o.page["empty"] as? String {
+                if let empty = o.page.textOrNil("empty") {
                     Text(empty)
                         .font(.callout).foregroundStyle(.secondary).padding(.vertical, 30).frame(maxWidth: .infinity)
                 } else if o.payoff != nil {
                     PayoffChart(o: o).frame(height: 250)
-                    if let hint = o.payoff?["zoomed"] as? String { Text(hint).font(.caption).foregroundStyle(.secondary) }
+                    if let hint = o.payoff?.textOrNil("zoomed") { Text(hint).font(.caption).foregroundStyle(.secondary) }
                     controls
                     stats
                 }
@@ -453,7 +453,7 @@ private struct StrategyBuilderView: View {
 
     /// The core's groups of [title, value, color?], two beside each other.
     private var stats: some View {
-        let groups = o.payoff?["groups"] as? [[[Any]]] ?? []
+        let groups = (o.payoff ?? [:]).values("groups").compactMap { $0 as? [[Any]] }
         return Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 5) {
             ForEach(groups.indices, id: \.self) { g in
                 let r = groups[g]

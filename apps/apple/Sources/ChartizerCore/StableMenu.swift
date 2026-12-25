@@ -40,9 +40,9 @@ private struct RightClickCatcher: NSViewRepresentable {
             for it in items {
                 guard !it.on("separator") else { m.addItem(.separator()); continue }
                 let i = NSMenuItem(title: it.text("label"), action: #selector(picked), keyEquivalent: "")
-                i.target = self; i.representedObject = it.id; i.isEnabled = it["enabled"] as? Bool != false
+                i.target = self; i.representedObject = it.id; i.isEnabled = it.on("enabled", absent: true)
                 if let s = CoreMenuItems.symbol(it) { i.image = NSImage(systemSymbolName: s, accessibilityDescription: nil) }
-                if it["items"] != nil { i.submenu = build(it.list("items")) }
+                if it.has("items") { i.submenu = build(it.list("items")) }
                 m.addItem(i)
             }
             return m

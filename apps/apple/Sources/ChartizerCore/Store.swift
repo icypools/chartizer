@@ -61,7 +61,7 @@ import SwiftUI
     /// The person closed it: the tab that comes to the front in its place.
     func closed(_ s: Store) -> String? {
         (stores[s.id], windows) = (nil, windows.filter { $0 !== s })
-        return RustCore.answer("windowClose", ["window": s.id])["show"] as? String
+        return RustCore.answer("windowClose", ["window": s.id]).textOrNil("show")
     }
 
     func came(front s: Store) { front = stores[s.place(["front": true]).text("front")] ?? s }
@@ -99,15 +99,15 @@ import SwiftUI
         while !Task.isCancelled {
             let r = await RustCore.later("wait", ["anew": first])
             first = false
-            if r["charts"] == nil { try? await Task.sleep(for: .seconds(1)) }
+            if !r.has("charts") { try? await Task.sleep(for: .seconds(1)) }
             take(r)
         }
     }
 
     private func take(_ r: [String: Any]) {
-        let rows = r["rows"] as? [String: [String: Any]] ?? [:], flash = r["flash"] as? [String: String] ?? [:]
-        let told = Set(r.texts("windows")), charts = Set(r["charts"] as? [Int] ?? [])
-        if let open = r["open"] as? [String: Any] {
+        let rows = r.object("rows").compactMapValues { $0 as? [String: Any] }, flash = r.object("flash").compactMapValues { $0 as? String }
+        let told = Set(r.texts("windows")), charts = Set(r.ints("charts"))
+        if let open = r.objectOrNil("open") {
             let l = open.list("windows")
             let now = l.compactMap { w in stores[w.id] ?? RustCore.call("windowView", ["window": w.id]).map { add(w.id, $0) } }
             stores = Dictionary(uniqueKeysWithValues: now.map { ($0.id, $0) })
@@ -117,7 +117,7 @@ import SwiftUI
             WindowTracker.arrange(l)
             #endif
         }
-        if let s = r["style"] as? [String: Any] { TickFlash.style = TickFlash.Style(s) }
+        if let s = r.objectOrNil("style") { TickFlash.style = TickFlash.Style(s) }
         for (s, row) in rows { cell(s).show(row) }
         for (s, way) in flash { cells[s]?.tick(up: way == "up") }
         for w in windows {
@@ -131,10 +131,10 @@ import SwiftUI
         if !files.isEmpty { windows.forEach { $0.touch() } }
         for p in files + pages + r.texts("logos").map({ "logo/" + $0 }) { turned(p) }
         if pages.contains("theme") { ThemeState.shared.refresh() }
-        if let u = r["undo"] as? [String: Any] { (canUndo, canRedo) = (u.on("can_undo"), u.on("can_redo")) }
-        if let n = r["notice"] as? [String: Any] { withAnimation { toast = Toast(text: n.text("text"), seconds: n.number("seconds"), undo: n.on("undo")) } }
+        if let u = r.objectOrNil("undo") { (canUndo, canRedo) = (u.on("can_undo"), u.on("can_redo")) }
+        if let n = r.objectOrNil("notice") { withAnimation { toast = Toast(text: n.text("text"), seconds: n.number("seconds"), undo: n.on("undo")) } }
         notices.files += r.texts("notices")
-        if let b = r["brokers"] as? [String: Any] { notices.broker = b["prompt"] as? [String: Any] }
+        if let b = r.objectOrNil("brokers") { notices.broker = b.objectOrNil("prompt") }
         // What only the app can do: decode images, keep secrets, reach the shared folder.
         let (images, secrets, sync) = (r.list("images"), r.list("secrets"), RustCore.Carried(r.object("sync")))
         if !images.isEmpty { DispatchQueue.global(qos: .utility).async { images.forEach(Logo.keep) } }
@@ -183,12 +183,12 @@ import SwiftUI
 
     /// Takes the core's view of it; false when the answer has none (an error).
     @discardableResult private func take(_ v: [String: Any]) -> Bool {
-        guard let list = v["charts"] as? [[String: Any]] else { return false }
+        guard v.has("charts") else { return false }
         view = v
-        let next = list.map { c in charts.first { $0.number == c["chart"] as? Int } ?? CoreChart(c["chart"] as? Int ?? 0) }
+        let list = v.list("charts"), next = list.map { c in charts.first { $0.number == c.int("chart") } ?? CoreChart(c.int("chart")) }
         for (c, v) in zip(next, list) { c.take(v) }
         if next.map(\.number) != charts.map(\.number) { charts = next }
-        let a = v["active"] as? Int ?? 0
+        let a = v.int("active")
         if a != active { active = a }
         touch()
         readHead()
@@ -219,17 +219,17 @@ import SwiftUI
         if take(r) { redraw() }
         return r
     }
-    /// What the window says about itself (window.rs `read`).
-    func reads(_ op: String, _ args: [String: Any] = [:]) -> Any? {
+    /// What the window says about itself (window.rs `read`), as "result".
+    func reads(_ op: String, _ args: [String: Any] = [:]) -> [String: Any] {
         _ = touched
-        return here("windowRead", args.merging(["op": op]) { a, _ in a })["result"]
+        return here("windowRead", args.merging(["op": op]) { a, _ in a })
     }
     /// What the app knows of it: where it is, whether it can be seen.
     @discardableResult func place(_ what: [String: Any]) -> [String: Any] { here("windowPlace", what) }
     /// The mouse, a trackpad or fingers on its charts (windows/pointer.rs).
     @discardableResult func pointer(_ phase: String, _ what: [String: Any] = [:]) -> [String: Any] {
         let r = here("windowPointer", what.merging(["phase": phase]) { a, _ in a })
-        if r.on("moved") { redraw(moved: charts[safe: r["chart"] as? Int ?? active]) }
+        if r.on("moved") { redraw(moved: charts[safe: r.intOrNil("chart") ?? active]) }
         return r
     }
 
@@ -256,13 +256,13 @@ import SwiftUI
         let r = here("windowRun", about.merging(["id": item]) { a, _ in a })
         again()
         redraw()
-        if let q = r["ask"] as? [String: Any] {
+        if let q = r.objectOrNil("ask") {
             nameAsk = NameAsk(q) { [weak self] n in self?.run(item, about.merging(["name": n]) { $1 }) }
         }
-        if let page = r["open"] as? String { open(page) }
+        if let page = r.textOrNil("open") { open(page) }
         #if os(macOS)
         // Undone in another window: that one comes forward.
-        if let w = r["window"] as? String, w != id { WindowTracker.nsWindow(w)?.makeKeyAndOrderFront(nil) }
+        if let w = r.textOrNil("window"), w != id { WindowTracker.nsWindow(w)?.makeKeyAndOrderFront(nil) }
         #endif
     }
     /// A page by the core's name for it. `asks`: what its first step is told ("name": what to look for in it or the screen to

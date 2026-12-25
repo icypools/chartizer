@@ -29,9 +29,9 @@ struct ChartTypeMenu: View {
                 Image(systemName: chartTypeIcon(b.text("type")))
             }
             .borderlessMenu().menuIndicator(.hidden).fixedSize()
-            .opacity(b["note"] is String ? 0.45 : 1)
+            .opacity(b.has("note") ? 0.45 : 1)
             .tip(b.text("tip"))
-            if let note = b["note"] as? String {
+            if let note = b.textOrNil("note") {
                 Text(note).font(.caption2).foregroundStyle(.secondary).fixedSize().tip(b.text("tip"))
             }
             Button { showStyle.toggle() } label: { Image(systemName: "slider.horizontal.3") }
@@ -91,12 +91,12 @@ struct ChartStyleSettings: View {
                 Text(r.text("down")).font(.caption).foregroundStyle(.secondary)
             }
         case "part":
-            GridRow { partToggle(label, Binding(get: { r["shown"] as? Bool != false }, set: { edit(id, $0) })); swatch(r["up"]); swatch(r["down"]) }
+            GridRow { partToggle(label, Binding(get: { r.on("shown", absent: true) }, set: { edit(id, $0) })); swatch(r.object("up")); swatch(r.object("down")) }
         case "colors":
             GridRow {
                 Text(label).lineLimit(1).fixedSize()
-                swatch(r["up"]).disabled(r["enabled"] as? Bool == false)
-                swatch(r["down"]).disabled(r["enabled"] as? Bool == false)
+                swatch(r.object("up")).disabled(!r.on("enabled", absent: true))
+                swatch(r.object("down")).disabled(!r.on("enabled", absent: true))
             }
         case "toggle":
             let on = Binding(get: { r.on("value") }, set: { edit(id, $0) })
@@ -110,7 +110,7 @@ struct ChartStyleSettings: View {
             let w = r.object("width")
             GridRow {
                 Text(label)
-                swatch(["id": id, "color": r["color"] ?? ""])
+                swatch(["id": id, "color": r.text("color")])
                 Stepper(w.text("text"), value: Binding(get: { w.number("value") }, set: { edit(w.id, $0) }),
                         in: w.span("min", "max"), step: w.number("step"))
                     .fixedSize().help(r.text("help"))
@@ -153,9 +153,8 @@ struct ChartStyleSettings: View {
         }
     }
 
-    private func swatch(_ v: Any?) -> some View {
-        let s = v as? [String: Any] ?? [:]
-        return ColorPicker("", selection: Binding(get: { Color(hex: s.text("color")) }, set: { edit(s.id, $0.hexString) }), supportsOpacity: false).labelsHidden()
+    private func swatch(_ s: [String: Any]) -> some View {
+        ColorPicker("", selection: Binding(get: { Color(hex: s.text("color")) }, set: { edit(s.id, $0.hexString) }), supportsOpacity: false).labelsHidden()
     }
 }
 

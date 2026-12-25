@@ -14,7 +14,7 @@ struct ThemeEditor: View {
     var body: some View {
         let _ = (Core.shared.turn("themes"), Core.shared.turn("prefs"), Core.shared.turn("theme"))
         let t = RustCore.answer("themeEditor", ["id": id])
-        if let gone = t["gone"] as? String {
+        if let gone = t.textOrNil("gone") {
             Text(gone).foregroundStyle(.secondary).onAppear(perform: done)
         } else {
             editor(t).onDisappear { rename(t); RustCore.answer("themeClose", ["id": id]) }

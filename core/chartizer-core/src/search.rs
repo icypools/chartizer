@@ -261,33 +261,6 @@ pub fn pick_after_update(moved_to: Option<&str>, symbols: &[impl AsRef<str>]) ->
     moved_to.and_then(|m| symbols.iter().position(|s| s.as_ref() == m)).unwrap_or(0)
 }
 
-#[cfg(test)]
-mod pick_tests {
-    #[test]
-    fn a_letter_starts_the_search() {
-        assert_eq!(super::starts("n").as_deref(), Some("N"));
-        assert_eq!(super::starts("7").as_deref(), Some("7"));
-        for k in ["", " ", "/", "ab", "\u{f700}"] {
-            assert_eq!(super::starts(k), None, "{k:?}");
-        }
-    }
-
-    #[test]
-    fn kinds_and_words() {
-        assert_eq!(["EQUITY", "MUTUAL_FUND", "INDX", "etf", "Option", ""].map(super::kind_name), ["stock", "fund", "index", "ETF", "option", ""]);
-        let has = |t, q| super::starts_word(t, q);
-        assert!(has("invesco qqq trust", "qqq") && has("bank of america", "of am") && has("s&p 500", "p 5") && !has("metaqqq", "qqq") && !has("apple", "x"));
-    }
-
-    #[test]
-    fn top_unless_moved() {
-        // Typed "ANT": the instant list had a watchlist match (name "…Constant Maturity") first; Yahoo's answer puts ANT on top.
-        assert_eq!(super::pick_after_update(None, &["ANT", "ANTD", "DGS3MO"]), 0);
-        assert_eq!(super::pick_after_update(Some("DGS3MO"), &["ANT", "ANTD", "DGS3MO"]), 2);
-        assert_eq!(super::pick_after_update(Some("GONE"), &["ANT"]), 0);
-    }
-}
-
 /// The instant part of a search: built-in instruments and the watchlists' symbols, with no network.
 pub fn search_local(q: &str, watchlist: &[String], now: Now) -> Vec<SearchHit> {
     let raw = q.trim();
@@ -459,4 +432,31 @@ pub fn rank(hits: &mut [SearchHit], q: &str) {
         (group, quality)
     };
     hits.sort_by_cached_key(key);
+}
+
+#[cfg(test)]
+mod pick_tests {
+    #[test]
+    fn a_letter_starts_the_search() {
+        assert_eq!(super::starts("n").as_deref(), Some("N"));
+        assert_eq!(super::starts("7").as_deref(), Some("7"));
+        for k in ["", " ", "/", "ab", "\u{f700}"] {
+            assert_eq!(super::starts(k), None, "{k:?}");
+        }
+    }
+
+    #[test]
+    fn kinds_and_words() {
+        assert_eq!(["EQUITY", "MUTUAL_FUND", "INDX", "etf", "Option", ""].map(super::kind_name), ["stock", "fund", "index", "ETF", "option", ""]);
+        let has = |t, q| super::starts_word(t, q);
+        assert!(has("invesco qqq trust", "qqq") && has("bank of america", "of am") && has("s&p 500", "p 5") && !has("metaqqq", "qqq") && !has("apple", "x"));
+    }
+
+    #[test]
+    fn top_unless_moved() {
+        // Typed "ANT": the instant list had a watchlist match (name "…Constant Maturity") first; Yahoo's answer puts ANT on top.
+        assert_eq!(super::pick_after_update(None, &["ANT", "ANTD", "DGS3MO"]), 0);
+        assert_eq!(super::pick_after_update(Some("DGS3MO"), &["ANT", "ANTD", "DGS3MO"]), 2);
+        assert_eq!(super::pick_after_update(Some("GONE"), &["ANT"]), 0);
+    }
 }

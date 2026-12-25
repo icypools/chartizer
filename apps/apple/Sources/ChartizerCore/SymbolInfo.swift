@@ -4,9 +4,9 @@ import SwiftUI
 struct FeedDelay: Equatable {
     let badge: String, tooltip: String, color: Color?
     /// nil in real time.
-    init?(_ v: Any?) {
-        guard let d = v as? [String: Any] else { return nil }
-        badge = d.text("badge"); tooltip = d.text("tooltip"); color = (d["color"] as? String).map { Color(hex: $0) }
+    init?(_ d: [String: Any]?) {
+        guard let d else { return nil }
+        badge = d.text("badge"); tooltip = d.text("tooltip"); color = d.textOrNil("color").map { Color(hex: $0) }
     }
 }
 
@@ -41,8 +41,8 @@ struct SourceLabel: View {
     var body: some View {
         let r = Self.text(chart), text = r.text("label")
         HStack(spacing: 6) {
-            BrokerWarning(text: r["warning"] as? String)
-            if r.on("menu") { SourceMenu(chart: chart, text: text, line: r["line"] as? String) }
+            BrokerWarning(text: r.textOrNil("warning"))
+            if r.on("menu") { SourceMenu(chart: chart, text: text, line: r.textOrNil("line")) }
             else if !text.isEmpty { Text(text).lineLimit(1).truncationMode(.middle) }
         }
     }
@@ -134,7 +134,7 @@ final class SymbolSearch {
     /// The arrow keys.
     func move(_ step: Int) { ask(["step": step]) }
     /// What Return takes for `q`.
-    func choice(_ q: String) -> String? { RustCore.answer("searchChoice", ["desk": desk, "q": q])["symbol"] as? String }
+    func choice(_ q: String) -> String? { RustCore.answer("searchChoice", ["desk": desk, "q": q]).textOrNil("symbol") }
 }
 
 extension View {
@@ -151,7 +151,7 @@ extension View {
 struct SearchHitName: View {
     let hit: [String: Any]
     var body: some View {
-        HStack(spacing: 4) { Text(hit.text("display")).fontWeight(.semibold); DelayBadge(FeedDelay(hit["delay"])) }.lineLimit(1)
+        HStack(spacing: 4) { Text(hit.text("display")).fontWeight(.semibold); DelayBadge(FeedDelay(hit.objectOrNil("delay"))) }.lineLimit(1)
         Text(hit.name).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
         Spacer(minLength: 4)
     }

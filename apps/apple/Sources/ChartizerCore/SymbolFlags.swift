@@ -10,7 +10,7 @@ import SwiftUI
     /// One edit of the colors (flags.rs `edit`); the core's message when it is refused.
     static func edit(_ op: String, _ color: String? = nil) -> String? {
         let r = RustCore.answer("flagEdit", ["op": ["op": op, "color": color ?? NSNull() as Any]])
-        return r["refused"] as? String ?? r["error"] as? String
+        return r.textOrNil("refused") ?? r.textOrNil("error")
     }
 }
 

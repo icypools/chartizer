@@ -18,7 +18,7 @@ struct SyncSettingsSection: View {
     private func choose(_ id: String) { took(RustCore.answer("syncChoose", ["id": id])) }
     /// Shows the window the answer asks for.
     private func took(_ r: [String: Any]) {
-        guard let a = r["ask"] as? [String: Any] else { return }
+        guard let a = r.objectOrNil("ask") else { return }
         ask = a
         switch a.text("kind") {
         case "choices": choosing = true
@@ -76,7 +76,7 @@ struct SyncSettingsSection: View {
             let ok = u.startAccessingSecurityScopedResource(); defer { if ok { u.stopAccessingSecurityScopedResource() } }
             guard let d = try? Data(contentsOf: u) else { result = (W("sync.importFailed"), true); return }
             let r = RustCore.answer("syncImport", ["text": String(decoding: d, as: UTF8.self)])
-            result = (r["error"] as? String ?? r.text("text"), r["error"] != nil)
+            result = (r.textOrNil("error") ?? r.text("text"), r.has("error"))
         }
         if let result { Text(result.text).font(.caption).foregroundStyle(result.failed ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary)) }
         Text(W("sync.fileFooter")).font(.caption).foregroundStyle(.secondary)
@@ -86,7 +86,7 @@ struct SyncSettingsSection: View {
     private func pickFolder(_ a: [String: Any]) {
         let p = NSOpenPanel()
         p.canChooseDirectories = true; p.canChooseFiles = false; p.canCreateDirectories = true
-        p.message = a.title; p.directoryURL = (a["at"] as? String).map { URL(fileURLWithPath: $0) }
+        p.message = a.title; p.directoryURL = a.textOrNil("at").map { URL(fileURLWithPath: $0) }
         if p.runModal() == .OK, let u = p.url { pick(u) }
     }
     #endif

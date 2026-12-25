@@ -58,7 +58,7 @@ struct ScreenerView: View {
                 if let r = desk.table {
                     Section {
                         ForEach(r.list("rows"), id: \.symbol) { phoneRow($0, r) }
-                        if page["empty"] != nil { Text(page.object("empty").text("text")).foregroundStyle(.secondary) }
+                        if page.has("empty") { Text(page.object("empty").text("text")).foregroundStyle(.secondary) }
                     } header: {
                         HStack { Text(text("status")); Spacer(); watchlistMenu }
                     } footer: {
@@ -294,14 +294,14 @@ struct ScreenerView: View {
     }
 
     private func cell(_ row: [String: Any], _ i: Int) -> Text {
-        let cells = row.texts("cells"), tones = row["tones"] as? [Int] ?? []
+        let cells = row.texts("cells"), tones = row.ints("tones")
         return Text(i < cells.count ? cells[i] : "").foregroundStyle(tone(i < tones.count ? tones[i] : 0))
     }
 
     #if os(iOS)
     /// The core's columns for a phone: the first two, then the one sorted on under its title.
     private func phoneRow(_ row: [String: Any], _ table: [String: Any]) -> some View {
-        let compact = table["compact"] as? [Int] ?? [], columns = table.list("columns")
+        let compact = table.ints("compact"), columns = table.list("columns")
         return Button { open(row.symbol) } label: {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 8) {
@@ -321,7 +321,7 @@ struct ScreenerView: View {
                         }
                     }
                 }
-                if let d = row["detail"] as? String, !d.isEmpty {
+                if let d = row.textOrNil("detail"), !d.isEmpty {
                     Text(d)
                         .font(.caption2.monospacedDigit()).foregroundStyle(.secondary).lineLimit(2)
                 }
@@ -354,7 +354,7 @@ struct ScreenerView: View {
                             HStack(spacing: 2) {
                                 Spacer(minLength: 0)
                                 Text(c.label).lineLimit(1)
-                                if let a = c["arrow"] as? String, !a.isEmpty { Image(systemName: "chevron.\(a)").font(.caption2) }
+                                if let a = c.textOrNil("arrow"), !a.isEmpty { Image(systemName: "chevron.\(a)").font(.caption2) }
                             }
                             .frame(width: w).contentShape(Rectangle())
                         }
@@ -387,7 +387,7 @@ struct ScreenerView: View {
                             .help(row.text("chartHelp"))
                             .contextMenu { rowMenu(row.symbol) }
                         }
-                        if page["empty"] != nil { Text(page.object("empty").text("text")).foregroundStyle(.secondary).padding(30) }
+                        if page.has("empty") { Text(page.object("empty").text("text")).foregroundStyle(.secondary).padding(30) }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }

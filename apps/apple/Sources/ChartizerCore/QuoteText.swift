@@ -11,10 +11,10 @@ struct QuoteText: Equatable {
     let ext: String?
 
     init?(_ r: [String: Any]) {
-        guard let p = r["price"] as? String else { return nil }
-        (price, change, move, dir) = (p, r.text("change"), r.text("move"), r["dir"] as? Int ?? 0)
-        ext = r["ext"] as? String
-        (extLabel, extPrice, extChange, extDir) = (r["extLabel"] as? String, r["extPrice"] as? String, r["extChange"] as? String, r["extDir"] as? Int ?? 0)
+        guard let p = r.textOrNil("price") else { return nil }
+        (price, change, move, dir) = (p, r.text("change"), r.text("move"), r.int("dir"))
+        ext = r.textOrNil("ext")
+        (extLabel, extPrice, extChange, extDir) = (r.textOrNil("extLabel"), r.textOrNil("extPrice"), r.textOrNil("extChange"), r.int("extDir"))
     }
 }
 
@@ -30,7 +30,7 @@ struct QuoteText: Equatable {
     private(set) var flash = TickFlash()
 
     func show(_ row: [String: Any]) {
-        let t = QuoteText(row), d = FeedDelay(row["delay"])
+        let t = QuoteText(row), d = FeedDelay(row.objectOrNil("delay"))
         if t != text { text = t }
         if name != row.text("name") { name = row.text("name") }
         if tip != row.text("tip") { tip = row.text("tip") }
@@ -179,10 +179,10 @@ extension Color {
     /// (format.rs `move_colors`).
     static let up = Color(hex: moves.text("up")), down = Color(hex: moves.text("down")), mark = Color(hex: moves.text("mark"))
     static let warn = Color(hex: moves.text("warn")), star = Color(hex: moves.text("star"))
-    private static let flat = (moves["flat"] as? [String: String] ?? [:]).mapValues { Color(hex: $0) }
+    private static let flat = moves.object("flat")
 
     /// A move's color: the up green, the down red, or the theme's grey when flat.
     static func move(_ dir: Int) -> Color {
-        dir > 0 ? up : dir < 0 ? down : flat[ThemeState.shared.current.dark ? "dark" : "light"] ?? .secondary
+        dir > 0 ? up : dir < 0 ? down : Color(hex: flat.text(ThemeState.shared.current.dark ? "dark" : "light"))
     }
 }

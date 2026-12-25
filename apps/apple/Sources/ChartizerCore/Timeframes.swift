@@ -49,7 +49,7 @@ struct AddTimeframeRow: View {
     }
 
     private func add(_ n: String, _ units: [[String: Any]]) {
-        error = store.editTimeframes("addTimeframe", ["count": n, "unit": unit ?? units.first?.suffix ?? ""])["error"] as? String
+        error = store.editTimeframes("addTimeframe", ["count": n, "unit": unit ?? units.first?.suffix ?? ""]).textOrNil("error")
         if error == nil { count = nil }
     }
 }
@@ -82,7 +82,7 @@ struct TimeframeEditor: View {
                                             .foregroundStyle(on ? Color.accentColor : .primary)
                                             .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                                     }
-                                    if let remove = iv["removeTip"] as? String {
+                                    if let remove = iv.textOrNil("removeTip") {
                                         Button { store.removeTimeframe(iv.name) } label: { Image(systemName: "trash").foregroundStyle(.secondary) }
                                             .accessibilityLabel(remove)
                                     }

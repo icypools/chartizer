@@ -98,7 +98,7 @@ enum Logo {
             r["px"] = Data(pixels(cg, v.int("dots"))).base64EncodedString()
         }
         // (An image that changed at its source has the same file.)
-        if let path = RustCore.answer("logoKeep", r)["png"] as? String { decoded.removeObject(forKey: path as NSString) }
+        if let path = RustCore.answer("logoKeep", r).textOrNil("png") { decoded.removeObject(forKey: path as NSString) }
     }
 
     private static func scaled(_ data: Data, _ px: Int) -> CGImage? {

@@ -10,7 +10,7 @@ import SwiftUI
     let favorite: Bool
     nonisolated var id: String { name }
 
-    static let all: [DrawingTool] = (Core.shared.front.chart.command(any: ["cmd": "tools"]) as? [[String: Any]] ?? []).map {
+    static let all: [DrawingTool] = Core.shared.front.chart.list("tools").map {
         DrawingTool(name: $0.text("name"), title: $0.text("title"), hint: $0.text("hint"), favorite: $0.on("favorite"))
     }
     var icon: String {
@@ -51,7 +51,7 @@ struct SelectedDrawingButtons: View {
     let size: CGSize
 
     var body: some View {
-        if state["selected"] is String {
+        if state.has("selected") {
             ColorPicker(W("drawingColor"), selection: Binding(get: { Color(hex: state.text("color")) }, set: { store.edit(["cmd": "setDrawingColor", "color": $0.hexString]) }),
                         supportsOpacity: false)
                 .labelsHidden().help(W("drawingColor"))

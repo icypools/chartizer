@@ -20,7 +20,7 @@ struct PortfolioView: View {
     }
 
     /// Charts a portfolio, and closes on it.
-    private func chart(_ args: [String: Any] = [:]) { if desk.act("chart", args)["open"] is String { dismiss() } }
+    private func chart(_ args: [String: Any] = [:]) { if desk.act("chart", args).has("open") { dismiss() } }
 
     @ViewBuilder private var content: some View {
         #if os(iOS)
@@ -75,7 +75,7 @@ struct PortfolioView: View {
             HStack(spacing: 4) {
                 Text(r.text("name")).lineLimit(1)
                 Spacer(minLength: 2)
-                if let g = r["gainText"] as? String {
+                if let g = r.textOrNil("gainText") {
                     Text(g).font(Platform.isMac ? .caption.monospacedDigit() : .callout.monospacedDigit())
                         .foregroundStyle(r.on("up") ? Color.up : Color.down)
                 }
@@ -112,7 +112,7 @@ struct PortfolioView: View {
                             .listRowBackground(Capsule().fill(r.on("selected") ? Color.accentColor.opacity(0.12) : .clear).padding(.horizontal, 6))
                             .contextMenu { rowMenu(r) }
                     }
-                    if let n = page["draftName"] as? String { Text(n).italic().foregroundStyle(.secondary) }
+                    if let n = page.textOrNil("draftName") { Text(n).italic().foregroundStyle(.secondary) }
                 }
             }
             .safeAreaInset(edge: .bottom) { Text(text("note")).font(.caption).foregroundStyle(.secondary).padding(10) }
@@ -215,7 +215,7 @@ struct PortfolioView: View {
                         .foregroundStyle(ed.on("overLong") ? Color.warn : .secondary)
                 }
             } footer: { Text(W("holdingsNote")) }
-            if let now = ed["now"] as? [String: Any] { composition(now) }
+            if let now = ed.objectOrNil("now") { composition(now) }
             let problems: [String] = ed.texts("problems")
             if !problems.isEmpty {
                 Section { ForEach(problems, id: \.self) { Label($0, systemImage: "exclamationmark.triangle").foregroundStyle(Color.warn) } }
@@ -223,7 +223,7 @@ struct PortfolioView: View {
             Section {
                 Toggle(W("compareGeo"), isOn: toggle("geo"))
                 Toggle(W("showNetVolume"), isOn: toggle("netVolume"))
-                if let t = ed["addToList"] as? String {
+                if let t = ed.textOrNil("addToList") {
                     Button { desk.act("addToList") } label: { Label(t, systemImage: "plus") }
                 }
                 #if os(iOS)

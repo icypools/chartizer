@@ -45,7 +45,7 @@ enum SharedPlace {
         for name in ask.texts("names") {
             var text: String?
             if let u = url(ask.text("place")) {
-                text = isFile(u) ? read(u).flatMap { RustCore.answer("syncFromFile", ["text": $0, "name": name])["text"] as? String } : read(u.appendingPathComponent(name))
+                text = isFile(u) ? read(u).flatMap { RustCore.answer("syncFromFile", ["text": $0, "name": name]).textOrNil("text") } : read(u.appendingPathComponent(name))
             }
             RustCore.answer("restore", ["name": name, "text": text ?? NSNull()])
         }

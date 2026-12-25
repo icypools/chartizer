@@ -10,7 +10,7 @@ import SwiftUI
     Task {
         let r = await RustCore.later("brokerDo", more.merging(["broker": broker, "act": act]) { a, _ in a })
         if r.on("form") { form() }
-        guard let page = r["open"] as? String else { return }
+        guard let page = r.textOrNil("open") else { return }
         let failed = { _ = RustCore.answer("brokerDo", ["broker": broker, "act": "noPage"]) }
         guard let url = URL(string: page) else { return failed() }
         openURL(url) { if !$0 { failed() } }
@@ -47,13 +47,13 @@ struct BrokerPrompt: View {
             RustCore.answer("brokerDismissPrompt", ["broker": id])
         } content: {
             Text(prompt.text("text")).font(.callout).fixedSize(horizontal: false, vertical: true)
-            if let button = prompt["button"] as? String {
+            if let button = prompt.textOrNil("button") {
                 Button(button) { brokerDo("reconnect", id, openURL) { Core.shared.front.run("settings:data") } }
                     .buttonStyle(.borderedProminent)
                     .disabled(busy)
                     .accessibilityIdentifier("reconnect-\(id)")
             }
-            if let label = prompt["code"] as? String { BrokerCode(broker: id, label: label, busy: busy).id(id) }
+            if let label = prompt.textOrNil("code") { BrokerCode(broker: id, label: label, busy: busy).id(id) }
         }
     }
 }
