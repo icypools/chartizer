@@ -20,7 +20,6 @@ for tab in watchlists chart search settings; do
   SIMCTL_CHILD_CHARTIZER_SELFTEST=1 SIMCTL_CHILD_CHARTIZER_TAB=$tab xcrun simctl launch --terminate-running-process "$DEV" "$BID" >/dev/null
   sleep 8
   xcrun simctl io "$DEV" screenshot "$OUT/$tab.png" >/dev/null 2>&1
-  pgrep -f "$BID" >/dev/null 2>&1 || true
   [ -s "$OUT/$tab.png" ] || { echo "FAIL: no screen for the $tab tab"; status=1; }
 done
 DATA=$(xcrun simctl get_app_container "$DEV" "$BID" data)

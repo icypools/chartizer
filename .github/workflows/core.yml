@@ -2,7 +2,8 @@ name: Rust core
 on:
   push:
     branches: [main]
-    paths: ["core/**", ".github/workflows/core.yml"]
+    # (The apps too: core/chartizer-ffi/tests/app_calls.rs reads what they ask the core.)
+    paths: ["core/**", "apps/**", ".github/workflows/core.yml"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -14,8 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # No macOS run: the Mac job of apple.yml runs the Swift tests over the same core, and cargo test runs on the
-        # Mac before every push to main.
+        # No macOS run: the owner's Mac runs these tests before every push to main (scripts/validate-local.sh mac).
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:

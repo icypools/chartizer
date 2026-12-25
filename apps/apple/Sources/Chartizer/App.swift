@@ -533,7 +533,6 @@ struct WatchlistView: View {
                 rows.scrollTo(sym)      // no anchor: the least scrolling that shows it (animated, List skipped it)
             }
             // The core's keys (shortcuts.rs): to the symbol above or below, flag (the color used last) or unflag, remove.
-            // (A plain Delete removed too once: one stray Backspace, say while correcting a ticker, dropped a row.)
             .keys("list") { store.runList($0, ["symbol": store.symbol]) }
             }
             .overlay { panel.emptyList }

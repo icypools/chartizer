@@ -1,20 +1,19 @@
 #!/bin/sh
 # The lines a commit message needs (CLAUDE.md, "Definition of done"), then the checks of scripts/check-dod.sh.
 #
-# Parity: a commit that changes the UI of some of the five shells
-# but not all of them must say why in a line "Parity: …" of its message. When it touches only one shell, that line
-# names the other platforms (e.g. "Parity: Linux, Windows, Android in the next commit; iPhone n/a") or points at the
-# docs/parity.md exception (and the commit changes docs/parity.md). Commits touching no shell UI (core, docs, CI,
-# scripts, tests) need nothing.
+# Parity: a commit that changes the UI of some of the five shells but not all of them must say why in a line "Parity: …"
+# of its message. When it touches only one shell, that line names the other platforms (e.g. "Parity: Linux, Windows,
+# Android in the next commit; iPhone n/a") or points at the docs/parity.md exception (and the commit changes
+# docs/parity.md). Commits touching no shell UI (core, docs, CI, scripts, tests) need nothing.
 root=$(git rev-parse --show-toplevel)
 staged=$(git diff --cached --name-only)
 msg=$(grep -v '^#' "$1")
-# Each shell's UI: "<platform>|<path regex>". The Mac's MCP server (Control.swift, *Commands.swift) and each app's
+# Each shell's UI: "<platform>|<path regex>". The Mac's side of AI control (Control.swift) and each app's
 # build and clean scripts (apps/<app>/build.sh, clean.sh) aren't UI; the code shared by the Mac and the iPhone apps
 # counts for both.
 touched=""
 has() { echo "$staged" | grep -E "$1" | grep -qvE "$2"; }
-has '^apps/apple/Sources/Chartizer/' 'Control\.swift$|Commands\.swift$' && touched="$touched Mac"
+has '^apps/apple/Sources/Chartizer/' 'Control\.swift$' && touched="$touched Mac"
 has '^apps/apple/Sources/ChartizerCore/' '^$' && touched="$touched Mac iPhone"
 has '^apps/apple/Sources/ChartizerMobile/' '^$' && touched="$touched iPhone"
 has '^apps/linux/' '^apps/linux/(build|clean)\.sh$' && touched="$touched Linux"

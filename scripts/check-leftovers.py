@@ -18,7 +18,7 @@ import sys
 
 os.chdir(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 files = subprocess.check_output(["git", "ls-files", "-co", "--exclude-standard"], text=True).split("\n")
-files = [f for f in files if f and os.path.isfile(f) and not f.startswith("docs/core-review/")]
+files = [f for f in files if f and os.path.isfile(f)]
 CODE = (".rs", ".swift", ".cs", ".kt")
 TEXT = CODE + (".xaml", ".py", ".sh", ".ps1", ".cmd", ".yml", ".yaml", ".toml", ".xml", ".kts", ".csproj", ".plist", ".json", ".txt", ".desktop", ".h", ".modulemap", ".pro", ".properties", ".manifest", ".entitlements", ".svg", ".resw")
 hooks = [f for f in files if f.startswith("scripts/hooks/")]

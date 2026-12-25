@@ -1,7 +1,7 @@
 name: Windows app
 # On a push to main: the x64 build and its download (zip). The app's checks (scripts/windows-checks.ps1:
-# the app driven through AI control, screenshots) run on the Mac's Windows VM (ARM64) before the push (scripts/validate-local.sh), and here
-# only when started by hand with "checks" ticked (Actions, "Run workflow").
+# the app driven through AI control, screenshots) run on the Mac's Windows VM (ARM64) before the push
+# (scripts/validate-local.sh), and here only when started by hand with "checks" ticked (Actions, "Run workflow").
 on:
   push:
     branches: [main]

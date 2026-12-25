@@ -65,7 +65,7 @@ EOF
 case ${1:-} in
   mac|linux|windows) "$1" ;;
   all) mac; linux; windows ;;
-remove)
+  remove)
     for l in local.chartizer.auto-clean local.chartizer.idle-vms; do
       launchctl bootout "gui/$(id -u)/$l" 2>/dev/null || true; rm -f ~/Library/LaunchAgents/$l.plist
     done

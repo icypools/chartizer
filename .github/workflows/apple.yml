@@ -1,16 +1,15 @@
 name: Mac and iOS
 # Builds the Rust core for macOS and the iOS simulator, runs the Swift test suite (the package in apps/apple),
 # builds the Mac app and the iOS app for the simulator, and runs the smoke and gesture tests on throwaway simulators.
-# No signing, no secrets. Not on a push: the Mac runs the same steps before a push to main (scripts/validate-local.sh
-# mac ios: Swift tests, the app driven through AI control, the iOS smoke test; scripts/ios-ui-tests.sh for the gestures). By hand
-# (Actions, "Run workflow"), two jobs side by side: the Mac (Swift tests, the app) and the iOS app (simulator build,
-# smoke test). The iOS gesture tests (their own Debug build, the longest) run nightly and by hand. Each builds only the Rust targets it runs
-# (CHARTIZER_RUST_TARGETS, scripts/build-rust-core.sh); the Rust static libraries are cached by a hash of their
-# sources, so a change that leaves core/ alone doesn't rebuild them.
+# No signing, no secrets. Not on a push: the owner's Mac runs the same steps before a push to main
+# (scripts/validate-local.sh mac ios, scripts/ios-ui-tests.sh). By hand (Actions, "Run workflow") three jobs side by
+# side: the Mac (Swift tests, the app), the iOS app (simulator build, smoke test) and the iOS gesture tests (their own
+# Debug build, the longest), which also run nightly. Each builds only the Rust targets it runs (CHARTIZER_RUST_TARGETS,
+# scripts/build-rust-core.sh); the Rust static libraries are cached by a hash of their sources, so a change that leaves
+# core/ alone doesn't rebuild them.
 on:
   workflow_dispatch:
-  # Nightly, the gesture tests only (07:30 UTC): they are the longest job and run on the Mac before a push to main
-  # (scripts/ios-ui-tests.sh), so a push doesn't wait for them.
+  # Nightly, the gesture tests only (07:30 UTC).
   schedule:
     - cron: "30 7 * * *"
 permissions:
@@ -52,9 +51,8 @@ jobs:
       - name: Swift tests (Rust core)
         env:
           TZ: America/New_York
+          CHARTIZER_DATA_DIR: ${{ runner.temp }}/swift-tests   # else some tests reach the Keychain
         run: swift test --package-path apps/apple
-      - name: Definition of done
-        run: scripts/check-dod.sh
       - name: Mac app
         run: ./build.sh mac && ls -la dist
       - name: Mac app size budget
@@ -115,8 +113,6 @@ jobs:
           if-no-files-found: ignore
 
   ios-gestures:
-    # Nightly and by hand (Actions, "Run workflow"), not on a push.
-    if: github.event_name != 'push'
     runs-on: macos-latest
     timeout-minutes: 60
     env:
