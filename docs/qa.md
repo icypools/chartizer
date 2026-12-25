@@ -102,6 +102,7 @@ reference. A cell has the date it was last click-tested in the running app; `–
 | Grid: each size (2 to 16 charts), then back to one: legend, scale pill, zone corner and source pill on the active chart | – | – | 2026-12-20 | – | – |
 | Hover: toolbar buttons, watchlist rows, legend rows (eye, move, settings, remove), drawings, axes | – | n/a | legend rows 2026-12-24 | legend rows 2026-12-24 | n/a |
 | Focus: symbol search by click, Ctrl/⌘+K and typing; Esc or a choice goes back to the symbol | – | – | 2026-12-20 | 2026-12-20 | – |
+| Backspace and Delete remove what is selected on the chart, by its line or its legend, after a click in the watchlist too | 2026-12-25 | n/a | 2026-12-25 | 2026-12-25 | n/a |
 | Keyboard shortcuts (the Mac's menu keys, Ctrl for ⌘ elsewhere) | – | n/a | – | – | n/a |
 | Right-click / long-press menus: chart, legend row, watchlist row, section, tab, drawing | – | watchlist row 2026-12-21 | chart 2026-12-20 | chart 2026-12-20 | chart 2026-12-20, watchlist row 2026-12-24 |
 | Tick flash: the price only, in a pill (watchlist and the top quote) | – | 2026-12-21 | 2026-12-20 | 2026-12-20 | watchlist 2026-12-21 |

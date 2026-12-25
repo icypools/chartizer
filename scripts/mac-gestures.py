@@ -91,12 +91,12 @@ def main(app):
             step(f"{name}: the key removes it", key, lambda a, b: a["studies"] and not b["studies"] and not b["selected"])
             step(f"{name}: undo brings it back", UNDO, lambda a, b: not a["studies"] and b["studies"] and b["line"])
 
-        for name, before in (("after the chart", f"click {x} {y}"), ("after the watchlist", f"click {w + 90} {h - 150}")):
+        for name, before, symbol in (("after the chart", f"click {x} {y}", "AAPL"), ("after the watchlist", f"click {w + 90} {h - 150}", "SPY")):
             for select, key in ((by_line, BACKSPACE), (by_legend, BACKSPACE), (by_line, DELETE)):
-                step(f"{name}: a click there", before, lambda a, b: b["bars"] > 100 and b["line"], wait=20)
+                step(f"{name}: a click there", before, lambda a, b: b["symbol"] == symbol and b["bars"] > 100 and b["line"], wait=20)
                 select(name)
                 gone(name, key)
-            step(f"{name}: a click there", before, lambda a, b: b["bars"] > 100 and b["line"], wait=20)
+            step(f"{name}: a click there", before, lambda a, b: b["symbol"] == symbol and b["bars"] > 100 and b["line"], wait=20)
             by_line(name)
             step(f"{name}: Escape deselects it", ESCAPE, lambda a, b: a["selected"] and not b["selected"] and b["studies"])
     finally:
