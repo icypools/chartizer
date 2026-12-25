@@ -162,7 +162,7 @@ pub fn exchange_name(symbol: &str, code: Option<&str>, display: Option<&str>, no
         return "🌐 CoinMarketCap".into();
     }
     if let Some((exch, _, _)) = symbols::crypto_parts(symbol) {
-        let e = if exch.is_empty() { "Crypto".to_string() } else { titlecase(&exch).replace("Okx", "OKX") };
+        let e = if exch.is_empty() { "Crypto".to_string() } else { crate::format::capital(&exch.to_lowercase()).replace("Okx", "OKX") };
         return format!("🌐 {e}");
     }
     if symbols::dvol_currency(symbol).is_some() {
@@ -189,12 +189,6 @@ pub fn exchange_name(symbol: &str, code: Option<&str>, display: Option<&str>, no
     // A US listing has no suffix.
     let country = if future || !y.contains(['.', '^']) { "US" } else { &market.country };
     format!("{} {name}", exchanges::flag(country)).trim_start().to_string()
-}
-
-fn titlecase(s: &str) -> String {
-    let l = s.to_lowercase();
-    let mut c = l.chars();
-    c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default()
 }
 
 /// The kind of instrument a bare symbol is ("crypto", "bond", "futures", "FX", "index", "econ" or "").

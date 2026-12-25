@@ -50,11 +50,12 @@ impl SignIn {
             Status::Connected { .. } | Status::Failed(_) => SignIn::Connected,
         }
     }
+    /// As AI control says it: it sees that one needs reconnecting, never reconnects it.
     pub fn id(self) -> &'static str {
         match self {
-            SignIn::NeverConnected => "neverConnected",
+            SignIn::NeverConnected => "never_connected",
             SignIn::Connected => "connected",
-            SignIn::NeedsReconnect => "needsReconnect",
+            SignIn::NeedsReconnect => "needs_reconnect",
         }
     }
 }
@@ -168,16 +169,11 @@ fn prompt_json(b: BrokerId, waiting: bool) -> Value {
     };
     json!({
         "broker": b.id(),
-        "text": format!("{}. Yahoo fills in until you reconnect.", capitalized(ended_text(b))),
+        "text": format!("{}. Yahoo fills in until you reconnect.", chartizer_core::format::capital(ended_text(b))),
         "detail": then,
         "button": (b.code_label().is_none() || !waiting).then(|| b.reconnect_label()),
         "code": b.code_label().filter(|_| waiting),
     })
-}
-
-fn capitalized(s: &str) -> String {
-    let mut c = s.chars();
-    c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default()
 }
 
 /// The person closed the prompt: it stays closed until the broker ends a later sign-in (kept in the credential).

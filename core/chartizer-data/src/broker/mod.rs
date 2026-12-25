@@ -1790,8 +1790,6 @@ fn row(b: BrokerId, st: &Status, now: f64, position: Option<usize>, enabled: boo
         "code": b.code_label().filter(|_| signing_in),
         "buttons": buttons(b, st),
         "status": if available { st.to_json(now) } else { json!({"state": "notSetUp", "label": b.desktop_only(), "tone": "plain"}) },
-        // "connected", "needsReconnect" (connected before, the broker ended the sign-in) or "neverConnected".
-        "signIn": SignIn::of(st).id(),
         "texts": b.texts(),
         "enabled": enabled,
         "switchable": switchable,

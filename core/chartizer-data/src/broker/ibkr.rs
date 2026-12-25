@@ -11,7 +11,7 @@ use super::http::{json, Req};
 use super::oauth::sorted_query;
 use super::{bar, LETTERS, list, num, time_of, BrokerError, Ctx};
 use crate::Quote;
-use chartizer_core::instrument::{IbkrTranslator, Instrument};
+use chartizer_core::instrument::{IbkrTranslator, Instrument, HOME_VENUES};
 use chartizer_core::{Bar, Interval};
 use serde_json::Value;
 use std::collections::HashMap;
@@ -103,12 +103,11 @@ pub fn pick_conid(hits: &Value, sec_type: &str) -> Option<String> {
             }
         })
         .collect();
-    const US: [&str; 6] = ["NASDAQ", "NYSE", "ARCA", "AMEX", "BATS", "CBOE"];
     let pick = typed
         .iter()
         .find(|h| {
             let d = h["description"].as_str().unwrap_or("").to_uppercase();
-            US.iter().any(|u| d.contains(u))
+            HOME_VENUES.iter().any(|u| *u != "US" && d.contains(u))
         })
         .or(typed.first())?;
     match &pick["conid"] {

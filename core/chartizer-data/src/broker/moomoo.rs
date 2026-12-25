@@ -7,7 +7,7 @@
 
 use super::{bar, list, num, str_of, time_of, BrokerError, Ctx};
 use crate::Quote;
-use chartizer_core::{Bar, Interval};
+use chartizer_core::{option_chain::day, Bar, Interval};
 use serde_json::{json as j, Value};
 use std::collections::HashMap;
 use std::io::{Read, Write};
@@ -160,10 +160,6 @@ pub fn parse_snapshots(s2c: &Value) -> HashMap<String, Quote> {
         );
     }
     out
-}
-
-fn day(t: f64) -> String {
-    chartizer_core::option_chain::day(t)
 }
 
 pub fn bars(ctx: &Ctx, sym: &str, interval: Interval) -> Result<Vec<Bar>, BrokerError> {

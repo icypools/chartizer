@@ -3,6 +3,12 @@
 /// What stands where there is no value.
 pub const NONE: &str = "–";
 
+/// With a capital first letter, the rest as it is.
+pub fn capital(s: &str) -> String {
+    let mut c = s.chars();
+    c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default()
+}
+
 /// C `printf("%.<d>f")`: exact binary value, ties to even; "nan" / "inf".
 pub fn printf_f(v: f64, d: usize, plus: bool) -> String {
     if v.is_nan() {

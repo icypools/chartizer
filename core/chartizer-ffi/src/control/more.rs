@@ -1057,16 +1057,6 @@ fn save_broker_order(ctx: &mut Ctx) {
 
 // MARK: - Data sources
 
-/// A broker's sign-in for AI control, read-only: it can see that one needs reconnecting, never reconnect it.
-fn sign_in_id(s: chartizer_data::broker::SignIn) -> &'static str {
-    use chartizer_data::broker::SignIn;
-    match s {
-        SignIn::Connected => "connected",
-        SignIn::NeedsReconnect => "needs_reconnect",
-        SignIn::NeverConnected => "never_connected",
-    }
-}
-
 fn brokers(ctx: &mut Ctx, name: &str, a: &Args) -> R {
     use chartizer_data::broker::{self, BrokerId, Capability};
     match name {
@@ -1087,7 +1077,7 @@ fn brokers(ctx: &mut Ctx, name: &str, a: &Args) -> R {
                     let here = broker::broker_symbol(&sym, *b, chartizer_core::futures::Now::new(t, chrono_tz::America::New_York));
                     let mut offers: Vec<&str> = b.capabilities().iter().map(|c| c.title()).collect();
                     offers.sort();
-                    json!({"broker": b.id(), "name": b.title(), "position": (i < ranked.len()).then_some(i + 1), "on": broker::is_on(*b), "status": st.label(t), "connected": st.is_connected(), "sign_in": sign_in_id(broker::SignIn::of(&st)),
+                    json!({"broker": b.id(), "name": b.title(), "position": (i < ranked.len()).then_some(i + 1), "on": broker::is_on(*b), "status": st.label(t), "connected": st.is_connected(), "sign_in": broker::SignIn::of(&st).id(),
                            "offers": offers, "tested_with_live_account": b.tested_live(), "symbol_here": here})
                 })
                 .collect();

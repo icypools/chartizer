@@ -25,15 +25,9 @@ fn sep() -> Value {
     json!({"separator": true})
 }
 
-/// "STOCKS" → "Stocks", "US TECH" → "Us Tech" as the Mac shows a section (Swift's `capitalized`).
+/// "STOCKS" → "Stocks", "US TECH" → "Us Tech" as a section is shown.
 pub fn section_title(name: &str) -> String {
-    name.split(' ')
-        .map(|w| {
-            let mut c = w.chars();
-            c.next().map(|f| f.to_uppercase().collect::<String>() + &c.as_str().to_lowercase()).unwrap_or_default()
-        })
-        .collect::<Vec<_>>()
-        .join(" ")
+    name.split(' ').map(|w| crate::format::capital(&w.to_lowercase())).collect::<Vec<_>>().join(" ")
 }
 
 /// A watchlist row's menu (right-click on the desktops, long-press on the phones).
