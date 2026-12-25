@@ -124,10 +124,11 @@ public sealed partial class MainWindow
             OverflowButton.Visibility = Shown(!In("buttons"));
             QuoteExtra.Visibility = Shown(In("quoteExt") && QuoteExt.Text.Length > 0);
             QuoteChange.Visibility = Shown(In("quoteMove"));
-            foreach (var c in chips) c.Visibility = Shown(In("timeframes") || c.Tag as string == interval);
+            foreach (var c in chips) c.Visibility = Shown(In("timeframes") || (c.Tag as string == interval && In("timeframe")));
             foreach (var b in panels) b.Visibility = Shown(In((string)b.Tag));
             TypeBox.Visibility = Shown(In("chartType"));
             if (!Fits()) continue;
+            if (!In("timeframe")) break;
             // As many of the starred timeframes back as the room left takes.
             foreach (var c in chips.Where(c => c.Visibility == Visibility.Collapsed))
             {

@@ -11,7 +11,7 @@ Notes say only where a platform differs; the details of a feature are in [featur
 | Feature | Mac | iPhone | Linux | Windows | Android | Verified | Notes |
 |---|---|---|---|---|---|---|---|
 | Native look: Liquid Glass on Mac and iPhone, libadwaita on Linux, Fluent with Mica on Windows, Material 3 on Android | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-13 | Older systems than macOS and iOS 26: materials |
-| One toolbar across the window, the watchlist as a panel at its right; it folds in steps in a narrow window | ✓ | n/a | ✓ | ✓ | n/a | 2026-12-20 | n/a: the phones have a tab bar and one chart to a screen |
+| One toolbar across the window, the watchlist as a panel at its right; it folds in steps in a narrow window | ✓ | n/a | ✓ | ✓ | n/a | 2026-12-24 | n/a: the phones have a tab bar and one chart to a screen |
 | Panels (Financials, Options, Portfolio, Screener, futures curve) open inside the window; a click beside one or Esc closes it | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-24 | Sheets on the phones |
 | Watchlist beside the chart on a wide screen (tablet, open foldable) | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-22 | The desktops always have it. Not seen on an iPhone Duo |
 | Several windows and window tabs, opened again at the next launch | ✓ | n/a | ✓ | ✓ | n/a | 2026-12-24 | n/a: a phone app has one window. Windows: tabs keep the order they were opened in |

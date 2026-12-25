@@ -272,7 +272,7 @@ pub fn panels(applies: &Value) -> Value {
 /// type's note is gone), "layout" (the layout's name is an icon), "buttons" (the grid, the watchlist and the settings are in
 /// a menu, `Window::more_menu`), "quoteExt" and "quoteMove" (the quote's extended hours, then its change), "timeframes" (the
 /// starred ones, as many as don't fit). The Mac's own overflow takes the rest; elsewhere the panels go, by id, from the
-/// last, then "chartType".
+/// last, then "chartType" and "timeframe" (the chart's own, which the picker names then).
 pub fn toolbar_steps(mac: bool) -> Vec<Vec<String>> {
     let first = ["tight", "labels", "layout", "buttons", "quoteExt", "quoteMove"].map(String::from);
     let mut steps: Vec<Vec<String>> = (0..=first.len()).map(|n| first[..n].to_vec()).collect();
@@ -281,7 +281,7 @@ pub fn toolbar_steps(mac: bool) -> Vec<Vec<String>> {
     let mut all = [&first[..], &["timeframes".into()]].concat();
     steps.push(all.clone());
     let panels = panels(&Value::Null);
-    let rest = panels.as_array().into_iter().flatten().rev().filter_map(|p| p["id"].as_str()).chain(["chartType"]);
+    let rest = panels.as_array().into_iter().flatten().rev().filter_map(|p| p["id"].as_str()).chain(["chartType", "timeframe"]);
     for id in rest.filter(|_| !mac) {
         all.push(id.into());
         steps.push(all.clone());
@@ -764,7 +764,7 @@ mod tests {
     fn a_toolbar_folds_a_little_more_each_step() {
         let (mac, other) = (toolbar_steps(true), toolbar_steps(false));
         assert!(mac[0].is_empty() && other.starts_with(&mac));
-        assert_eq!(other.last().unwrap().iter().rev().take(3).collect::<Vec<_>>(), ["chartType", "financials", "options"]);
+        assert_eq!(other.last().unwrap().iter().rev().take(3).collect::<Vec<_>>(), ["timeframe", "chartType", "financials"]);
         // Only the quote's change comes back, once the timeframes gave up their room.
         for s in other.windows(2) {
             let back: Vec<_> = s[0].iter().filter(|f| !s[1].contains(f)).collect();

@@ -97,7 +97,7 @@ reference. A cell has the date it was last click-tested in the running app; `–
 | Popovers and menus close on a click outside and on Esc | – | 2026-12-21 | 2026-12-20 | 2026-12-20 | – |
 | Panels and settings (Financials, Options, Portfolio, Screener, Curve, Chart style, Settings) close on a click outside and on Esc; questions and name prompts stay until answered | – | 2026-12-21 (sheets: swipe down) | 2026-12-20 | 2026-12-20 | – |
 | Panels open inside the window and fit a small one | – | – | 2026-12-20 | – | – |
-| Toolbar at 1400, 1100, 900 px and the narrowest window: nothing cut off, what doesn't fit is in a menu | – | n/a | 2026-12-20 | 2026-12-20 | n/a |
+| Toolbar at 1400, 1100, 900 px and the narrowest window: nothing cut off, what doesn't fit is in a menu | 2026-12-24 | n/a | 2026-12-24 | 2026-12-24, from 700 px | n/a |
 | Watchlist columns (Symbol, Last, Chg%) never cut off, at every window width | – | 2026-12-21 | – | 2026-12-20 | – |
 | Grid: each size (2 to 16 charts), then back to one: legend, scale pill, zone corner and source pill on the active chart | – | – | 2026-12-20 | – | – |
 | Hover: toolbar buttons, watchlist rows, legend rows (eye, move, settings, remove), drawings, axes | – | n/a | legend rows 2026-12-24 | legend rows 2026-12-24 | n/a |
