@@ -125,6 +125,16 @@ fn pointer(main: &str, charts: &[usize; 2]) {
     assert!(ids(&m).contains(&"resetView".into()) && !ids(&m).contains(&"undo".into()));
     let m = menu(json!({"menu": "main", "platform": "linux"}));
     assert!(m.iter().any(|i| i["id"] == "newTab"), "{m:?}");
+    // What a narrow toolbar has no button for.
+    let m = menu(json!({"menu": "more"}));
+    let grids = m[0]["items"].as_array().unwrap();
+    assert!(ids(grids).contains(&"grid:columns:1,2".into()) && grids.iter().filter(|g| g["checked"] == true).count() == 1, "{m:?}");
+    let shown = || window("windowView", main, json!({}))["showWatchlist"].clone();
+    let was = shown();
+    run("watchlist");
+    assert_ne!(shown(), was);
+    run("watchlist");
+    assert_eq!(shown(), was);
     assert_eq!(menu(json!({"menu": "layouts", "platform": "windows"})).last().unwrap()["id"], "shortcuts");
     // A phone's menu offers charts side by side once the window has room for the list beside the chart.
     let grids = |w: f64, h: f64| {

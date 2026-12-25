@@ -383,7 +383,7 @@ struct ChartTab: View {
             .accessibilityLabel(W("chartMenu"))
             if beside {
                 Button {
-                    withAnimation { store.showsWatchlist.toggle() }
+                    withAnimation { store.run("watchlist") }
                 } label: { Image(systemName: "sidebar.right") }.accessibilityLabel(W("showHideWatchlist"))
             }
             }

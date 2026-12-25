@@ -168,7 +168,7 @@ fn recent(v: &Value) -> gtk::Grid {
         g.attach(&gtk::Label::builder().label(said(0)).xalign(0.0).build(), 0, row, 1, 1);
         g.attach(&gtk::Label::builder().label(said(1)).xalign(1.0).css_classes(["numeric"]).build(), 1, row, 1, 1);
         if !said(2).is_empty() {
-            g.attach(&gtk::Label::builder().use_markup(true).label(format!("<span foreground='{}' weight='bold' size='small'>{}</span>", chartizer_core::format::MARK, crate::esc(said(2)))).xalign(0.0).build(), 2, row, 1, 1);
+            g.attach(&gtk::Label::builder().use_markup(true).label(format!("<span foreground='{}' weight='bold' size='small'>{}</span>", chartizer_core::theme::palette::MARK, crate::esc(said(2)))).xalign(0.0).build(), 2, row, 1, 1);
         }
     }
     g

@@ -36,7 +36,6 @@ price android/app/src/main/java/io/github/chartizer/Options.kt (last - down).get
 math apple/Sources/ChartizerCore/DataSourcesView.swift l.list("sources").reduce(
 math apple/Sources/ChartizerCore/OptionsView.swift = cols.map { $0.width + 4 }.reduce(
 order windows/Chartizer/MainWindow.Windows.cs in order.OrderBy(x => !On(x.Of, "tabShown"))
-order windows/Chartizer/MainWindow.Timeframes.cs chips.AsEnumerable().Reverse().OrderBy(
 
 # Views named after the moving averages they show.
 math apple/Sources/ChartizerCore/IndicatorSettingsViews.swift private func average(
@@ -87,6 +86,9 @@ text windows/Chartizer/MainWindow.xaml Title="Chartizer"
 text windows/Chartizer/ChartPainter.cs FontFamily = mono ? "Cascadia Mono, Consolas"
 text windows/Chartizer/MainWindow.Grid.cs FontFamily = "Segoe UI Variable Text"
 text windows/Chartizer/MainWindow.Logos.cs FontFamily = new FontFamily("Segoe UI Symbol"
+
+# The steps a toolbar folds in: a table of the core's that never changes while the app runs, like its words.
+keep apple/Sources/Chartizer/App.swift static let steps = RustCore.answer("toolbarSteps")
 
 # What the core last said of what is on the screen, held only to draw it: the core says when it reads otherwise, and the app
 # never works it out, changes it, saves it or hands it back.

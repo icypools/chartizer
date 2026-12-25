@@ -1,10 +1,8 @@
 //! The header bar's pieces that follow the Mac's toolbar (DetailView in App.swift): the chart's symbol with its logo
 //! (a click turns it into the search field), the panel buttons (Financials, Options, Portfolio, Screener, and Curve
-//! for a future), the watchlist toggle, and the quote with reload at the right. A narrow window gives up room in
-//! steps (`fit`, the Mac's `fit` levels): the quote's extended hours go, the panels' labels become icons, then Indicators' and Layout's, and the quote
-//! shortens, then the starred timeframes fold into their picker, then the panel buttons leave one by one from the end
-//! (Curve first), as GNOME apps move what doesn't fit into the main menu, which lists every panel, and last the chart
-//! type picker (Style has it too). What still doesn't fit scrolls sideways.
+//! for a future), the watchlist toggle, and the quote with reload at the right. A narrow window folds it in the core's
+//! steps (menus.rs `toolbar_steps`); the main menu has what the folded buttons do, as in GNOME's apps. What still doesn't
+//! fit scrolls sideways.
 
 use crate::widgets::{list, text};
 use crate::{lists, logos, menus, Ui};
@@ -24,12 +22,6 @@ headerbar .bar-group { margin-left: 6px; }
 const END_ROOM: i32 = 120;
 /// The header's padding and spacing around its two ends.
 const END_PADDING: i32 = 24;
-/// The level where everything has folded but the panel buttons, which then leave one level at a time.
-const FOLDED: u32 = 4;
-/// The chart type picker goes after the panels (Style has the same picker).
-pub const TYPE_GONE: u32 = FOLDED + 6;
-/// The last level.
-const MAX_LEVEL: u32 = TYPE_GONE;
 
 pub struct Toolbar {
     /// The row of controls at the header's left.
@@ -45,8 +37,7 @@ pub struct Toolbar {
     pub quote: gtk::Box,
     pub price: gtk::Label,
     change: gtk::Label,
-    /// Whether the extended hours' price has room, and whether the quote has one.
-    ext_fits: Cell<bool>,
+    /// Whether the quote has an extended hours' price.
     has_ext: Cell<bool>,
     /// How many charts the window has, on the grid button (from two).
     pub charts: gtk::Label,
@@ -55,10 +46,11 @@ pub struct Toolbar {
     pub panels: gtk::Box,
     /// The panel buttons in order, each by the core's id (Financials, Options, Portfolio, Screener, Curve).
     panel_buttons: Vec<(String, gtk::Button)>,
-    /// Labels beside an icon, each hidden from its level on.
-    labels: RefCell<Vec<(gtk::Widget, u32)>>,
-    /// What the bar has folded (0: nothing).
-    pub level: Cell<u32>,
+    /// What goes with a fold, by its name in the core's steps.
+    folds: RefCell<Vec<(gtk::Widget, &'static str)>>,
+    /// What folds, step by step, and the step the bar is at.
+    steps: Vec<Vec<String>>,
+    step: Cell<usize>,
     /// The header's width at the last fit, and whether one is queued.
     width: Cell<i32>,
     queued: Cell<bool>,
@@ -189,14 +181,14 @@ impl Toolbar {
             .visible(false)
             .build();
         contract.update_property(&[gtk::accessible::Property::Label(crate::w("switchContract"))]);
-        let labels: RefCell<Vec<(gtk::Widget, u32)>> = RefCell::default();
+        let folds: RefCell<Vec<(gtk::Widget, &'static str)>> = RefCell::default();
         let panels = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).spacing(2).css_classes(["bar-group"]).build();
         // The core's panels in order (menus.rs `panels`).
         let mut panel_buttons = vec![];
         for p in chartizer_core::menus::panels(&Value::Null).as_array().into_iter().flatten() {
             let t = |k: &str| text(p, k);
             let (c, l) = content(&icon(t("icon")), t("label"));
-            labels.borrow_mut().push((l.upcast(), 1));
+            folds.borrow_mut().push((l.upcast(), "labels"));
             let b = gtk::Button::builder().child(&c).tooltip_text(t("tip")).css_classes(["flat"]).build();
             panels.append(&b);
             panel_buttons.push((t("id").to_string(), b));
@@ -208,19 +200,23 @@ impl Toolbar {
         quote.append(&change);
         let reload = gtk::Button::builder().icon_name("view-refresh-symbolic").has_tooltip(true).build();
         let watch = gtk::ToggleButton::builder().icon_name("sidebar-show-right-symbolic").tooltip_text(crate::w("showHideWatchlist")).active(true).build();
-        Toolbar { start: gtk::Box::new(gtk::Orientation::Horizontal, 4), stack, logo, name, badge, contract, quote, price, change, ext_fits: Cell::new(true), has_ext: Cell::new(false), charts: gtk::Label::builder().visible(false).build(), reload, watch, panels, panel_buttons, labels, level: Cell::new(0), width: Cell::new(0), queued: Cell::new(false), shown: RefCell::default() }
+        Toolbar { start: gtk::Box::new(gtk::Orientation::Horizontal, 4), stack, logo, name, badge, contract, quote, price, change, has_ext: Cell::new(false), charts: gtk::Label::builder().visible(false).build(), reload, watch, panels, panel_buttons, folds, steps: chartizer_core::menus::toolbar_steps(false), step: Cell::new(0), width: Cell::new(0), queued: Cell::new(false), shown: RefCell::default() }
     }
 
-    /// A button's label that goes at `level` (Indicators, Layout).
-    pub fn fold_at(&self, label: &impl IsA<gtk::Widget>, level: u32) {
-        self.labels.borrow_mut().push((label.clone().upcast(), level));
+    /// A widget that goes when `what` folds.
+    pub fn folds(&self, widget: &impl IsA<gtk::Widget>, what: &'static str) {
+        self.folds.borrow_mut().push((widget.clone().upcast(), what));
     }
 
-    /// An icon and a label for a header button; the label goes at `level`.
-    pub fn labelled(&self, icon: &impl IsA<gtk::Widget>, text: &str, level: u32) -> gtk::Box {
+    /// An icon and a label for a header button; the label goes when `what` folds.
+    pub fn labelled(&self, icon: &impl IsA<gtk::Widget>, text: &str, what: &'static str) -> gtk::Box {
         let (b, l) = content(icon, text);
-        self.fold_at(&l, level);
+        self.folds(&l, what);
         b
+    }
+
+    fn folded(&self, what: &str) -> bool {
+        self.steps[self.step.get()].iter().any(|f| f == what)
     }
 }
 
@@ -251,7 +247,7 @@ pub fn refresh(ui: &Rc<Ui>) {
         bar.logo.append(&logos::widget(&symbol, 18));
         // A future: its contract menu beside the symbol.
         bar.contract.set_visible(lists::menu_items(ui, "contract", &json!({"symbol": symbol})).as_array().is_some_and(|i| !i.is_empty()));
-        apply_panels(ui, bar.level.get());
+        apply_panels(ui);
         bar.shown.replace(symbol);
         refit(ui);
     }
@@ -270,13 +266,14 @@ pub fn quote(ui: &Rc<Ui>) {
     if t["price"].is_string() {
         let dark = adw::StyleManager::default().is_dark();
         let colored = |words: &str, dir: &str| format!("<span foreground=\"{}\">{words}</span>", lists::move_color(t[dir].as_i64().unwrap_or(0), dark));
-        let mut change = colored(text(&t, if bar.level.get() <= 1 { "move" } else { "change" }), "dir");
+        let mut change = if bar.folded("quoteMove") { String::new() } else { colored(text(&t, "move"), "dir") };
         bar.has_ext.set(t["ext"].is_string());
-        if bar.has_ext.get() && bar.ext_fits.get() {
+        if bar.has_ext.get() && !bar.folded("quoteExt") {
             change += &format!("  <small>{} {}</small>", text(&t, "ext"), colored(text(&t, "extChange"), "extDir"));
         }
         bar.price.set_label(text(&t, "price"));
         bar.change.set_markup(&change);
+        bar.change.set_visible(!change.is_empty());
     }
     if had != (bar.quote.is_visible(), bar.has_ext.get()) {
         refit(ui);
@@ -323,7 +320,7 @@ pub fn refit(ui: &Rc<Ui>) {
     }));
 }
 
-/// The roomiest level whose natural width fits the header.
+/// The first step whose natural width fits the header.
 fn fit(ui: &Rc<Ui>) {
     let width = ui.bar.width.get();
     if width <= 0 {
@@ -341,43 +338,29 @@ fn fit(ui: &Rc<Ui>) {
         };
         nat(ui.bar.start.upcast_ref()) + end <= width
     };
-    let mut level = 0;
-    ui.bar.ext_fits.set(true);
-    loop {
-        apply(ui, level);
+    for step in 0..ui.bar.steps.len() {
+        ui.bar.step.set(step);
+        for (w, what) in ui.bar.folds.borrow().iter() {
+            w.set_visible(!ui.bar.folded(what));
+        }
+        ui.tf.set_compact(ui.bar.folded("timeframes"));
+        apply_panels(ui);
         quote(ui);
-        if level == MAX_LEVEL || fits() {
+        if fits() {
+            // As many of the starred timeframes back as the room left takes.
+            ui.tf.grow(fits);
             break;
         }
-        // The extended hours' price goes before any label.
-        if !ui.bar.ext_fits.replace(false) {
-            level += 1;
-        }
     }
-    // Folded timeframes: as many starred ones back as the room left takes (never in place of a panel button).
-    if (3..=FOLDED).contains(&level) && fits() {
-        ui.tf.grow(fits);
-    }
-}
-
-fn apply(ui: &Ui, level: u32) {
-    ui.bar.level.set(level);
-    for (l, at) in ui.bar.labels.borrow().iter() {
-        l.set_visible(level < *at);
-    }
-    ui.tf.set_compact(level >= 3);
-    apply_panels(ui, level);
 }
 
 /// Shows the panel buttons that apply to the chart (Financials and Options greyed out where they don't, the curve only for
-/// a future with one) as far as the level leaves them: past `FOLDED`, one fewer per level from the end. The main menu has all.
-fn apply_panels(ui: &Ui, level: u32) {
+/// a future with one) but those folded.
+fn apply_panels(ui: &Ui) {
     let v = ui.view.borrow();
-    let mut shown: Vec<&Value> = list(&v["panels"], "items").filter(|p| p["shown"] == true).collect();
-    shown.truncate(shown.len().saturating_sub(level.saturating_sub(FOLDED) as usize));
     for (id, b) in &ui.bar.panel_buttons {
-        let p = shown.iter().find(|p| text(p, "id") == id);
-        b.set_visible(p.is_some());
+        let p = list(&v["panels"], "items").find(|p| text(p, "id") == id);
+        b.set_visible(p.is_some_and(|p| p["shown"] == true) && !ui.bar.folded(id));
         b.set_sensitive(p.is_some_and(|p| p["enabled"] == true));
     }
 }

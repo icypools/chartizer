@@ -341,13 +341,15 @@ fn fill_header(ui: &Rc<Ui>, header: &adw::HeaderBar, ruler: &gtk::DrawingArea) {
     note_box.append(&ui.type_note);
     type_box.append(&ui.type_drop);
     type_box.append(&note_box);
-    bar.fold_at(&type_box, toolbar::TYPE_GONE);
-    bar.fold_at(&note_box, 1);
+    bar.folds(&type_box, "chartType");
+    bar.folds(&note_box, "labels");
     let settings_btn = gtk::Button::builder().icon_name("emblem-system-symbolic").tooltip_text(w("indicatorSettingsHelp")).build();
-    // Gone with the chart type in the narrowest header: the Indicators menu's Settings… opens the same page.
-    bar.fold_at(&settings_btn, toolbar::TYPE_GONE);
+    // (The Indicators menu's Settings… opens the same page.)
+    bar.folds(&settings_btn, "buttons");
     settings_btn.connect_clicked(clone!(#[weak] ui, move |_| settings::open(&ui, "studies")));
     let (compare, style, layout, grid, indicators) = (compare::button(ui), style::button(ui), grid::layout_button(ui), grid::grid_button(ui), indicators(ui));
+    bar.folds(&grid, "buttons");
+    bar.folds(&bar.watch, "buttons");
     for part in [type_box.upcast_ref::<gtk::Widget>(), style.upcast_ref(), layout.upcast_ref(), grid.upcast_ref(), bar.watch.upcast_ref(), indicators.upcast_ref(), settings_btn.upcast_ref()] {
         tools_box.append(part);
     }
@@ -404,7 +406,7 @@ fn indicators(ui: &Rc<Ui>) -> gtk::MenuButton {
     let fill: Rc<dyn Fn()> = Rc::new(clone!(#[weak] ui, #[weak] pop, #[weak] search, move || picker::fill(&list, &search.text(), &pop, &ui)));
     search.connect_search_changed(clone!(#[strong] fill, move |_| fill()));
     ui.refresh_studies.replace(Some(fill));
-    let label = ui.bar.labelled(&toolbar::icon("indicators"), w("indicators"), 2);
+    let label = ui.bar.labelled(&toolbar::icon("indicators"), w("indicators"), "labels");
     gtk::MenuButton::builder().child(&label).popover(&pop).css_classes(["flat"]).tooltip_text(w("indicatorsHelp")).build()
 }
 

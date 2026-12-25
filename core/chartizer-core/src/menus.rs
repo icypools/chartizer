@@ -267,9 +267,32 @@ pub fn panels(applies: &Value) -> Value {
         .collect::<Vec<_>>())
 }
 
+/// What a desktop's toolbar folds in a window too narrow for all of it, step by step; the first step that fits is the one to
+/// show. Each names everything folded: "tight" (closer together), "labels" (Indicators and the panels are icons, the chart
+/// type's note is gone), "layout" (the layout's name is an icon), "buttons" (the grid, the watchlist and the settings are in
+/// a menu, `Window::more_menu`), "quoteExt" and "quoteMove" (the quote's extended hours, then its change), "timeframes" (the
+/// starred ones, as many as don't fit). The Mac's own overflow takes the rest; elsewhere the panels go, by id, from the
+/// last, then "chartType".
+pub fn toolbar_steps(mac: bool) -> Vec<Vec<String>> {
+    let first = ["tight", "labels", "layout", "buttons", "quoteExt", "quoteMove"].map(String::from);
+    let mut steps: Vec<Vec<String>> = (0..=first.len()).map(|n| first[..n].to_vec()).collect();
+    // (Without the timeframes there may be room for the quote's change again.)
+    steps.push([&first[..5], &["timeframes".into()]].concat());
+    let mut all = [&first[..], &["timeframes".into()]].concat();
+    steps.push(all.clone());
+    let panels = panels(&Value::Null);
+    let rest = panels.as_array().into_iter().flatten().rev().filter_map(|p| p["id"].as_str()).chain(["chartType"]);
+    for id in rest.filter(|_| !mac) {
+        all.push(id.into());
+        steps.push(all.clone());
+    }
+    steps
+}
+
 /// The Linux app's main menu, and what Windows' Layouts menu has after the layouts (the Mac's menu bar): `panels`, those
-/// that fit the chart; another window; undo; the settings and the keys.
-pub fn main(platform: &str, panels: &Value, can_undo: bool, can_redo: bool) -> Value {
+/// that fit the chart; `more`, what a narrow toolbar has no button for (`Window::more_menu`); another window; undo; the
+/// settings and the keys.
+pub fn main(platform: &str, panels: &Value, more: Vec<Value>, can_undo: bool, can_redo: bool) -> Value {
     use crate::words::w;
     let keyed = |id: &str, word: &str| json!({"id": id, "label": w(word), "keys": crate::shortcuts::text(id)});
     let windows = [keyed("newWindow", "newWindow"), keyed("newTab", "newTab"), sep()];
@@ -278,6 +301,8 @@ pub fn main(platform: &str, panels: &Value, can_undo: bool, can_redo: bool) -> V
     }
     let shown = panels.as_array().into_iter().flatten().filter(|p| p["shown"] == true);
     let mut m: Vec<Value> = shown.map(|p| json!({"id": p["id"], "label": p["title"], "enabled": p["enabled"], "keys": crate::shortcuts::text(p["id"].as_str().unwrap_or(""))})).collect();
+    m.push(sep());
+    m.extend(more);
     m.push(sep());
     m.extend(windows);
     let mut steps = undo(true, true);
@@ -736,6 +761,18 @@ mod tests {
     }
 
     #[test]
+    fn a_toolbar_folds_a_little_more_each_step() {
+        let (mac, other) = (toolbar_steps(true), toolbar_steps(false));
+        assert!(mac[0].is_empty() && other.starts_with(&mac));
+        assert_eq!(other.last().unwrap().iter().rev().take(3).collect::<Vec<_>>(), ["chartType", "financials", "options"]);
+        // Only the quote's change comes back, once the timeframes gave up their room.
+        for s in other.windows(2) {
+            let back: Vec<_> = s[0].iter().filter(|f| !s[1].contains(f)).collect();
+            assert!(back.is_empty() || (back == ["quoteMove"] && s[1].last().unwrap() == "timeframes"), "{s:?}");
+        }
+    }
+
+    #[test]
     fn row_menu_items_and_order() {
         let flags = crate::flags::view("{}");
         let list = json!({"id": "x", "symbols": ["###INDICES", "SPY", "QQQ", "###STOCKS", "AAPL"]});
@@ -848,12 +885,12 @@ mod tests {
 
     #[test]
     fn the_main_menu() {
-        let m = main("linux", &panels(&json!({"curve": false, "options": false})), true, false);
-        assert_eq!(ids(&m), ["financials", "options", "portfolios", "screener", "-", "newWindow", "newTab", "-", "undo", "redo", "-", "settings", "shortcuts"]);
+        let m = main("linux", &panels(&json!({"curve": false, "options": false})), vec![json!({"id": "watchlist"})], true, false);
+        assert_eq!(ids(&m), ["financials", "options", "portfolios", "screener", "-", "watchlist", "-", "newWindow", "newTab", "-", "undo", "redo", "-", "settings", "shortcuts"]);
         assert_eq!((&m[0]["enabled"], &m[1]["enabled"]), (&json!(true), &json!(false)));
         let redo = m.as_array().unwrap().iter().find(|i| i["id"] == "redo").unwrap();
         assert_eq!(redo["enabled"], false);
-        assert_eq!(ids(&main("windows", &Value::Null, true, true)), ["-", "newWindow", "newTab", "-", "shortcuts"]);
+        assert_eq!(ids(&main("windows", &Value::Null, vec![], true, true)), ["-", "newWindow", "newTab", "-", "shortcuts"]);
     }
 
     #[test]

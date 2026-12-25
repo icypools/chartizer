@@ -212,8 +212,7 @@ impl Window {
     /// follow, the shared timeframe (several charts), a line of help and the way back. `added`: the person's own
     /// timeframes. Its edits: "preset", "sync", "shared", "clear", "reset".
     pub fn panel<C: ChartCell>(&self, cells: &[C], added: &Value) -> Value {
-        let preset = |p: &GridPreset| json!({"preset": p.to_json(), "name": p.name(), "selected": *p == self.preset,
-                                               "label": if p.count() == 1 { "1 Chart".into() } else { format!("{}  ({} Charts)", p.name(), p.count()) }});
+        let preset = |p: &GridPreset| json!({"preset": p.to_json(), "name": p.name(), "selected": *p == self.preset});
         let presets: Vec<Value> = GridPreset::presets().iter().map(|(n, ps)| json!({"count": n, "presets": ps.iter().map(preset).collect::<Vec<_>>()})).collect();
         let even = !self.preset.columns && self.preset.groups.windows(2).all(|g| g[0] == g[1]);
         let (rows, cols) = if even { (self.preset.groups.len(), self.preset.groups[0]) } else { (2, 2) };
@@ -231,6 +230,17 @@ impl Window {
                "sync": {"title": crate::menus::GRID_SYNC_TITLE, "items": crate::menus::grid_sync(&self.sync.to_json())},
                "shared": follow, "reset": w("resetToDefaults"),
                "help": "Click a chart to make it the one the top bar and the watchlist change. A timeframe picked then is that chart's own, unless Same Timeframe is on. Drawings belong to the symbol, so they show on every chart of it."})
+    }
+
+    /// The menu for the grid and watchlist buttons where the toolbar has no room for them.
+    pub fn more_menu(&self) -> Vec<Value> {
+        let grid = |p: &GridPreset| {
+            let groups = p.groups.iter().map(usize::to_string).collect::<Vec<_>>().join(",");
+            let label = if p.count() == 1 { "1 Chart".into() } else { format!("{}  ({} Charts)", p.name(), p.count()) };
+            json!({"id": format!("grid:{}{groups}", if p.columns { COLUMNS } else { "" }), "label": label, "checked": *p == self.preset, "choice": true})
+        };
+        let grids: Vec<Value> = GridPreset::presets().iter().flat_map(|(_, ps)| ps).map(grid).collect();
+        vec![json!({"id": "charts", "label": w("chartsInWindow"), "items": grids}), json!({"id": "watchlist", "label": w("showHideWatchlist")})]
     }
 
     /// The mark on each chart with a timeframe of its own ("label": the timeframe, "tooltip", "item": the way back, the
@@ -543,7 +553,8 @@ impl Window {
                 let id = op["id"].as_str().unwrap_or("");
                 let (head, arg) = id.split_once(':').unwrap_or((id, ""));
                 let op = match head {
-                    "grid" => json!({"op": "preset", "preset": {"groups": arg.split(',').filter_map(|n| n.parse::<usize>().ok()).collect::<Vec<_>>(), "columns": false}}),
+                    "grid" => json!({"op": "preset", "preset": {"groups": arg.trim_start_matches(COLUMNS).split(',').filter_map(|n| n.parse::<usize>().ok()).collect::<Vec<_>>(), "columns": arg.starts_with(COLUMNS)}}),
+                    "watchlist" => json!({"op": "watchlist", "shown": !self.show_watchlist}),
                     "sync" => json!({"op": "sync", "sync": {arg: self.sync.to_json()[arg] != true}}),
                     _ if LAYOUT_ITEMS.contains(&head) => json!({"op": "layoutAction", "id": id, "file": op["file"], "name": op["name"]}),
                     _ => return Err(format!("{id} is not the window's")),
@@ -573,10 +584,13 @@ const CUSTOM_SIDE: usize = 8;
 
 const LAYOUT_ITEMS: [&str; 7] = ["layout", "save", "saveAs", "rename", "revert", "delete", "includeSymbol"];
 
-/// Whether a menu's item is the window's (its grid, what its charts share, its layout): the "menu" edit's.
+/// In a "grid:" item: its groups are columns.
+const COLUMNS: &str = "columns:";
+
+/// Whether a menu's item is the window's (its grid, its watchlist, what its charts share, its layout): the "menu" edit's.
 pub fn is_item(id: &str) -> bool {
     let head = id.split(':').next().unwrap_or("");
-    matches!(head, "grid" | "sync") || LAYOUT_ITEMS.contains(&head)
+    matches!(head, "grid" | "sync" | "watchlist") || LAYOUT_ITEMS.contains(&head)
 }
 
 /// AI control's commands on a window's charts, answered with `Window::info`.

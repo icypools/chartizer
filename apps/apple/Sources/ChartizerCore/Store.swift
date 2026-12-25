@@ -179,7 +179,7 @@ import SwiftUI
     var chart: CoreChart { charts.indices.contains(active) ? charts[active] : charts.first ?? .none }
     var symbol: String { get { chart.symbol } set { does("symbol", ["symbol": newValue]) } }
     var interval: String { get { chart.interval } set { does("interval", ["interval": newValue]) } }
-    var showsWatchlist: Bool { get { view.on("showWatchlist") } set { does("watchlist", ["shown": newValue]) } }
+    var showsWatchlist: Bool { view.on("showWatchlist") }
 
     /// Takes the core's view of it; false when the answer has none (an error).
     @discardableResult private func take(_ v: [String: Any]) -> Bool {
@@ -245,7 +245,7 @@ import SwiftUI
         redraw()
         return r
     }
-    /// A menu of the window's (windows/menu.rs): "chart", "legend", "layouts", "phone".
+    /// A menu of the window's (windows/menu.rs): "chart", "legend", "layouts", "more", "phone".
     func menu(_ menu: String, _ about: [String: Any] = [:]) -> [[String: Any]] {
         _ = touched
         return here("windowMenu", about.merging(["menu": menu]) { a, _ in a }).list("items")

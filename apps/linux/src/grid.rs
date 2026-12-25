@@ -356,7 +356,7 @@ fn preset_icon(p: &GridPreset) -> gtk::DrawingArea {
 
 /// The Layouts menu (the core's, menus.rs `layouts`): switch, save, save as, rename, revert, delete, include the symbol and compares.
 pub fn layout_button(ui: &Rc<Ui>) -> gtk::MenuButton {
-    let b = gtk::MenuButton::builder().child(&ui.bar.labelled(&crate::toolbar::icon("layout"), crate::w("layout"), 2)).always_show_arrow(true).tooltip_text(crate::w("savedLayouts")).build();
+    let b = gtk::MenuButton::builder().child(&ui.bar.labelled(&crate::toolbar::icon("layout"), crate::w("layout"), "layout")).always_show_arrow(true).tooltip_text(crate::w("savedLayouts")).build();
     menus::hang(&b, clone!(#[weak] ui, #[upgrade_or_default] move || ui.here(json!({"fn": "windowMenu", "menu": "layouts"}))["items"].take()), clone!(#[weak] ui, move |it| ui.run(text(it, "id"), Value::Null)));
     b
 }

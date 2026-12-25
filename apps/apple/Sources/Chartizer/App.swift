@@ -824,10 +824,10 @@ struct DetailView: View {
     @StateVar private var panel: String?
     private func shows(_ name: String) -> Binding<Bool> { Binding(get: { panel == name }, set: { if !$0, panel == name { panel = nil } }) }
     @StateVar private var showTimeframes = false
+    /// What the toolbar can fold, step by step, and the step in use (`toolbarSteps`).
+    private static let steps = RustCore.answer("toolbarSteps").rows("steps").map { Set($0 as? [String] ?? []) }
     @StateVar private var fit = 0
-    @StateVar private var levelWidths: [Int: CGFloat] = [:]
-    @StateVar private var quoteWidths: [Int: CGFloat] = [:]
-    @StateVar private var quoteDetail = 0
+    @StateVar private var stepWidths: [Int: CGFloat] = [:]
 
     var body: some View {
         attachPanels(chart)
@@ -856,8 +856,7 @@ struct DetailView: View {
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
             .overlay(alignment: .topLeading) { measuringCopies }
             .onChange(of: barWidth, initial: true) { refit() }
-            .onChange(of: levelWidths) { refit() }
-            .onChange(of: quoteWidths) { refit() }
+            .onChange(of: stepWidths) { refit() }
             .toolbar { toolbarContent }
             // "NVDA · D": the window's (or tab's) active chart; shown in the tab bar and the Window menu.
             .navigationTitle(windowTitle)
@@ -872,10 +871,8 @@ struct DetailView: View {
     //
     // A native unified toolbar, so the groups get the system's Liquid Glass (refraction, the scroll-edge blur, Reduce
     // Transparency and Increase Contrast handled by the system): symbol | timeframes | chart type, layout, grid,
-    // watchlist, indicators | panels, then the quote and reload on the right. When it gets narrow it gives up room in
-    // this order (`fit` levels): 1 tighter groups, 2 panel labels become icons, 3 the layout name becomes its icon,
-    // 4 grid and watchlist go in a » menu, 5 (last resort) the starred timeframes fold into the ▾ menu. The quote
-    // shortens before level 5. Anything that still doesn't fit goes in the toolbar's own » overflow.
+    // watchlist, indicators | panels, then the quote and reload on the right. A narrow window folds it in the core's
+    // steps (`steps`). Anything that still doesn't fit goes in the toolbar's own » overflow.
 
     @ToolbarContentBuilder private var toolbarContent: some ToolbarContent {
         // The left side is one toolbar item holding its own glass groups (the system would draw the items of one
@@ -888,7 +885,7 @@ struct DetailView: View {
         // The quote and reload stay at the window's right edge whatever the groups on the left take.
         if #available(macOS 26, *) { ToolbarSpacer(.flexible) }
         ToolbarItem(placement: .primaryAction) {
-            TopQuote(cell: store.head, detail: quoteDetail).padding(.leading, 12).padding(.trailing, 6)
+            TopQuote(cell: store.head, detail: Self.quoteDetail(folded)).padding(.leading, 12).padding(.trailing, 6)
         }
         ToolbarItem(placement: .primaryAction) { ReloadButton() }
     }
@@ -896,25 +893,29 @@ struct DetailView: View {
     private var leftGroups: some View {
         GlassGroup(spacing: 8) {
             HStack(spacing: 8) {
-                symbolGroup(fit).padding(.horizontal, 10).padding(.vertical, 5).glassCapsule()
-                timeframeGroup(fit, live: true).padding(.horizontal, 6).padding(.vertical, 3).glassCapsule()
-                toolsGroup(fit, live: true).padding(.horizontal, 8).padding(.vertical, 5).glassCapsule()
-                panelsGroup(fit, live: true).padding(.horizontal, 8).padding(.vertical, 5).glassCapsule()
+                symbolGroup.padding(.horizontal, 10).padding(.vertical, 5).glassCapsule()
+                timeframeGroup(folded, live: true).padding(.horizontal, 6).padding(.vertical, 3).glassCapsule()
+                toolsGroup(folded, live: true).padding(.horizontal, 8).padding(.vertical, 5).glassCapsule()
+                panelsGroup(folded, live: true).padding(.horizontal, 8).padding(.vertical, 5).glassCapsule()
                 if !compares.isEmpty { compareChips.padding(.horizontal, 8).padding(.vertical, 5).glassCapsule() }
             }
         }
     }
 
-    /// Each level's natural width, and the quote's, measured off screen (nothing in these copies is live).
+    private var folded: Set<String> { Self.steps.indices.contains(fit) ? Self.steps[fit] : [] }
+
+    private static func quoteDetail(_ folded: Set<String>) -> Int { folded.contains("quoteMove") ? 2 : folded.contains("quoteExt") ? 1 : 0 }
+
+    /// Each step's natural width, the quote's with it, measured off screen (nothing in these copies is live).
     private var measuringCopies: some View {
         ZStack(alignment: .topLeading) {
-            ForEach(0..<6, id: \.self) { l in
-                barGroups(l).fixedSize()
-                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { levelWidths[l] = $0 }
-            }
-            ForEach(0..<3, id: \.self) { d in
-                TopQuoteMeasure(cell: store.head, detail: d).padding(.leading, 12).padding(.trailing, 6).fixedSize()
-                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { quoteWidths[d] = $0 }
+            ForEach(Self.steps.indices, id: \.self) { n in
+                HStack(spacing: 0) {
+                    barGroups(Self.steps[n])
+                    TopQuoteMeasure(cell: store.head, detail: Self.quoteDetail(Self.steps[n])).padding(.leading, 12).padding(.trailing, 6)
+                }
+                .fixedSize()
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { stepWidths[n] = $0 }
             }
         }
         .frame(width: 0, height: 0, alignment: .topLeading)
@@ -936,55 +937,50 @@ struct DetailView: View {
         }
     }
 
-    /// Picks the roomiest arrangement that fits: the bar's levels first, then a shorter quote, and the starred
-    /// timeframes fold away only after that.
+    /// The first step that fits.
     private func refit() {
         // The window buttons, the padding and gaps of the glass groups, the quote's capsule and reload.
         let avail = barWidth - 84 - 5 * 28 - 70
-        let order = [(0, 0), (1, 0), (2, 0), (3, 0), (4, 0), (4, 1), (4, 2), (5, 1), (5, 2)]
-        let pick = order.first { l, d in
-            (levelWidths[l] ?? .infinity) + (quoteWidths[d] ?? 0) <= avail
-        } ?? (5, 2)
-        if pick.0 != fit { fit = pick.0 }
-        if pick.1 != quoteDetail { quoteDetail = pick.1 }
+        let pick = Self.steps.indices.first { (stepWidths[$0] ?? .infinity) <= avail } ?? max(Self.steps.count - 1, 0)
+        if pick != fit { fit = pick }
     }
 
-    @ViewBuilder private func barLabel(_ title: String, _ icon: String, _ level: Int) -> some View {
-        if level >= 2 { Image(systemName: icon) } else { Label(title, systemImage: icon) }
+    @ViewBuilder private func barLabel(_ title: String, _ icon: String, _ folded: Set<String>) -> some View {
+        if folded.contains("labels") { Image(systemName: icon) } else { Label(title, systemImage: icon) }
     }
 
     /// The groups side by side, for measuring.
-    private func barGroups(_ level: Int) -> some View {
+    private func barGroups(_ folded: Set<String>) -> some View {
         HStack(spacing: 0) {
-            symbolGroup(level)
-            timeframeGroup(level, live: false)
-            toolsGroup(level, live: false)
-            panelsGroup(level, live: false)
+            symbolGroup
+            timeframeGroup(folded, live: false)
+            toolsGroup(folded, live: false)
+            panelsGroup(folded, live: false)
             compareChips
         }
     }
 
-    private func toolsGroup(_ level: Int, live: Bool) -> some View {
-        HStack(spacing: level >= 1 ? 8 : 11) {
+    private func toolsGroup(_ folded: Set<String>, live: Bool) -> some View {
+        HStack(spacing: folded.contains("tight") ? 8 : 11) {
             ChartTypeMenu()
-            LayoutMenu(compact: level >= 3)
-            if level < 4 {
+            LayoutMenu(compact: folded.contains("layout"))
+            if !folded.contains("buttons") {
                 GridMenuButton()
                 watchlistToggle
             }
-            indicatorsButton(level, live: live)
-            if level >= 4 { overflowMenu }
+            indicatorsButton(folded, live: live)
+            if folded.contains("buttons") { overflowMenu }
         }
         .padding(.horizontal, 4)
     }
 
-    private func panelsGroup(_ level: Int, live: Bool) -> some View {
-        HStack(spacing: level >= 1 ? 8 : 11) {
+    private func panelsGroup(_ folded: Set<String>, live: Bool) -> some View {
+        HStack(spacing: folded.contains("tight") ? 8 : 11) {
             ForEach(store.view.object("panels").list("items").filter { $0.on("shown") }, id: \.id) { p in
                 Button { panel = p.text("sheet") } label: {
                     if p.id == "options" {
-                        if level >= 2 { OptionsChainIcon() } else { Label { Text(p.label) } icon: { OptionsChainIcon() } }
-                    } else { barLabel(p.label, CoreMenuItems.icon(p.text("icon")) ?? "", level) }
+                        if folded.contains("labels") { OptionsChainIcon() } else { Label { Text(p.label) } icon: { OptionsChainIcon() } }
+                    } else { barLabel(p.label, CoreMenuItems.icon(p.text("icon")) ?? "", folded) }
                 }
                 .buttonStyle(.borderless).fixedSize()
                 .keyboardShortcut(live ? Shortcut.key(p.id) : nil)
@@ -1015,7 +1011,7 @@ struct DetailView: View {
         }
     }
 
-    private func symbolGroup(_ level: Int) -> some View {
+    private var symbolGroup: some View {
         HStack(spacing: 6) {
             Button { store.search() } label: {
                 HStack(spacing: 4) {
@@ -1040,9 +1036,9 @@ struct DetailView: View {
     }
 
     /// Starred timeframes, always on the bar (plus the active one when it isn't starred); ▾ lists them all.
-    private func timeframeGroup(_ level: Int, live: Bool) -> some View {
-        HStack(spacing: level >= 1 ? 0 : 2) {
-            ForEach(store.timeframes.list("chips").filter { level < 5 || $0.on("current") }, id: \.name) { iv in
+    private func timeframeGroup(_ folded: Set<String>, live: Bool) -> some View {
+        HStack(spacing: folded.contains("tight") ? 0 : 2) {
+            ForEach(store.timeframes.list("chips").filter { !folded.contains("timeframes") || $0.on("current") }, id: \.name) { iv in
                 let on = iv.on("current")
                 Button { store.interval = iv.name } label: {
                     Text(iv.name)
@@ -1063,18 +1059,14 @@ struct DetailView: View {
         }
     }
 
-    private func toggleWatchlist() { store.showsWatchlist.toggle() }
-
     private var watchlistToggle: some View {
-        Button {
-            toggleWatchlist()
-        } label: { Image(systemName: "sidebar.right") }
+        Button { store.run("watchlist") } label: { Image(systemName: "sidebar.right") }
             .buttonStyle(.borderless).fixedSize()
             .tip(W("showHideWatchlist"))
     }
 
-    @ViewBuilder private func indicatorsButton(_ level: Int, live: Bool) -> some View {
-        let b = Button { showIndicators.toggle() } label: { barLabel(W("indicators"), "function", level) }
+    @ViewBuilder private func indicatorsButton(_ folded: Set<String>, live: Bool) -> some View {
+        let b = Button { showIndicators.toggle() } label: { barLabel(W("indicators"), "function", folded) }
             .buttonStyle(.borderless).fixedSize()
             .tip(W("indicatorsHelp"))
         if live {
@@ -1086,13 +1078,7 @@ struct DetailView: View {
     /// Grid and watchlist, when the bar is too narrow for their buttons.
     private var overflowMenu: some View {
         Menu {
-            Menu(W("chartsInWindow")) {
-                let panel = store.reads("panel") as? [String: Any] ?? [:]
-                ForEach(Array(panel.list("presets").flatMap { $0.list("presets") }.enumerated()), id: \.offset) { _, p in
-                    MenuChoice(p.text("label"), selected: p.on("selected")) { store.does("preset", ["preset": p.object("preset")]) }
-                }
-            }
-            Button(W("showHideWatchlist")) { toggleWatchlist() }
+            CoreMenuItems(items: store.menu("more")) { store.run($0) }
         } label: { Image(systemName: "chevron.right.2") }
             .borderlessMenu().menuIndicator(.hidden).fixedSize()
             .tip(W("more"))

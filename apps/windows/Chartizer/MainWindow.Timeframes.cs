@@ -96,66 +96,58 @@ public sealed partial class MainWindow
         DispatcherQueue.TryEnqueue(() => { fitQueued = false; FitHeader(Root.ActualWidth); });
     }
 
-    /// <summary>Fits the header's controls beside the quote and the caption buttons (at 1024 px the header ran under
-    /// the caption buttons): Indicators and Layout go compact, then the panel buttons move, from the last, into the
-    /// "More" menu, then the timeframe chips go one by one from the last, then the chart type box.</summary>
+    /// <summary>What the header folds as the window narrows, step by step (`toolbarSteps`).</summary>
+    private static readonly string[][] FoldSteps = Arr(Call(new { fn = "toolbarSteps" })?["steps"]).Select(s => Arr(s).Select(f => (string)f!).ToArray()).ToArray();
+
+    /// <summary>Fits the header's controls beside the quote and the caption buttons, at the first step that does. The buttons
+    /// folded away are in the More menu.</summary>
     private void FitHeader(double width)
     {
         if (width <= 0) { UpdateIntervalLabel(); return; }
-        // The buttons that move into the More menu when the window is too narrow.
-        var items = PanelButtons.Children.OfType<Button>().Prepend(ChartSettingsButton).Append(PrefsButton).ToList();
-        foreach (var b in items) b.Visibility = Visibility.Visible;
-        OverflowButton.Visibility = Visibility.Collapsed;
+        var endless = new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity);
+        bool Fits()
+        {
+            HeaderEnd.Measure(endless);
+            Controls.Measure(endless);
+            return Controls.DesiredSize.Width <= width - TitleBar.Padding.Right - HeaderEnd.DesiredSize.Width - HeaderEnd.Margin.Left - HeaderEnd.Margin.Right - Controls.Margin.Left - 8;
+        }
+        static Visibility Shown(bool on) => on ? Visibility.Visible : Visibility.Collapsed;
         var chips = IntervalChips.Children.OfType<ToggleButton>().ToList();
-        foreach (var c in chips) c.Visibility = Visibility.Visible;
-        TypeBox.Visibility = Visibility.Visible;
-        double Room()
+        var panels = PanelButtons.Children.OfType<Button>().ToList();
+        foreach (var folded in FoldSteps)
         {
-            HeaderEnd.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
-            return width - TitleBar.Padding.Right - HeaderEnd.DesiredSize.Width - HeaderEnd.Margin.Left - HeaderEnd.Margin.Right - Controls.Margin.Left - 8;
-        }
-        double Needed()
-        {
-            Controls.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
-            return Controls.DesiredSize.Width;
-        }
-        // The text buttons go compact (their tooltips keep the names).
-        StudiesButton.Content = W("indicators");
-        LayoutButton.Content = W("layout");
-        // Before all of it, what only adds a detail goes: the pre / post-market price, then why the chart is a line.
-        QuoteExtra.Visibility = QuoteExt.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-        TypeNote.Visibility = TypeNote.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-        if (Needed() > Room()) QuoteExtra.Visibility = Visibility.Collapsed;
-        var room = Room();
-        if (Needed() > room) TypeNote.Visibility = Visibility.Collapsed;
-        if (Needed() > room)
-        {
-            StudiesButton.Content = "ƒx";
-            LayoutButton.Content = new FontIcon { Glyph = "\uE81E", FontSize = 14 };
-        }
-        // Then the panel buttons move, from the last, into the More menu (the timeframes stay buttons, as on the Mac).
-        var moved = 0;
-        if (Needed() > room)
-        {
-            OverflowButton.Visibility = Visibility.Visible;
-            for (var k = items.Count - 1; k >= 0 && Needed() > room; k--)
+            bool In(string what) => !folded.Contains(what);
+            Controls.Spacing = In("tight") ? 5 : 3;
+            TypeNote.Visibility = Shown(In("labels") && TypeNote.Text.Length > 0);
+            StudiesButton.Content = In("labels") ? W("indicators") : "ƒx";
+            LayoutButton.Content = In("layout") ? W("layout") : new FontIcon { Glyph = "\uE81E", FontSize = 14 };
+            foreach (var b in new FrameworkElement[] { GridButton, WatchlistToggle, ChartSettingsButton, PrefsButton }) b.Visibility = Shown(In("buttons"));
+            OverflowButton.Visibility = Shown(!In("buttons"));
+            QuoteExtra.Visibility = Shown(In("quoteExt") && QuoteExt.Text.Length > 0);
+            QuoteChange.Visibility = Shown(In("quoteMove"));
+            foreach (var c in chips) c.Visibility = Shown(In("timeframes") || c.Tag as string == interval);
+            foreach (var b in panels) b.Visibility = Shown(In((string)b.Tag));
+            TypeBox.Visibility = Shown(In("chartType"));
+            if (!Fits()) continue;
+            // As many of the starred timeframes back as the room left takes.
+            foreach (var c in chips.Where(c => c.Visibility == Visibility.Collapsed))
             {
-                items[k].Visibility = Visibility.Collapsed;
-                moved++;
+                c.Visibility = Visibility.Visible;
+                if (Fits()) continue;
+                c.Visibility = Visibility.Collapsed;
+                break;
             }
+            break;
         }
-        if (moved == 0) OverflowButton.Visibility = Visibility.Collapsed;
-        // Then as many timeframe chips as fit, the last first; the chart's own timeframe goes last of all (the drop-down
-        // names it then).
-        foreach (var c in chips.AsEnumerable().Reverse().OrderBy(c => c.Tag as string == interval ? 1 : 0))
-        {
-            if (Needed() <= room) break;
-            c.Visibility = Visibility.Collapsed;
-        }
-        // Still too wide (the narrowest windows): the chart type box goes (the chart style dialog has the same picker).
-        if (Needed() > room) TypeBox.Visibility = Visibility.Collapsed;
+        UpdateIntervalLabel();
+    }
+
+    /// <summary>The More menu: the core's items for the grid and the watchlist, then the other buttons folded away.</summary>
+    private void OverflowMenu_Opening(object sender, object e)
+    {
         OverflowMenu.Items.Clear();
-        foreach (var b in items.Where(b => b.Visibility == Visibility.Collapsed))
+        AddCoreItems(OverflowMenu.Items, Here(new { fn = "windowMenu", menu = "more" })?["items"], id => Run(id));
+        foreach (var b in PanelButtons.Children.OfType<Button>().Prepend(ChartSettingsButton).Append(PrefsButton).Where(b => b.Visibility == Visibility.Collapsed))
         {
             var mi = new MenuFlyoutItem
             {
@@ -164,7 +156,6 @@ public sealed partial class MainWindow
             mi.Click += Run_Click;
             OverflowMenu.Items.Add(mi);
         }
-        UpdateIntervalLabel();
     }
 
     private void PickInterval(string name)

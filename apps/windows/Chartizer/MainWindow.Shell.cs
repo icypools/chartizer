@@ -68,7 +68,7 @@ public sealed partial class MainWindow
         ShowSymbolChip(q);
         var shown = q?["price"] != null;
         QuotePrice.Text = Text(q, "price");
-        QuoteChange.Text = Text(q, Root.ActualWidth < 1300 ? "change" : "move");
+        QuoteChange.Text = Text(q, "move");
         QuoteChange.Foreground = MoveBrush((int?)q?["dir"] ?? 0, IsDark);
         QuoteExt.Text = Text(q, "ext");
         QuoteExtChange.Text = Text(q, "extChange");

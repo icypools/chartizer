@@ -591,6 +591,7 @@ pub(crate) fn call(name: &str, v: &Value) -> Option<Value> {
         "eventCard" => event(v),
         "chartSource" => source(v),
         "chartQuote" => quote(v),
+        "toolbarSteps" => json!({"steps": chartizer_core::menus::toolbar_steps(cfg!(target_os = "macos"))}),
         "reloadTip" => {
             let at = chartizer_data::stream::came() as f64;
             let time = || chartizer_core::timezones::time_of_day(at, true);

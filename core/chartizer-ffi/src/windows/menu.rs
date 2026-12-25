@@ -1,7 +1,7 @@
 //! A window's menus and what their items do, for every app:
 //! - `windowMenu` {"window","menu",…} → {"items"} (menus.rs): "chart" {"x","y" as `windowPointer`'s; without them at the
 //!   crosshair}: the chart under a right click, which becomes the active one; "legend" {"key","chart"?}: a line of its
-//!   legend; "layouts"; "main" (Linux's); "phone": everything of the phones' chart screen.
+//!   legend; "layouts"; "more" (a narrow toolbar's); "main" (Linux's); "phone": everything of the phones' chart screen.
 //! - `windowRun` {"window","id","key"?: the legend line it is of,"chart"?,"name"?} → {"open"?: the page to show ("ma", "st:<id>",
 //!   "indicators", "studies" (the settings of all of them), "style", "search", "compare", "portfolio", "screener", "options", "curve", "financials", "arrange", "settings", "shortcuts"), "ask"?: a name to
 //!   ask for (then the same with "name"), "window"?: the one a step undone was in}. "settings:<section>": Settings on that page
@@ -27,14 +27,16 @@ pub(super) fn menu(id: &str, v: &Value) -> Value {
         "layouts" => {
             let mut m = all().at(id).map_or(json!({"items": []}), |o| o.win.layout_menu(&o.charts, &file()));
             if let (Some(items), "windows") = (m["items"].as_array_mut(), platform) {
-                items.extend(menus::main(platform, &Value::Null, undo.0, undo.1).as_array().cloned().unwrap_or_default());
+                items.extend(menus::main(platform, &Value::Null, vec![], undo.0, undo.1).as_array().cloned().unwrap_or_default());
             }
             return m;
         }
         "main" => {
             let symbol = with(chart, |s| s.symbol.clone()).unwrap_or_default();
-            return json!({"items": menus::main(platform, &crate::panels_for(&json!({"symbol": symbol}))["items"], undo.0, undo.1)});
+            let more = all().at(id).map_or(vec![], |o| o.win.more_menu());
+            return json!({"items": menus::main(platform, &crate::panels_for(&json!({"symbol": symbol}))["items"], more, undo.0, undo.1)});
         }
+        "more" => return json!({"items": all().at(id).map(|o| o.win.more_menu())}),
         "legend" => q = json!({"cmd": "legendMenu", "key": v["key"]}),
         "chart" => {
             if v["x"].is_number() {

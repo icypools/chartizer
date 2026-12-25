@@ -86,11 +86,11 @@
                 <Button x:Name="PrefsButton" Tag="settings" AutomationProperties.Name="{local:Word Key=settings}" Click="Run_Click" ToolTipService.ToolTip="{local:Word Key=settings}">
                     <FontIcon Glyph="&#xE713;" FontSize="14" />
                 </Button>
-                <!-- Narrow windows: the buttons that don't fit move into this menu (FitHeader). -->
+                <!-- Narrow windows: the buttons folded away are in this menu (FitHeader). -->
                 <DropDownButton x:Name="OverflowButton" AutomationProperties.Name="{local:Word Key=more}" Visibility="Collapsed" ToolTipService.ToolTip="{local:Word Key=more}" MinWidth="0" Padding="8,4">
                     <FontIcon Glyph="&#xE712;" FontSize="14" />
                     <DropDownButton.Flyout>
-                        <MenuFlyout x:Name="OverflowMenu" Placement="Bottom" />
+                        <MenuFlyout x:Name="OverflowMenu" Placement="Bottom" Opening="OverflowMenu_Opening" />
                     </DropDownButton.Flyout>
                 </DropDownButton>
             </StackPanel>
