@@ -1,6 +1,6 @@
 //! AI control of the moving-average set and the volume with the ordinary indicator tools (list_indicator_types,
-//! add_indicator, update_indicator, remove_indicator; get_state's moving_averages and volume) and undo; reset_to_defaults brings both back.
-//! One test: the undo history is process-wide.
+//! add_indicator, update_indicator, remove_indicator; get_state's moving_averages and volume) and undo;
+//! reset_to_defaults brings both back. One test: the undo history is process-wide.
 
 use chartizer_core::session::{demo_bars, Session};
 use chartizer_core::Interval;

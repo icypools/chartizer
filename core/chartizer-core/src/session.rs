@@ -903,8 +903,9 @@ impl Session {
     /// One command from an app, as JSON `{"cmd": …, …}`; returns the JSON answer (`{"error": …}` when unknown).
     /// Commands: studies, addStudy {kind, averages?}, removeStudy {id}, builtins, and for an indicator or the moving averages
     /// (id "ma"): studyPage {id}, studyEdit {id, row, value, field?}, saveStudyDefault {id}, resetStudy {id, to?: mine |
-    /// shipped}; averageAdd puts one more average on the chart (removed as "ma:<id>", menu_run.rs). The built-in indicators go through addStudy (kind "Volume", "Moving Averages" or
-    /// their short names; `averages`: the person's saved set for the averages) and removeStudy (id "volume", "ma").
+    /// shipped}; averageAdd puts one more average on the chart (removed as "ma:<id>", menu_run.rs). The built-in
+    /// indicators go through addStudy (kind "Volume", "Moving Averages" or their short names; `averages`: the person's
+    /// saved set for the averages) and removeStudy (id "volume", "ma").
     pub fn command(&mut self, v: &Value) -> Value {
         self.take_prefs();
         let was = self.prefs.clone();
@@ -1185,7 +1186,8 @@ impl Session {
                 let y = x.and_then(|x| (plot.y as i64..plot.max_y() as i64).map(|y| y as f64).find(|&y| self.chart.series_at(x, y, w, h).is_some_and(|k| k != "volume")));
                 x.zip(y).map_or(Value::Null, |(x, y)| json!({"x": x, "y": y}))
             }
-            // Why the last load failed: "text" for a notice over the bars still drawn (null: none, or no bars), "failed" either way.
+            // Why the last load failed: "text" for a notice over the bars still drawn (null: none, or no bars),
+            // "failed" either way.
             "failedLoad" => json!({"text": self.failed_load(), "failed": self.load_error.is_some()}),
             "compares" => self.compares_json(),
             "addCompare" => {
@@ -1198,7 +1200,8 @@ impl Session {
                 r
             }
             // What the portfolios' window or a change of them does to the chart: "chart" (`chart_portfolio`), "renames"
-            // ([[from, to]]) and "changed" (symbols to load again). The answer: the symbol to load, if any, whether compares changed, and what the window opens on.
+            // ([[from, to]]) and "changed" (symbols to load again). The answer: the symbol to load, if any, whether
+            // compares changed, and what the window opens on.
             "portfolio" => {
                 let (symbol, compares) = (self.symbol.clone(), self.compare_symbols.clone());
                 let mut to = self.chart_portfolio(&v["chart"]);

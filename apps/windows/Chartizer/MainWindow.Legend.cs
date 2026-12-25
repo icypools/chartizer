@@ -14,9 +14,9 @@ namespace Chartizer;
 /// <summary>The chart's legend (ChartView's legend): the symbol and OHLC line, then a row for the moving averages with
 /// each value in its color, one for each overlay indicator and one for the volume (the core's legendRows, read at the
 /// bar under the crosshair), then that bar's earnings and dividends; an indicator in a
-/// pane of its own has its line at the top of that pane. Under the pointer a line shows its buttons. A chevron under the rows folds them to a count
-/// ("3 indicators"), one setting for every chart. With it the chart zone's short name in the corner under the price axis;
-/// a click opens the zones to pick from.</summary>
+/// pane of its own has its line at the top of that pane. Under the pointer a line shows its buttons. A chevron under
+/// the rows folds them to a count ("3 indicators"), one setting for every chart. With it the chart zone's short name in
+/// the corner under the price axis; a click opens the zones to pick from.</summary>
 public sealed partial class MainWindow
 {
     private string? shownLegendRows;

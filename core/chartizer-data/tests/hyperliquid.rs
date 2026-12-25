@@ -1,6 +1,7 @@
-//! Hyperliquid's answers, read as recorded in tests/fixtures/hyperliquid/swift-answers.json: the market list from spotMeta + meta (saved answers, plus odd rows: whole-number floats and
-//! booleans as token indexes, delisted flags as numbers), candles, and the market contexts behind quotes and
-//! perpetual stats (perpetuals by position, the xyz deployer's merged in; spot matched on "coin").
+//! Hyperliquid's answers, read as recorded in tests/fixtures/hyperliquid/swift-answers.json: the market list from
+//! spotMeta + meta (saved answers, plus odd rows: whole-number floats and booleans as token indexes, delisted flags as
+//! numbers), candles, and the market contexts behind quotes and perpetual stats (perpetuals by position, the xyz
+//! deployer's merged in; spot matched on "coin").
 
 mod common;
 use chartizer_core::crypto::{Directory, Pair, Venue};

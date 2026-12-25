@@ -1,4 +1,5 @@
-//! Market data for every app: Yahoo Finance charts and quotes, routed by symbol, with every series passed through the core's cleaning. Blocking calls: run them off the UI thread.
+//! Market data for every app: Yahoo Finance charts and quotes, routed by symbol, with every series passed through the
+//! core's cleaning. Blocking calls: run them off the UI thread.
 //!
 //! Market data only: no accounts, keys or broker connections here.
 
@@ -69,8 +70,8 @@ impl std::error::Error for DataError {}
 pub struct Quote {
     pub price: f64,
     pub previous_close: f64,
-    /// Pre-market / after-hours / overnight price (stocks) and its label, "pre", "post" or "night": E*TRADE's extended-hours quote, Yahoo's latest pre- or post-market trade, or its overnight
-    /// price (overnight.rs).
+    /// Pre-market / after-hours / overnight price (stocks) and its label, "pre", "post" or "night": E*TRADE's
+    /// extended-hours quote, Yahoo's latest pre- or post-market trade, or its overnight price (overnight.rs).
     pub ext: Option<f64>,
     pub ext_label: Option<&'static str>,
     /// When `price` was traded or quoted (seconds since 1970), as the source says; None when it doesn't say.

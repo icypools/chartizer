@@ -175,7 +175,8 @@ private fun QuoteRow(model: ChartModel, r: JSONObject, onClick: () -> Unit, onLo
     // whose own value changed are recomposed (not every row on every tick).
     val sym = r.text("symbol")
     val q = remember(model, sym) { derivedStateOf { model.quotes[sym] } }.value ?: JSONObject()
-    // Tick flash: a rounded patch behind the price, tinted up / down at full strength for one step, at `half` for the next, then fading.
+    // Tick flash: a rounded patch behind the price, tinted up / down at full strength for one step, at `half` for the
+    // next, then fading.
     val style = model.flashStyle
     val flash = remember(model, sym) { derivedStateOf { model.flashes[sym] } }.value
     val level = remember { Animatable(0f) }

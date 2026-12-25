@@ -447,8 +447,8 @@ public sealed partial class MainWindow
         Follow(host, "options/" + windowId, () => Act());
         Follow(host, "strategies", () => Act());
         Follow(host, "prefs", () => { if (grabbed == null) side.Width = Width(); Act(); });
-        // Debug hooks (CI): CHARTIZER_OPTIONS_PRESET=<name> builds that strategy, CHARTIZER_OPTIONS_COLUMNS=1 opens the Columns picker, CHARTIZER_OPTIONS_SAVED=1 the Saved
-        // menu.
+        // Debug hooks (CI): CHARTIZER_OPTIONS_PRESET=<name> builds that strategy, CHARTIZER_OPTIONS_COLUMNS=1 opens the
+        // Columns picker, CHARTIZER_OPTIONS_SAVED=1 the Saved menu.
         foreach (var (key, button) in new[] { ("OPTIONS_COLUMNS", columnsButton), ("OPTIONS_SAVED", savedButton) })
             if (Debug(key) != null) button.Loaded += (_, _) => button.Flyout.ShowAt(button);
         // (Before another symbol's dialog opens in its place.)

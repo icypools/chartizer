@@ -33,7 +33,8 @@ pub extern "C" fn cz_set_http(f: Option<CzHttp>) {
     }));
 }
 
-/// A request's answer: its status, body and stamp (the ETag and Last-Modified headers, null without one), or (status < 0) the error's description in `error`.
+/// A request's answer: its status, body and stamp (the ETag and Last-Modified headers, null without one), or (status <
+/// 0) the error's description in `error`.
 #[no_mangle]
 pub extern "C" fn cz_http_reply(slot: *mut c_void, status: i32, body: *const u8, len: usize, etag: *const c_char, modified: *const c_char, error: *const c_char) {
     if slot.is_null() {

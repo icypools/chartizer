@@ -194,10 +194,10 @@ pub fn placeholder(key: &str) -> String {
 }
 
 impl LogoKind {
-    /// `{"kind": "remote", "key", "urls", "text": the letter until it has loaded}`, `{"kind": "flag", "text", "code"}` (with a
-    /// "key" and "urls" on Windows, which draws flag emoji as letters), `{"kind": "symbol", "icon", "sf", "color"}`,
-    /// `{"kind": "metal", "text", "color"}`, `{"kind": "letter", "text"}` (with "key": until more is known of it),
-    /// `{"kind": "pair", "a", "b"}`.
+    /// `{"kind": "remote", "key", "urls", "text": the letter until it has loaded}`, `{"kind": "flag", "text", "code"}`
+    /// (with a "key" and "urls" on Windows, which draws flag emoji as letters), `{"kind": "symbol", "icon", "sf",
+    /// "color"}`, `{"kind": "metal", "text", "color"}`, `{"kind": "letter", "text"}` (with "key": until more is known
+    /// of it), `{"kind": "pair", "a", "b"}`.
     pub fn to_json(&self) -> Value {
         match self {
             LogoKind::Remote { key, urls } => json!({"kind": "remote", "key": key, "urls": urls, "text": placeholder(key)}),

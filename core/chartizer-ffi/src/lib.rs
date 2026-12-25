@@ -267,7 +267,8 @@ fn answer(v: &serde_json::Value) -> serde_json::Value {
         f @ ("fredSetKey" | "fredStatus") => fred_call::call(f, v),
         // Live quotes and tick flashes (chartizer_data::stream): see `stream_call`.
         f if f.starts_with("stream") => stream_call(v),
-        // A date field's change (date_presets.rs `change`): {"row", "text"+"dayFirst" | "to" | "step"} → {"value","text"} or null.
+        // A date field's change (date_presets.rs `change`): {"row", "text"+"dayFirst" | "to" | "step"} →
+        // {"value","text"} or null.
         "dateChange" => chartizer_core::date_presets::change(v, &chartizer_core::timezones::local_zone()),
         // A key typed outside a field: {"key"} → {"query"} the symbol search starts with (null: not one that starts it).
         "searchStart" => json!({"query": chartizer_core::search::starts(v["key"].as_str().unwrap_or(""))}),
@@ -283,7 +284,8 @@ fn answer(v: &serde_json::Value) -> serde_json::Value {
         // Symbol flags (chartizer_core::flags; prefs.json "watchlist.flags" / "watchlist.flagColors").
         // `{"fn":"flags","prefs"}` → `{"colors":[{id,name,hex,custom}],"flags":{SYM:{color,hex,name}},"count"}`;
         // `{"fn":"flagEdit","prefs","op":{"op":"set"|"toggle"|
-        // "clear"|"clearAll"|"addColor"|"removeColor","symbol"?,"color"?}}` → `{"prefs"}` (the new prefs.json text) or `{"error"}`.
+        // "clear"|"clearAll"|"addColor"|"removeColor","symbol"?,"color"?}}` → `{"prefs"}` (the new prefs.json text) or
+        // `{"error"}`.
         "flags" => chartizer_core::flags::view(v["prefs"].as_str().unwrap_or("{}")),
         "flagEdit" => match chartizer_core::flags::edit(v["prefs"].as_str().unwrap_or("{}"), &v["op"]) {
             Ok(t) => json!({"prefs": t}),

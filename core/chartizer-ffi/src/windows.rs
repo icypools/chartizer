@@ -27,8 +27,9 @@
 //!   "result"; or {"error"}.
 //! - `windowRead` {"window","op",…} → {"result"} (window.rs `Window::read`).
 //! - `windowView` {"window"} → {"id","number","count","title","charts": [{"chart","id","symbol","interval","loading",
-//!   "failed"}],"canUndo","canRedo","panels": which panels apply to its symbol and their menu items,"card": the event whose card is open ({"kind",
-//!   "time"}; pages.rs `eventCard`) or null, and the window as saved}. A chart's "chart" is what the `cz_chart_…` calls take.
+//!   "failed"}],"canUndo","canRedo","panels": which panels apply to its symbol and their menu items,"card": the event
+//!   whose card is open ({"kind", "time"}; pages.rs `eventCard`) or null, and the window as saved}. A chart's "chart"
+//!   is what the `cz_chart_…` calls take.
 //! - `windowFrames` {"window","w","h","tools": the box of the drawing tools floating over them, {x, y, w, h} or null} →
 //!   {"frames": [[x, y, w, h]], "dividers": [{"vertical","frame"}]}: the charts laid out in that room, which everything
 //!   else about their places goes by from then on (the pointer, what starts clear of the tools).
@@ -40,10 +41,11 @@
 //! - `wait` {"ms","anew"?} → what changed since the last answer: "charts" (the ones to draw), "windows" (ids whose view
 //!   changed), "open" (`windowSaved`'s shape: the windows there are now, when that changed), "rows" (pages.rs `rows`: the
 //!   watchlist's rows that read otherwise) with "flash" {"SYM": "up" | "down"} in the look of "style", "files" (the
-//!   person's files that changed), "undo" {"can_undo","can_redo"}, "notice" {"text","seconds","undo"?} (a line to show for so long, with an Undo button after an agent's change),
-//!   "pages", "images" and "logos" (pages.rs), "secrets", "brokers", "sync" and "notices" (watch.rs), "control" and
-//!   "asks" (serve.rs). The app takes them in this order of things: "open" before "asks". `anew`: the app's
-//!   first, everything there is. Blocks: call it in a loop off the UI thread.
+//!   person's files that changed), "undo" {"can_undo","can_redo"}, "notice" {"text","seconds","undo"?} (a line to show
+//!   for so long, with an Undo button after an agent's change), "pages", "images" and "logos" (pages.rs), "secrets",
+//!   "brokers", "sync" and "notices" (watch.rs), "control" and "asks" (serve.rs). The app takes them in this order of
+//!   things: "open" before "asks". `anew`: the app's first, everything there is. Blocks: call it in a loop off the UI
+//!   thread.
 
 use chartizer_core::lock;
 use crate::charts::{self, hold, with, Chart};

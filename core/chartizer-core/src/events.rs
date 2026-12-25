@@ -113,7 +113,8 @@ pub fn upcoming_dividend(ex_date: Option<f64>, rate: Option<f64>, paid_last_year
     Some((t, amount))
 }
 
-/// "Mar 3 '25" in New York time (an event's day, an option's expiry: always with the year, so contracts a year apart don't look alike).
+/// "Mar 3 '25" in New York time (an event's day, an option's expiry: always with the year, so contracts a year apart
+/// don't look alike).
 pub fn day_label(t: f64) -> String {
     crate::timezones::ny(t).format("%b %-d '%y").to_string()
 }

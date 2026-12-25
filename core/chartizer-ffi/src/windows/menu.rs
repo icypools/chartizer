@@ -3,10 +3,11 @@
 //!   crosshair}: the chart under a right click, which becomes the active one; "legend" {"key","chart"?}: a line of its
 //!   legend; "layouts"; "more" (a narrow toolbar's); "main" (Linux's); "phone": everything of the phones' chart screen.
 //! - `windowRun` {"window","id","key"?: the legend line it is of,"chart"?,"name"?} → {"open"?: the page to show ("ma", "st:<id>",
-//!   "indicators", "studies" (the settings of all of them), "style", "search", "compare", "portfolio", "screener", "options", "curve", "financials", "arrange", "settings", "shortcuts"), "ask"?: a name to
-//!   ask for (then the same with "name"), "window"?: the one a step undone was in}. "settings:<section>": Settings on that page
-//!   from then on; "foldLegend", "foldTools": the legend's rows and the drawing tools, folded or not. Why nothing was
-//!   done comes as a `notice`.
+//!   "indicators", "studies" (the settings of all of them), "style", "search", "compare", "portfolio", "screener",
+//!   "options", "curve", "financials", "arrange", "settings", "shortcuts"), "ask"?: a name to ask for (then the same
+//!   with "name"), "window"?: the one a step undone was in}. "settings:<section>": Settings on that page from then on;
+//!   "foldLegend", "foldTools": the legend's rows and the drawing tools, folded or not. Why nothing was done comes as a
+//!   `notice`.
 //! A chart is meant by its id, and becomes the active one when an item runs on it; without an id the active chart.
 
 use super::*;

@@ -112,7 +112,8 @@ fn nothing_where_it_does_not_apply() {
     assert_eq!(contract_choices_json("AAPL", NOW)["choices"], json!([]));
 }
 
-/// Every contract the menu offers gives bars and a quote: `cargo test -p chartizer-data --test contracts -- --ignored --nocapture`.
+/// Every contract the menu offers gives bars and a quote: `cargo test -p chartizer-data --test contracts -- --ignored
+/// --nocapture`.
 #[test]
 #[ignore]
 fn live() {

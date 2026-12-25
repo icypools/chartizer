@@ -1,6 +1,7 @@
 //! The saved portfolios (portfolios.json), the editor's edits and what it shows.
 //!
-//! The file is a JSON array of portfolios (ISO 8601 dates, upper-case UUIDs): `[{"base","dividends","holdings":[{"currency"?,"id","short","symbol",
+//! The file is a JSON array of portfolios (ISO 8601 dates, upper-case UUIDs):
+//! `[{"base","dividends","holdings":[{"currency"?,"id","short","symbol",
 //! "weight"}],"id","name","rebalance","start","startValue"}]`.
 
 use crate::portfolio::{self, Holding, Portfolio, PortfolioResult, Rebalance, CURRENCIES, DEFAULT_START_VALUE};
@@ -47,8 +48,8 @@ pub fn a_year_before(now: f64) -> f64 {
 
 pub(crate) use crate::unix_now as now;
 
-/// A watchlist's rows as a portfolio's holdings: each symbol once, equally weighted (percent, two decimals, rounded down). Section
-/// headers, portfolios and repeats are left out.
+/// A watchlist's rows as a portfolio's holdings: each symbol once, equally weighted (percent, two decimals, rounded
+/// down). Section headers, portfolios and repeats are left out.
 pub fn equal_holdings(symbols: &[String]) -> Vec<(String, f64)> {
     let mut syms: Vec<String> = vec![];
     for x in symbols.iter().map(|x| x.trim().to_uppercase()) {

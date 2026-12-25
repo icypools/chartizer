@@ -63,8 +63,8 @@ pub fn presets<T: TimeZone>(now: &DateTime<T>) -> Vec<(&'static str, i64, &'stat
     ]
 }
 
-/// A typed date (and time): ISO and the common written forms, as (date, minutes into the day where they are given). `day_first`: 3/4/2026
-/// is 3 April, as the device's region writes it. None when it isn't a date from 1900 to 2200.
+/// A typed date (and time): ISO and the common written forms, as (date, minutes into the day where they are given).
+/// `day_first`: 3/4/2026 is 3 April, as the device's region writes it. None when it isn't a date from 1900 to 2200.
 pub fn parse(text: &str, day_first: bool) -> Option<(NaiveDate, Option<u32>)> {
     let text = text.split_whitespace().collect::<Vec<_>>().join(" ").replace(", ", " ").replace(',', " ");
     // "2024-01-15T09:30", "… 09:30", "… 9:30 AM".

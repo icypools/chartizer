@@ -2,12 +2,13 @@
 # Validates the working tree on this Mac and in the local Linux and Windows VMs before a push to main: the checks CI
 # used to run on every push (.github/workflows), here instead. CI keeps the x86_64 builds and the release packages.
 #   scripts/validate-local.sh [mac] [ios] [linux] [windows] [android] [--quick]     (default: all five)
-#     mac      cargo tests (core), Swift tests, definition of done, ./build.sh mac, size budget, the mouse (mac-gestures.py), the app through AI control (app-check.py)
-#     ios      ./build.sh ios sim and the iOS smoke test (scripts/ios-ui-tests.sh, the gesture tests, stays separate)
-#     linux    the tree copied into the Ubuntu VM, ./build.sh linux, scripts/linux-checks.sh (the app through AI control, pictures)
-#     windows  the tree copied into the Windows VM, ./build.sh windows, scripts/windows-checks.ps1 (the app through AI control, pictures)
-#     android  ./build.sh android, then apps/android/ci/feature-shots.sh on an emulator (needs the Android SDK)
-#     --quick  builds and tests only: no pictures, no app driven through AI control
+#     mac      cargo tests (core), Swift tests, definition of done, ./build.sh mac, size budget, the mouse
+#     (mac-gestures.py), the app through AI control (app-check.py) ios      ./build.sh ios sim and the iOS smoke test
+#     (scripts/ios-ui-tests.sh, the gesture tests, stays separate) linux    the tree copied into the Ubuntu VM,
+#     ./build.sh linux, scripts/linux-checks.sh (the app through AI control, pictures) windows  the tree copied into the
+#     Windows VM, ./build.sh windows, scripts/windows-checks.ps1 (the app through AI control, pictures) android
+#     ./build.sh android, then apps/android/ci/feature-shots.sh on an emulator (needs the Android SDK) --quick  builds
+#     and tests only: no pictures, no app driven through AI control
 # Evidence (pictures, checks.txt, logs) goes to validate-out/<platform>/ (git-ignored). Exit 1 if any part failed.
 # The VMs are UTM virtual machines reached over SSH; their names and SSH hosts (docs/vms.md sets them up):
 #   CHARTIZER_LINUX_VM   (default "Chartizer Linux (Ubuntu 24.04)", SSH host CHARTIZER_LINUX_SSH, default chartizer-linux)

@@ -3,8 +3,9 @@
 //! one stored: only a changed logo is handed back to be downsampled and stored (and redrawn). A failure keeps the old logo and
 //! tries again a day later. A logo no source has is remembered as a miss for `RECHECK` too.
 //!
-//! Files in `<cache>/logos`: `<name>.png` (the image the app scaled to `PX`), `<name>.meta` (`{"checked", "hash", "url", "etag", "modified", "discs", "px"}`),
-//! `<name>.miss`. The app decodes them; the core fetches, decides and keeps the files.
+//! Files in `<cache>/logos`: `<name>.png` (the image the app scaled to `PX`), `<name>.meta` (`{"checked", "hash",
+//! "url", "etag", "modified", "discs", "px"}`), `<name>.miss`. The app decodes them; the core fetches, decides and
+//! keeps the files.
 
 use chartizer_core::lock;
 use crate::{cache, net};

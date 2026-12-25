@@ -98,10 +98,10 @@ pub(crate) fn event_name(spot: &Value) -> Option<String> {
     Some(format!("{} {}", kind_name(spot["kind"].as_str()), day(spot["time"].as_f64()?)))
 }
 
-/// show_event_card: the bubble meant among the active chart's `eventSpots`, of the type asked, the nearest to the date, within 4 days; next_earnings
-/// without a date: the next-earnings bubble wherever it is in view. `args` are the checked ones (`validate`). Answers
-/// {"spot": the bubble, "shown": "earnings 2026-01-29"}, or {"spot": null, "missing": why, for the agent: which bubbles
-/// are in view} when none is meant.
+/// show_event_card: the bubble meant among the active chart's `eventSpots`, of the type asked, the nearest to the date,
+/// within 4 days; next_earnings without a date: the next-earnings bubble wherever it is in view. `args` are the checked
+/// ones (`validate`). Answers {"spot": the bubble, "shown": "earnings 2026-01-29"}, or {"spot": null, "missing": why,
+/// for the agent: which bubbles are in view} when none is meant.
 pub fn event_card(spots: &Value, args: &Value, now: f64) -> Value {
     let kind = match args["type"].as_str() {
         Some("next_earnings") => Some("upcoming"),

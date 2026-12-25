@@ -1,5 +1,6 @@
-//! How large a window opens, and what a phone's or tablet's screen has room for: an open foldable and a tablet show the watchlist beside the chart,
-//! as the desktops do. By the window's size alone, so folding, turning and split screen all follow one rule.
+//! How large a window opens, and what a phone's or tablet's screen has room for: an open foldable and a tablet show the
+//! watchlist beside the chart, as the desktops do. By the window's size alone, so folding, turning and split screen all
+//! follow one rule.
 
 use serde_json::{json, Value};
 

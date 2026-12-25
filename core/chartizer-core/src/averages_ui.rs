@@ -30,8 +30,9 @@ pub fn label(m: &MovingAverage) -> String {
 }
 
 /// The editor for `list`: {"title","help","empty" (none yet: said so) | null,"add","items": [{"id","title","shown","color",
-/// "rows","remove"}],"remove","defaults","footer"}. "remove": the menu item that takes it, or all of them, away. A row's id is "<average>:<field>"; the average's own id is the row of "shown" and "color"
-/// (`studyEdit`'s "field"). `hidden(id)`: the average is hidden on the chart; `mine`: study_ui.rs `default_buttons`'.
+/// "rows","remove"}],"remove","defaults","footer"}. "remove": the menu item that takes it, or all of them, away. A
+/// row's id is "<average>:<field>"; the average's own id is the row of "shown" and "color" (`studyEdit`'s "field").
+/// `hidden(id)`: the average is hidden on the chart; `mine`: study_ui.rs `default_buttons`'.
 pub fn page(list: &[MovingAverage], hidden: impl Fn(&str) -> bool, mine: Option<bool>) -> Value {
     let kinds: Vec<Value> = MaKind::ALL.iter().map(|k| json!({"value": k.name(), "title": k.title()})).collect();
     let sources: Vec<Value> = PriceSource::ALL.iter().map(|s| json!({"value": s.name(), "title": s.title()})).collect();

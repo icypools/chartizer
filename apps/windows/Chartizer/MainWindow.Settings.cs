@@ -183,8 +183,9 @@ public sealed partial class MainWindow
         return card;
     }
 
-    /// <summary>One row of the core's page with WinUI's controls; an edit goes back by <paramref name="edit"/>. <paramref name="rebuild"/>
-    /// draws the page again, for a row others come and go with, or whose notes follow the data it loads.</summary>
+    /// <summary>One row of the core's page with WinUI's controls; an edit goes back by <paramref name="edit"/>.
+    /// <paramref name="rebuild"/> draws the page again, for a row others come and go with, or whose notes follow the
+    /// data it loads.</summary>
     private void PageRow(StackPanel card, JsonNode r, Func<JsonObject, JsonNode?> edit, Action rebuild, ref bool opened)
     {
         var row = Text(r, "id");
@@ -324,7 +325,8 @@ public sealed partial class MainWindow
         }
     }
 
-    /// <summary>A combo box over the core's [{value, title}] options, showing the titles; changed gets the chosen value.</summary>
+    /// <summary>A combo box over the core's [{value, title}] options, showing the titles; changed gets the chosen
+    /// value.</summary>
     private static ComboBox ChoiceBox(string? name, JsonNode? options, JsonNode? current, Action<JsonNode?> changed)
     {
         var opts = Arr(options);

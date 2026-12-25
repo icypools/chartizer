@@ -75,7 +75,8 @@ public sealed partial class MainWindow
         (Watchlist.ContainerFromItem(row) as Control)?.Focus(Microsoft.UI.Xaml.FocusState.Keyboard);
     }
 
-    /// <summary>A letter or digit, of any script, typed with nothing open over the window: the symbol search, starting with it.</summary>
+    /// <summary>A letter or digit, of any script, typed with nothing open over the window: the symbol search, starting
+    /// with it.</summary>
     private void TypeToSearch(Microsoft.UI.Xaml.UIElement sender, CharacterReceivedRoutedEventArgs e)
     {
         if (InField(e.OriginalSource)) return;

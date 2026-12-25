@@ -20,7 +20,8 @@ public sealed partial class MainWindow
     private delegate nint WindowProc(IntPtr hwnd, uint message, nint w, nint l, nuint id, nuint data);
 
     /// <summary>No window is narrower than 800 points, which the fully folded header needs beside the watchlist
-    /// (WM_GETMINMAXINFO; ptMinTrackSize is 24 bytes in). Held here and naming no window, so that a closed one is freed.</summary>
+    /// (WM_GETMINMAXINFO; ptMinTrackSize is 24 bytes in). Held here and naming no window, so that a closed one is
+    /// freed.</summary>
     private static readonly WindowProc Narrowest = (hwnd, message, w, l, _, _) =>
     {
         var done = DefSubclassProc(hwnd, message, w, l);

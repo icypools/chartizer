@@ -642,8 +642,8 @@ impl OptionsDesk {
             },
             // How much the table's columns shrink or grow to fit the room it has.
             "fit": self.chain.as_ref().map(|c| ov::fit_scale(&ov::table_columns(c, &o.columns), l.table, l.phone)),
-            // "empty": what to do while there are no legs (with legs but no price there is no payoff). The tab's label counts them.
-            // "save": the name to ask for (null: nothing to save), then the step `op` with it.
+            // "empty": what to do while there are no legs (with legs but no price there is no payoff). The tab's label
+            // counts them. "save": the name to ask for (null: nothing to save), then the step `op` with it.
             "save": (!s.legs.is_empty()).then(|| json!({"op": "save", "title": w("options.saveTitle"), "message": w("options.saveNote"), "name": s.name, "placeholder": w("name")})),
             "strategy": strategy, "payoff": payoff, "empty": s.legs.is_empty().then(|| w(if l.phone { "options.emptyPhone" } else { "options.empty" })), "saved": self.menu,
             "strategyTab": if s.legs.is_empty() { w("options.strategy").to_string() } else { format!("{} ({})", w("options.strategy"), s.legs.len()) },

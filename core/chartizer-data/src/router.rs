@@ -459,8 +459,8 @@ pub fn quotes(symbols0: &[String], r: Route, tz: chrono_tz::Tz) -> HashMap<Strin
     out
 }
 
-/// What the portfolio engine reads, through the router: each holding's routed bars, its currency (noted from Yahoo's answers, else from a
-/// quote; crypto: the pair's quote currency, the dollar stablecoins as USD) and its Yahoo dividends.
+/// What the portfolio engine reads, through the router: each holding's routed bars, its currency (noted from Yahoo's
+/// answers, else from a quote; crypto: the pair's quote currency, the dollar stablecoins as USD) and its Yahoo dividends.
 pub struct RouteLeaf {
     pub route: Route,
     pub tz: chrono_tz::Tz,

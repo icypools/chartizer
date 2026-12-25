@@ -1,4 +1,5 @@
-//! Earnings / dividend bubbles on a demo chart, one hovered: `cargo run -p chartizer-raster --example events -- out.png [font.ttf]`.
+//! Earnings / dividend bubbles on a demo chart, one hovered: `cargo run -p chartizer-raster --example events -- out.png
+//! [font.ttf]`.
 use chartizer_core::model::Interval;
 use chartizer_core::session::{demo_bars, Session};
 use chartizer_raster::Painter;

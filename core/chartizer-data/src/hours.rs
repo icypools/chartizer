@@ -1,6 +1,6 @@
 //! When a future trades, read off its own bars: Yahoo's trading periods for one are the calendar day, and every product
-//! has hours of its own (the grains stop for breakfast, coffee trades from 4:15 AM to 1:30 PM in New York). A month of its
-//! 15-minute bars says which quarter hours of the week it trades in; asked for once a week and kept in a file.
+//! has hours of its own (the grains stop for breakfast, coffee trades from 4:15 AM to 1:30 PM in New York). A month of
+//! its 15-minute bars says which quarter hours of the week it trades in; asked for once a week and kept in a file.
 
 use crate::memo::Memo;
 use crate::pace::Hours;
@@ -77,8 +77,8 @@ impl Week {
 
 static KEPT: Memo<&'static str, Option<Arc<Week>>> = Memo::new(128);
 
-/// A root's week (blocks when it must be asked for): its front month's bars', or those of `symbol`, a contract of it, where
-/// Yahoo has no front month. The last one known when there is no answer.
+/// A root's week (blocks when it must be asked for): its front month's bars', or those of `symbol`, a contract of it,
+/// where Yahoo has no front month. The last one known when there is no answer.
 fn load(root: &'static str, symbol: &str) -> Option<Arc<Week>> {
     KEPT.get_if(root, |_, age| age < FRESH, || {
         let file = cache::file("markets", &format!("{root}-hours"));
@@ -114,8 +114,8 @@ pub fn of(symbol: &str, t: f64) -> Option<Hours> {
     Some(kept.and_then(|k| k.0).map(|w| w.around(t)).unwrap_or_default())
 }
 
-/// When the session of `future` that `t` belongs to opened: the one under way, or the last one (blocks when its hours must
-/// be asked for).
+/// When the session of `future` that `t` belongs to opened: the one under way, or the last one (blocks when its hours
+/// must be asked for).
 pub fn session_open(future: &str, t: f64) -> Option<f64> {
     let week = load(futures::root_of(future, now())?, future)?;
     week.around(t).periods.iter().map(|p| p.0).filter(|a| *a <= t).max_by(f64::total_cmp)

@@ -77,7 +77,8 @@ public sealed partial class MainWindow
 
     private static readonly Windows.UI.ViewManagement.UISettings system = new();
 
-    /// <summary>Windows' light or dark mode, which the core goes by while Settings says "System". Debug hook: CHARTIZER_DARK=1.</summary>
+    /// <summary>Windows' light or dark mode, which the core goes by while Settings says "System". Debug hook:
+    /// CHARTIZER_DARK=1.</summary>
     private static void TellSystemDark() =>
         Call(new { fn = "systemDark", on = Debug("DARK") != null || system.GetColorValue(Windows.UI.ViewManagement.UIColorType.Background).R < 128 });
 

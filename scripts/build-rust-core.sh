@@ -2,8 +2,9 @@
 # Builds the Rust core's C ABI (core/chartizer-ffi) as a static library for the Mac and iOS apps: one fat library per
 # platform in apps/apple/build/rust/lib/<macos|ios|ios-simulator>, packaged as apps/apple/build/rust/ChartizerFFI.xcframework
 # (gitignored; inside the Swift package, which SwiftPM requires of a binary target)
-# with the hand-written header in core/chartizer-ffi/include. ./build.sh mac (apps/apple/build.sh), ./build.sh ios (apps/apple/build-ios.sh) and the Xcode project
-# (apps/apple/ios/project.yml) run it before they compile; a slice whose sources haven't changed isn't rebuilt.
+# with the hand-written header in core/chartizer-ffi/include. ./build.sh mac (apps/apple/build.sh), ./build.sh ios
+# (apps/apple/build-ios.sh) and the Xcode project (apps/apple/ios/project.yml) run it before they compile; a slice whose
+# sources haven't changed isn't rebuilt.
 #   scripts/build-rust-core.sh                 every slice: macOS (arm64 + x86_64), iOS device (arm64), simulator (arm64 + x86_64)
 #   scripts/build-rust-core.sh macos           the macOS slice only
 #   scripts/build-rust-core.sh ios             the two iOS slices;   ios-device / ios-simulator   one of them

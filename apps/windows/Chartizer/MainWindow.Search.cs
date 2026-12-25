@@ -44,7 +44,8 @@ public sealed partial class MainWindow
             if (text != null) show(View());
         }
 
-        /// <summary>The matches now: after a <paramref name="step"/> of the arrow keys, or with the <paramref name="row"/> (its symbol) they went to.</summary>
+        /// <summary>The matches now: after a <paramref name="step"/> of the arrow keys, or with the <paramref
+        /// name="row"/> (its symbol) they went to.</summary>
         public JsonNode View(int? step = null, string? row = null) => Call(new { fn = "searchView", desk, q = text, field, step, row })!;
 
         /// <summary>The symbol Enter opens for <paramref name="q"/>.</summary>

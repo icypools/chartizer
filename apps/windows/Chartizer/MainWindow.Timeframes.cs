@@ -99,8 +99,8 @@ public sealed partial class MainWindow
     /// <summary>What the header folds as the window narrows, step by step (`toolbarSteps`).</summary>
     private static readonly List<string>[] FoldSteps = Arr(Call(new { fn = "toolbarSteps" })?["steps"]).Select(s => Texts(s)).ToArray();
 
-    /// <summary>Fits the header's controls beside the quote and the caption buttons, at the first step that does. The buttons
-    /// folded away are in the More menu.</summary>
+    /// <summary>Fits the header's controls beside the quote and the caption buttons, at the first step that does. The
+    /// buttons folded away are in the More menu.</summary>
     private void FitHeader(double width)
     {
         if (width <= 0) { UpdateIntervalLabel(); return; }
@@ -142,7 +142,8 @@ public sealed partial class MainWindow
         UpdateIntervalLabel();
     }
 
-    /// <summary>The More menu: the core's items for the grid and the watchlist, then the other buttons folded away.</summary>
+    /// <summary>The More menu: the core's items for the grid and the watchlist, then the other buttons folded
+    /// away.</summary>
     private void OverflowMenu_Opening(object sender, object e)
     {
         OverflowMenu.Items.Clear();

@@ -146,10 +146,11 @@ impl PortfolioDesk {
     ///
     /// Ops: `open` {symbol?, compares?, netVolume?, demo?, new?} (`new`: a new one, "editing" in the answer: a phone shows
     /// the editor; else the chart's portfolio, else the first, else a new one),
-    /// `edit` {id}, `new`, `newFrom` {id: a watchlist's}, `newBasket` {id}, `duplicate` {id?}, `delete` {id?}, `save`, `revert`, `set`
-    /// {name|start|startValue|base|rebalance|dividends|geo|netVolume}, `addHolding`, `holding` {i, symbol|weight|short|
-    /// currency (null: automatic)}, `removeHolding` {i}, `addToList`, `chart` {id?} (a saved one as it is; without an id
-    /// the one being edited, saved first), `menu` {item, id?} (an item of a portfolio's menu, or Delete of the open one), `close`.
+    /// `edit` {id}, `new`, `newFrom` {id: a watchlist's}, `newBasket` {id}, `duplicate` {id?}, `delete` {id?}, `save`,
+    /// `revert`, `set` {name|start|startValue|base|rebalance|dividends|geo|netVolume}, `addHolding`, `holding` {i,
+    /// symbol|weight|short| currency (null: automatic)}, `removeHolding` {i}, `addToList`, `chart` {id?} (a saved one
+    /// as it is; without an id the one being edited, saved first), `menu` {item, id?} (an item of a portfolio's menu,
+    /// or Delete of the open one), `close`.
     pub fn act(&mut self, v: &Value) -> Map<String, Value> {
         let mut out = Map::new();
         if let Some(t) = v["file"].as_str() {
@@ -349,7 +350,8 @@ impl PortfolioDesk {
     }
 
     /// The window: `{"title","badge","saved","actions" (menu items for the open one: menus.rs `open_item`),
-    /// "canChart","problem","running","note","draftName"(a new one, not in the list yet)|null,"from": menu items,"portfolios":[{"id","name","symbol","summary","gainText"|null,"up","selected","chartHelp",
+    /// "canChart","problem","running","note","draftName"(a new one, not in the list yet)|null,"from": menu
+    /// items,"portfolios":[{"id","name","symbol","summary","gainText"|null,"up","selected","chartHelp",
     /// "editHelp"}],"form","editor":{…}}`; the editor is `portfolios::view`'s holdings, "now", problems and rules with
     /// the texts as typed.
     pub fn view(&self, known: &dyn Known) -> Value {

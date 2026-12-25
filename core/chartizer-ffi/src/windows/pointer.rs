@@ -1,10 +1,10 @@
 //! The mouse, a trackpad and fingers on a window's charts, for every app: on the lines between charts, else on the chart
 //! under them (chartizer-core's pointer.rs), which becomes the window's active one. The app passes on what happened:
 //!
-//! `windowPointer` {"window","phase","x","y" (in the room `windowFrames` laid them out in),"touch"?} → {"cursor": "columns" | "rows" (a
-//! line between charts) | "resize" | "hand" | null, "chart": the one under it, "moved": there is something to draw,
-//! "held"?}. With "cell" the point is in that chart's own coordinates; "snap": ⌘ or Ctrl is down, which turns the magnet
-//! the other way. Phases:
+//! `windowPointer` {"window","phase","x","y" (in the room `windowFrames` laid them out in),"touch"?} → {"cursor":
+//! "columns" | "rows" (a line between charts) | "resize" | "hand" | null, "chart": the one under it, "moved": there is
+//! something to draw, "held"?}. With "cell" the point is in that chart's own coordinates; "snap": ⌘ or Ctrl is down,
+//! which turns the magnet the other way. Phases:
 //! - "key": that key alone went down or up ("snap"), wherever the pointer is;
 //! - "move" (a mouse shows the crosshair and what a press would do), "leave";
 //! - "down", "move", "up" ("cancel": the system took it away): a drag, or without moving a click. A finger's "down"

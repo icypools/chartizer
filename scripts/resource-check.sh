@@ -2,8 +2,9 @@
 # What a build of the Mac app costs to run, measured in a hidden test copy (scripts/test-copy.sh; no sudo): the app's
 # size, launch time to the first chart frame with bars, memory (phys_footprint, what Activity Monitor shows) after
 # launch, after browsing 20 symbols and after a wait, the requests a minute and the wake-ups a second while left alone
-# (shown, then minimized), the cache written while browsing, and the CPU of a live BTC-USD 1m chart. Fails when a number is over its budget (below). Not in CI: shared
-# runners' memory, network and timing are too noisy (CI checks the size alone: scripts/size-budget.sh).
+# (shown, then minimized), the cache written while browsing, and the CPU of a live BTC-USD 1m chart. Fails when a number
+# is over its budget (below). Not in CI: shared runners' memory, network and timing are too noisy (CI checks the size
+# alone: scripts/size-budget.sh).
 #
 #   scripts/resource-check.sh <app> [idle minutes] [out dir]
 #     idle minutes: how long to leave the copy alone for the requests a minute and the late memory (default 5)

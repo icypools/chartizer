@@ -2,14 +2,16 @@
 //! websocket (Coinbase, Kraken, Binance's public data mirror, OKX), one connection per venue carrying every pair on
 //! screen; everything else polled (every 5 s while the app is active, 30 s in the background), and streamed
 //! pairs re-polled every 5 minutes for their 00:00 UTC baseline or when they go quiet for a minute. Prices pass a
-//! bad-tick guard. Each price change marks a tick flash (green up, red down, at most 4 per second per symbol), shown behind the row.
+//! bad-tick guard. Each price change marks a tick flash (green up, red down, at most 4 per second per symbol), shown
+//! behind the row.
 //!
 //! Each venue has a thread with one socket (socket.rs) at most; `Link` holds every rule (what to subscribe, pings,
 //! silence, reconnecting).
 //!
 //! `set_symbols` says what is on screen (watchlist, chart, compares, grid) and whether a window is visible (chartizer-ffi's
-//! windows.rs); `wait` returns as soon as something changed (a price, a flash), so nothing runs while nothing changes. Non-crypto symbols are asked for at the pace pace.rs gives (as often as before while their market
-//! is open, at the next session while it's closed); a hidden window asks for nothing and streams nothing.
+//! windows.rs); `wait` returns as soon as something changed (a price, a flash), so nothing runs while nothing changes.
+//! Non-crypto symbols are asked for at the pace pace.rs gives (as often as before while their market is open, at the
+//! next session while it's closed); a hidden window asks for nothing and streams nothing.
 
 use chartizer_core::lock;
 use crate::socket::{Heard, Socket};
@@ -577,8 +579,8 @@ pub fn inject(symbol: &str, price: f64, previous_close: Option<f64>) {
     }
 }
 
-/// Debug hook: a pre / post-market or overnight price on `symbol`'s quote ("pre", "post" or "night"; anything else clears it), for CI
-/// screenshots of the watchlist's extended-hours line.
+/// Debug hook: a pre / post-market or overnight price on `symbol`'s quote ("pre", "post" or "night"; anything else
+/// clears it), for CI screenshots of the watchlist's extended-hours line.
 pub fn inject_ext(symbol: &str, ext: f64, label: &str) {
     let label = match label {
         "pre" => Some("pre"),
@@ -653,7 +655,8 @@ pub fn force_flash(symbol: &str, up: bool) {
 }
 
 /// What changed: every quote known for the symbols asked for (`{"SYM":[price, previousClose]}`), the
-/// flashes since the last poll (`{"SYM":"up"|"down"}`; none older than `FLASH_AGE`, from while the app was away), and the flash look.
+/// flashes since the last poll (`{"SYM":"up"|"down"}`; none older than `FLASH_AGE`, from while the app was away), and
+/// the flash look.
 pub fn poll() -> Value {
     let mut s = lock(&SHARED);
     poll_locked(&mut s)

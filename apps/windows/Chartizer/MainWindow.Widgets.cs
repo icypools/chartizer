@@ -9,8 +9,8 @@ namespace Chartizer;
 /// <summary>Small pieces that several parts of the window use.</summary>
 public sealed partial class MainWindow
 {
-    /// <summary>What the core's answer has, by its key or its place: a list, a text, a yes and a number (empty, "", no and 0
-    /// when it isn't there). Where something missing means something else, the answer is read as it is.</summary>
+    /// <summary>What the core's answer has, by its key or its place: a list, a text, a yes and a number (empty, "", no
+    /// and 0 when it isn't there). Where something missing means something else, the answer is read as it is.</summary>
     private static JsonArray Arr(JsonNode? n) => n as JsonArray ?? new JsonArray();
     private static JsonNode? At(JsonNode? n, int i) => (n as JsonArray)?.ElementAtOrDefault(i);
     private static string Text(JsonNode? n) => (string?)n ?? "";

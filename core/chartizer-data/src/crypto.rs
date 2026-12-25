@@ -1,9 +1,9 @@
 //! Crypto from several exchanges' free public market data, no keys:
-//! Coinbase, Kraken, Binance (its public data mirror), OKX and Hyperliquid (hyperliquid.rs). Each exchange's list of markets is downloaded once a
-//! day (kept in a cache file) and routes a symbol to the exchange that lists it (`chartizer_core::crypto`). Daily and
-//! longer charts on a spot symbol's default feed are stitched: older bars from whichever exchange has the longest
-//! history go in front, when the two agree within 1% where they meet. A feed picked for a symbol (prefs.json
-//! "crypto.feeds", the Feed menu) is used alone.
+//! Coinbase, Kraken, Binance (its public data mirror), OKX and Hyperliquid (hyperliquid.rs). Each exchange's list of
+//! markets is downloaded once a day (kept in a cache file) and routes a symbol to the exchange that lists it
+//! (`chartizer_core::crypto`). Daily and longer charts on a spot symbol's default feed are stitched: older bars from
+//! whichever exchange has the longest history go in front, when the two agree within 1% where they meet. A feed picked
+//! for a symbol (prefs.json "crypto.feeds", the Feed menu) is used alone.
 
 use chartizer_core::lock;
 use super::{coinbase, DataError, Quote};

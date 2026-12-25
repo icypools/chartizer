@@ -194,7 +194,8 @@ impl ScreenerDesk {
     /// screens), `pick` {id, run?}, `list` (back to the list), `new`, `set` {universe|timeframe|sort|desc|name},
     /// `min`|`max` {i, v}, `choice` {i, v, on}, `addFilter` {id}, `removeFilter` {i}, `sortBy` {id} (a column header),
     /// `run`, `revert`, `save` (a new screen under the name typed), `saveAs` {name}, `rename` {name}, `delete`,
-    /// `reset`, `menu` {item, id?} (an item of that screen's menu, of the open one's or of "addTo"), `addMatches` {list|null}, `close`.
+    /// `reset`, `menu` {item, id?} (an item of that screen's menu, of the open one's or of "addTo"), `addMatches`
+    /// {list|null}, `close`.
     pub fn act(&mut self, v: &Value, new_id: fn() -> String) -> Map<String, Value> {
         let mut out = Map::new();
         if let Some(p) = v["prefs"].as_str() {
@@ -365,8 +366,10 @@ impl ScreenerDesk {
         }
     }
 
-    /// The window: `{title, name, badge, saved, actions (menu items for the open screen: menus.rs `open_item`), sections, editor (null on the list of screens), running, status, problem, note, notes, addTo (menu items: where the matches can go, none without any),
-    /// empty ({title, text} when nothing matches), tableKey, table?}`; the table is left out while it is the one `have` names.
+    /// The window: `{title, name, badge, saved, actions (menu items for the open screen: menus.rs `open_item`),
+    /// sections, editor (null on the list of screens), running, status, problem, note, notes, addTo (menu items: where
+    /// the matches can go, none without any), empty ({title, text} when nothing matches), tableKey, table?}`; the table
+    /// is left out while it is the one `have` names.
     pub fn view(&self, have: Option<&str>) -> Value {
         let saved = self.saved();
         let d = self.draft.clone().unwrap_or_default();

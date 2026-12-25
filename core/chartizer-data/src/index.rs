@@ -55,9 +55,10 @@ pub fn fallback(raw: &str) -> Option<&'static str> {
 }
 
 /// The day's change of an index name shown from a perpetual (NAS100 on Hyperliquid): against the open
-/// of its future's session (the S&P's for one without a future), not the crypto day (00:00 UTC, or the last 24 hours), so the row reads what the future's row reads. The price at the open comes from the perpetual's hourly
-/// bars, fetched once a session per market; a lookup that fails is tried again `REFERENCE_RETRY` later (every quote
-/// poll asks for the reference: without the wait a failing market's hourly bars were requested on each).
+/// of its future's session (the S&P's for one without a future), not the crypto day (00:00 UTC, or the last 24 hours),
+/// so the row reads what the future's row reads. The price at the open comes from the perpetual's hourly bars, fetched
+/// once a session per market; a lookup that fails is tried again `REFERENCE_RETRY` later (every quote poll asks for the
+/// reference: without the wait a failing market's hourly bars were requested on each).
 pub fn session_reference(perp: &str) -> Option<f64> {
     static KEPT: Memo<(String, i64), Option<f64>> = Memo::new(32);
     let future = symbols::INDEX_FAMILIES.iter().find(|f| f.perp == Some(perp)).and_then(|f| f.futures);
@@ -80,7 +81,8 @@ pub fn feed_delay(raw: &str) -> Option<FeedDelay> {
     crate::fred::badge(raw, feeds::feed_delay(raw, effective(raw), now))
 }
 
-/// A symbol's badge beside its ticker: `{"kind": "delayed" | "eod", "badge": "D" | "EOD", "tooltip", "color" (null: dimmed)}`, or null in real time.
+/// A symbol's badge beside its ticker: `{"kind": "delayed" | "eod", "badge": "D" | "EOD", "tooltip", "color" (null:
+/// dimmed)}`, or null in real time.
 pub fn delay_json(raw: &str) -> Value {
     let Some(d) = feed_delay(raw) else { return Value::Null };
     let (kind, badge, color) = if matches!(d, FeedDelay::Delayed { .. }) { ("delayed", "D", Some(chartizer_core::theme::palette::MARK)) } else { ("eod", "EOD", None) };

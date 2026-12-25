@@ -2,11 +2,13 @@
 //! rows in order with labels, values, ranges and hints, the default buttons and the footer. The shells draw the rows
 //! with their own controls and send a row's edit back as `studyEdit` (records.rs `update` applies the rules: the
 //! first line's color is the indicator's, a value back at its default is dropped, percentages stay within 1–100).
-//! Row kinds: number and percent ("text": for a field to type it in; the edit's value may be what was typed), stepper, choice {options}, toggle {value, detail?}, toggles {items: [{id, title, long,
-//! value}]} (small boxes on one line, or one switch row each, labelled `long`), line, levels, date {value, min, max: seconds,
-//! on the device's clock what the chart's shows; time: ask for the time too}, note (a line in place of rows), heading and caption (small text). Two marks on a row:
-//! "redraw": other rows come or go with its value, so an app that keeps its controls draws the page again; "loads":
-//! the edit may need other data (finer bars, venue sums). The page "waits" while that is on its way: read it again then. "pointer": for apps with a mouse only.
+//! Row kinds: number and percent ("text": for a field to type it in; the edit's value may be what was typed), stepper,
+//! choice {options}, toggle {value, detail?}, toggles {items: [{id, title, long, value}]} (small boxes on one line, or
+//! one switch row each, labelled `long`), line, levels, date {value, min, max: seconds, on the device's clock what the
+//! chart's shows; time: ask for the time too}, note (a line in place of rows), heading and caption (small text). Two
+//! marks on a row: "redraw": other rows come or go with its value, so an app that keeps its controls draws the page
+//! again; "loads": the edit may need other data (finer bars, venue sums). The page "waits" while that is on its way:
+//! read it again then. "pointer": for apps with a mouse only.
 
 use crate::{crypto::Venue, records::StudyRecord, volume_profile, Interval};
 use serde_json::{json, Value};
@@ -228,7 +230,8 @@ pub fn clamped(page: &Value, row: &str, field: Option<&str>, value: &Value) -> O
 
 /// A row's edit as `Session::update_study` takes it: `id` the row's id, `value` what the control holds (a number,
 /// the choice's value, the levels' text, true / false), `field` for a line row ("shown", "color", "width", "dashed").
-/// `tz`: the chart's time zone. `now`: the indicator as it is (an input replaces one of its params, a band one of its three, a venue one of those left out).
+/// `tz`: the chart's time zone. `now`: the indicator as it is (an input replaces one of its params, a band one of its
+/// three, a venue one of those left out).
 pub fn edit(row: &str, value: &Value, field: Option<&str>, now: &StudyRecord, tz: chrono_tz::Tz) -> Value {
     let (head, arg) = row.split_once(':').unwrap_or((row, ""));
     match head {

@@ -1,6 +1,6 @@
 //! Hyperliquid: its markets (spot pairs, perpetuals and the HIP-3 stock-index
-//! perpetuals behind the index names), candles, and the market contexts (price, the price 24 hours ago, funding, open interest)
-//! behind quotes and perpetual stats. Everything is a POST to https://api.hyperliquid.xyz/info.
+//! perpetuals behind the index names), candles, and the market contexts (price, the price 24 hours ago, funding, open
+//! interest) behind quotes and perpetual stats. Everything is a POST to https://api.hyperliquid.xyz/info.
 
 use crate::{memo::Memo, net, DataError, Quote};
 use chartizer_core::crypto::Pair;

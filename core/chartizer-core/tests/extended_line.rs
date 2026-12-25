@@ -1,6 +1,7 @@
 //! The extended-hours price line on daily and longer charts (symbols.rs `extended_price`, chart.rs, session.rs): a
-//! dotted line and a tag ("Extended" over the price, inside the axis) beside the last close when the quote's newest price is a pre-market,
-//! after-hours or overnight one; the candle, studies and legend stay as they are. Synthetic quotes, no clock times.
+//! dotted line and a tag ("Extended" over the price, inside the axis) beside the last close when the quote's newest
+//! price is a pre-market, after-hours or overnight one; the candle, studies and legend stay as they are. Synthetic
+//! quotes, no clock times.
 use chartizer_core::chart::{Op, Rgba};
 use chartizer_core::session::{demo_bars, Session};
 use chartizer_core::symbols::{extended_price, LiveQuote};
@@ -144,8 +145,8 @@ fn close_tags_keep_apart() {
     let ops = render(&mut s);
     let (_, ey) = ext_tag(&ops).unwrap();
     let last = texts(&ops).into_iter().find(|t| t.0 == "349.95").expect("last close tag");
-    // 0.55 apart in price is a few points on screen: the extended tag moves clear of the last close's tag (20 and 30 tall), above (its price
-    // is higher).
+    // 0.55 apart in price is a few points on screen: the extended tag moves clear of the last close's tag (20 and 30
+    // tall), above (its price is higher).
     assert!((ey - (last.1 - 25.0)).abs() < 1e-9, "{ey} vs {}", last.1);
     // Far apart: each at its own price.
     s.set_live_quote("AVGO", Some(LiveQuote { ext: Some(330.0), ..quote(Some("post")) }));

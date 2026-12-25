@@ -209,7 +209,8 @@ pub fn column_at(x: f64, plot: f64, n: usize) -> Option<usize> {
 }
 
 /// The grouped bar chart: reported blue, estimates grey, forecasts orange and dashed over a hatched
-/// zone, value axis on the right, period labels under the bars (every other one, or fewer, when they would overlap), the hovered group shaded.
+/// zone, value axis on the right, period labels under the bars (every other one, or fewer, when they would overlap),
+/// the hovered group shaded.
 pub fn bar_chart(groups: &[BarGroup], f: Format, w: f64, h: f64, dark: bool, hover: Option<usize>, compact_labels: bool) -> Vec<Op> {
     let secondary = Rgba::secondary(dark);
     let (top, bottom) = (16.0, 18.0);

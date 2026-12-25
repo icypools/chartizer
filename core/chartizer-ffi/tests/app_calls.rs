@@ -57,7 +57,8 @@ fn the_words_are_those_shown() {
 #[test]
 fn the_core_has_what_the_apps_ask_for() {
     let (core, apps) = both();
-    // A session's commands are in session.rs and what it hands on to (load.rs, pointer.rs, the C ABI's lib.rs); the functions anywhere.
+    // A session's commands are in session.rs and what it hands on to (load.rs, pointer.rs, the C ABI's lib.rs); the
+    // functions anywhere.
     let session: String = core.iter().filter(|c| c.0.starts_with("session") || ["pointer.rs", "load.rs", "lib.rs"].contains(&c.0.as_str())).map(|c| c.1.as_str()).collect();
     let core: String = core.iter().map(|c| c.1.as_str()).collect();
     let commands = [

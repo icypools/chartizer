@@ -50,7 +50,8 @@ public sealed partial class MainWindow
         SelectChartRow();
     }
 
-    /// <summary>The rows' prices, names and marks as the core last told them (of the symbols in <paramref name="only"/>).</summary>
+    /// <summary>The rows' prices, names and marks as the core last told them (of the symbols in <paramref
+    /// name="only"/>).</summary>
     private void FillRows(HashSet<string>? only = null)
     {
         foreach (var r in rows)
@@ -274,8 +275,8 @@ public sealed partial class MainWindow
         flashTimer.Start();
     }
 
-    /// <summary>The flash (Mac): the patch behind the price tinted at strength × level, level 1 for a step, then half for a step, then
-    /// fading out over a step.</summary>
+    /// <summary>The flash (Mac): the patch behind the price tinted at strength × level, level 1 for a step, then half
+    /// for a step, then fading out over a step.</summary>
     private static void StepFlashes()
     {
         // (The core sends the style with the first flash.)

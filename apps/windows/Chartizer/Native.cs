@@ -19,7 +19,8 @@ internal static partial class Native
 
     [LibraryImport(Lib)] private static unsafe partial void cz_set_text_measure(delegate* unmanaged[Cdecl]<byte*, ulong, double, int, int, double*, void> measure);
 
-    /// <summary>The core places labels by the size their text has here (ChartPainter.Measure), from any thread. Once, at start.</summary>
+    /// <summary>The core places labels by the size their text has here (ChartPainter.Measure), from any thread. Once,
+    /// at start.</summary>
     internal static unsafe void SetTextMeasure() => cz_set_text_measure(&Measure);
 
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(System.Runtime.CompilerServices.CallConvCdecl) })]
@@ -36,7 +37,8 @@ internal static partial class Native
 
     /// <summary>A call by its "fn", JSON in and out (lib.rs `call`).</summary>
     internal static string Call(string json) => Take(cz_call(json)) ?? "null";
-    /// <summary>A command for a chart by its "cmd" (session.rs), which the core follows up: loaded, saved, a step to undo.</summary>
+    /// <summary>A command for a chart by its "cmd" (session.rs), which the core follows up: loaded, saved, a step to
+    /// undo.</summary>
     internal static string Command(ulong chart, string json) => Take(cz_chart_command(chart, json)) ?? "null";
     /// <summary>A chart as it is drawn at a size.</summary>
     internal static DrawList Draw(ulong chart, double width, double height) => new(cz_chart_draw(chart, width, height));

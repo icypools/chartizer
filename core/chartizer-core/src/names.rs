@@ -105,8 +105,8 @@ pub fn describe(symbol: &str, now: Now) -> Option<(String, Option<String>, Optio
             return Some((format!("{} Futures", f.name), Some(f.exchange.to_string()), None));
         }
     }
-    // Broker index names (NAS100, US500 …): where the app shows it from (the source picked, else the automatic one); a stock index's own
-    // name is its display name.
+    // Broker index names (NAS100, US500 …): where the app shows it from (the source picked, else the automatic one); a
+    // stock index's own name is its display name.
     if let Some(f) = symbols::index_family(symbol) {
         let k = crate::feeds::in_use(symbol).filter(|k| f.symbol(*k).is_some()).unwrap_or(symbols::IndexKind::Cash);
         if f.is_commodity() {

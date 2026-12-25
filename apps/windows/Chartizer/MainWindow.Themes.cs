@@ -6,7 +6,8 @@ using Microsoft.UI.Xaml.Media;
 namespace Chartizer;
 
 /// <summary>Themes: the picker, and the custom ones (made from a theme family, every color editable). The core keeps them
-/// and says what each step leads to (look.rs `themes`, `themeEditor`, `themeDo`). Debug hook: CHARTIZER_POPUP=theme-edit.</summary>
+/// and says what each step leads to (look.rs `themes`, `themeEditor`, `themeDo`). Debug hook:
+/// CHARTIZER_POPUP=theme-edit.</summary>
 public sealed partial class MainWindow
 {
     /// <summary>A step of the core's, and what its answer asks for: a question first (beside <paramref name="at"/>), a file to
@@ -126,7 +127,8 @@ public sealed partial class MainWindow
         Stroke = Res("CardStrokeColorDefaultBrush"),
     };
 
-    /// <summary>The Settings dialog's "Custom Themes": each theme (Edit opens the editor), a new one from a family, and import.</summary>
+    /// <summary>The Settings dialog's "Custom Themes": each theme (Edit opens the editor), a new one from a family, and
+    /// import.</summary>
     private void AddThemesSection(StackPanel panel)
     {
         var group = new StackPanel { Spacing = 14 };

@@ -19,9 +19,10 @@ pub fn shown(f: &WatchlistFile) -> Option<&Watchlist> {
 
 /// The panel: the shown list's `id`, `name` and `readOnly` (the Portfolios list: its rows don't move), every list's
 /// name for the tabs (`lists`), the `rows` that show (watchlist.rs `shown_rows`, each header with its `title` as an
-/// edit prompt starts with it, each ticker with its `display` and its `flag`'s color), how many entries there are (`count`), where a new
-/// symbol can go (`places`: the sections, then the end, each the `id` of the item that adds it there), what its + does (`add`: a menu item's `id` and `label`) and
-/// what an empty list says (`emptyTitle`, `emptyText`). `prefs`: prefs.json's text (what is folded, the flags).
+/// edit prompt starts with it, each ticker with its `display` and its `flag`'s color), how many entries there are
+/// (`count`), where a new symbol can go (`places`: the sections, then the end, each the `id` of the item that adds it
+/// there), what its + does (`add`: a menu item's `id` and `label`) and what an empty list says (`emptyTitle`,
+/// `emptyText`). `prefs`: prefs.json's text (what is folded, the flags).
 pub fn view(f: &WatchlistFile, prefs: &str, platform: &str) -> Value {
     let Some(l) = shown(f) else { return json!({"rows": [], "lists": [], "places": []}) };
     let mut rows = watchlist::shown_rows(&l.symbols, &l.id, &folded(prefs));
@@ -73,9 +74,9 @@ fn step(f: &WatchlistFile, prefs: &str, symbol: &str, back: bool) -> Option<Stri
 }
 
 /// The watchlist's menus (menus.rs), by `menu`: "row" (`symbol`), "section" (`section`),
-/// "lists" (the watchlists menu; on Android it carries `undo` and `redo`), "tab" (`list`), "area" (the panel's empty part), "add" (a search result's +,
-/// `symbol`: `add_menu`), "contract" (a future's other contracts, `symbol`; the ids are symbols). `prefs`: prefs.json's text (the
-/// flags, what is folded). Answers `{"items"}`; what an item does: `run`.
+/// "lists" (the watchlists menu; on Android it carries `undo` and `redo`), "tab" (`list`), "area" (the panel's empty
+/// part), "add" (a search result's +, `symbol`: `add_menu`), "contract" (a future's other contracts, `symbol`; the ids
+/// are symbols). `prefs`: prefs.json's text (the flags, what is folded). Answers `{"items"}`; what an item does: `run`.
 pub fn menu(f: &WatchlistFile, v: &Value) -> Value {
     let sym = v["symbol"].as_str().unwrap_or("");
     let (prefs, platform) = (v["prefs"].as_str().unwrap_or(""), crate::platform(v));
@@ -180,8 +181,10 @@ fn add_menu(f: &WatchlistFile, symbol: &str) -> Value {
 ///
 /// The answer holds what to do, any of: `edit` (a list edit), `ask` (`{"title","name","placeholder"}`: ask for a name
 /// first and put it in `edit.name`), `flag` (a flags.rs edit), `toggle` (the section to fold or unfold), `compare`,
-/// `problem` (why nothing is done; what it came from stays open), `done` (the search it came from closes), `show` (the symbol the chart changes to), `row` (the row a key went to), `open` (the same, and go to the chart), `panel` ("search", "portfolio" (`new`:
-/// on a new one, which the core sees to), "flagColors"), `close` (it shows on the chart: a panel over it closes).
+/// `problem` (why nothing is done; what it came from stays open), `done` (the search it came from closes), `show` (the
+/// symbol the chart changes to), `row` (the row a key went to), `open` (the same, and go to the chart), `panel`
+/// ("search", "portfolio" (`new`: on a new one, which the core sees to), "flagColors"), `close` (it shows on the chart:
+/// a panel over it closes).
 pub fn run(f: &WatchlistFile, v: &Value) -> Value {
     let id = v["id"].as_str().unwrap_or("");
     let (head, arg) = id.split_once(':').unwrap_or((id, ""));

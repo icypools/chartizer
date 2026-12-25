@@ -186,8 +186,8 @@ pub fn indicator_template(study: &Value, id: &str) -> String {
     crate::swift_json::encoder_compact(&t)
 }
 
-/// settings.json's new text (synced as chart.json): `new`'s keys written over the file's, the keys an earlier Mac or iPhone version can't read it
-/// without added when missing (keys only another platform uses are kept).
+/// settings.json's new text (synced as chart.json): `new`'s keys written over the file's, the keys an earlier Mac or
+/// iPhone version can't read it without added when missing (keys only another platform uses are kept).
 pub fn overlay_settings(file: &str, new: &Value) -> String {
     let mut m: Map<String, Value> = crate::swift_json::parse(file).and_then(|v| v.as_object().cloned()).unwrap_or_default();
     if let Value::Object(o) = new {

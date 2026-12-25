@@ -9,9 +9,9 @@
 //!   watchlist's rows say in full what they are. The answer's "restore"
 //!   {"place","names"} are files here that didn't read and that place has: the app gives each back with `restore`
 //!   {"name","text"?}.
-//!   Debug hooks (CI's captures): CHARTIZER_PREFS (an object of prefs.json's keys), CHARTIZER_FIN_TAB, CHARTIZER_CURVE_OVERLAYS and CHARTIZER_THEME_DEMO (a sample
-//!   theme of one's own, picked) stand in the files for this run without being written; CHARTIZER_WATCHLIST_OPS ([edit, …]) is
-//!   saved.
+//!   Debug hooks (CI's captures): CHARTIZER_PREFS (an object of prefs.json's keys), CHARTIZER_FIN_TAB,
+//!   CHARTIZER_CURVE_OVERLAYS and CHARTIZER_THEME_DEMO (a sample theme of one's own, picked) stand in the files for
+//!   this run without being written; CHARTIZER_WATCHLIST_OPS ([edit, …]) is saved.
 //! - `{"fn":"changed"}` → {"changed": [names]}: the files that changed since the last call, whoever changed them; the app
 //!   asks again for what it shows of them.
 //! - `{"fn":"flush"}`: a view that waits to be saved is written now (the app goes to the background or quits).

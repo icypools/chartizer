@@ -1,5 +1,6 @@
 //! FRED's CSV read as the Swift app read it (recorded in tests/fixtures/fred/swift-answers.json from a
-//! saved download and a file of odd rows: CR LF, missing values, signs, short dates; a value that isn't a finite number is no row).
+//! saved download and a file of odd rows: CR LF, missing values, signs, short dates; a value that isn't a finite number
+//! is no row).
 
 use serde_json::Value;
 

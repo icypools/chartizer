@@ -263,12 +263,12 @@ pub fn panels(applies: &Value) -> Value {
         .collect::<Vec<_>>())
 }
 
-/// What a desktop's toolbar folds in a window too narrow for all of it, step by step; the first step that fits is the one to
-/// show. Each names everything folded: "tight" (closer together), "labels" (Indicators and the panels are icons, the chart
-/// type's note is gone), "layout" (the layout's name is an icon), "buttons" (the grid, the watchlist and the settings are in
-/// a menu, `Window::more_menu`), "quoteExt" and "quoteMove" (the quote's extended hours, then its change), "timeframes" (the
-/// starred ones, as many as don't fit). The Mac's own overflow takes the rest; elsewhere the panels go, by id, from the
-/// last, then "chartType" and "timeframe" (the chart's own, which the picker names then).
+/// What a desktop's toolbar folds in a window too narrow for all of it, step by step; the first step that fits is the
+/// one to show. Each names everything folded: "tight" (closer together), "labels" (Indicators and the panels are icons,
+/// the chart type's note is gone), "layout" (the layout's name is an icon), "buttons" (the grid, the watchlist and the
+/// settings are in a menu, `Window::more_menu`), "quoteExt" and "quoteMove" (the quote's extended hours, then its
+/// change), "timeframes" (the starred ones, as many as don't fit). The Mac's own overflow takes the rest; elsewhere the
+/// panels go, by id, from the last, then "chartType" and "timeframe" (the chart's own, which the picker names then).
 pub fn toolbar_steps(mac: bool) -> Vec<Vec<String>> {
     let first = ["tight", "labels", "layout", "buttons", "quoteExt", "quoteMove"].map(String::from);
     let mut steps: Vec<Vec<String>> = (0..=first.len()).map(|n| first[..n].to_vec()).collect();
@@ -678,9 +678,10 @@ pub fn indicator_picker_footer(v: &Value) -> Option<String> {
 /// The indicator picker's rows, filtered by `v["query"]`: the moving averages' editor while
 /// they're on, then sections "Moving Averages, Volume and Events" (each switched on or off: "builtin:<key>"), "On the
 /// Price Chart" and "Below the Chart" (each adds one more: "study:<name>", "added" once one is on). A row runs its "id"
-/// with its "key", as a legend line's menu does. `v`: query, studies (the kind names on the chart), builtins (the keys on: ma,
-/// volume, events), maCount. The phones list what's on the chart in a first section, "On the Chart", from onChart [{id, title,
-/// overlay}]: a row with a "key" opens those settings, a swipe runs "remove", and a built-in shows below only to add back.
+/// with its "key", as a legend line's menu does. `v`: query, studies (the kind names on the chart), builtins (the keys
+/// on: ma, volume, events), maCount. The phones list what's on the chart in a first section, "On the Chart", from
+/// onChart [{id, title, overlay}]: a row with a "key" opens those settings, a swipe runs "remove", and a built-in shows
+/// below only to add back.
 pub fn indicator_picker(v: &Value) -> Value {
     use crate::indicators::StudyKind;
     let q = v["query"].as_str().unwrap_or("").trim().to_lowercase();

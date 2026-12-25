@@ -314,8 +314,8 @@ pub fn pane_label(v: f64, precision: Option<usize>) -> String {
     }
 }
 
-/// The colors of an app's own controls, as hex (theme::palette): a move's up, down and flat (the text that steps back) and
-/// the small marks'.
+/// The colors of an app's own controls, as hex (theme::palette): a move's up, down and flat (the text that steps back)
+/// and the small marks'.
 pub fn move_colors() -> serde_json::Value {
     use crate::theme::palette as p;
     serde_json::json!({"up": p::UP, "down": p::DOWN, "mark": p::MARK, "star": p::STAR, "warn": p::WARN, "flat": {"light": secondary(false), "dark": secondary(true)}, "swatches": p::SWATCHES})

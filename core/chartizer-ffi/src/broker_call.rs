@@ -17,9 +17,9 @@
 //!   while the row is folded too}],"opens": there is something to read or fill in, the row unfolds}. The page
 //!   "broker/<id>" reads otherwise when it moved on, "sources" when the list did (what was typed in a form is used then).
 //! - `brokerDo` {"broker","act": a button's id, or "finish" with what the page gave back,"values"?: the form as it was filled
-//!   in (a field left alone may be missing or empty),"code"?}, off the UI thread (it may wait for the network). The answer is what
-//!   only the app can do: `open` a page in the system browser ("noPage" when it couldn't), or the `form` in Settings →
-//!   Data Sources; `failed` and the `message` are in the step too.
+//!   in (a field left alone may be missing or empty),"code"?}, off the UI thread (it may wait for the network). The
+//!   answer is what only the app can do: `open` a page in the system browser ("noPage" when it couldn't), or the `form`
+//!   in Settings → Data Sources; `failed` and the `message` are in the step too.
 //! - `brokerSetEnabled` {"broker","enabled"}, `brokerMove` {"broker","delta"}, `brokerResetOrder` → list. Switching on a
 //!   broker that isn't connected is refused (`problem`); Reset: the shipped order, every broker off.
 //! - `brokerPrompt` → {"prompt": null | {"broker","text","busy","button" | null,"code" | null}}: the one "Reconnect
@@ -359,8 +359,8 @@ mod tests {
     }
 
     /// Connecting and signing in through the hub, against the Swift flows' recorded requests and results
-    /// (fixtures/broker/swift-recorded.json, "signIns"): what the app keeps in its secure store comes from these answers. The hub takes
-    /// the time itself, so the saved times are only checked to be there.
+    /// (fixtures/broker/swift-recorded.json, "signIns"): what the app keeps in its secure store comes from these
+    /// answers. The hub takes the time itself, so the saved times are only checked to be there.
     #[test]
     fn sign_in_steps_match_the_recorded_swift_flows() {
         let _state = crate::test_state();

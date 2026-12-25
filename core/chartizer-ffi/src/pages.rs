@@ -21,10 +21,10 @@
 //! - `chartQuote` {"chart"} → {"symbol","display","delay"} and, once there is a price, format.rs `quote_text`'s: the
 //!   header. `reloadTip` → {"text"}: the reload button's tooltip, with when quotes last came.
 //! - `logo` {"symbol"} or {"country"} (its flag) → logo.rs `kind`, one with "urls" with its image file ("png", null while
-//!   there is none: the letter shows) and the discs behind it ("light", "dark"). `wait` tells "images" [{"key","data","px","dots"}] to decode
-//!   and scale to "px" on the longer side, handed back with `logoKeep` {"key","png"?,"px"?,"premultiplied"?} (base64;
-//!   without "png": it didn't decode; "px": its pixels at "dots" × "dots", RGBA), and "logos": the keys that show another
-//!   image now, or an index's flag.
+//!   there is none: the letter shows) and the discs behind it ("light", "dark"). `wait` tells "images"
+//!   [{"key","data","px","dots"}] to decode and scale to "px" on the longer side, handed back with `logoKeep`
+//!   {"key","png"?,"px"?,"premultiplied"?} (base64; without "png": it didn't decode; "px": its pixels at "dots" ×
+//!   "dots", RGBA), and "logos": the keys that show another image now, or an index's flag.
 
 use crate::charts::with;
 use crate::options_call::Desks;

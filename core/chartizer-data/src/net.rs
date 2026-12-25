@@ -234,7 +234,8 @@ fn logged(r: &Request, send: impl FnOnce() -> Result<Answer, String>) -> Result<
     out
 }
 
-/// Debug hook `CHARTIZER_OFFLINE=1` (tests that must not reach the network): every request the core would send fails at once as a network error, logged like one. Read once.
+/// Debug hook `CHARTIZER_OFFLINE=1` (tests that must not reach the network): every request the core would send fails at
+/// once as a network error, logged like one. Read once.
 fn offline() -> bool {
     static OFF: LazyLock<bool> = LazyLock::new(|| std::env::var("CHARTIZER_OFFLINE").is_ok_and(|v| !v.is_empty() && v != "0"));
     *OFF
@@ -393,9 +394,9 @@ pub(crate) fn encode_keeping(s: &str, keep: &[u8]) -> String {
 }
 
 /// ISO8601DateFormatter with `.withInternetDateTime` and `.withFractionalSeconds`: "2020-01-02T03:04:05.678Z" or with a
-/// "+01:00" (or "+0100") offset; the fraction is required and cut to milliseconds; a day past the month's end or hour 24 roll over
-/// (as ICU's lenient calendar does). The seconds come out as Foundation computes them (milliseconds / 1000 made a time
-/// since 2001, then read back since 1970).
+/// "+01:00" (or "+0100") offset; the fraction is required and cut to milliseconds; a day past the month's end or hour
+/// 24 roll over (as ICU's lenient calendar does). The seconds come out as Foundation computes them (milliseconds / 1000
+/// made a time since 2001, then read back since 1970).
 pub fn iso8601_ms(s: &str) -> Option<f64> {
     let b = s.as_bytes();
     let digits = |r: std::ops::Range<usize>| -> Option<i64> {

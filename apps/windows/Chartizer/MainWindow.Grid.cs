@@ -30,7 +30,8 @@ public sealed partial class MainWindow
     /// <summary>The price axis' width (the core's, known once the chart is drawn): a legend stops before it.</summary>
     private double axisWidth;
 
-    /// <summary>The active chart's: how far its source label sits above its bottom edge, and where its price chart starts.</summary>
+    /// <summary>The active chart's: how far its source label sits above its bottom edge, and where its price chart
+    /// starts.</summary>
     private double sourceBottom = 46, plotTop;
 
     /// <summary>How far into its chart what lies over it at `top` starts: `inset`, or clear of the drawing tools beside it
@@ -168,7 +169,8 @@ public sealed partial class MainWindow
         }
     }
 
-    /// <summary>The core's cursor: "columns" or "rows" (between charts), "resize" (between panes), "hand" (an event bubble) or null.</summary>
+    /// <summary>The core's cursor: "columns" or "rows" (between charts), "resize" (between panes), "hand" (an event
+    /// bubble) or null.</summary>
     private void SetChartCursor(string? kind)
     {
         SetCursor(Canvas, kind switch
@@ -180,7 +182,8 @@ public sealed partial class MainWindow
         });
     }
 
-    /// <summary>The pointer's shape over <paramref name="on"/> (null: the arrow). ProtectedCursor is protected: set through reflection.</summary>
+    /// <summary>The pointer's shape over <paramref name="on"/> (null: the arrow). ProtectedCursor is protected: set
+    /// through reflection.</summary>
     private static void SetCursor(UIElement on, Microsoft.UI.Input.InputSystemCursorShape? shape)
     {
         try

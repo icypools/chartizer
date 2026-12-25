@@ -4,14 +4,19 @@
 //!
 //! | Broker | What ends | How often | Silent refresh | What the person does |
 //! |---|---|---|---|---|
-//! | E*TRADE | access token | idle 2 h (renewable), midnight US Eastern (not) | `renew_access_token` after 90 idle minutes | Reconnect: approve on E*TRADE's page, paste the code ("oob") |
-//! | Schwab | refresh token | about 7 days | access token (30 min) from the refresh token | Reconnect: approve on Schwab's page, paste the address it ends on |
-//! | tastytrade | nothing on a schedule (grant deleted, secret regenerated) | — | access token (15 min) | paste a new refresh token from Create Grant |
-//! | IBKR | gateway session | idle ~5 min, daily reset | /tickle every minute | Reconnect: sign in at the gateway's page; Chartizer notices by itself |
+//! | E*TRADE | access token | idle 2 h (renewable), midnight US Eastern (not) | `renew_access_token` after 90 idle
+//! minutes | Reconnect: approve on E*TRADE's page, paste the code ("oob") |
+//! | Schwab | refresh token | about 7 days | access token (30 min) from the refresh token | Reconnect: approve on
+//! Schwab's page, paste the address it ends on |
+//! | tastytrade | nothing on a schedule (grant deleted, secret regenerated) | — | access token (15 min) | paste a new
+//! refresh token from Create Grant |
+//! | IBKR | gateway session | idle ~5 min, daily reset | /tickle every minute | Reconnect: sign in at the gateway's
+//! page; Chartizer notices by itself |
 //! | Tradier, Alpaca | nothing (until the token or keys are regenerated) | — | — | paste the new token / keys |
 //! | Public | nothing (until the secret key is revoked) | — | access token (1 h) from the secret key | paste a new secret key |
 //! | Webull | the two-step token after 15 idle days | — | — | Connect again and approve in the Webull app |
-//! | TradeStation | refresh token: never by default (daily on a key set to rotating tokens) | — | access token (20 min) | Reconnect: approve on TradeStation's page, paste the address it ends on |
+//! | TradeStation | refresh token: never by default (daily on a key set to rotating tokens) | — | access token (20 min)
+//! | Reconnect: approve on TradeStation's page, paste the address it ends on |
 //! | moomoo | OpenD's own sign-in | when OpenD says so | — | sign in to OpenD, then Connect |
 //!
 //! The end is the broker's answer (`BrokerError::Auth`, from `http::sign_in_refused` and each adapter's refresh), never

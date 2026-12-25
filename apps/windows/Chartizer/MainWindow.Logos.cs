@@ -15,7 +15,8 @@ namespace Chartizer;
 /// letter; a formula shows two legs); this draws them, and decodes and scales the images the core fetched (`KeepLogo`).</summary>
 public sealed partial class MainWindow
 {
-    /// <summary>The logo of a symbol, size × size device-independent pixels; an image that comes later replaces the letter.</summary>
+    /// <summary>The logo of a symbol, size × size device-independent pixels; an image that comes later replaces the
+    /// letter.</summary>
     private FrameworkElement Logo(string symbol, double size = 18) => Logo(new { fn = "logo", symbol }, size);
 
     private FrameworkElement Logo(object ask, double size)
@@ -55,8 +56,8 @@ public sealed partial class MainWindow
                 return RemoteLogo(k, size, Letter(Text(k, "text"), size), Stretch.Uniform);
             case "flag":
             {
-                // Its two letters until the picture is there (Windows has no flag emoji); a faint rim, so white fields (Japan,
-                // Korea) keep their round edge on a white list.
+                // Its two letters until the picture is there (Windows has no flag emoji); a faint rim, so white fields
+                // (Japan, Korea) keep their round edge on a white list.
                 var soft = new SolidColorBrush(Windows.UI.Color.FromArgb(40, 128, 128, 128));
                 var letters = Disc(size, soft, Ink(Text(k, "code"), size * 0.4, Secondary));
                 return k["png"] == null ? letters : RemoteLogo(k, size, letters, Stretch.UniformToFill, soft);

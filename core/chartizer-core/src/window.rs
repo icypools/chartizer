@@ -434,7 +434,8 @@ impl Window {
     ///   chart's own, or {"interval"} alone for the active chart as picked in its toolbar, `shared` {"interval"},
     ///   `clear` (every chart back on the shared timeframe), `reset` (one chart, the shipped sync);
     /// - `restore` {"snapshot"}, `start` {"snapshot"} (the window saved last time: one chart takes only its symbol and
-    ///   timeframe, its setup is saved apart), `demo` {"name": "2x2", "sizes"?, "symbols"?} (a debug hook: chart k shows symbol k);
+    ///   timeframe, its setup is saved apart), `demo` {"name": "2x2", "sizes"?, "symbols"?} (a debug hook: chart k
+    ///   shows symbol k);
     /// - `layout` {"layout"} applies one, `layoutAction` {"file": layouts.json, "id": the menu item's, "name"?};
     /// - `menu` {"id", "file", "name"?}: the phones' chart menu's grid, sync and layout items; an error for any other;
     /// - `command` {"name", "args"}: AI control's window commands (`COMMANDS`), checked and run as one of the above.

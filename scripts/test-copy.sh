@@ -14,7 +14,8 @@
 #       (~/Library/{Application Support,Caches,HTTPStorages,Preferences,Saved Application State,WebKit}, the
 #       per-user cache / temp folders, its Launch Services record).
 #   scripts/test-copy.sh clean
-#       Stops every copy in .test-copies (folders with a bundle-id file; anything else there is left alone) and removes ~/Library leftovers of tc- copies that aren't running.
+#       Stops every copy in .test-copies (folders with a bundle-id file; anything else there is left alone) and removes
+#       ~/Library leftovers of tc- copies that aren't running.
 #   scripts/test-copy.sh list
 #
 # Only bundle ids local.chartizer.tc-<name> are ever touched: never the installed app (local.chartizer).

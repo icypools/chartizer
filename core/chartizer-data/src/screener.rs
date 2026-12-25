@@ -284,7 +284,8 @@ pub fn run(screen: &Screen, watchlist: Option<&[String]>, limit: usize, demo: bo
     Ok(t)
 }
 
-/// The made-up market: symbol, name, exchange, price, change %, volume, 3-month volume, market cap, P/E, yield, from 52-week high, 1-year change
+/// The made-up market: symbol, name, exchange, price, change %, volume, 3-month volume, market cap, P/E, yield, from
+/// 52-week high, 1-year change
 const DEMO: [(&str, &str, &str, f64, f64, f64, f64, f64, f64, f64, f64, f64); 12] = [
     ("AAPL", "Apple Inc.", "NMS", 232.4, 1.42, 61e6, 52e6, 3.52e12, 35.1, 0.44, -2.1, 24.0),
     ("MSFT", "Microsoft Corporation", "NMS", 431.9, 0.63, 22e6, 20e6, 3.21e12, 36.4, 0.72, -4.8, 15.5),

@@ -84,7 +84,8 @@ internal static class ChartPainter
     // A chart uses a handful of text styles: each format is made once, not for every label of every frame.
     private static readonly Dictionary<(bool Mono, float Size, bool Bold, float Across, float Down), CanvasTextFormat> formats = new();
 
-    /// <summary>A text style, at a point that is <paramref name="across"/> and <paramref name="down"/> its box (0, 0.5 or 1).</summary>
+    /// <summary>A text style, at a point that is <paramref name="across"/> and <paramref name="down"/> its box (0, 0.5
+    /// or 1).</summary>
     private static CanvasTextFormat Format(bool mono, float size, bool bold, float across, float down)
     {
         lock (formats)

@@ -1,7 +1,8 @@
-//! The chart's legend: the symbol and OHLC line, then the moving-average set with each average's value in its color, each overlay indicator with its lines' values, and the volume, all read at the bar
-//! under the crosshair (else the latest); then the earnings and dividends of that bar, and the time zone's short name
-//! for the axis corner. An indicator in a pane of its own has its row at the top of that pane. Every row carries the
-//! buttons it shows under the pointer (hide, move, settings, remove).
+//! The chart's legend: the symbol and OHLC line, then the moving-average set with each average's value in its color,
+//! each overlay indicator with its lines' values, and the volume, all read at the bar under the crosshair (else the
+//! latest); then the earnings and dividends of that bar, and the time zone's short name for the axis corner. An
+//! indicator in a pane of its own has its row at the top of that pane. Every row carries the buttons it shows under the
+//! pointer (hide, move, settings, remove).
 
 use crate::chart::{measure_text, Face, Weight};
 use crate::format::{compact, fmt};
@@ -107,7 +108,8 @@ impl Session {
     }
 
     /// "legendLines": the whole legend as lines of text, for a chart that isn't the live one (a grid's others; a click
-    /// makes it live, with the rows' buttons): `tools` the floating drawing tools' box over it (or null) → {"lines":[{"x","y" (the line's middle, in the chart),"width","runs"}]}.
+    /// makes it live, with the rows' buttons): `tools` the floating drawing tools' box over it (or null) →
+    /// {"lines":[{"x","y" (the line's middle, in the chart),"width","runs"}]}.
     pub fn legend_lines(&mut self, v: &Value) -> Value {
         let n = |v: &Value| v.as_f64().unwrap_or(0.0);
         let tools = crate::chart::Rect::from_json(&v["tools"]);
@@ -155,14 +157,16 @@ impl Session {
         json!({"lines": lines})
     }
 
-    /// `{"head": `legend_head`, "rows":[{"key","title","hidden","values":[{"text","color","dim"}],"buttons"}], "panes":[the same with "y",
-    /// "note","noteDetail"], "compares":[the same with "dot", its line's color], "events":[a row of "values" alone], "fold":{"folded","count" (the text shown while they are),"tip"} | null}`: `key` is the row's
-    /// series ("ma", "st:<id>", "volume": what `prefs.hidden` and the visual order call it), `hidden` whether it is
-    /// hidden from the chart (the row stays, greyed), `color` a value's "#RRGGBB" in the chart's theme (absent: the
-    /// text color), `dim` an average hidden on its own. `buttons` are menus::legend_buttons' (their ids are the legend
-    /// menu's, so the same code runs both), `tip` what its numbers are and why there are none (null: nothing to say), `selected` whether it is the selected
-    /// line, `y` a pane's top in the chart, `tap` the button a finger's tap runs (null: it opens the row's menu), `eye` the
-    /// button that shows a hidden row again, `fold` the line that folds the rows away ("foldLegend"; none: no rows).
+    /// `{"head": `legend_head`, "rows":[{"key","title","hidden","values":[{"text","color","dim"}],"buttons"}],
+    /// "panes":[the same with "y", "note","noteDetail"], "compares":[the same with "dot", its line's color],
+    /// "events":[a row of "values" alone], "fold":{"folded","count" (the text shown while they are),"tip"} | null}`:
+    /// `key` is the row's series ("ma", "st:<id>", "volume": what `prefs.hidden` and the visual order call it),
+    /// `hidden` whether it is hidden from the chart (the row stays, greyed), `color` a value's "#RRGGBB" in the chart's
+    /// theme (absent: the text color), `dim` an average hidden on its own. `buttons` are menus::legend_buttons' (their
+    /// ids are the legend menu's, so the same code runs both), `tip` what its numbers are and why there are none (null:
+    /// nothing to say), `selected` whether it is the selected line, `y` a pane's top in the chart, `tap` the button a
+    /// finger's tap runs (null: it opens the row's menu), `eye` the button that shows a hidden row again, `fold` the
+    /// line that folds the rows away ("foldLegend"; none: no rows).
     ///
     /// With them the axis corner's texts (TimeZoneCornerButton): `zone` the chart zone's short name ("ET", "UTC+9"),
     /// `zone2` your own zone's when the time axis shows it too, `zoneTitle` the setting spelled out,

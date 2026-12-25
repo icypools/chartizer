@@ -151,8 +151,8 @@ impl WatchlistFile {
 // MARK: - Editing
 
 /// The continuous future two names of one instrument share (USOIL and CL1! are both "CL=F"; GOLD and GC1!), or the
-/// stock index (SPX, SPX500 and US500 are all the S&P 500), or None for a symbol that isn't a name of one. Such names read the same contract from the same sources, so a list shows
-/// the instrument once.
+/// stock index (SPX, SPX500 and US500 are all the S&P 500), or None for a symbol that isn't a name of one. Such names
+/// read the same contract from the same sources, so a list shows the instrument once.
 pub fn instrument_key(symbol: &str) -> Option<String> {
     if let Some(n) = crate::symbols::index_row_name(symbol) {
         return Some(format!("index:{n}"));
@@ -325,9 +325,9 @@ impl WatchlistFile {
 
     /// Applies one edit, given as JSON:
     /// `{"op":"add","symbol":"AAPL","section":"STOCKS"?,"list":id?}`, `remove`, `replace` (`symbol`, `with`: the
-    /// row's symbol changed in place) and the other row edits (`Watchlist::edit`), `newList` (`name`, `id`; an id in use selects that list), `renameList` (`id`, `name`),
-    /// `deleteList` (`id`), `moveList` (`id`, `by`), `select` (`id`), `addMatches` (`add_matches`). Edits to the Portfolios list are ignored.
-    /// Returns whether anything changed.
+    /// row's symbol changed in place) and the other row edits (`Watchlist::edit`), `newList` (`name`, `id`; an id in
+    /// use selects that list), `renameList` (`id`, `name`), `deleteList` (`id`), `moveList` (`id`, `by`), `select`
+    /// (`id`), `addMatches` (`add_matches`). Edits to the Portfolios list are ignored. Returns whether anything changed.
     pub fn apply(&mut self, op: &Value) -> bool {
         let before = self.clone();
         if !self.edit_lists(op) {
@@ -350,8 +350,10 @@ impl WatchlistFile {
         self.watchlists.iter().position(|w| w.id.eq_ignore_ascii_case(id))
     }
 
-    /// The edits of the lists themselves (not of one list's rows): `newList` (`name`, `id`: an id in use selects that list), `renameList` (`id`, `name`), `deleteList` (`id`), `moveList` (`id`, `by`),
-    /// `select` (`id`), `addMatches` (`add_matches`), `syncPortfolios` (`symbols`: `sync_portfolios`; `renames`, `[[from, to]]`, first). False for any other.
+    /// The edits of the lists themselves (not of one list's rows): `newList` (`name`, `id`: an id in use selects that
+    /// list), `renameList` (`id`, `name`), `deleteList` (`id`), `moveList` (`id`, `by`), `select` (`id`), `addMatches`
+    /// (`add_matches`), `syncPortfolios` (`symbols`: `sync_portfolios`; `renames`, `[[from, to]]`, first). False for
+    /// any other.
     fn edit_lists(&mut self, op: &Value) -> bool {
         let st = |k: &str| op.get(k).and_then(Value::as_str);
         let at = self.index_of(st("id"));
@@ -498,8 +500,8 @@ impl Watchlist {
 
     /// One edit of the list's rows: `add` (`symbol`, `section`?), `remove` (`symbol`), `replace` (`symbol`, `with`: the
     /// row's symbol changed in place), `move` (`from`: a row or several, `to`), `moveToSection` (`symbol`,
-    /// `section`?), `moveStep` (`symbol`, `by`), `addSection` (`name`, `before`?), `renameSection` (`old`, `name`), `removeSection` (`name`),
-    /// `deleteSection` (`name`: with its tickers).
+    /// `section`?), `moveStep` (`symbol`, `by`), `addSection` (`name`, `before`?), `renameSection` (`old`, `name`),
+    /// `removeSection` (`name`), `deleteSection` (`name`: with its tickers).
     pub fn edit(&mut self, op: &Value) {
         let st = |k: &str| op.get(k).and_then(Value::as_str).unwrap_or("");
         let section = op.get("section").and_then(Value::as_str);

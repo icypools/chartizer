@@ -53,8 +53,9 @@ pub fn page(style: &Value, applied: &Value, prefs: &Value, tint: &str) -> Value 
     })
 }
 
-/// What a row's change saves: {"style": {field: value}} or {"prefs": {key: value}}, with "text" as a slider or width shows the new value. The row "reset" puts everything on
-/// the page back: {"reset": true, "prefs"} ("reset": the whole chart style).
+/// What a row's change saves: {"style": {field: value}} or {"prefs": {key: value}}, with "text" as a slider or width
+/// shows the new value. The row "reset" puts everything on the page back: {"reset": true, "prefs"} ("reset": the whole
+/// chart style).
 pub fn edit(row: &str, value: &Value) -> Value {
     match row {
         "reset" => json!({"reset": true, "prefs": {"chart.extHoursColor": defaults::EXT_HOURS_COLOR, "chart.extHoursOpacity": defaults::EXT_HOURS_OPACITY,

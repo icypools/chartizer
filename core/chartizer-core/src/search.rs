@@ -448,7 +448,8 @@ mod pick_tests {
 
     #[test]
     fn top_unless_moved() {
-        // Typed "ANT": the instant list had a watchlist match (name "…Constant Maturity") first; Yahoo's answer puts ANT on top.
+        // Typed "ANT": the instant list had a watchlist match (name "…Constant Maturity") first; Yahoo's answer puts
+        // ANT on top.
         assert_eq!(super::pick_after_update(None, &["ANT", "ANTD", "DGS3MO"]), 0);
         assert_eq!(super::pick_after_update(Some("DGS3MO"), &["ANT", "ANTD", "DGS3MO"]), 2);
         assert_eq!(super::pick_after_update(Some("GONE"), &["ANT"]), 0);

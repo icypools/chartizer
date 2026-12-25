@@ -113,7 +113,8 @@ public sealed partial class MainWindow
         fly.ShowAt(at);
     }
 
-    /// <summary>The core's question before a step that loses something ({title, message, button}): whether the person said yes.</summary>
+    /// <summary>The core's question before a step that loses something ({title, message, button}): whether the person
+    /// said yes.</summary>
     private async Task<bool> Confirmed(JsonNode? q)
     {
         var d = new ContentDialog
@@ -124,7 +125,8 @@ public sealed partial class MainWindow
         return await d.ShowAsync() == ContentDialogResult.Primary;
     }
 
-    /// <summary>The same beside a control of an open dialog (another can't open over it): <paramref name="then"/> on a yes.</summary>
+    /// <summary>The same beside a control of an open dialog (another can't open over it): <paramref name="then"/> on a
+    /// yes.</summary>
     private static Flyout AskFlyout(JsonNode? q, Action then)
     {
         var go = new Button { Content = Text(q, "button"), Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
