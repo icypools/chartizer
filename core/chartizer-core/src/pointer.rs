@@ -139,9 +139,9 @@ impl Session {
         }
     }
 
-    /// Indicator `i`'s pane stretch ("paneScale", 0.05–20; None or about 1: fitted).
+    /// Indicator `i`'s pane stretch ("paneScale", `ui_state::stretch`; None or about 1: fitted).
     pub fn set_study_scale(&mut self, i: usize, v: Option<f64>) {
-        match v.map(|v| v.clamp(0.05, 20.0)).filter(|v| (v - 1.0).abs() >= 0.02) {
+        match v.map(crate::ui_state::stretch).filter(|v| (v - 1.0).abs() >= 0.02) {
             Some(v) => self.studies[i].extra.insert("paneScale".into(), json!(v)),
             None => self.studies[i].extra.remove("paneScale"),
         };
@@ -157,7 +157,7 @@ impl Session {
         hand.or(self.chart.price_scale)
     }
 
-    /// Stretches and shifts the price axis as a drag on it does (0.05–20, ±20); false without bars.
+    /// Stretches and shifts the price axis as a drag on it does (`ui_state::price_scale`); false without bars.
     pub fn set_price_scale(&mut self, stretch: f64, shift: f64) -> bool {
         let Some(fit) = self.chart.fit(self.panes_now().0) else { return false };
         let (stretch, shift) = crate::ui_state::price_scale(stretch, shift);
@@ -200,7 +200,7 @@ impl Session {
                     let dh = if k < self.chart.panes_above { ty } else { -ty };
                     self.chart.pane_drag = Some((k, (h + dh).clamp(40.0, 600.0)));
                 }
-                On::PaneAxis(k, s) => self.chart.pane_stretch = Some((k, (s * (ty / 150.0).exp()).clamp(0.05, 20.0))),
+                On::PaneAxis(k, s) => self.chart.pane_stretch = Some((k, crate::ui_state::stretch(s * (ty / 150.0).exp()))),
                 On::Scale => {
                     self.set_range(vp::axis_stretch(p.range, ty));
                     p.priced = true;
@@ -262,7 +262,7 @@ impl Session {
         }
         let on = match self.pinch {
             Some(Pinch::Pane(k, s)) => {
-                self.chart.pane_stretch = Some((k, (s / magnification).clamp(0.05, 20.0)));
+                self.chart.pane_stretch = Some((k, crate::ui_state::stretch(s / magnification)));
                 "paneAxis"
             }
             Some(Pinch::Scale(r)) => {

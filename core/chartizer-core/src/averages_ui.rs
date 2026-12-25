@@ -17,7 +17,7 @@ const LENGTH: f64 = 2000.0;
 const OFFSET: f64 = 500.0;
 const WIDTHS: (f64, f64) = (0.5, 6.0);
 
-/// "EMA 50", "SMA 20 HL2 +3": the average's name in the editor and the legend.
+/// "EMA 50", "SMA 20 HL2 +3": the average's name in the editor (the chart's own is `MovingAverage::label`).
 pub fn label(m: &MovingAverage) -> String {
     let mut s = format!("{} {}", m.kind.name(), m.length);
     if let Some(src) = m.source.filter(|s| *s != PriceSource::Close) {
@@ -34,8 +34,7 @@ pub fn label(m: &MovingAverage) -> String {
 /// row's id is "<average>:<field>"; the average's own id is the row of "shown" and "color" (`studyEdit`'s "field").
 /// `hidden(id)`: the average is hidden on the chart; `mine`: study_ui.rs `default_buttons`'.
 pub fn page(list: &[MovingAverage], hidden: impl Fn(&str) -> bool, mine: Option<bool>) -> Value {
-    let kinds: Vec<Value> = MaKind::ALL.iter().map(|k| json!({"value": k.name(), "title": k.title()})).collect();
-    let sources: Vec<Value> = PriceSource::ALL.iter().map(|s| json!({"value": s.name(), "title": s.title()})).collect();
+    let (kinds, sources) = (crate::study_ui::averages(), crate::study_ui::sources());
     let items: Vec<Value> = list
         .iter()
         .map(|m| {

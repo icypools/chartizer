@@ -1,6 +1,5 @@
-//! The chart legend's numbers: which bar the legend reads (the one under the pointer, else the
-//! latest), its change from the bar before, and a compare line's value there (in percent mode, as a percent of the
-//! line's first value in view). The platforms format the texts (locale-aware) and lay the legend out.
+//! Which bar the chart's legend reads (the one under the pointer, else the latest), that bar's change from the one before,
+//! and how far in a line of it starts.
 
 use crate::chart::Frame;
 use crate::Bar;
@@ -14,14 +13,14 @@ pub fn inset(tools: Option<crate::chart::Rect>, base: f64, top: f64, height: f64
     }
 }
 
-/// The bar the legend reads: the one under the pointer at (hx, hy) while it is left of the price axis (and, with
-/// `need_y`, not above the chart), else the latest. None without bars.
-pub fn index(f: &Frame, hover: Option<(f64, f64)>, n: usize, need_y: bool) -> Option<usize> {
+/// The bar the legend reads: the one under the pointer at (hx, hy) while it is left of the price axis and not above the
+/// chart, else the latest. None without bars.
+pub fn index(f: &Frame, hover: Option<(f64, f64)>, n: usize) -> Option<usize> {
     if n == 0 {
         return None;
     }
     match hover {
-        Some((hx, hy)) if hx < f.plot.max_x() && (!need_y || hy >= 0.0) => Some(f.index(hx).clamp(0, n as i64 - 1) as usize),
+        Some((hx, hy)) if hx < f.plot.max_x() && hy >= 0.0 => Some(f.index(hx).clamp(0, n as i64 - 1) as usize),
         _ => Some(n - 1),
     }
 }
@@ -39,29 +38,28 @@ pub fn change(bars: &[Bar], i: usize) -> (f64, f64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::chart::{ChartOptions, Rect};
 
     #[test]
     fn lines_clear_the_drawing_tools() {
-        let tools = Some(crate::chart::Rect { x: 6.0, y: 100.0, w: 40.0, h: 300.0 });
+        let tools = Some(Rect { x: 6.0, y: 100.0, w: 40.0, h: 300.0 });
         assert_eq!(inset(tools, 10.0, 8.0, 40.0), 10.0, "above them");
         assert_eq!(inset(tools, 10.0, 80.0, 40.0), 52.0, "beside them");
         assert_eq!(inset(tools, 10.0, 420.0, 20.0), 10.0, "below them");
-        let left_of_it = tools.map(|t| crate::chart::Rect { x: t.x - 500.0, ..t });
+        let left_of_it = tools.map(|t| Rect { x: t.x - 500.0, ..t });
         assert_eq!(inset(left_of_it, 10.0, 200.0, 20.0), 10.0, "a chart further right");
         assert_eq!(inset(None, 10.0, 200.0, 20.0), 10.0);
     }
-    use crate::chart::{ChartOptions, Rect};
 
     #[test]
     fn values() {
         let plot = Rect { x: 0.0, y: 0.0, w: 100.0, h: 100.0 };
         let f = Frame { start: 0, end: 10, last_index: 9.0, per_bar: 10.0, lo: 0.0, hi: 1.0, plot, opts: ChartOptions::default(), base: 1.0 };
-        assert_eq!(index(&f, None, 10, true), Some(9));
-        assert_eq!(index(&f, Some((15.0, 5.0)), 10, true), Some(1));
-        assert_eq!(index(&f, Some((15.0, -5.0)), 10, true), Some(9));
-        assert_eq!(index(&f, Some((15.0, -5.0)), 10, false), Some(1));
-        assert_eq!(index(&f, Some((100.0, 5.0)), 10, true), Some(9));
-        assert_eq!(index(&f, None, 0, true), None);
+        assert_eq!(index(&f, None, 10), Some(9));
+        assert_eq!(index(&f, Some((15.0, 5.0)), 10), Some(1));
+        assert_eq!(index(&f, Some((15.0, -5.0)), 10), Some(9));
+        assert_eq!(index(&f, Some((100.0, 5.0)), 10), Some(9));
+        assert_eq!(index(&f, None, 0), None);
         let b = |c: f64| Bar { time: 0.0, open: c, high: c, low: c, close: c, volume: 0.0 };
         assert_eq!(change(&[b(100.0), b(110.0)], 1), (10.0, 10.0));
         assert_eq!(change(&[b(100.0), b(110.0)], 0), (0.0, 0.0));

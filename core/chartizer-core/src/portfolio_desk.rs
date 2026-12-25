@@ -3,8 +3,7 @@
 //! what was done (`act`), saves the file the answer names, draws `view`, and runs what `work` gives in the background
 //! when the answer says "load" (chartizer-ffi: `portfolioDo`, `portfolioRun`).
 
-use crate::portfolio::CURRENCIES;
-use crate::portfolio::{self, Holding, Portfolio, PortfolioResult};
+use crate::portfolio::{self, Holding, Portfolio, PortfolioResult, CURRENCIES};
 use crate::portfolios::{self as pfs, PortfoliosFile, SavedHolding, SavedPortfolio};
 use crate::watchlist::{self, Watchlist};
 use crate::words::{named, w};

@@ -187,7 +187,7 @@ pub fn list_tab(v: &Value) -> Value {
 /// The Layouts menu (the Mac's and the desktops' toolbar button, the phones' overflow menu).
 /// `v`: `{"layouts": [{"id","name"}] (layouts.rs `menu`, the built-in Default first), "current": id, "modified": bool
 /// (the chart differs from the saved layout), "includeSymbol": bool}`. "save" on the built-in layout names a new one
-/// ("saveAs"), as the Mac does.
+/// ("saveAs").
 pub fn layouts(v: &Value) -> Value {
     let cur = v["current"].as_str().unwrap_or(crate::layouts::DEFAULT_LAYOUT_ID);
     let built_in = cur == crate::layouts::DEFAULT_LAYOUT_ID;

@@ -20,18 +20,18 @@ pub const PORTFOLIOS_ID: &str = "0F0F0F0F-0000-4000-8000-00000000F0F0";
 /// The rows of list `list` that show, in order: every section header, and the tickers outside collapsed sections.
 /// `collapsed` holds the saved keys ("<list id>|<SECTION>", prefs.json "watchlist.collapsed"). Each row: its place in
 /// the whole list (`index`), its `symbol`, and for a header its `section` name and whether it is `collapsed`.
-pub fn shown_rows(symbols: &[String], list: &str, collapsed: &[String]) -> serde_json::Value {
+pub fn shown_rows(symbols: &[String], list: &str, collapsed: &[String]) -> Value {
     let mut hidden = false;
     let mut out = vec![];
     for (index, s) in symbols.iter().enumerate() {
         if let Some(name) = section(s) {
             hidden = is_collapsed(list, name, collapsed);
-            out.push(serde_json::json!({"index": index, "symbol": s, "section": name, "collapsed": hidden}));
+            out.push(json!({"index": index, "symbol": s, "section": name, "collapsed": hidden}));
         } else if !hidden {
-            out.push(serde_json::json!({"index": index, "symbol": s}));
+            out.push(json!({"index": index, "symbol": s}));
         }
     }
-    serde_json::Value::Array(out)
+    Value::Array(out)
 }
 
 /// A collapsed section's saved key.
@@ -59,6 +59,10 @@ pub fn set_collapsed(list: &str, name: &str, to: Option<bool>, collapsed: &[Stri
 /// A section header row ("###STOCKS").
 pub fn section(s: &str) -> Option<&str> {
     s.strip_prefix("###")
+}
+
+pub fn is_header(s: &str) -> bool {
+    section(s).is_some()
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -144,7 +148,7 @@ impl WatchlistFile {
         if let Some(s) = &self.selected_list_id {
             top["selectedListID"] = json!(s);
         }
-        swift_json::encoder(&top, true)
+        swift_json::encoder(&top)
     }
 }
 
@@ -173,8 +177,8 @@ pub fn instrument_key(symbol: &str) -> Option<String> {
 }
 
 /// A list's rows with one row per instrument, each future under its contract symbol (USOIL shows as CL1!), each stock
-/// index under its one name (SPX and US500 show as SPX500): a later
-/// name of a future already in the list is dropped (the first stays where it is), and so is a repeated row.
+/// index under its one name (SPX and US500 show as SPX500): a later name of a future already in the list is dropped (the
+/// first stays where it is), and so is a repeated row.
 pub fn one_row_each(symbols: Vec<String>) -> Vec<String> {
     let mut seen: Vec<String> = Vec::new();
     symbols
@@ -189,10 +193,6 @@ pub fn one_row_each(symbols: Vec<String>) -> Vec<String> {
             new
         })
         .collect()
-}
-
-pub fn is_header(s: &str) -> bool {
-    s.starts_with("###")
 }
 
 pub fn header(name: &str) -> String {
@@ -210,7 +210,7 @@ impl Watchlist {
 
     pub fn section_of(&self, symbol: &str) -> Option<String> {
         let i = self.symbols.iter().position(|s| s == symbol)?;
-        self.symbols[..i].iter().rev().find(|s| is_header(s)).map(|s| s[3..].to_string())
+        self.symbols[..i].iter().rev().find_map(|s| section(s)).map(String::from)
     }
 
     fn end_of_section(&self, name: &str) -> Option<usize> {
@@ -323,11 +323,9 @@ impl WatchlistFile {
         &self.watchlists[self.current_index()]
     }
 
-    /// Applies one edit, given as JSON:
-    /// `{"op":"add","symbol":"AAPL","section":"STOCKS"?,"list":id?}`, `remove`, `replace` (`symbol`, `with`: the
-    /// row's symbol changed in place) and the other row edits (`Watchlist::edit`), `newList` (`name`, `id`; an id in
-    /// use selects that list), `renameList` (`id`, `name`), `deleteList` (`id`), `moveList` (`id`, `by`), `select`
-    /// (`id`), `addMatches` (`add_matches`). Edits to the Portfolios list are ignored. Returns whether anything changed.
+    /// Applies one edit, given as JSON, `{"op":"add","symbol":"AAPL","section":"STOCKS"?,"list":id?}`: one of the lists
+    /// (`edit_lists`), or of a list's rows (`Watchlist::edit`; ignored for the Portfolios list). Returns whether anything
+    /// changed.
     pub fn apply(&mut self, op: &Value) -> bool {
         let before = self.clone();
         if !self.edit_lists(op) {
@@ -552,7 +550,7 @@ mod tests {
         let rows = shown_rows(&l, "L", &on);
         let at: Vec<u64> = rows.as_array().unwrap().iter().map(|r| r["index"].as_u64().unwrap()).collect();
         assert_eq!(at, [0, 1, 3, 4]);
-        assert_eq!((&rows[1]["collapsed"], &rows[2]["collapsed"]), (&serde_json::json!(true), &serde_json::json!(false)));
+        assert_eq!((&rows[1]["collapsed"], &rows[2]["collapsed"]), (&json!(true), &json!(false)));
         // Another list's section of the same name stays open; a key saved in the file's own case still counts.
         assert_eq!(shown_rows(&l, "M", &on).as_array().unwrap().len(), 5);
         assert!(is_collapsed("L", "STOCKS", &["L|Stocks".into()]));

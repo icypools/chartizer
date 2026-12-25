@@ -1,7 +1,7 @@
 //! The JSON text of the person's files, byte for byte as Apple's Foundation writes it: the form they have had since the
 //! first version, so a file read and saved again stays the same (older versions and the sync folder compare them):
 //!
-//! - `encoder`: `JSONEncoder` with `.prettyPrinted` (and `.sortedKeys` when `sorted`): two-space indents,
+//! - `encoder`: `JSONEncoder` with `.prettyPrinted, .sortedKeys`: two-space indents,
 //!   `"key" : value`, `/` escaped, empty arrays and objects with a blank line inside, numbers as Swift's `description`
 //!   (shortest digits; exponent form below 1e-4 or above 2^53), keys sorted as Swift's `String <` (by scalar).
 //! - `serialization`: `JSONSerialization` with `.prettyPrinted, .sortedKeys` (prefs.json, sync's merges and exports): the
@@ -11,19 +11,15 @@
 use serde_json::{Number, Value};
 use std::cmp::Ordering;
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Style {
-    /// JSONEncoder (keys sorted by scalar too).
+#[derive(Clone, Copy, PartialEq)]
+enum Style {
     Encoder,
-    /// JSONEncoder with `.sortedKeys`.
-    EncoderSorted,
-    /// JSONSerialization with `.sortedKeys`.
     Serialization,
 }
 
-pub fn encoder(v: &Value, sorted: bool) -> String {
+pub fn encoder(v: &Value) -> String {
     let mut s = String::new();
-    write_value(&mut s, v, 0, if sorted { Style::EncoderSorted } else { Style::Encoder });
+    write_value(&mut s, v, 0, Style::Encoder);
     s
 }
 
@@ -60,7 +56,7 @@ fn write_compact(out: &mut String, v: &Value) {
             }
             out.push('}');
         }
-        other => write_value(out, other, 0, Style::EncoderSorted),
+        other => write_value(out, other, 0, Style::Encoder),
     }
 }
 
@@ -260,6 +256,42 @@ pub fn parse(text: impl AsRef<[u8]>) -> Option<Value> {
     serde_json::from_slice(b.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(b)).ok()
 }
 
+// MARK: - Swift's Characters (grapheme clusters), as far as the files' names need them
+
+/// Scalars that join the one before them into one Swift `Character`: combining marks, joiners, variation selectors,
+/// emoji modifiers.
+pub fn extends(c: char) -> bool {
+    matches!(c, '\u{300}'..='\u{36F}' | '\u{483}'..='\u{489}' | '\u{591}'..='\u{5BD}' | '\u{610}'..='\u{61A}' | '\u{64B}'..='\u{65F}'
+        | '\u{900}'..='\u{903}' | '\u{93A}'..='\u{94F}' | '\u{1AB0}'..='\u{1AFF}' | '\u{1DC0}'..='\u{1DFF}' | '\u{200C}' | '\u{200D}'
+        | '\u{20D0}'..='\u{20FF}' | '\u{3099}' | '\u{309A}' | '\u{FE00}'..='\u{FE0F}' | '\u{FE20}'..='\u{FE2F}' | '\u{1F3FB}'..='\u{1F3FF}'
+        | '\u{E0020}'..='\u{E007F}' | '\u{E0100}'..='\u{E01EF}')
+}
+
+fn regional(c: char) -> bool {
+    ('\u{1F1E6}'..='\u{1F1FF}').contains(&c)
+}
+
+/// `s` split into Swift `Character`s (extended grapheme clusters, for the scalars names use: combining marks, emoji
+/// sequences, flags, CR LF).
+pub fn characters(s: &str) -> Vec<String> {
+    let mut out: Vec<String> = vec![];
+    let mut prev: Option<char> = None;
+    let mut ri_run = 0;
+    for c in s.chars() {
+        let join = match prev {
+            None => false,
+            Some(p) => extends(c) || p == '\u{200D}' || (p == '\r' && c == '\n') || (regional(c) && regional(p) && ri_run % 2 == 1),
+        };
+        ri_run = if regional(c) { if join { ri_run + 1 } else { 1 } } else { 0 };
+        match (join, out.last_mut()) {
+            (true, Some(last)) => last.push(c),
+            _ => out.push(c.to_string()),
+        }
+        prev = Some(c);
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -297,40 +329,4 @@ mod tests {
         k.sort_by(|a, b| foundation_compare(a, b));
         assert_eq!(k, ["chart_x", "chart.hidden", "chartX", "watchlist.collapsed", "watchlist.colWidths"]);
     }
-}
-
-// MARK: - Swift's Characters (grapheme clusters), as far as the files' names need them
-
-/// Scalars that join the one before them into one Swift `Character`: combining marks, joiners, variation selectors,
-/// emoji modifiers.
-pub fn extends(c: char) -> bool {
-    matches!(c, '\u{300}'..='\u{36F}' | '\u{483}'..='\u{489}' | '\u{591}'..='\u{5BD}' | '\u{610}'..='\u{61A}' | '\u{64B}'..='\u{65F}'
-        | '\u{900}'..='\u{903}' | '\u{93A}'..='\u{94F}' | '\u{1AB0}'..='\u{1AFF}' | '\u{1DC0}'..='\u{1DFF}' | '\u{200C}' | '\u{200D}'
-        | '\u{20D0}'..='\u{20FF}' | '\u{3099}' | '\u{309A}' | '\u{FE00}'..='\u{FE0F}' | '\u{FE20}'..='\u{FE2F}' | '\u{1F3FB}'..='\u{1F3FF}'
-        | '\u{E0020}'..='\u{E007F}' | '\u{E0100}'..='\u{E01EF}')
-}
-
-fn regional(c: char) -> bool {
-    ('\u{1F1E6}'..='\u{1F1FF}').contains(&c)
-}
-
-/// `s` split into Swift `Character`s (extended grapheme clusters, for the scalars names use: combining marks, emoji
-/// sequences, flags, CR LF).
-pub fn characters(s: &str) -> Vec<String> {
-    let mut out: Vec<String> = vec![];
-    let mut prev: Option<char> = None;
-    let mut ri_run = 0;
-    for c in s.chars() {
-        let join = match prev {
-            None => false,
-            Some(p) => extends(c) || p == '\u{200D}' || (p == '\r' && c == '\n') || (regional(c) && regional(p) && ri_run % 2 == 1),
-        };
-        ri_run = if regional(c) { if join { ri_run + 1 } else { 1 } } else { 0 };
-        match (join, out.last_mut()) {
-            (true, Some(last)) => last.push(c),
-            _ => out.push(c.to_string()),
-        }
-        prev = Some(c);
-    }
-    out
 }

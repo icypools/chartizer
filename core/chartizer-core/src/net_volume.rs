@@ -207,13 +207,14 @@ impl NetVolumeData {
             v.sort_by(|a, b| a.0.total_cmp(&b.0));
             serde_json::json!({"t": v.iter().map(|x| x.0).collect::<Vec<_>>(), "v": v.iter().map(|x| x.1).collect::<Vec<_>>()})
         };
+        let (note, detail) = self.note().unzip();
         serde_json::json!({
             "net": ser(&self.net),
             "gross": ser(&self.gross),
             "holdings": self.holdings.iter().map(|(n, s)| serde_json::json!({"name": n, "series": ser(s)})).collect::<Vec<_>>(),
             "venues": self.venues.iter().map(|r| serde_json::json!({"coin": r.coin, "counted": r.counted})).collect::<Vec<_>>(),
-            "note": self.note().map(|n| n.0),
-            "detail": self.note().map(|n| n.1),
+            "note": note,
+            "detail": detail,
         })
     }
 }

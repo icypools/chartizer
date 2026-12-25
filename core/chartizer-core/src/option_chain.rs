@@ -118,8 +118,7 @@ impl OptionChain {
 
     /// Strike nearest the underlying.
     pub fn atm_strike(&self) -> Option<f64> {
-        let u = self.underlying;
-        self.strikes().into_iter().reduce(|a, b| if (b - u).abs() < (a - u).abs() { b } else { a })
+        nearest(&self.strikes(), self.underlying)
     }
 
     /// Volatility at the money (average of the call and put there).
@@ -224,15 +223,19 @@ pub fn time_label(t: f64) -> String {
     ny(t).format(crate::timezones::clock(crate::timezones::clock12())).to_string()
 }
 
+/// The one of `list` closest to `to` (the first of two as close).
+pub fn nearest(list: &[f64], to: f64) -> Option<f64> {
+    list.iter().copied().reduce(|a, b| if (b - to).abs() < (a - to).abs() { b } else { a })
+}
+
 /// The expiry nearest `days` days out (the panel opens on the one about a month away, not this week's).
 pub fn nearest_expiry(expiries: &[f64], now: f64, days: f64) -> Option<f64> {
-    expiries.iter().copied().reduce(|a, b| if ((b - now) / 86400.0 - days).abs() < ((a - now) / 86400.0 - days).abs() { b } else { a })
+    nearest(expiries, now + days * 86400.0)
 }
 
 // MARK: - Parsing
 
-/// A number, a numeric string, or Yahoo's `{"raw": …}`, as Foundation reads what
-/// `JSONSerialization` gives: true / false are 1 / 0, strings as `Double(String)` (hexadecimal too).
+/// A number, a numeric string (hexadecimal too), or Yahoo's `{"raw": …}`; true / false are 1 / 0.
 pub fn num(v: &Value) -> Option<f64> {
     match v {
         Value::Object(o) => o.get("raw").and_then(num),
@@ -314,7 +317,7 @@ pub fn parse_deribit_name(n: &str) -> Option<(f64, f64, OptionRight)> {
     Some((exp, k, right))
 }
 
-/// "26DEC26" as Foundation's `DateFormatter` with "dMMMyy" (en_US_POSIX) reads it: day digits (leading zeros
+/// "26DEC26" as a day: day digits (leading zeros
 /// allowed), a month's short or full English name in any case, the year (two digits: 1950…2049; any other count of
 /// digits: that year), spaces allowed around the parts.
 fn deribit_day(s: &str) -> Option<NaiveDate> {
@@ -363,7 +366,7 @@ pub fn parse_deribit(rows: &[Value], symbol: &str, cur: &str, expiry: Option<f64
     expiries.sort_by(f64::total_cmp);
     expiries.dedup();
     let Some(&first) = expiries.first() else { return Err(format!("No {cur} options on Deribit")) };
-    let exp = expiry.and_then(|e| expiries.iter().copied().reduce(|a, b| if (b - e).abs() < (a - e).abs() { b } else { a })).unwrap_or(first);
+    let exp = expiry.and_then(|e| nearest(&expiries, e)).unwrap_or(first);
     let these: Vec<&Row> = parsed.iter().filter(|r| r.exp == exp).collect();
     let index = these.iter().find_map(|r| num(&r.d["estimated_delivery_price"])).unwrap_or(0.0);
     let fwd = these.iter().find_map(|r| num(&r.d["underlying_price"])).unwrap_or(index);

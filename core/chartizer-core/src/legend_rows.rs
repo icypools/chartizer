@@ -38,17 +38,25 @@ impl Session {
         self.rows_for(v["editable"].as_bool() != Some(false))
     }
 
+    /// The bar the legend reads; None without bars.
+    fn legend_at(&self) -> Option<usize> {
+        self.chart.legend_index(self.size.0, self.size.1).or(self.chart.bars.len().checked_sub(1))
+    }
+
+    /// The chart's symbol, its name (`named`; when there is one) and its timeframe as `timeframe` says it.
+    fn title_parts(&self, named: bool, timeframe: String) -> Vec<String> {
+        let name = named.then(|| crate::names::legend_label(&self.symbol, crate::names::now())).flatten();
+        [Some(crate::symbols::display(&self.symbol)), name, Some(timeframe)].into_iter().flatten().collect()
+    }
+
     /// The first line: `{"runs":[[text, color | null, dim]]}`. A narrow chart has the prices only (its symbol
     /// is in the header), a grid's (`cell`) the symbol and timeframe too; one too narrow for four prices has the close.
     fn legend_head(&self, i: Option<usize>, cell: bool) -> Value {
         let room = self.chart.plot_rect(self.size.0, self.size.1).w;
         let narrow = room < NARROW;
-        let symbol = crate::symbols::display(&self.symbol);
-        let name = crate::names::legend_label(&self.symbol, crate::names::now()).filter(|_| !narrow);
         let mut runs = vec![];
         if !narrow || cell || i.is_none() {
-            let title: Vec<String> = [Some(symbol), name, Some(self.interval.name().to_string())].into_iter().flatten().collect();
-            runs.push(json!([title.join(" · "), null, true]));
+            runs.push(json!([self.title_parts(!narrow, self.interval.name().into()).join(" · "), null, true]));
         }
         if self.loading && !self.chart.bars.is_empty() {
             // Bars kept from earlier: no numbers of theirs until the new ones are in.
@@ -74,19 +82,16 @@ impl Session {
 
     /// The chart for a screen reader: its symbol, timeframe, the bar under the crosshair (else the last) and the time in view.
     pub fn spoken(&self) -> String {
-        let symbol = crate::symbols::display(&self.symbol);
-        let name = crate::names::legend_label(&self.symbol, crate::names::now());
-        let title: Vec<String> = [Some(symbol), name, Some(self.interval.long_name())].into_iter().flatten().collect();
+        let title = self.title_parts(true, self.interval.long_name()).join(", ");
         let bars = &self.chart.bars;
-        let Some(last) = bars.len().checked_sub(1) else {
-            let said = [title.join(", "), self.empty_title().to_string(), self.load_error.clone().unwrap_or_default()];
+        let Some(i) = self.legend_at() else {
+            let said = [title, self.empty_title().to_string(), self.load_error.clone().unwrap_or_default()];
             return said.into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(". ");
         };
-        let i = self.chart.legend_index(self.size.0, self.size.1).unwrap_or(last);
         let (c, pc) = crate::legend::change(bars, i);
         let (mv, _) = crate::format::move_text(c, pc, bars[i].close);
-        let at = if i == last { "last".into() } else { self.chart.date_label(bars[i].time) };
-        let mut out = format!("{}. {at} {}, {mv}.", title.join(", "), fmt(bars[i].close));
+        let at = if i + 1 == bars.len() { "last".into() } else { self.chart.date_label(bars[i].time) };
+        let mut out = format!("{}. {at} {}, {mv}.", title, fmt(bars[i].close));
         let times: Vec<f64> = bars.iter().map(|b| b.time).collect();
         if let Some((s, e)) = crate::viewport::view_times(&times, self.chart.visible_count, self.chart.right_offset) {
             out += &format!(" {} to {}.", self.chart.date_label(s), self.chart.date_label(e));
@@ -96,7 +101,7 @@ impl Session {
 
     /// The first line as plain text ("SPY · W    O 1.00  H …").
     pub fn legend(&self) -> String {
-        let i = self.chart.bars.len().checked_sub(1).map(|n| self.chart.legend_index(self.size.0, self.size.1).unwrap_or(n));
+        let i = self.legend_at();
         let head = self.legend_head(i, true);
         let mut out = String::new();
         for (k, r) in head["runs"].as_array().into_iter().flatten().enumerate() {
@@ -115,7 +120,7 @@ impl Session {
         let tools = crate::chart::Rect::from_json(&v["tools"]);
         self.fit_visible_vwap();
         let l = self.rows_for(false);
-        let i = self.chart.bars.len().checked_sub(1).map(|n| self.chart.legend_index(self.size.0, self.size.1).unwrap_or(n));
+        let i = self.legend_at();
         let plot = self.chart.plot_rect(self.size.0, self.size.1);
         const H: f64 = 18.0;
         let runs = |r: &Value| -> Vec<Value> {
@@ -168,7 +173,7 @@ impl Session {
     /// finger's tap runs (null: it opens the row's menu), `eye` the button that shows a hidden row again, `fold` the
     /// line that folds the rows away ("foldLegend"; none: no rows).
     ///
-    /// With them the axis corner's texts (TimeZoneCornerButton): `zone` the chart zone's short name ("ET", "UTC+9"),
+    /// With them the axis corner's texts: `zone` the chart zone's short name ("ET", "UTC+9"),
     /// `zone2` your own zone's when the time axis shows it too, `zoneTitle` the setting spelled out,
     /// `zoneTip` the same as the corner's tooltip.
     pub fn legend_rows(&self) -> Value {
@@ -177,14 +182,13 @@ impl Session {
 
     fn rows_for(&self, editable: bool) -> Value {
         let bars = &self.chart.bars;
-        if bars.is_empty() {
+        let Some(i) = self.legend_at() else {
             let mut out = json!({"head": self.legend_head(None, false), "rows": [], "compares": self.compare_rows(None), "panes": [], "events": [], "fold": null});
             self.put_zone(&mut out);
             return out;
-        }
-        let i = self.chart.legend_index(self.size.0, self.size.1).unwrap_or(bars.len() - 1);
+        };
         let at = |v: &[f64]| v.get(i).copied().filter(|x| x.is_finite());
-        let text = |v: Option<f64>| v.map(|v| fmt(v)).unwrap_or_else(|| crate::format::NONE.into());
+        let text = |v: Option<f64>| v.map(fmt).unwrap_or_else(|| crate::format::NONE.into());
         let themed = |hex: &str| self.chart.theme.resolve(hex);
         let mut rows = vec![];
         let plot_w = self.chart.plot_rect(self.size.0, self.size.1).w;
@@ -208,11 +212,10 @@ impl Session {
         // The lines as drawn (the person's colors, hidden lines out); a VWAP's row shows the VWAP only, not each band.
         let study_values = |r: &crate::records::StudyRecord, out: Option<&crate::indicators::StudyOutput>, precision: Option<usize>| -> Vec<Value> {
             let overlay = r.study.kind.overlay();
-            let say = |x: Option<f64>| match (x, precision) {
-                (None, _) => crate::format::NONE.to_string(),
-                (Some(x), Some(p)) => crate::format::pane_label(x, Some(p)),
-                (Some(x), None) if overlay => fmt(x),
-                (Some(x), None) => crate::format::pane_label(x, None),
+            let say = |x: Option<f64>| match x {
+                None => crate::format::NONE.to_string(),
+                Some(x) if overlay && precision.is_none() => fmt(x),
+                Some(x) => crate::format::pane_label(x, precision),
             };
             let take = if r.study.kind == crate::indicators::StudyKind::Vwap { 1 } else { usize::MAX };
             out.into_iter().flat_map(|o| &o.lines).filter(|l| !l.hidden).take(take)
@@ -345,7 +348,8 @@ fn fold(n: usize) -> Value {
 
 #[cfg(test)]
 mod tests {
-    use crate::session::{demo_bars, Session};
+    use super::*;
+    use crate::session::demo_bars;
     use crate::Interval;
 
     #[test]
@@ -383,24 +387,24 @@ mod tests {
         let mut s = Session::new(false);
         s.set_bars(demo_bars(300, 7, Interval::D1));
         s.render(900.0, 600.0);
-        let texts = |v: &serde_json::Value| -> Vec<String> { v["runs"].as_array().unwrap().iter().map(|r| r[0].as_str().unwrap().to_string()).collect() };
+        let texts = |v: &Value| -> Vec<String> { v["runs"].as_array().unwrap().iter().map(|r| r[0].as_str().unwrap().to_string()).collect() };
         let head = &s.legend_rows()["head"];
         assert_eq!(texts(head).len(), 10, "title, four prices with their letters, the change");
         let up = s.chart.bars[299].close >= s.chart.bars[298].close;
         assert_eq!(head["runs"][9][1].as_str().unwrap(), if up { &s.chart.theme.up } else { &s.chart.theme.down });
         // The size comes with the command; a narrow chart has the prices only. The crosshair stays where it is.
         s.chart.hover = Some((100.0, 50.0));
-        let v = s.command(&serde_json::json!({"cmd": "legendRows", "size": [400, 600]}));
+        let v = s.command(&json!({"cmd": "legendRows", "size": [400, 600]}));
         assert_eq!(s.chart.hover, Some((100.0, 50.0)));
         assert_eq!(texts(&v["head"])[0], "O");
         assert_eq!(texts(&v["head"]).len(), 8);
         // A phone's grid: the close alone, whole.
-        let v = s.command(&serde_json::json!({"cmd": "legendRows", "size": [200, 260]}));
+        let v = s.command(&json!({"cmd": "legendRows", "size": [200, 260]}));
         assert_eq!((texts(&v["head"]).len(), texts(&v["head"])[0].as_str()), (2, "C"));
         // Another chart of a grid: its symbol too, the rows without buttons, clear of the drawing tools.
         s.add_study(crate::indicators::StudyKind::from_name("RSI").unwrap());
         s.render(400.0, 600.0);
-        let v = s.command(&serde_json::json!({"cmd": "legendLines", "tools": {"x": 6, "y": 0, "w": 40, "h": 80}}));
+        let v = s.command(&json!({"cmd": "legendLines", "tools": {"x": 6, "y": 0, "w": 40, "h": 80}}));
         let l = v["lines"].as_array().unwrap();
         assert_eq!(l.len(), 3, "the prices, the volume and the pane");
         assert_eq!(texts(&l[0])[1], "O");
@@ -412,7 +416,7 @@ mod tests {
         let mut s = Session::new(false);
         s.set_bars(demo_bars(300, 7, Interval::D1));
         s.add_study(crate::indicators::StudyKind::Vwap);
-        s.studies[0].extra.insert("vwap".into(), serde_json::json!({"anchor": "visible"}));
+        s.studies[0].extra.insert("vwap".into(), json!({"anchor": "visible"}));
         s.studies[0].study.vwap = Some(crate::vwap::VwapOptions { anchor: Some("visible".into()), ..Default::default() });
         s.recompute();
         s.render(900.0, 600.0);
@@ -431,7 +435,7 @@ mod tests {
         let mut s = Session::new(false);
         s.set_bars(demo_bars(300, 7, Interval::D1));
         s.render(900.0, 600.0);
-        let ids = |r: &serde_json::Value| -> Vec<String> { r["buttons"].as_array().unwrap().iter().map(|b| b["id"].as_str().unwrap().to_string()).collect() };
+        let ids = |r: &Value| -> Vec<String> { r["buttons"].as_array().unwrap().iter().map(|b| b["id"].as_str().unwrap().to_string()).collect() };
         assert_eq!(ids(&s.legend_rows()["rows"][0]), ["toggleHidden", "remove:volume"]);
         s.add_study(crate::indicators::StudyKind::from_name("RSI").unwrap());
         s.render(900.0, 600.0);

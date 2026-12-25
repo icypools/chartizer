@@ -1,12 +1,11 @@
-//! The bar-data check: for each feed and timeframe, the bar
-//! count and span, the typical spacing against the expected one, flat bars (open = high = low = close), candles whose
-//! high / low don't contain open and close, duplicate or out-of-order times, spikes (one bar far off whose neighbours
-//! agree), and the largest jump in robust standard deviations of the bar-to-bar change (a seam between sources shows
-//! up there). The apps fetch; this checks and prints the table.
+//! The bar-data check: for each feed and timeframe, the bar count and span, the typical spacing against the expected one,
+//! flat bars (open = high = low = close), candles whose high / low don't contain open and close, duplicate or
+//! out-of-order times, spikes (one bar far off whose neighbours agree), and the largest jump in robust standard deviations
+//! of the bar-to-bar change (a seam between sources shows up there). The apps fetch; this checks and prints the table.
 
 use crate::ta::{max2, min2};
-use crate::{Bar, Interval};
 use crate::timezones::utc;
+use crate::{Bar, Interval};
 
 /// The feeds and timeframes the check runs over.
 pub const SYMBOLS: [(&str, &str); 20] = [
@@ -101,7 +100,7 @@ pub fn expected(iv: Interval) -> f64 {
     iv.months().unwrap_or(1) as f64 * 30.4 * 86_400.0
 }
 
-/// A time as DateFormatter writes it in UTC: "MM-dd HH:mm" intraday, else "yyyy-MM-dd".
+/// A time in UTC: "MM-dd HH:mm" intraday, else "yyyy-MM-dd".
 fn stamp(t: f64, intraday: bool) -> String {
     utc(t).format(if intraday { "%m-%d %H:%M" } else { "%Y-%m-%d" }).to_string()
 }
@@ -109,18 +108,6 @@ fn stamp(t: f64, intraday: bool) -> String {
 /// A bar's time to the minute, in UTC.
 pub fn minute(t: f64) -> String {
     utc(t).format("%Y-%m-%d %H:%M").to_string()
-}
-
-/// The first of the largest.
-fn first_max<T: Copy>(v: &[T], less: impl Fn(&T, &T) -> bool) -> Option<T> {
-    let mut it = v.iter();
-    let mut best = *it.next()?;
-    for e in it {
-        if less(&best, e) {
-            best = *e;
-        }
-    }
-    Some(best)
 }
 
 pub fn check(feed: &str, sym: &str, iv: Interval, b: &[Bar]) -> Row {
@@ -172,7 +159,7 @@ pub fn check(feed: &str, sym: &str, iv: Interval, b: &[Bar]) -> Row {
             }
         }
         if mad > 0.0 {
-            if let Some(top) = first_max(&ch, |a, c| (a.0 - mid).abs() < (c.0 - mid).abs()) {
+            if let Some(top) = ch.iter().copied().reduce(|a, c| if (a.0 - mid).abs() < (c.0 - mid).abs() { c } else { a }) {
                 r.jump = (top.0 - mid).abs() / mad;
                 r.jump_at = stamp(b[top.1].time, intraday);
             }
@@ -182,12 +169,7 @@ pub fn check(feed: &str, sym: &str, iv: Interval, b: &[Bar]) -> Row {
 }
 
 fn pad(s: &str, n: usize) -> String {
-    let c = s.chars().count();
-    if c >= n {
-        s.to_string()
-    } else {
-        format!("{s}{}", " ".repeat(n - c))
-    }
+    format!("{s:<n$}")
 }
 
 /// The printed table, with the closing count.

@@ -280,6 +280,16 @@ pub struct StrategyAnalysis {
 }
 
 impl OptionModel {
+    /// As saved and as AI control names it.
+    pub fn name(self) -> &'static str {
+        if self == OptionModel::Black76 { "black76" } else { "bsm" }
+    }
+
+    /// By that name; Black-Scholes-Merton for any other.
+    pub fn from_name(s: &str) -> OptionModel {
+        if s == OptionModel::Black76.name() { OptionModel::Black76 } else { OptionModel::Bsm }
+    }
+
     /// What holding the underlying costs or pays in the model: a future's price grows with nothing (the rate cancels).
     pub fn carry(self, rate: f64, yield_: f64) -> f64 {
         if self == OptionModel::Black76 { rate } else { yield_ }

@@ -10,6 +10,7 @@
 //! again; "loads": the edit may need other data (finer bars, venue sums). The page "waits" while that is on its way:
 //! read it again then. "pointer": for apps with a mouse only.
 
+use crate::indicators::{MaKind, PriceSource};
 use crate::{crypto::Venue, records::StudyRecord, volume_profile, Interval};
 use serde_json::{json, Value};
 
@@ -38,6 +39,16 @@ pub(crate) fn remove(key: &str) -> Value {
     json!({"id": format!("remove:{key}"), "label": crate::words::w("removeIndicator")})
 }
 
+/// The prices an indicator or an average can be computed from, as options.
+pub(crate) fn sources() -> Vec<Value> {
+    PriceSource::ALL.iter().map(|s| json!({"value": s.name(), "title": s.title()})).collect()
+}
+
+/// The kinds of moving average, as options.
+pub(crate) fn averages() -> Vec<Value> {
+    MaKind::ALL.iter().map(|k| json!({"value": k.name(), "title": k.title()})).collect()
+}
+
 /// The earliest date a date row takes: 1900.
 const FIRST_DATE: f64 = -2_208_988_800.0;
 
@@ -54,7 +65,7 @@ pub fn page(d: &Value, mine: Option<bool>, at: Interval, tz: chrono_tz::Tz, venu
         let percent = name.ends_with('%');
         inputs.push(json!({
             "kind": if percent { "percent" } else { "number" }, "id": format!("param:{i}"), "label": name, "value": value, "text": num(value),
-            "min": if percent { 1.0 } else if integer { 1.0 } else { 0.0001 }, "max": if percent { 100.0 } else { 5000.0 },
+            "min": if percent || integer { 1.0 } else { 0.0001 }, "max": if percent { 100.0 } else { 5000.0 },
             "step": if integer || percent { 1.0 } else { 0.1 }, "digits": if integer || percent { 0 } else { 2 },
             "hint": if !percent && value != def { Value::String(format!("Default {}", num(def))) } else { Value::Null },
         }));
@@ -63,12 +74,10 @@ pub fn page(d: &Value, mine: Option<bool>, at: Interval, tz: chrono_tz::Tz, venu
         inputs.push(json!({"kind": "note", "id": "noInputs", "label": "No inputs."}));
     }
     if let Some(src) = d["source"].as_str() {
-        let options: Vec<Value> = crate::indicators::PriceSource::ALL.iter().map(|s| json!({"value": s.name(), "title": s.title()})).collect();
-        inputs.push(json!({"kind": "choice", "id": "source", "label": "Source", "value": src, "options": options}));
+        inputs.push(json!({"kind": "choice", "id": "source", "label": "Source", "value": src, "options": sources()}));
     }
     if let Some(m) = d["maType"].as_str() {
-        let options: Vec<Value> = crate::indicators::MaKind::ALL.iter().map(|k| json!({"value": k.name(), "title": k.title()})).collect();
-        inputs.push(json!({"kind": "choice", "id": "maType", "label": "Average", "value": m, "options": options}));
+        inputs.push(json!({"kind": "choice", "id": "maType", "label": "Average", "value": m, "options": averages()}));
     }
     if let Some(o) = d["offset"].as_i64() {
         inputs.push(json!({"kind": "stepper", "id": "offset", "label": "Offset", "value": o, "min": -500, "max": 500, "unit": "bars",
@@ -141,7 +150,7 @@ fn profile_rows(d: &Value, at: Interval) -> Vec<Value> {
     let mut rows = vec![];
     if fixed {
         let mut options = vec![(String::new(), format!("Auto ({})", volume_profile::default_period(at).long_name()))];
-        options.extend(volume_profile::PERIODS.iter().map(|p| (p.name().to_string(), p.long_name().to_string())));
+        options.extend(volume_profile::PERIODS.iter().map(|p| (p.name().to_string(), p.long_name())));
         rows.push(marked(choice("period", "Period", d["period"].as_str().unwrap_or(""), &options), &["loads"]));
     }
     rows.push(choice("vp:placement", "Placement", if o.left { "left" } else { "right" }, &pairs(&[("left", "Left"), ("right", "Right")])));
@@ -179,7 +188,7 @@ fn vwap_rows(v: &Value, at: Interval, tz: chrono_tz::Tz) -> Vec<Value> {
     let mut rows = vec![marked(choice("vwap:anchor", "Anchor", if date.is_some() { "date" } else { raw }, &anchors), &["redraw"])];
     if let Some(t) = date {
         let shown = |t: f64| crate::timezones::same_clock(t, tz, crate::timezones::local_zone());
-        rows.push(crate::date_presets::row("vwap:date", "From", shown(t), intraday, Some(FIRST_DATE as f64), shown(crate::names::now().t)));
+        rows.push(crate::date_presets::row("vwap:date", "From", shown(t), intraday, Some(FIRST_DATE), shown(crate::names::now().t)));
     }
     let bands: Vec<Value> = (0..3)
         .map(|k| {
@@ -355,7 +364,7 @@ mod tests {
         st = go(&st, "vwap:band:2", json!(true));
         let p = pg(&st, Interval::H1);
         let from = find(&p, "vwap:date");
-        assert_eq!((from["value"].clone(), from["time"].clone(), from["min"].as_f64()), (json!(432_000.0), json!(true), Some(FIRST_DATE as f64)));
+        assert_eq!((from["value"].clone(), from["time"].clone(), from["min"].as_f64()), (json!(432_000.0), json!(true), Some(FIRST_DATE)));
         // On the device's clock what the chart's shows, and back.
         let (utc, day) = (chrono_tz::UTC, 1_767_571_200);
         let d = page(&StudyRecord::from_json(&edit_saved(&st, "vwap:anchor", &json!("date"), None, day).unwrap()).unwrap().describe(&[], true), None, Interval::H1, utc, None);

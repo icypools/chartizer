@@ -278,7 +278,7 @@ pub static PRESETS: &[Preset] = &[
 
 /// By name: exact ("Iron Condor", "iron_condor", "iron-condor"), then a prefix, then without "long ".
 pub fn named(s: &str) -> Option<&'static Preset> {
-    let k = s.to_lowercase().replace('_', " ").replace('-', " ");
+    let k = s.to_lowercase().replace(['_', '-'], " ");
     let norm = |x: &str| x.to_lowercase().replace('-', " ");
     PRESETS
         .iter()

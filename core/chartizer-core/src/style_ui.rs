@@ -8,7 +8,7 @@
 //! {value, min, max, text}; tint {color, custom, reset}; divider. "redraw": the edit changes other rows.
 
 use crate::prefs::defaults;
-use crate::theme::ChartType;
+use crate::theme::{ChartStyle, ChartType};
 use serde_json::{json, Value};
 
 /// `style`: the chart's style as saved; `applied`: with the theme's colors for fields at their defaults; `prefs`: the
@@ -23,8 +23,9 @@ pub fn page(style: &Value, applied: &Value, prefs: &Value, tint: &str) -> Value 
         json!({"kind": "percent", "id": id, "label": label, "value": value, "min": min, "max": max, "text": format!("{value}%")})
     };
     let share = |id: &str, label: &str, d: f64, min: f64, max: f64| percent(id, label, style[id].as_f64().unwrap_or(d) * 100.0, min, max);
+    let shipped = ChartStyle::default();
     let mono = style["monoBars"] != false;
-    let width = style["lineWidth"].as_f64().unwrap_or(1.5);
+    let width = style["lineWidth"].as_f64().unwrap_or(shipped.line_width);
     let color = prefs["chart.extHoursColor"].as_str().unwrap_or("");
     let shade = |id: &str, label: &str, d: f64| percent(id, label, prefs[id].as_f64().unwrap_or(d), 0.0, 40.0);
     json!({
@@ -41,9 +42,9 @@ pub fn page(style: &Value, applied: &Value, prefs: &Value, tint: &str) -> Value 
             {"kind": "toggle", "id": "monoBars", "label": "Black and White", "value": mono, "redraw": true},
             {"kind": "line", "id": "lineColor", "label": "Line", "color": applied["lineColor"], "help": "Line width (pt)",
              "width": {"id": "lineWidth", "value": width, "min": 0.5, "max": 5.0, "step": 0.5, "text": format!("{width:.1} pt")}},
-            share("thickness", "Bar Thickness", 0.7, 10.0, 100.0),
-            share("areaOpacity", "Area Fill", 0.15, 0.0, 60.0),
-            share("baselineLevel", "Baseline Level", 0.5, 0.0, 100.0),
+            share("thickness", "Bar Thickness", shipped.thickness, 10.0, 100.0),
+            share("areaOpacity", "Area Fill", shipped.area_opacity, 0.0, 60.0),
+            share("baselineLevel", "Baseline Level", shipped.baseline_level, 0.0, 100.0),
             {"kind": "divider"},
             {"kind": "tint", "id": "chart.extHoursColor", "label": "Extended Hours", "help": "Pre/post-market and overnight shading",
              "color": if color.is_empty() { tint } else { color }, "custom": !color.is_empty(), "reset": "Theme Color", "redraw": true},
@@ -83,7 +84,7 @@ mod tests {
 
     #[test]
     fn rows_and_edits() {
-        let style = serde_json::to_value(crate::theme::ChartStyle::default()).unwrap();
+        let style = serde_json::to_value(ChartStyle::default()).unwrap();
         let p = page(&style, &style, &json!({"chart.extHoursColor": "", "chart.extHoursOpacity": 8.0, "chart.overnightOpacity": 50.0}), "#C9BBA8");
         let row = |id: &str| p["rows"].as_array().unwrap().iter().find(|r| r["id"] == id).unwrap().clone();
         assert_eq!(p["rows"][0]["value"], "Candles");

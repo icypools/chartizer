@@ -1,5 +1,4 @@
-//! Saved option strategies: strategies.json, a JSON array
-//! of strategies (ISO 8601 dates, upper-case UUIDs):
+//! Saved option strategies: strategies.json, a JSON array of strategies (ISO 8601 dates, upper-case UUIDs):
 //! `[{"created","id","legs":[{"expiry","id","iv","kind","price","quantity","strike"}],"model","multiplier","name","rate",
 //! "symbol","view"?:{"hi","lo","pnlHi"?,"pnlLo"?},"yield"}]`.
 
@@ -52,12 +51,12 @@ pub fn iso(t: i64) -> String {
     DateTime::<Utc>::from_timestamp(t, 0).map(|d| d.format("%Y-%m-%dT%H:%M:%SZ").to_string()).unwrap_or_default()
 }
 
-/// A `Double` as `JSONDecoder` reads it (any JSON number).
+/// Any JSON number.
 fn dbl(o: &Map<String, Value>, k: &str) -> Option<f64> {
     o.get(k)?.as_f64()
 }
 
-/// An `Int` as `JSONDecoder` reads it (a whole number, also written with a fraction or exponent).
+/// A whole number, also written with a fraction or exponent.
 fn int(o: &Map<String, Value>, k: &str) -> Option<i64> {
     let v = o.get(k)?;
     v.as_i64().or_else(|| v.as_f64().filter(|f| f.fract() == 0.0 && f.abs() < 9.2e18).map(|f| f as i64))
@@ -113,7 +112,7 @@ impl SavedStrategy {
             symbol: string(o, "symbol")?,
             legs: o.get("legs")?.as_array()?.iter().map(SavedLeg::from_json).collect::<Option<Vec<_>>>()?,
             multiplier: dbl(o, "multiplier")?,
-            model: string(o, "model").filter(|m| m == "bsm" || m == "black76")?,
+            model: string(o, "model").filter(|m| OptionModel::from_name(m).name() == m)?,
             rate: dbl(o, "rate")?,
             yield_: dbl(o, "yield")?,
             created: parse_iso(o.get("created")?.as_str()?)?,
@@ -149,17 +148,13 @@ pub fn menu_json(text: &str) -> Value {
     Value::Array(list.iter().map(|s| {
         let first = s.legs.iter().filter(|l| l.kind != "U").map(|l| l.expiry).min();
         let day = first.map(|t| format!(" · {}", crate::events::day_label(t as f64))).unwrap_or_default();
-        serde_json::json!({"name": s.name, "id": s.id, "label": format!("{} · {}{day}", s.name, crate::symbols::display(&s.symbol))})
+        json!({"name": s.name, "id": s.id, "label": format!("{} · {}{day}", s.name, crate::symbols::display(&s.symbol))})
     }).collect())
 }
 
 /// strategies.json's text.
 pub fn to_text(list: &[SavedStrategy]) -> String {
-    swift_json::encoder(&Value::Array(list.iter().map(SavedStrategy::to_value).collect()), true)
-}
-
-pub fn model_name(m: OptionModel) -> &'static str {
-    if m == OptionModel::Black76 { "black76" } else { "bsm" }
+    swift_json::encoder(&Value::Array(list.iter().map(SavedStrategy::to_value).collect()))
 }
 
 /// A strategy as the file keeps it, without an id yet (`save_as` gives it one); `new_id` names its legs.
@@ -171,7 +166,7 @@ pub fn from_strategy(s: &OptionStrategy, now: f64, new_id: impl Fn() -> String) 
         symbol: s.symbol.clone(),
         legs: s.legs.iter().map(|l| SavedLeg { id: new_id().to_uppercase(), kind: l.kind.code().into(), quantity: l.quantity, strike: l.strike, expiry: l.expiry as i64, price: l.price, iv: l.iv }).collect(),
         multiplier: s.multiplier,
-        model: model_name(s.model).into(),
+        model: s.model.name().into(),
         rate: s.rate,
         yield_: s.yield_,
         created: now as i64,
@@ -184,7 +179,7 @@ pub fn to_strategy(s: &SavedStrategy) -> OptionStrategy {
         symbol: s.symbol.clone(),
         legs: s.legs.iter().filter_map(|l| Some(OptionLeg { kind: LegKind::from_code(&l.kind)?, quantity: l.quantity, strike: l.strike, expiry: l.expiry as f64, price: l.price, iv: l.iv })).collect(),
         multiplier: s.multiplier,
-        model: if s.model == "black76" { OptionModel::Black76 } else { OptionModel::Bsm },
+        model: OptionModel::from_name(&s.model),
         rate: s.rate,
         yield_: s.yield_,
         view: s.view,

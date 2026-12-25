@@ -6,9 +6,6 @@
 //! the chart shows extended hours). A trade older than the newest bar changes nothing. Daily and longer bars take
 //! the regular price only and lock at the close (the extended-hours price is the dotted line, symbols::extended_price);
 //! a regular trade on a later day (in a later week or month) starts that one's bar.
-//!
-//! The owner's cases (2026-12-16): the app opened after hours with yesterday's bars cached and the first quote drew a
-//! giant wick on the last candle; the 1h and 4h charts stayed at the 4 PM close while the 5m one moved.
 
 use crate::bars::period_start;
 use crate::model::Interval;

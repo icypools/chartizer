@@ -3,7 +3,7 @@
 use crate::ta::{max2, min2};
 use crate::Bar;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{json, Map, Value};
 use std::sync::LazyLock;
 
 /// The app's base colors (Paper theme); other themes map these to their own.
@@ -332,8 +332,8 @@ impl Default for ChartStyle {
             show_body: true,
             show_border: true,
             show_wick: true,
-            up_color: "#089981".into(),
-            down_color: "#F23645".into(),
+            up_color: palette::UP.into(),
+            down_color: palette::DOWN.into(),
             mono_bars: true,
             thickness: 0.7,
             line_color: "#000000".into(),
@@ -527,7 +527,7 @@ impl ChartTheme {
 
     /// Sets colors by key ("background", "ma1"…"ma8", "series1"…"series15"); returns the keys it didn't take
     /// (unknown, or not a hex color).
-    pub fn apply_colors(&mut self, colors: &serde_json::Map<String, Value>) -> Vec<String> {
+    pub fn apply_colors(&mut self, colors: &Map<String, Value>) -> Vec<String> {
         let mut unknown = vec![];
         for (k, v) in colors {
             let Some(hex) = v.as_str().and_then(normalized_hex) else {
@@ -556,9 +556,9 @@ impl ChartTheme {
     }
 
     /// Every editable color by key (the export's color sets).
-    pub fn colors(&self) -> serde_json::Map<String, Value> {
+    pub fn colors(&self) -> Map<String, Value> {
         let mut t = self.clone();
-        let mut m = serde_json::Map::new();
+        let mut m = Map::new();
         for (k, _, _) in COLOR_KEYS {
             m.insert(k.into(), Value::String(t.color_mut(&k.to_lowercase()).cloned().unwrap_or_default()));
         }
@@ -595,7 +595,7 @@ impl CustomTheme {
     }
 
     fn asks(&self) -> Value {
-        serde_json::json!({
+        json!({
             "delete": {"title": crate::words::named("deleteNamed", &self.name), "message": "Charts using it go back to Paper.", "button": crate::words::w("delete")},
             "reset": {"title": "Reset Colors?", "message": "Every color goes back to the theme it was made from.", "button": "Reset"},
         })
@@ -609,8 +609,8 @@ impl CustomTheme {
         let t = if dark { &self.dark } else { &self.light };
         let colors = t.colors();
         let group = |name: &str, keys: Vec<(String, String)>, swatches: bool| {
-            let keys: Vec<Value> = keys.into_iter().map(|(k, title)| serde_json::json!({"color": colors[&k], "key": k, "title": title})).collect();
-            serde_json::json!({"group": name, "keys": keys, "swatches": swatches})
+            let keys: Vec<Value> = keys.into_iter().map(|(k, title)| json!({"color": colors[&k], "key": k, "title": title})).collect();
+            json!({"group": name, "keys": keys, "swatches": swatches})
         };
         let numbered = |key: &str, title: &str, n: usize| (1..=n).map(|i| (format!("{key}{i}"), format!("{title} {i}"))).collect::<Vec<_>>();
         let mut groups: Vec<Value> = ["Chart", "Candles", "Volume", "Volume Profile"]
@@ -619,7 +619,7 @@ impl CustomTheme {
             .collect();
         groups.push(group("Moving Averages", numbered("ma", "Moving Average", 8), true));
         groups.push(group("Indicator and Compare Colors", numbered("series", "Color", 15), true));
-        serde_json::json!({
+        json!({
             "id": self.id, "name": self.name, "light": self.light.id, "dark": self.dark.id,
             "variant": if dark { "dark" } else { "light" }, "variants": [["light", word("themes.light")], ["dark", word("themes.dark")]],
             "groups": groups, "monospaced": t.monospaced,
@@ -635,7 +635,7 @@ impl CustomTheme {
 }
 
 fn menu_item(id: &str, word: &str) -> Value {
-    serde_json::json!({"id": id, "label": crate::words::w(word)})
+    json!({"id": id, "label": crate::words::w(word)})
 }
 
 /// The person's custom themes: themes.json's contents.
@@ -740,12 +740,12 @@ impl CustomThemes {
     }
 
     /// Colors by key on one variant: the keys it didn't take.
-    pub fn apply_colors(&mut self, id: &str, dark: bool, colors: &serde_json::Map<String, Value>) -> Vec<String> {
+    pub fn apply_colors(&mut self, id: &str, dark: bool, colors: &Map<String, Value>) -> Vec<String> {
         self.index(id).map(|i| self.themes[i].variant_mut(dark).apply_colors(colors)).unwrap_or_default()
     }
 
     /// The same for an editor: Err with the keys it didn't take.
-    pub fn set_colors(&mut self, id: &str, dark: bool, colors: &serde_json::Map<String, Value>) -> Result<CustomTheme, String> {
+    pub fn set_colors(&mut self, id: &str, dark: bool, colors: &Map<String, Value>) -> Result<CustomTheme, String> {
         let i = self.index(id).ok_or_else(|| "No such theme.".to_string())?;
         let bad = self.apply_colors(id, dark, colors);
         if !bad.is_empty() {
@@ -784,7 +784,7 @@ impl CustomThemes {
     /// One theme as JSON: `{"chartizerTheme":1,"name","light":{colors},"dark":{colors},"monospaced"}`.
     pub fn export(&self, id: &str) -> Option<String> {
         let t = self.theme(id)?;
-        let o = serde_json::json!({"chartizerTheme": 1, "name": t.name, "light": t.light.colors(), "dark": t.dark.colors(), "monospaced": t.light.monospaced});
+        let o = json!({"chartizerTheme": 1, "name": t.name, "light": t.light.colors(), "dark": t.dark.colors(), "monospaced": t.light.monospaced});
         serde_json::to_string_pretty(&o).ok()
     }
 
@@ -814,7 +814,7 @@ impl CustomThemes {
     /// A sample theme for screenshots: Synthwave's variants with warm candles and a deep plum background.
     pub fn demo(&mut self) -> CustomTheme {
         let t = self.create("Sunset", "synthwave");
-        let mut c = serde_json::Map::new();
+        let mut c = Map::new();
         for (k, v) in [("background", "#2B1B3D"), ("upBody", "#FFB347"), ("downBody", "#5B2A86"), ("upBorder", "#FFB347"), ("downBorder", "#C77DFF"), ("upWick", "#FFB347"), ("downWick", "#C77DFF"), ("line", "#FFB347"), ("volUp", "#FF8C42"), ("volDown", "#7B2CBF")] {
             c.insert(k.into(), Value::String(v.into()));
         }
@@ -855,9 +855,9 @@ pub fn lookup(id: &str) -> Option<ChartTheme> {
 
 /// Families for the pickers, built-in then custom: `{"id","name","light","dark","custom"}` (variants as theme objects).
 pub fn all_families_json() -> Vec<Value> {
-    let mut out: Vec<Value> = families().iter().map(|f| serde_json::json!({"id": f.id, "name": f.name, "light": f.light, "dark": f.dark, "custom": false})).collect();
+    let mut out: Vec<Value> = families().iter().map(|f| json!({"id": f.id, "name": f.name, "light": f.light, "dark": f.dark, "custom": false})).collect();
     for t in custom().themes {
-        out.push(serde_json::json!({"id": t.id, "name": t.name, "light": t.light.id, "dark": t.dark.id, "custom": true}));
+        out.push(json!({"id": t.id, "name": t.name, "light": t.light.id, "dark": t.dark.id, "custom": true}));
     }
     out
 }
@@ -878,11 +878,11 @@ pub fn picker(p: &crate::prefs::Prefs, system_dark: bool) -> Value {
             // Its menu: a custom theme's own, or a copy of a built-in one to change.
             f["menu"] = match own.themes.iter().find(|t| f["id"] == t.id.as_str()) {
                 Some(t) => {
-                    f["swatches"] = serde_json::json!([[t.light.background, t.light.up_body], [t.dark.background, t.dark.up_body]]);
-                    serde_json::json!([menu_item("edit", "themes.editItem"), menu_item("duplicate", "duplicate"), menu_item("export", "themes.export"),
+                    f["swatches"] = json!([[t.light.background, t.light.up_body], [t.dark.background, t.dark.up_body]]);
+                    json!([menu_item("edit", "themes.editItem"), menu_item("duplicate", "duplicate"), menu_item("export", "themes.export"),
                                        {"id": "delete", "label": word("delete"), "icon": "trash", "destructive": true}])
                 }
-                None => serde_json::json!([menu_item("duplicate", "themes.customizeCopy")]),
+                None => json!([menu_item("duplicate", "themes.customizeCopy")]),
             };
             f["tile"] = word("themes.tile").replace("{name}", f["name"].as_str().unwrap_or_default()).into();
             (f["lightPicked"], f["darkPicked"], f["picked"]) = ((l && !d).into(), (d && !l).into(), (l && d).into());
@@ -890,7 +890,7 @@ pub fn picker(p: &crate::prefs::Prefs, system_dark: bool) -> Value {
         })
         .collect();
     let note = word(match p.appearance.as_str() { "light" => "themes.alwaysLight", "dark" => "themes.alwaysDark", _ => "themes.system" });
-    serde_json::json!({"families": families, "note": note, "appearance": p.appearance, "appearances": crate::settings_ui::appearance_choices()})
+    json!({"families": families, "note": note, "appearance": p.appearance, "appearances": crate::settings_ui::appearance_choices()})
 }
 
 /// Every theme variant, built-in then custom.

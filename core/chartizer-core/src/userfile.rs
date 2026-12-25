@@ -23,7 +23,7 @@
 //!   never takes or sends them (only `sync::FILES` by name).
 
 use crate::lock;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -263,7 +263,7 @@ pub fn read(path: &Path) -> Option<String> {
 
 /// Files a sync wrote that the app doesn't show yet (`shown`), by path: what the app's memory comes from, and what the
 /// sync wrote. A save meanwhile is merged with it, or the app's older copy would delete what the sync brought.
-static UNREAD: Mutex<Option<std::collections::HashMap<PathBuf, (Option<String>, String)>>> = Mutex::new(None);
+static UNREAD: Mutex<Option<HashMap<PathBuf, (Option<String>, String)>>> = Mutex::new(None);
 
 /// Each write of a sync the app doesn't show yet (`shown`): the file, its text before and after. A save doesn't touch it.
 static BROUGHT: Mutex<Vec<(PathBuf, Option<String>, String)>> = Mutex::new(Vec::new());
@@ -406,13 +406,7 @@ pub fn aside_path(path: &Path, stamp: &str) -> PathBuf {
 
 /// The local date and time now (the system's zone; UTC when it can't be told).
 fn local_now() -> chrono::NaiveDateTime {
-    use chrono::TimeZone;
-    let secs = crate::unix_now() as i64;
-    let now = chrono::DateTime::from_timestamp(secs, 0).unwrap_or_default();
-    match iana_time_zone::get_timezone().ok().and_then(|z| z.parse::<chrono_tz::Tz>().ok()) {
-        Some(tz) => tz.from_utc_datetime(&now.naive_utc()).naive_local(),
-        None => now.naive_utc(),
-    }
+    crate::timezones::at(crate::unix_now(), crate::timezones::local_zone()).naive_local()
 }
 
 fn stamp() -> String {
@@ -420,7 +414,7 @@ fn stamp() -> String {
 }
 
 /// Damaged files whose sync copy the app was asked for (`load_for_shell`), and where each was moved.
-static ASKED: Mutex<Option<std::collections::HashMap<PathBuf, PathBuf>>> = Mutex::new(None);
+static ASKED: Mutex<Option<HashMap<PathBuf, PathBuf>>> = Mutex::new(None);
 
 fn notice_aside(path: &Path, kept: &Path) {
     notice(format!("{} couldn't be read, so Chartizer started without it. The damaged file was kept as {} in the same folder.", file_name(path), file_name(kept)));

@@ -1248,7 +1248,7 @@ fn options(ctx: &mut Ctx, name: &str, a: &Args) -> R {
         };
         // The 3-month T-bill's unless given (4% in a demo).
         let rate = a.f64("rate").unwrap_or_else(|| if ctx.demo { om::DEFAULT_RATE } else { chartizer_data::risk_free_rate() });
-        let q = if a.str("model").as_deref() == Some("black76") { rate } else { a.f64("dividend_yield").unwrap_or(0.0) };
+        let q = om::OptionModel::from_name(&a.str("model").unwrap_or_default()).carry(rate, a.f64("dividend_yield").unwrap_or(0.0));
         let vol = a.f64("iv").map(|v| if v > 3.0 { v / 100.0 } else { v }).or_else(|| a.f64("price").and_then(|p| om::implied_vol(right, p, spot, k, t, rate, q)));
         let v = vol.ok_or("Give iv, or a price within what any volatility gives")?;
         let g = om::greeks(right, spot, k, t, rate, q, v);

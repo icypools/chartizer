@@ -228,7 +228,7 @@ impl Interval {
         self.minutes().is_some()
     }
 
-    /// Largest base resolution (in minutes) from `supported` that divides this timeframe evenly (Interval.base): the
+    /// Largest base resolution (in minutes) from `supported` that divides this timeframe evenly: the
     /// largest supported one for daily and longer, 1 when none divides it.
     pub fn base(self, supported: &[i64]) -> i64 {
         match self.minutes() {
@@ -237,11 +237,11 @@ impl Interval {
         }
     }
 
-    /// Long name for the picker ("6 Hours", "3 Months (Quarterly)"), as Interval.longName.
+    /// Long name for the picker ("6 Hours", "3 Months (Quarterly)").
     pub fn long_name(self) -> String {
         let pl = |n: i64| if n == 1 { "" } else { "s" };
         if let Some(m) = self.minutes() {
-            return if m < 60 || m % 60 != 0 { format!("{m} Minute{}", pl(m)) } else { format!("{} Hour{}", m / 60, if m == 60 { "" } else { "s" }) };
+            return if m < 60 || m % 60 != 0 { format!("{m} Minute{}", pl(m)) } else { format!("{} Hour{}", m / 60, pl(m / 60)) };
         }
         if let Some(d) = self.days() {
             return format!("{d} Day{}", pl(d));
@@ -257,7 +257,7 @@ impl Interval {
         }
     }
 
-    /// The timeframe picker's groups (Interval.groups).
+    /// The timeframe picker's groups.
     pub const GROUPS: [(&'static str, &'static [Interval]); 5] = [
         ("Minutes", &[Interval::M1, Interval::M2, Interval::M3, Interval::M5, Interval::M10, Interval::M15, Interval::M30, Interval::M45]),
         ("Hours", &[Interval::H1, Interval::H2, Interval::H3, Interval::H4, Interval::H6, Interval::H8, Interval::H12]),
@@ -267,7 +267,7 @@ impl Interval {
     ];
 }
 
-/// The first instant of a local day, as Foundation's `Calendar.startOfDay` gives it: midnight, or where a clock change
+/// The first instant of a local day: midnight, or where a clock change
 /// skips midnight (Havana, Tehran, São Paulo in some years) the first time that exists that day.
 pub fn day_start<T: chrono::TimeZone>(d: chrono::NaiveDate, tz: &T) -> i64 {
     use chrono::TimeZone;
@@ -282,7 +282,7 @@ pub fn day_start<T: chrono::TimeZone>(d: chrono::NaiveDate, tz: &T) -> i64 {
 
 /// The start of the day time `t` falls on in `tz`.
 pub fn day_start_at(t: f64, tz: chrono_tz::Tz) -> i64 {
-    day_start(chrono::DateTime::from_timestamp(t.floor() as i64, 0).unwrap_or_default().with_timezone(&tz).date_naive(), &tz)
+    day_start(crate::timezones::at(t, tz).date_naive(), &tz)
 }
 
 /// A daily bar's time: the start of the New York day `t` falls on.

@@ -46,7 +46,7 @@ pub fn change<T: TimeZone>(v: &Value, tz: &T) -> Value {
     json!({"value": to, "text": text(to, time, tz)})
 }
 
-/// (short label, Unix seconds, menu title), as the Mac lists them.
+/// (short label, Unix seconds, menu title).
 pub fn presets<T: TimeZone>(now: &DateTime<T>) -> Vec<(&'static str, i64, &'static str)> {
     let tz = now.timezone();
     let day = now.date_naive();

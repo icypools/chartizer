@@ -4,8 +4,11 @@
 //! item by item, arrays of strings by additions and removals; anything else takes the newer side.
 
 use crate::lock;
-use serde_json::{Map, Value};
+use serde_json::{json, Map, Value};
 use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::time::SystemTime;
 
 /// The synced files and the keys that stay on each device.
 pub const FILES: &[(&str, &[&str])] = &[
@@ -246,9 +249,6 @@ fn merge_strings(b: &[Value], l: &[Value], r: &[Value], local_newer: bool) -> Op
 // each the JSON text the Mac writes, plus `<name>.bak`, the folder's previous copy, kept before it is overwritten.
 // Each device keeps the version both sides had at its last sync in `<local dir>/.sync-base/<name>`. The ports keep
 // settings.json's chart part locally as chart.json (`local_name`); everything else has the same name.
-
-use std::path::{Path, PathBuf};
-use std::time::SystemTime;
 
 /// The local file a synced file is kept in by the Linux, Windows and Android apps.
 pub fn local_name(name: &str) -> &str {
@@ -711,7 +711,7 @@ pub fn from_bundle(text: &str, name: &str) -> Option<String> {
 /// The sync folder's temporary files a crash left (`.<name>.tmp`), once per folder per run: only `FILES` and their
 /// `.bak` are ever written there, and nothing else in it is read.
 fn clean_folder_once(f: &Path) {
-    static DONE: std::sync::Mutex<Option<std::collections::HashSet<PathBuf>>> = std::sync::Mutex::new(None);
+    static DONE: Mutex<Option<HashSet<PathBuf>>> = Mutex::new(None);
     if lock(&DONE).get_or_insert_with(Default::default).insert(f.to_path_buf()) {
         crate::userfile::clean_temp(f);
     }
@@ -830,7 +830,7 @@ impl SyncState {
     }
 
     pub fn to_json(&self) -> Value {
-        serde_json::json!({
+        json!({
             "enabled": self.enabled, "folder": self.folder, "folderName": self.folder_name, "lastSync": self.last_sync,
             "lastChanges": self.last_changes, "error": self.error,
         })
@@ -881,7 +881,7 @@ pub fn export_bundle(files: &[(String, String)]) -> String {
             m.insert(name.clone(), v);
         }
     }
-    crate::swift_json::serialization(&serde_json::json!({"chartizer": 1, "files": Value::Object(m)}))
+    crate::swift_json::serialization(&json!({"chartizer": 1, "files": Value::Object(m)}))
 }
 
 /// The files of an exported document, each as the text a merge reads; None when it isn't one.

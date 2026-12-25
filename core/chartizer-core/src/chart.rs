@@ -574,7 +574,7 @@ impl Chart {
     /// The bar the legend reads (crate::legend::index): under the pointer, else the latest.
     pub fn legend_index(&self, width: f64, height: f64) -> Option<usize> {
         let f = self.frame(self.plot_rect(width, height))?;
-        crate::legend::index(&f, self.hover, self.bars.len(), true)
+        crate::legend::index(&f, self.hover, self.bars.len())
     }
 
     /// The time of the bar under the crosshair (what the other charts of a grid line up on), if it's over the chart.

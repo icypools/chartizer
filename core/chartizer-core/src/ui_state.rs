@@ -1,23 +1,18 @@
-//! settings.json: the first window's chart, its scale switches, compares, drawings, indicators, moving averages, style and
-//! zoom, in the form every version and platform reads. Also the
-//! rules for what is saved (averages de-duplicated, the zoom, a price scale), the watchlist's width beside the chart, and
-//! the first-run check: a fresh install's state against the shipped defaults.
+//! settings.json: the first window's chart, its scale switches, compares, drawings, indicators, moving averages, style
+//! and zoom, in the form every version and platform reads. Also the rules for what is saved (averages de-duplicated, the
+//! zoom, a price scale), the watchlist's width beside the chart, and the first-run check: a fresh install's state against
+//! the shipped defaults.
 
 use serde_json::{json, Map, Value};
 
 /// The shipped chart style, as saved.
 pub fn chart_style_default() -> Value {
-    json!({
-        "type": "Candles", "upBody": "#FFFFFF", "downBody": "#000000", "upBorder": "#000000", "downBorder": "#000000",
-        "upWick": "#000000", "downWick": "#000000", "showBody": true, "showBorder": true, "showWick": true,
-        "upColor": "#089981", "downColor": "#F23645", "monoBars": true, "thickness": 0.7, "lineColor": "#000000",
-        "lineWidth": 1.5, "areaOpacity": 0.15, "baselineLevel": 0.5,
-    })
+    json!(crate::theme::ChartStyle::default())
 }
 
 /// settings.json's text for the state.
 pub fn settings_text(state: &Value) -> String {
-    crate::swift_json::encoder(state, true)
+    crate::swift_json::encoder(state)
 }
 
 /// Equal as values: numbers by value, absent optionals equal to each other.
@@ -54,9 +49,14 @@ pub fn deduped_averages(list: &[Value]) -> Vec<usize> {
     keep
 }
 
-/// A fixed price scale as saved: stretch 0.05–20 and shift ±20, to three decimals.
-pub fn price_scale(stretch: f64, shift: f64) -> (f64, f64) {
-    let s = (stretch.clamp(0.05, 20.0) * 1000.0).round() / 1000.0;
+/// How far the price axis or a pane's can be stretched by hand.
+pub fn stretch(v: f64) -> f64 {
+    v.clamp(0.05, 20.0)
+}
+
+/// A fixed price scale as saved: its stretch and a shift of ±20, to three decimals.
+pub fn price_scale(by: f64, shift: f64) -> (f64, f64) {
+    let s = (stretch(by) * 1000.0).round() / 1000.0;
     let c = (shift.clamp(-20.0, 20.0) * 1000.0).round() / 1000.0;
     (s, c)
 }
@@ -68,41 +68,41 @@ pub fn zoom_width(w: f64) -> f64 {
 
 /// The saved zooms (`zoom`: "<chart>|w" for each chart, "*|w" for one without its own) after chart `chart` was zoomed
 /// to `w`; none when nothing changed.
-pub fn zoom_noted(zoom: &serde_json::Value, chart: &str, w: f64) -> Option<serde_json::Value> {
+pub fn zoom_noted(zoom: &Value, chart: &str, w: f64) -> Option<Value> {
     let w = zoom_width(w);
     let mut m = zoom.as_object().cloned().unwrap_or_default();
     let keys = [format!("{chart}|w"), "*|w".to_string()];
-    if keys.iter().all(|k| m.get(k).and_then(serde_json::Value::as_f64) == Some(w)) {
+    if keys.iter().all(|k| m.get(k).and_then(Value::as_f64) == Some(w)) {
         return None;
     }
     for k in keys {
-        m.insert(k, serde_json::json!(w));
+        m.insert(k, json!(w));
     }
-    Some(serde_json::Value::Object(m))
+    Some(Value::Object(m))
 }
 
 /// The candle width saved for chart `chart`, else the last one saved for any chart.
-pub fn zoom_saved(zoom: &serde_json::Value, chart: &str) -> Option<f64> {
+pub fn zoom_saved(zoom: &Value, chart: &str) -> Option<f64> {
     [format!("{chart}|w"), "*|w".to_string()].iter().find_map(|k| zoom[k.as_str()].as_f64()).filter(|w| *w > 0.0)
 }
 
 /// The candle width saved for chart `chart` itself.
-pub fn zoom_own(zoom: &serde_json::Value, chart: &str) -> Option<f64> {
+pub fn zoom_own(zoom: &Value, chart: &str) -> Option<f64> {
     zoom[format!("{chart}|w").as_str()].as_f64()
 }
 
 /// Chart `chart`'s hand-set price scale (stretch, shift) in the saved zooms ("<chart>|ps", "<chart>|pc"); None: fitted.
-pub fn scale_noted(zoom: &mut serde_json::Map<String, serde_json::Value>, chart: &str, scale: Option<(f64, f64)>) {
+pub fn scale_noted(zoom: &mut Map<String, Value>, chart: &str, scale: Option<(f64, f64)>) {
     let v = scale.map(|(a, b)| price_scale(a, b));
     for (k, x) in [("ps", v.map(|v| v.0)), ("pc", v.map(|v| v.1).filter(|c| *c != 0.0))] {
         match x {
-            Some(x) => zoom.insert(format!("{chart}|{k}"), serde_json::json!(x)),
+            Some(x) => zoom.insert(format!("{chart}|{k}"), json!(x)),
             None => zoom.remove(&format!("{chart}|{k}")),
         };
     }
 }
 
-pub fn scale_saved(zoom: &serde_json::Value, chart: &str) -> Option<(f64, f64)> {
+pub fn scale_saved(zoom: &Value, chart: &str) -> Option<(f64, f64)> {
     let n = |k: &str| zoom[format!("{chart}|{k}").as_str()].as_f64();
     Some((n("ps")?, n("pc").unwrap_or(0.0)))
 }
@@ -117,15 +117,15 @@ pub fn list_limits(total: f64) -> (f64, f64) {
     (210.0, (total - 500.0).clamp(210.0, 700.0))
 }
 
-/// How narrow and wide the strategy beside the option chain can be dragged in a page `total` wide: a leg fits in one row.
-pub fn strategy_limits(total: f64) -> (f64, f64) {
-    (400.0, (total - 200.0).clamp(400.0, 760.0))
-}
-
-/// Its width there: as dragged (`w`), or the shipped share of the window.
+/// The watchlist's width there: as dragged (`w`), or the shipped share of the window.
 pub fn list_width(total: f64, w: Option<f64>) -> f64 {
     let (min, max) = list_limits(total);
     w.unwrap_or(total * crate::prefs::defaults::WATCHLIST_FRACTION).clamp(min, max)
+}
+
+/// How narrow and wide the strategy beside the option chain can be dragged in a page `total` wide: a leg fits in one row.
+pub fn strategy_limits(total: f64) -> (f64, f64) {
+    (400.0, (total - 200.0).clamp(400.0, 760.0))
 }
 
 /// A watchlist's columns (symbol, last, change) in `width`: the last two as wide as they were dragged, narrower where the
@@ -210,18 +210,20 @@ pub fn overlay_settings(file: &str, new: &Value) -> String {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
     #[test]
     fn a_vwap_date_is_no_default() {
-        let t = |a: &str| super::indicator_template(&serde_json::json!({"id": "x", "vw": {"anchor": a, "fill": true}}), "y");
+        let t = |a: &str| indicator_template(&json!({"id": "x", "vw": {"anchor": a, "fill": true}}), "y");
         assert!(!t("t:1767225600").contains("anchor") && t("W").contains("anchor"));
     }
 
     #[test]
     fn zooms_are_kept_per_chart_and_for_new_ones() {
-        let z = super::zoom_noted(&serde_json::json!({"0|w": 5.0, "0|ps": 2.0}), "1", 7.123).unwrap();
-        assert_eq!(z, serde_json::json!({"0|w": 5.0, "0|ps": 2.0, "1|w": 7.12, "*|w": 7.12}));
-        assert_eq!((super::zoom_saved(&z, "0"), super::zoom_saved(&z, "1"), super::zoom_saved(&z, "4")), (Some(5.0), Some(7.12), Some(7.12)));
-        assert!(super::zoom_noted(&z, "1", 7.121).is_none());
-        assert_eq!((super::zoom_width(0.0), super::zoom_width(500.0), super::zoom_saved(&serde_json::Value::Null, "0")), (0.2, 80.0, None));
+        let z = zoom_noted(&json!({"0|w": 5.0, "0|ps": 2.0}), "1", 7.123).unwrap();
+        assert_eq!(z, json!({"0|w": 5.0, "0|ps": 2.0, "1|w": 7.12, "*|w": 7.12}));
+        assert_eq!((zoom_saved(&z, "0"), zoom_saved(&z, "1"), zoom_saved(&z, "4")), (Some(5.0), Some(7.12), Some(7.12)));
+        assert!(zoom_noted(&z, "1", 7.121).is_none());
+        assert_eq!((zoom_width(0.0), zoom_width(500.0), zoom_saved(&Value::Null, "0")), (0.2, 80.0, None));
     }
 }

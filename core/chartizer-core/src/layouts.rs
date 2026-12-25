@@ -328,7 +328,7 @@ impl LayoutFile {
 
     /// The file's text: sorted keys, the same bytes from every app.
     pub fn text(&self) -> String {
-        crate::swift_json::encoder(&self.to_json(), true)
+        crate::swift_json::encoder(&self.to_json())
     }
 
     /// A layout by id; the built-in Default for its own id or one that's gone.

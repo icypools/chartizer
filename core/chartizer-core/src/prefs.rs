@@ -30,7 +30,7 @@ pub mod defaults {
     pub const FLASH_TICKS: bool = true;
     /// Plain name under futures symbols in the watchlist ("Corn · Dec 2026").
     pub const SHOW_FUTURES_NAMES: bool = true;
-    /// Starred timeframes (chips beside the picker), as Interval.defaultFavorites.
+    /// Starred timeframes (chips beside the picker).
     pub const FAVORITE_INTERVALS: [&str; 10] = ["5m", "15m", "1h", "4h", "D", "W", "M", "3M", "6M", "12M"];
     pub const SETTINGS_SECTION: &str = "general";
     /// Brokerage data sources, first to last (each used only once connected).
@@ -268,6 +268,15 @@ pub fn cast_number(v: &Value) -> Option<f64> {
     }
 }
 
+/// The timeframes `names` names, in the picker's order (unknown names dropped).
+fn in_order(names: &[String]) -> Vec<String> {
+    crate::Interval::ordered(names).iter().map(|i| i.name().to_string()).collect()
+}
+
+fn custom_only(names: Vec<String>) -> Vec<String> {
+    names.into_iter().filter(|n| crate::Interval::from_name(n).is_some_and(|i| i.is_custom())).collect()
+}
+
 fn cast_strings(v: &Value) -> Option<Vec<String>> {
     v.as_array()?.iter().map(|x| x.as_str().map(str::to_string)).collect()
 }
@@ -289,8 +298,8 @@ pub fn read(map: &Map<String, Value>, key: &str) -> Value {
         Kind::StrMap => v.as_object().and_then(|o| o.iter().map(|(a, b)| Some((a.clone(), Value::from(b.as_str()?)))).collect::<Option<Map<_, _>>>()).map(Value::Object),
         Kind::Widths => v.as_array().and_then(|a| a.iter().map(cast_double).collect::<Option<Vec<f64>>>()).filter(|w| w.len() == 3).map(Value::from),
         Kind::Favorites => cast_strings(v).map(|names| {
-            let custom = key == "tf.custom";
-            Value::from(crate::Interval::ordered(&names).into_iter().filter(|i| !custom || i.is_custom()).map(|i| i.name()).collect::<Vec<_>>())
+            let names = in_order(&names);
+            Value::from(if key == "tf.custom" { custom_only(names) } else { names })
         }),
         Kind::Sources => cast_strings(v).map(|s| {
             let former = defaults::FORMER_DATA_SOURCES.iter().any(|f| f.len() == s.len() && f.iter().zip(&s).all(|(a, b)| a == b));
@@ -354,8 +363,8 @@ pub struct Prefs {
     /// "chart.hidden": series hidden from the chart ("volume", "ma", "ma:<id>", "st:<id>", "cmp:<symbol>").
     pub hidden: Vec<String>,
     /// "chart.layers": the visual order on the price chart, back to front (crate::layers); empty: the shipped order.
-    /// Read here but not in `to_json`: the visual-order commands write the key themselves (removed when empty, as
-    /// the Mac does).
+    /// Read here but not in `to_json`: the visual-order commands write the key themselves (removed when
+    /// empty).
     pub layers: Vec<String>,
     /// "indicator.defaults": the person's saved default per indicator kind ("Save as my default"), kind name → the
     /// study's template as JSON text (ui_state::indicator_template). New indicators of that kind start from it. In
@@ -407,11 +416,12 @@ pub fn show(dark: Option<bool>) {
 }
 
 impl Prefs {
-    /// Reads the keys present (others keep their current value), clamped and checked as the Mac app does.
+    /// Reads the keys present (others keep their current value), clamped and checked.
     pub fn apply(&mut self, v: &Value) {
         let s = |k: &str| v.get(k).and_then(Value::as_str).map(str::to_string);
         let b = |k: &str| v.get(k).and_then(cast_bool);
         let n = |k: &str| v.get(k).and_then(cast_number);
+        let l = |k: &str| v.get(k).filter(|a| a.is_array()).map(crate::texts);
         if let Some(a) = s("appearance").filter(|a| ["system", "light", "dark"].contains(&a.as_str())) {
             self.appearance = a;
         }
@@ -426,8 +436,8 @@ impl Prefs {
         if let Some(z) = s("chart.timeZone").filter(|z| crate::timezones::is_valid(z)) {
             self.time_zone = z;
         }
-        if let Some(a) = v.get("chart.timeZoneRecents").and_then(Value::as_array) {
-            self.time_zone_recents = a.iter().filter_map(|x| x.as_str().map(str::to_string)).filter(|z| crate::timezones::is_valid(z)).take(6).collect();
+        if let Some(a) = l("chart.timeZoneRecents") {
+            self.time_zone_recents = a.into_iter().filter(|z| crate::timezones::is_valid(z)).take(6).collect();
         }
         if let Some(x) = b("chart.showLocalTime") {
             self.show_local_time = x;
@@ -465,11 +475,11 @@ impl Prefs {
         if let Some(x) = b("watchlist.futuresNames") {
             self.show_futures_names = x;
         }
-        if let Some(a) = v.get("chart.hidden").and_then(Value::as_array) {
-            self.hidden = a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect();
+        if let Some(a) = l("chart.hidden") {
+            self.hidden = a;
         }
-        if let Some(a) = v.get("chart.layers").and_then(Value::as_array) {
-            self.layers = a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect();
+        if let Some(a) = l("chart.layers") {
+            self.layers = a;
         }
         // An object replaces the saved defaults (string entries only); null forgets them all.
         match v.get("indicator.defaults") {
@@ -482,18 +492,15 @@ impl Prefs {
             Some(Value::Null) => self.averages_default = None,
             _ => {}
         }
-        if let Some(a) = v.get("tf.favorites").and_then(Value::as_array) {
-            // As the Mac reads it: every timeframe the list names, in the picker's order (unknown names dropped).
-            let names: Vec<&str> = a.iter().filter_map(Value::as_str).collect();
-            self.favorite_intervals = crate::Interval::ordered(&names).iter().map(|i| i.name().to_string()).collect();
+        if let Some(a) = l("tf.favorites") {
+            self.favorite_intervals = in_order(&a);
         }
-        if let Some(a) = v.get("tf.custom").and_then(Value::as_array) {
-            let names: Vec<&str> = a.iter().filter_map(Value::as_str).collect();
-            self.custom_intervals = crate::Interval::ordered(&names).iter().filter(|i| i.is_custom()).map(|i| i.name().to_string()).collect();
+        if let Some(a) = l("tf.custom") {
+            self.custom_intervals = custom_only(in_order(&a));
         }
-        if let Some(a) = v.get("tf.collapsed").and_then(Value::as_array) {
+        if let Some(a) = l("tf.collapsed") {
             self.collapsed_tf_groups =
-                crate::Interval::GROUPS.iter().map(|g| g.0).filter(|t| a.iter().any(|x| x.as_str() == Some(t))).map(String::from).collect();
+                crate::Interval::GROUPS.iter().map(|g| g.0).filter(|t| a.iter().any(|x| x == t)).map(String::from).collect();
         }
     }
 
@@ -518,7 +525,7 @@ impl Prefs {
         } else {
             set.push(iv.name().to_string());
         }
-        self.favorite_intervals = crate::Interval::ordered(&set).iter().map(|i| i.name().to_string()).collect();
+        self.favorite_intervals = in_order(&set);
         true
     }
 
@@ -576,17 +583,14 @@ impl Prefs {
         let Some(iv) = crate::Interval::from_name(t) else {
             return Err(format!("\"{t}\" isn't a timeframe. Use a whole number and a unit: 7m, 90m, 5h, 4D, 3W, 2M (up to 1439 minutes, 23 hours, 365 days, 52 weeks, 12 months)."));
         };
-        if !iv.is_custom() {
-            return Err(format!("{} is already in the list.", iv.long_name()));
-        }
-        if self.custom_intervals.iter().any(|c| c == iv.name()) {
+        if !iv.is_custom() || self.custom_intervals.iter().any(|c| c == iv.name()) {
             return Err(format!("{} is already in the list.", iv.long_name()));
         }
         if self.custom_intervals.len() >= Self::MAX_CUSTOM_INTERVALS {
             return Err(format!("{} timeframes of your own is the most: remove one first.", Self::MAX_CUSTOM_INTERVALS));
         }
         self.custom_intervals.push(iv.name().to_string());
-        self.custom_intervals = crate::Interval::ordered(&self.custom_intervals).iter().map(|i| i.name().to_string()).collect();
+        self.custom_intervals = in_order(&self.custom_intervals);
         Ok(iv.name().to_string())
     }
 

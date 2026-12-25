@@ -1,7 +1,6 @@
-//! What the Options window shows: the chain table for one expiry (calls |
-//! strike | puts, ITM shading, the spot line, the ATM row), the strategy presets and a strategy built from one around
-//! the money, and the payoff chart (P&L at expiry and on a date, profit / loss areas, breakevens, spot) as a draw
-//! list with its stats. `demo` generates a realistic chain for offline screenshots.
+//! What the Options window shows: the chain table for one expiry (calls | strike | puts, ITM shading, the spot line, the
+//! ATM row), the strategy presets and a strategy built from one around the money, and the payoff chart (P&L at expiry and
+//! on a date, profit / loss areas, breakevens, spot) as a draw list with its stats. `demo` generates a realistic chain for offline screenshots.
 
 use crate::events::day_label;
 use crate::chart::{Anchor, Face, Weight, Op, Rect, Rgba, Seg};
@@ -41,7 +40,7 @@ pub const DEFAULT_COLUMNS_PHONE_GREEKS: &[&str] = &["gamma", "theta", "vega", "d
 pub const DEFAULT_DAYS: f64 = 30.0;
 pub const DEFAULT_IV: f64 = 0.3;
 
-/// "1234.56" under 100 000, "123.5K" above (compactMoney).
+/// "1234.56" under 100 000, "123.5K" above.
 pub fn compact_money(v: f64) -> String {
     if v >= 100_000.0 { compact(v) } else { printf_f(v, if v >= 100.0 { 0 } else { 2 }, false) }
 }
@@ -97,7 +96,6 @@ pub fn pnl_labels(values: &[f64], step: f64) -> Vec<String> {
         })
         .collect()
 }
-
 
 fn price_text(v: Option<f64>) -> String {
     v.map(|x| printf_f(x, if x.abs() >= 1000.0 { 0 } else { 2 }, false)).unwrap_or(NONE.into())
@@ -193,7 +191,7 @@ pub fn shown_strikes(c: &OptionChain, o: &ChainOptions) -> (Vec<f64>, usize, usi
     let strikes = c.strikes();
     let ks: Vec<f64> = if o.two_sided_only && two.len() >= 5 { strikes.into_iter().filter(|k| two.contains(k)).collect() } else { strikes };
     let target = c.atm_strike().unwrap_or(c.underlying);
-    let atm = ks.iter().copied().reduce(|a, b| if (b - target).abs() < (a - target).abs() { b } else { a }).unwrap_or(c.underlying);
+    let atm = oc::nearest(&ks, target).unwrap_or(c.underlying);
     let (i, n) = (ks.iter().position(|k| *k == atm).unwrap_or(0) as i64, o.strikes as i64);
     let shown: Vec<f64> = if o.all_strikes {
         ks
@@ -266,7 +264,6 @@ pub fn chain(c: &OptionChain, o: &ChainOptions, strategy: Option<&OptionStrategy
         "itmTint": if dark { ITM_TINT_DARK } else { ITM_TINT }, "accent": ACCENT,
     })
 }
-
 
 /// The Add Leg menu's items. `multiplier`: shares per contract.
 pub fn add_legs(multiplier: f64) -> Value {
@@ -402,7 +399,7 @@ pub fn preset_legs(p: &Preset, s0: &OptionStrategy, chain: Option<&OptionChain>,
     if strikes.is_empty() || spot.is_nan() || spot <= 0.0 {
         return s.legs;
     }
-    let atm_idx = (0..strikes.len()).reduce(|a, b| if (strikes[b] - spot).abs() < (strikes[a] - spot).abs() { b } else { a }).unwrap_or(0) as i64;
+    let atm_idx = oc::nearest(&strikes, spot).and_then(|n| strikes.iter().position(|k| *k == n)).unwrap_or(0) as i64;
     let first_expiry = chain.map(|c| c.expiry).unwrap_or(now + 30.0 * 86400.0);
     let mut ks: Vec<f64> = vec![];
     for &(kind, _, off, _, target) in p.legs {
@@ -725,7 +722,7 @@ fn text_w(s: &str, size: f64) -> f64 {
     s.chars().count() as f64 * size * 0.56
 }
 
-/// The payoff chart (PayoffChart): profit / loss areas under the expiry curve, round ticks on both axes, the zero line,
+/// The payoff chart: profit / loss areas under the expiry curve, round ticks on both axes, the zero line,
 /// the spot (dashed accent), the curve on the chosen date (dashed orange) and at expiry (solid), breakeven dots, a
 /// legend, and the readout at `hover` (x in points).
 pub fn payoff_ops(a: &StrategyAnalysis, spot: f64, view: Option<&PayoffView>, w: f64, h: f64, dark: bool, hover: Option<f64>) -> Vec<Op> {
@@ -908,7 +905,7 @@ pub fn demo(symbol: &str, expiry: Option<f64>, now: f64) -> OptionChain {
     let (rate, yield_) = (options::DEFAULT_RATE, 0.012);
     let expiries = demo_expiries(now);
     let exp = match expiry {
-        Some(e) => expiries.iter().copied().reduce(|a, b| if (b - e).abs() < (a - e).abs() { b } else { a }).unwrap_or(e),
+        Some(e) => oc::nearest(&expiries, e).unwrap_or(e),
         None => oc::nearest_expiry(&expiries, now, DEFAULT_DAYS).unwrap_or(now + 30.0 * 86400.0),
     };
     let t = options::years(exp, now).max(1.0 / 365.0);

@@ -690,7 +690,7 @@ pub fn str_of(v: &Value) -> Option<&str> {
 pub fn pick_expiry(expiries: &[f64], expiry: Option<f64>, now: f64) -> Option<f64> {
     let first = expiries.iter().copied().find(|e| *e > now).or(expiries.first().copied())?;
     match expiry {
-        Some(x) => expiries.iter().copied().reduce(|a, b| if (b - x).abs() < (a - x).abs() { b } else { a }),
+        Some(x) => chartizer_core::option_chain::nearest(&expiries, x),
         None => Some(first),
     }
 }

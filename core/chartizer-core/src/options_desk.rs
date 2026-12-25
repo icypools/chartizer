@@ -707,7 +707,7 @@ impl OptionsDesk {
 }
 
 fn strategy_value(s: &OptionStrategy) -> Value {
-    json!({"name": s.name, "symbol": s.symbol, "multiplier": s.multiplier, "model": sf::model_name(s.model), "rate": s.rate, "yield": s.yield_,
+    json!({"name": s.name, "symbol": s.symbol, "multiplier": s.multiplier, "model": s.model.name(), "rate": s.rate, "yield": s.yield_,
         "view": s.view.map(|v| json!({"lo": v.lo, "hi": v.hi, "pnlLo": v.pnl_lo, "pnlHi": v.pnl_hi})),
         "legs": s.legs.iter().map(|l| json!({"kind": l.kind.code(), "quantity": l.quantity, "strike": l.strike, "expiry": l.expiry, "price": l.price, "iv": l.iv})).collect::<Vec<_>>()})
 }
@@ -716,7 +716,7 @@ fn strategy_from_value(v: &Value) -> OptionStrategy {
     let mut s = OptionStrategy::new(v["symbol"].as_str().unwrap_or(""));
     s.name = v["name"].as_str().unwrap_or("Strategy").to_string();
     s.multiplier = v["multiplier"].as_f64().unwrap_or(100.0);
-    s.model = if v["model"] == "black76" { OptionModel::Black76 } else { OptionModel::Bsm };
+    s.model = OptionModel::from_name(v["model"].as_str().unwrap_or(""));
     s.rate = v["rate"].as_f64().unwrap_or(s.rate);
     s.yield_ = v["yield"].as_f64().unwrap_or(0.0);
     s.view = v["view"]["lo"].as_f64().zip(v["view"]["hi"].as_f64()).map(|(lo, hi)| PayoffView { lo, hi, pnl_lo: v["view"]["pnlLo"].as_f64(), pnl_hi: v["view"]["pnlHi"].as_f64() });

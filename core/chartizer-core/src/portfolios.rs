@@ -82,10 +82,7 @@ impl SavedPortfolio {
         SavedPortfolio {
             id,
             name: name.to_string(),
-            holdings: vec![
-                SavedHolding { id: watchlist::new_id(), holding: Holding { symbol: "SPY".into(), weight: 60.0, short: false, currency: None } },
-                SavedHolding { id: watchlist::new_id(), holding: Holding { symbol: "TLT".into(), weight: 40.0, short: false, currency: None } },
-            ],
+            holdings: SavedHolding::long(vec![("SPY".into(), 60.0), ("TLT".into(), 40.0)]),
             start: a_year_before(now),
             start_value: DEFAULT_START_VALUE,
             rebalance: Rebalance::Never,
@@ -268,7 +265,7 @@ impl PortfoliosFile {
 
     /// The file's text; one that was read comes back unchanged.
     pub fn to_json(&self) -> String {
-        swift_json(&self.to_value())
+        crate::swift_json::encoder(&self.to_value())
     }
 
     /// By chart symbol ("PF:NAME", "PFGEO:NAME"), name or id.
@@ -288,8 +285,7 @@ impl PortfoliosFile {
     }
 
     pub fn by_id(&self, id: &str) -> Option<&SavedPortfolio> {
-        let u = id.to_uppercase();
-        self.portfolios.iter().find(|p| p.id == u)
+        self.index(id).map(|i| &self.portfolios[i])
     }
 
     fn index(&self, id: &str) -> Option<usize> {
@@ -320,7 +316,7 @@ impl PortfoliosFile {
     }
 
     /// The first free `make(base, k)` for k = 2, 3… A symbol keeps 24 characters, so for a long base every k past
-    /// some point gives the same symbol and the count alone never finds a free one (the app used to hang there).
+    /// some point gives the same symbol and the count alone never finds a free one.
     /// Past a bound no real list reaches, the base loses characters from its end until a name is free.
     fn numbered(&self, base: &str, make: impl Fn(&str, usize) -> String) -> String {
         let bound = 1000 + 10 * self.portfolios.len();
@@ -453,7 +449,7 @@ pub fn view(
         let v = r.bars.last()?.close;
         let started = r.started_at;
         let note = started.map(|s| started_note(s, r.rebalances.len()));
-        // The Mac's table: a row a holding (its weight at the start and now, its P&L), then the value line.
+        // A row a holding (its weight at the start and now, its P&L), then the value line.
         let rows: Vec<Value> = p.holdings.iter().enumerate().map(|(k, h)| {
             let (start, now, pnl, up) = portfolio::editor_row(&h.holding, r.weights.last().map(|w| w[k]), Some(r.pnl[k]));
             json!({"symbol": crate::symbols::display(&h.holding.symbol), "start": start, "now": now, "pnl": pnl, "up": up})
@@ -482,10 +478,7 @@ pub fn view(
         "startDate": crate::date_presets::row("start", crate::words::w("startDate"), local_day(p.start), false, None, local_day(crate::names::now().t)),
         "startValue": p.start_value,
         "rebalance": p.rebalance.name(),
-        "rebalanceOptions": Rebalance::ALL.iter().map(|r| {
-            let n = r.name();
-            json!({"value": n, "title": n[..1].to_uppercase() + &n[1..]})
-        }).collect::<Vec<_>>(),
+        "rebalanceOptions": Rebalance::ALL.iter().map(|r| json!({"value": r.name(), "title": crate::format::capital(r.name())})).collect::<Vec<_>>(),
         "dividends": p.dividends,
         "base": base,
         "currencies": currencies,
@@ -495,20 +488,18 @@ pub fn view(
         "overLong": lw > 100.0001,
         "problems": problems,
         "now": now,
-        "portfolios": file.portfolios.iter().map(|q| json!({
-            "id": q.id,
-            "name": q.name,
-            "symbol": q.symbol(),
-            "summary": q.holdings.iter().take(4).map(|h| crate::symbols::display(&h.holding.symbol)).collect::<Vec<_>>().join(", "),
-            "gain": gains(&q.id),
-            "gainText": gains(&q.id).map(|g| format!("{g:+.1}%")),
-        })).collect::<Vec<_>>(),
+        "portfolios": file.portfolios.iter().map(|q| {
+            let gain = gains(&q.id);
+            json!({
+                "id": q.id,
+                "name": q.name,
+                "symbol": q.symbol(),
+                "summary": q.holdings.iter().take(4).map(|h| crate::symbols::display(&h.holding.symbol)).collect::<Vec<_>>().join(", "),
+                "gain": gain,
+                "gainText": gain.map(|g| format!("{g:+.1}%")),
+            })
+        }).collect::<Vec<_>>(),
     })
-}
-
-/// `v` as Swift's `JSONEncoder` with `.prettyPrinted` and `.sortedKeys` writes it (crate::swift_json).
-pub fn swift_json(v: &Value) -> String {
-    crate::swift_json::encoder(v, true)
 }
 
 #[cfg(test)]

@@ -4,7 +4,7 @@
 use crate::indicators::{LineOverride, MaKind, PriceSource, Study, StudyKind, StudyStyle};
 use serde_json::{json, Map, Value};
 
-/// A study with its id and the saved fields the Rust side doesn't model yet.
+/// A study with its id and the saved fields that aren't the study's own.
 #[derive(Clone, Debug, PartialEq)]
 pub struct StudyRecord {
     pub id: String,
@@ -13,7 +13,7 @@ pub struct StudyRecord {
     pub extra: Map<String, Value>,
 }
 
-/// A VWAP anchor for the legend (VWAPAnchor.label): "D", "W", "M", "Q", "H", "Y", "visible", "⚓ Mar 3 '26" (in the
+/// A VWAP anchor for the legend: "D", "W", "M", "Q", "H", "Y", "visible", "⚓ Mar 3 '26" (in the
 /// device's zone); unknown ones are the year's.
 fn anchor_label(raw: &str) -> String {
     if raw == "visible" {
@@ -36,7 +36,7 @@ fn anchor_label(raw: &str) -> String {
 const STUDY_KEYS: [&str; 6] = ["id", "kind", "params", "colorHex", "paneHeight", "style"];
 
 impl StudyRecord {
-    /// The study's name in the legend and lists (Study.title): "RSI 14", "VPVR 24", "VWAP Q", "VP auto 24".
+    /// The study's name in the legend and lists: "RSI 14", "VPVR 24", "VWAP Q", "VP auto 24".
     pub fn title(&self) -> String {
         let s = &self.study;
         let defaults = s.kind.params();
@@ -146,7 +146,6 @@ impl StudyRecord {
             "color": self.study.color,
             "params": k.params().iter().enumerate().map(|(i, (name, def))| json!({"name": name, "value": self.study.p(i), "default": def, "integer": k.is_integer(i)})).collect::<Vec<_>>(),
             "source": k.default_source().map(|d| st.source.unwrap_or(d).name()),
-            "sources": k.default_source().map(|_| PriceSource::ALL.iter().map(|s| s.name()).collect::<Vec<_>>()),
             "maType": self.study.ma_type().map(|m| m.name()),
             "offset": if k.takes_offset() { json!(st.offset.unwrap_or(0)) } else { Value::Null },
             "precision": st.precision,
@@ -175,7 +174,7 @@ impl StudyRecord {
 
     /// What the AI control says about a study: id, name, short, pane, params by name and color;
     /// a profile's, a VWAP's or net volume's own options; then the settings-sheet style (source, average type, offset,
-    /// decimals, lines and guide levels, computed with no bars as the Mac does). `has_default`: a saved default exists
+    /// decimals, lines and guide levels, computed with no bars). `has_default`: a saved default exists
     /// for the kind (not said for profiles).
     pub fn agent_info(&self, has_default: bool) -> Value {
         let k = self.study.kind;
@@ -272,10 +271,9 @@ impl StudyRecord {
                 self.study.params = vals;
             }
         }
-        if let Some(c) = v.get("color").and_then(Value::as_str) {
-            if c.starts_with('#') && (c.len() == 7 || c.len() == 9) {
-                self.study.color = c.to_string();
-            }
+        let hex = |c: &&str| c.starts_with('#') && (c.len() == 7 || c.len() == 9);
+        if let Some(c) = v.get("color").and_then(Value::as_str).filter(hex) {
+            self.study.color = c.to_string();
         }
         let mut st = self.study.style.clone().unwrap_or_default();
         if let Some(src) = v.get("source").and_then(Value::as_str).and_then(PriceSource::from_name) {
@@ -296,14 +294,15 @@ impl StudyRecord {
         if let Some(p) = v.get("precision") {
             st.precision = p.as_u64().map(|p| p as usize);
         }
-        // The output lines' names in order: the first line's color is the indicator's own (legend, tags).
-        let first = self.study.compute(&[], false).lines.first().map(|l| l.name.clone());
+        let shipped = self.study.compute(&[], false);
+        // The first line's color is the indicator's own (legend, tags).
+        let first = shipped.lines.first().map(|l| l.name.as_str());
         if let Some(ls) = v.get("lines").and_then(Value::as_object) {
             for (name, l) in ls {
                 let e = st.lines.entry(name.clone()).or_default();
                 if let Some(c) = l.get("color").and_then(Value::as_str) {
-                    if first.as_deref() == Some(name.as_str()) {
-                        if c.starts_with('#') && (c.len() == 7 || c.len() == 9) {
+                    if first == Some(name.as_str()) {
+                        if hex(&c) {
                             self.study.color = c.to_string();
                         }
                         e.color = None;
@@ -325,7 +324,6 @@ impl StudyRecord {
                 }
             }
         }
-        let shipped = self.study.compute(&[], false);
         if let Some(lv) = v.get("levels").and_then(Value::as_array) {
             let mut vals: Vec<f64> = lv.iter().filter_map(Value::as_f64).filter(|x| x.is_finite()).collect();
             vals.sort_by(f64::total_cmp);
@@ -372,7 +370,7 @@ impl StudyRecord {
             let all = self.net_volume_options().to_json();
             merge(&mut self.extra, "nv", all, v.get("nv"));
         }
-        // VWAP (VWAPSettings): "vwap": {"anchor"?: "D" | "W" | "M" | "3M" | "6M" | "12M" | "visible" | "t:<seconds>" |
+        // VWAP: "vwap": {"anchor"?: "D" | "W" | "M" | "3M" | "6M" | "12M" | "visible" | "t:<seconds>" |
         // null (auto), "bands"?: [±1σ, ±2σ, ±3σ shown], "fill"?: the inner band shaded}.
         if kind == StudyKind::Vwap {
             if let Some(p) = v.get("vwap").and_then(Value::as_object) {
@@ -400,17 +398,17 @@ impl StudyRecord {
         }
     }
 
-    /// Volume profile drawing options (Study.vpOptions).
+    /// Volume profile drawing options.
     pub fn vp_options(&self) -> crate::chart::VpOptions {
         self.extra.get("vp").map(crate::chart::VpOptions::from_json).unwrap_or_default()
     }
 
-    /// Net dollar volume options (Study.netVolumeOptions).
+    /// Net dollar volume options.
     pub fn net_volume_options(&self) -> crate::net_volume::NetVolumeOptions {
         self.extra.get("nv").map(crate::net_volume::NetVolumeOptions::from_json).unwrap_or_default()
     }
 
-    /// A fixed profile's period on a chart of `chart` (Study.profilePeriod): the saved one, else the next timeframe up.
+    /// A fixed profile's period on a chart of `chart`: the saved one, else the next timeframe up.
     pub fn profile_period(&self, chart: crate::Interval) -> crate::Interval {
         self.extra
             .get("period")
