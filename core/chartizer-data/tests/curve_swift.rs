@@ -1,4 +1,4 @@
-//! A futures contract's daily closes for the curve as CurveProvider.fetch read them (recorded in
+//! A futures contract's daily closes for the curve as the Swift app read them (recorded in
 //! tests/fixtures/curve/swift-answers.json from a verbatim copy, at the time in now.txt): a saved CLF27 answer and odd
 //! ones (null and boolean closes, a time that isn't a number, no meta, only a price, expired, a price as text, a bad
 //! quote list, no result).

@@ -1305,6 +1305,139 @@ fn options(ctx: &mut Ctx, name: &str, a: &Args) -> R {
     more::chain_commands(ctx, name, a)
 }
 
+// MARK: - Scale, visibility, timeframes, profiles
+
+fn price_scale_json(s: &Session) -> Value {
+    let p = s.price_scale();
+    let panes: Vec<Value> = s.studies.iter().filter(|r| !r.study.kind.overlay()).map(|r| json!({"id": r.id, "name": r.title(), "stretch": r.pane_scale()})).collect();
+    json!({"auto": s.chart.options.auto_scale, "stretch": p.map(|p| p.stretch), "shift": p.map(|p| p.shift), "panes": panes})
+}
+
+fn chart_extra(ctx: &mut Ctx, name: &str, a: &Args) -> R {
+    match name {
+        "get_price_scale" => Ok(price_scale_json(ctx.s()?)),
+        "set_price_scale" => {
+            let s = ctx.s()?;
+            // An indicator pane's stretch is the study's own.
+            if let Some(key) = a.str("indicator") {
+                let i = s.studies.iter().position(|r| r.id.eq_ignore_ascii_case(&key) && !r.study.kind.overlay()).ok_or_else(|| format!("No indicator pane {key}"))?;
+                s.set_study_scale(i, a.f64("stretch").filter(|_| a.bool("auto") != Some(true)));
+                let stretch = s.studies[i].pane_scale();
+                return Ok(json!({"id": key, "stretch": stretch}));
+            }
+            if a.bool("auto") == Some(true) {
+                s.set_auto_scale(true);
+            } else if let Some(k) = a.f64("stretch") {
+                if !s.set_price_scale(k, a.f64("shift").unwrap_or(0.0)) {
+                    return Err("No bars on the chart yet".into());
+                }
+            } else if a.bool("auto") == Some(false) {
+                s.set_auto_scale(false);
+            } else {
+                return Err("Give auto: true, or a stretch".into());
+            }
+            Ok(price_scale_json(s))
+        }
+        "set_visibility" => {
+            let k = a.need("key")?;
+            let v = a.bool("visible").unwrap_or(true);
+            let s = ctx.s()?;
+            if !(k == "volume" || k == "ma" || k.starts_with("ma:") || k.starts_with("st:") || k.starts_with("cmp:")) {
+                return Err(format!("Unknown series {k}: use volume, ma, ma:<id>, st:<indicator id> or cmp:<symbol>"));
+            }
+            s.prefs.set_hidden(&k, !v);
+            s.recompute();
+            Ok(json!({"key": k, "visible": v}))
+        }
+        "get_volume_profile" => profile::get(ctx, a),
+        _ => Err(format!("Unknown command {name}")),
+    }
+}
+
+/// Name, exchange, kind and (futures) contract month of a symbol.
+fn describe(sym: &str) -> Value {
+    use chartizer_core::names;
+    let now = names::now();
+    let mut out = json!({"symbol": sym, "display": chartizer_core::symbols::display(sym), "kind": chartizer_core::search::instrument_kind(sym, now)});
+    if let Some((n, e, m)) = names::describe(sym, now) {
+        out["name"] = json!(n);
+        out["exchange"] = json!(e);
+        out["contract_month"] = json!(m);
+    }
+    // What the symbol is, and each source's symbol for it by its rules ("lookup" where the source needs its own id).
+    if let Some(i) = chartizer_core::instrument::Instrument::parse(sym, now) {
+        let mut ij = json!({"assetClass": i.asset_class.name(), "root": i.root, "venue": i.venue, "currency": i.currency, "continuous": i.continuous,
+            "contractMonth": i.contract_month, "contractYear": i.contract_year, "expiry": i.expiry, "right": i.right.map(|r| r.code()), "strike": i.strike, "perp": i.perp});
+        ij.as_object_mut().map(|m| m.retain(|_, v| !v.is_null()));
+        out["instrument"] = ij;
+        let ps: Map<String, Value> = chartizer_core::instrument::translators()
+            .iter()
+            .map(|t| (t.provider().to_string(), t.symbol(&i, now).map(Value::String).unwrap_or(if t.needs_lookup(&i) { json!("lookup") } else { Value::Null })))
+            .collect();
+        out["provider_symbols"] = Value::Object(ps);
+    }
+    if chartizer_core::symbols::crypto_product(sym).is_some() {
+        out["crypto_market"] = chartizer_data::crypto::pair(sym).map(|p| json!({"symbol": p.symbol(), "exchange": p.venue.title(), "perpetual": p.perp})).unwrap_or(Value::Null);
+        if let Some(b) = chartizer_data::crypto::bar_sources(sym) {
+            out["bar_sources"] = b;
+        }
+        out["crypto_feed_choice"] = json!(chartizer_data::crypto::feed(sym).unwrap_or_else(|| "default".into()));
+    }
+    if let Some(f) = names::futures(sym, now) {
+        out["futures_root"] = json!(f.root);
+        out["contract_month"] = json!(f.month.clone().unwrap_or_else(|| "front month".into()));
+        out["data_symbol"] = json!(chartizer_core::symbols::yahoo(sym, now));
+    }
+    out
+}
+
+// MARK: - Sync
+
+fn sync_cmd(name: &str, a: &Args) -> R {
+    let r = match name {
+        "sync_status" => crate::sync_call::call(&json!({"fn": "syncStatus"})),
+        "set_sync_enabled" => {
+            let on = a.bool("enabled").ok_or("Give enabled: true or false")?;
+            crate::sync_call::call(&json!({"fn": "syncSet", "enabled": on}))
+        }
+        "sync_now" => {
+            let st = crate::sync_call::call(&json!({"fn": "syncStatus"}));
+            if st["enabled"] != json!(true) {
+                return Err(chartizer_core::words::w("syncIsOff").into());
+            }
+            if st["folder"].is_null() {
+                return Err("No sync folder picked yet (Settings > Sync)".into());
+            }
+            crate::sync_call::call(&json!({"fn": "syncNow"}))
+        }
+        _ => return Err(format!("Unknown command {name}")),
+    };
+    if r["error"].is_string() && r["state"] == "error" {
+        return Err(r["error"].as_str().unwrap_or("Sync failed").to_string());
+    }
+    Ok(r)
+}
+
+/// list_contracts' answer: a future's contract menu, or why the symbol has none.
+pub(crate) fn contracts_of(sym: &str) -> Result<Value, String> {
+    let v = chartizer_core::futures::contract_choices_json(sym, chartizer_core::names::now());
+    if v["choices"].as_array().is_some_and(|c| c.is_empty()) {
+        return Err(format!("{} isn't a future with other contracts to switch to (try GC1!, CL2!, ESH27, USOIL)", sym.trim()));
+    }
+    Ok(v)
+}
+
+/// A `get_quotes` entry: the price and the day's change, and the pre-market / after-hours / overnight price when the
+/// quote has one (`extended`: price, label "pre" / "post" / "night", the move against the day's close, the session).
+fn quote_answer(q: &chartizer_data::Quote) -> Value {
+    let mut v = json!({"price": q.price, "previous_close": q.previous_close, "change": q.change(), "change_percent": q.change_percent()});
+    if let (Some(e), Some(l)) = (q.ext, q.ext_label) {
+        let pc = if q.price != 0.0 { (e - q.price) / q.price * 100.0 } else { 0.0 };
+        v["extended"] = json!({"price": e, "label": l, "change_percent": pc, "session": q.session});
+    }
+    v
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1570,138 +1703,4 @@ mod tests {
         assert_eq!(run(None, &json!({"command": "screenshot"}))["shell"], true);
         assert_eq!(run(None, &json!({"command": "list"}))["result"].as_array().unwrap().len(), registry().len());
     }
-}
-
-
-// MARK: - Scale, visibility, timeframes, profiles
-
-fn price_scale_json(s: &Session) -> Value {
-    let p = s.price_scale();
-    let panes: Vec<Value> = s.studies.iter().filter(|r| !r.study.kind.overlay()).map(|r| json!({"id": r.id, "name": r.title(), "stretch": r.pane_scale()})).collect();
-    json!({"auto": s.chart.options.auto_scale, "stretch": p.map(|p| p.stretch), "shift": p.map(|p| p.shift), "panes": panes})
-}
-
-fn chart_extra(ctx: &mut Ctx, name: &str, a: &Args) -> R {
-    match name {
-        "get_price_scale" => Ok(price_scale_json(ctx.s()?)),
-        "set_price_scale" => {
-            let s = ctx.s()?;
-            // An indicator pane's stretch is the study's own.
-            if let Some(key) = a.str("indicator") {
-                let i = s.studies.iter().position(|r| r.id.eq_ignore_ascii_case(&key) && !r.study.kind.overlay()).ok_or_else(|| format!("No indicator pane {key}"))?;
-                s.set_study_scale(i, a.f64("stretch").filter(|_| a.bool("auto") != Some(true)));
-                let stretch = s.studies[i].pane_scale();
-                return Ok(json!({"id": key, "stretch": stretch}));
-            }
-            if a.bool("auto") == Some(true) {
-                s.set_auto_scale(true);
-            } else if let Some(k) = a.f64("stretch") {
-                if !s.set_price_scale(k, a.f64("shift").unwrap_or(0.0)) {
-                    return Err("No bars on the chart yet".into());
-                }
-            } else if a.bool("auto") == Some(false) {
-                s.set_auto_scale(false);
-            } else {
-                return Err("Give auto: true, or a stretch".into());
-            }
-            Ok(price_scale_json(s))
-        }
-        "set_visibility" => {
-            let k = a.need("key")?;
-            let v = a.bool("visible").unwrap_or(true);
-            let s = ctx.s()?;
-            if !(k == "volume" || k == "ma" || k.starts_with("ma:") || k.starts_with("st:") || k.starts_with("cmp:")) {
-                return Err(format!("Unknown series {k}: use volume, ma, ma:<id>, st:<indicator id> or cmp:<symbol>"));
-            }
-            s.prefs.set_hidden(&k, !v);
-            s.recompute();
-            Ok(json!({"key": k, "visible": v}))
-        }
-        "get_volume_profile" => profile::get(ctx, a),
-        _ => Err(format!("Unknown command {name}")),
-    }
-}
-
-/// Name, exchange, kind and (futures) contract month of a symbol.
-fn describe(sym: &str) -> Value {
-    use chartizer_core::names;
-    let now = names::now();
-    let mut out = json!({"symbol": sym, "display": chartizer_core::symbols::display(sym), "kind": chartizer_core::search::instrument_kind(sym, now)});
-    if let Some((n, e, m)) = names::describe(sym, now) {
-        out["name"] = json!(n);
-        out["exchange"] = json!(e);
-        out["contract_month"] = json!(m);
-    }
-    // What the symbol is, and each source's symbol for it by its rules ("lookup" where the source needs its own id).
-    if let Some(i) = chartizer_core::instrument::Instrument::parse(sym, now) {
-        let mut ij = json!({"assetClass": i.asset_class.name(), "root": i.root, "venue": i.venue, "currency": i.currency, "continuous": i.continuous,
-            "contractMonth": i.contract_month, "contractYear": i.contract_year, "expiry": i.expiry, "right": i.right.map(|r| r.code()), "strike": i.strike, "perp": i.perp});
-        ij.as_object_mut().map(|m| m.retain(|_, v| !v.is_null()));
-        out["instrument"] = ij;
-        let ps: Map<String, Value> = chartizer_core::instrument::translators()
-            .iter()
-            .map(|t| (t.provider().to_string(), t.symbol(&i, now).map(Value::String).unwrap_or(if t.needs_lookup(&i) { json!("lookup") } else { Value::Null })))
-            .collect();
-        out["provider_symbols"] = Value::Object(ps);
-    }
-    if chartizer_core::symbols::crypto_product(sym).is_some() {
-        out["crypto_market"] = chartizer_data::crypto::pair(sym).map(|p| json!({"symbol": p.symbol(), "exchange": p.venue.title(), "perpetual": p.perp})).unwrap_or(Value::Null);
-        if let Some(b) = chartizer_data::crypto::bar_sources(sym) {
-            out["bar_sources"] = b;
-        }
-        out["crypto_feed_choice"] = json!(chartizer_data::crypto::feed(sym).unwrap_or_else(|| "default".into()));
-    }
-    if let Some(f) = names::futures(sym, now) {
-        out["futures_root"] = json!(f.root);
-        out["contract_month"] = json!(f.month.clone().unwrap_or_else(|| "front month".into()));
-        out["data_symbol"] = json!(chartizer_core::symbols::yahoo(sym, now));
-    }
-    out
-}
-
-// MARK: - Sync
-
-fn sync_cmd(name: &str, a: &Args) -> R {
-    let r = match name {
-        "sync_status" => crate::sync_call::call(&json!({"fn": "syncStatus"})),
-        "set_sync_enabled" => {
-            let on = a.bool("enabled").ok_or("Give enabled: true or false")?;
-            crate::sync_call::call(&json!({"fn": "syncSet", "enabled": on}))
-        }
-        "sync_now" => {
-            let st = crate::sync_call::call(&json!({"fn": "syncStatus"}));
-            if st["enabled"] != json!(true) {
-                return Err(chartizer_core::words::w("syncIsOff").into());
-            }
-            if st["folder"].is_null() {
-                return Err("No sync folder picked yet (Settings > Sync)".into());
-            }
-            crate::sync_call::call(&json!({"fn": "syncNow"}))
-        }
-        _ => return Err(format!("Unknown command {name}")),
-    };
-    if r["error"].is_string() && r["state"] == "error" {
-        return Err(r["error"].as_str().unwrap_or("Sync failed").to_string());
-    }
-    Ok(r)
-}
-
-/// list_contracts' answer: a future's contract menu, or why the symbol has none.
-pub(crate) fn contracts_of(sym: &str) -> Result<Value, String> {
-    let v = chartizer_core::futures::contract_choices_json(sym, chartizer_core::names::now());
-    if v["choices"].as_array().is_some_and(|c| c.is_empty()) {
-        return Err(format!("{} isn't a future with other contracts to switch to (try GC1!, CL2!, ESH27, USOIL)", sym.trim()));
-    }
-    Ok(v)
-}
-
-/// A `get_quotes` entry: the price and the day's change, and the pre-market / after-hours / overnight price when the
-/// quote has one (`extended`: price, label "pre" / "post" / "night", the move against the day's close, the session).
-fn quote_answer(q: &chartizer_data::Quote) -> Value {
-    let mut v = json!({"price": q.price, "previous_close": q.previous_close, "change": q.change(), "change_percent": q.change_percent()});
-    if let (Some(e), Some(l)) = (q.ext, q.ext_label) {
-        let pc = if q.price != 0.0 { (e - q.price) / q.price * 100.0 } else { 0.0 };
-        v["extended"] = json!({"price": e, "label": l, "change_percent": pc, "session": q.session});
-    }
-    v
 }

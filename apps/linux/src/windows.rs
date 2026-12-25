@@ -1,5 +1,5 @@
 //! The app's windows and their tabs. The core has them (chartizer-ffi windows.rs: which are open, their charts, their size,
-//! which share a tab strip and which tab is in front); each is a page of an AdwTabView here, those of a group in one
+//! which share a tab strip and which tab is in front); each is a page of a tab view here, those of a group in one
 //! native window with a tab bar from two tabs (`arrange`).
 
 use crate::Ui;

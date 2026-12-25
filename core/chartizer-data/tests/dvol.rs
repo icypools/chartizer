@@ -1,4 +1,4 @@
-//! Deribit's DVOL pages read as the Swift app read them (DeribitDVOLProvider, recorded in
+//! Deribit's DVOL pages read as the Swift app read them (recorded in
 //! tests/fixtures/dvol/swift-answers.json from saved daily and minute pages and a few odd ones).
 
 mod common;

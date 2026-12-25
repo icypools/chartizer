@@ -67,7 +67,7 @@ pub extern "C" fn cz_drawlist_text(d: *const DrawList, n: *mut usize) -> *const 
 }
 
 #[no_mangle]
-pub extern "C" fn cz_drawlist_free(d: *mut DrawList) {
+pub unsafe extern "C" fn cz_drawlist_free(d: *mut DrawList) {
     if !d.is_null() {
         drop(unsafe { Box::from_raw(d) });
     }

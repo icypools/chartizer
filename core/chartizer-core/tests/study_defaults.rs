@@ -86,7 +86,7 @@ fn reset_to_mine_and_to_shipped() {
 #[test]
 fn prefs_read_and_reset() {
     let mut s = session();
-    // The Mac's own encoding of a saved default (IndicatorDefaults.save).
+    // The Mac's own encoding of a saved default.
     let t = r##"{"colorHex":"#FF0000","id":"8C1E2F7A-0000-4000-8000-000000000000","kind":"Bollinger Bands","params":[30,2.5]}"##;
     s.apply_prefs(&json!({"indicator.defaults": {"Bollinger Bands": t, "junk": 3}}));
     assert_eq!(s.prefs.indicator_defaults.len(), 1, "only text entries are read");

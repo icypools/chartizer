@@ -1,4 +1,4 @@
-//! Custom themes (Theme.swift CustomTheme / CustomThemes): editing, export / import, and themes.json in the Swift
+//! Custom themes: editing, export / import, and themes.json in the Swift
 //! app's shape.
 
 use chartizer_core::session::Session;

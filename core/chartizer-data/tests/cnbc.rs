@@ -1,4 +1,4 @@
-//! CNBC's answers read as the Swift app read them (CNBCProvider, recorded in tests/fixtures/cnbc/swift-answers.json
+//! CNBC's answers read as the Swift app read them (recorded in tests/fixtures/cnbc/swift-answers.json
 //! from saved bars and quote answers and a few odd ones: numbers as strings or booleans, NaN, a missing field, a list
 //! with a non-object, a single quote object).
 

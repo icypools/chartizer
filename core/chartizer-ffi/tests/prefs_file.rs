@@ -1,4 +1,4 @@
-//! prefs.json as every app reads and writes it: `prefsEdit`, the session's `readPrefs` and
+//! prefs.json as every app reads and writes it: `prefsEdit` and
 //! a source menu's pick.
 
 use chartizer_ffi::call;

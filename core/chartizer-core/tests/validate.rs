@@ -1,4 +1,4 @@
-//! The bar-data check (CHARTIZER_VALIDATE) as the Swift app computed it (DataValidation in Validate.swift, recorded in
+//! The bar-data check (CHARTIZER_VALIDATE) as the Swift app computed it (recorded in
 //! tests/fixtures/validate.json): random walks on every checked timeframe with spikes, flat runs, bad candles and
 //! out-of-order times injected, close-only series, spacing ties, short and empty series, an error row, and the
 //! printed table.

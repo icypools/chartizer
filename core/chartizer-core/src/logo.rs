@@ -210,6 +210,74 @@ impl LogoKind {
     }
 }
 
+/// How a fetched logo reads against the disc behind it: dark or light marks on transparency, something in between, or
+/// an opaque image (its own background). QQQ's logo, white marks on transparency, vanished on the light themes' white
+/// disc.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LogoInk {
+    Dark,
+    Light,
+    Mixed,
+    Opaque,
+}
+
+/// Classifies straight (not premultiplied) RGBA pixels; 24 × 24 is plenty.
+pub fn logo_ink(rgba: &[u8]) -> LogoInk {
+    let (mut lum, mut weight, mut transparent) = (0.0, 0.0, 0usize);
+    let n = rgba.len() / 4;
+    for p in rgba.chunks_exact(4) {
+        let a = p[3] as f64 / 255.0;
+        if a < 0.1 {
+            transparent += 1;
+            continue;
+        }
+        let (r, g, b) = (p[0] as f64 / 255.0, p[1] as f64 / 255.0, p[2] as f64 / 255.0);
+        lum += (0.2126 * r + 0.7152 * g + 0.0722 * b) * a;
+        weight += a;
+    }
+    if transparent < n / 10 {
+        return LogoInk::Opaque;
+    }
+    if weight <= 0.0 {
+        return LogoInk::Mixed;
+    }
+    match lum / weight {
+        l if l < 0.4 => LogoInk::Dark,
+        l if l > 0.8 => LogoInk::Light,
+        _ => LogoInk::Mixed,
+    }
+}
+
+/// The disc behind a logo as (r, g, b, alpha), 0–1. Light themes: white, unless the ink is light (dark grey #424242).
+/// Dark themes: no white disc, unless the logo is dark ink (or opaque), which would vanish: a softer light disc then
+/// (white at 85 %); the rest a faint one (white at 8 %).
+pub fn logo_disc(dark: bool, ink: LogoInk) -> (f64, f64, f64, f64) {
+    match (dark, ink) {
+        (false, LogoInk::Light) => (66.0 / 255.0, 66.0 / 255.0, 66.0 / 255.0, 1.0),
+        (false, _) => (1.0, 1.0, 1.0, 1.0),
+        (true, LogoInk::Dark | LogoInk::Opaque) => (1.0, 1.0, 1.0, 0.85),
+        (true, _) => (1.0, 1.0, 1.0, 0.08),
+    }
+}
+
+/// The discs of a logo from its pixels, for the shells that aren't in Rust: `{"light", "dark"}`, each [r, g, b, a] in
+/// 0–255. `premultiplied`: the colors already carry their alpha.
+pub fn discs(rgba: &[u8], premultiplied: bool) -> Value {
+    let straight: Vec<u8> = rgba
+        .chunks_exact(4)
+        .flat_map(|p| match p[3] {
+            a if premultiplied && a > 0 => [p[0], p[1], p[2]].map(|c| (c as u32 * 255 / a as u32).min(255) as u8).into_iter().chain([a]).collect::<Vec<_>>(),
+            _ => p.to_vec(),
+        })
+        .collect();
+    let ink = if rgba.is_empty() { LogoInk::Opaque } else { logo_ink(&straight) };
+    let disc = |dark| {
+        let (r, g, b, a) = logo_disc(dark, ink);
+        [r, g, b, a].map(|x| (x * 255.0).round() as u8)
+    };
+    json!({"light": disc(false), "dark": disc(true)})
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -281,74 +349,6 @@ mod tests {
         let missing: Vec<&String> = codes.iter().filter(|c| !dir.join(format!("{c}.png")).exists()).collect();
         assert!(missing.is_empty(), "no flag image in {} for {missing:?}", dir.display());
     }
-}
-
-/// How a fetched logo reads against the disc behind it: dark or light marks on transparency, something in between, or
-/// an opaque image (its own background). QQQ's logo, white marks on transparency, vanished on the light themes' white
-/// disc.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum LogoInk {
-    Dark,
-    Light,
-    Mixed,
-    Opaque,
-}
-
-/// Classifies straight (not premultiplied) RGBA pixels; 24 × 24 is plenty.
-pub fn logo_ink(rgba: &[u8]) -> LogoInk {
-    let (mut lum, mut weight, mut transparent) = (0.0, 0.0, 0usize);
-    let n = rgba.len() / 4;
-    for p in rgba.chunks_exact(4) {
-        let a = p[3] as f64 / 255.0;
-        if a < 0.1 {
-            transparent += 1;
-            continue;
-        }
-        let (r, g, b) = (p[0] as f64 / 255.0, p[1] as f64 / 255.0, p[2] as f64 / 255.0);
-        lum += (0.2126 * r + 0.7152 * g + 0.0722 * b) * a;
-        weight += a;
-    }
-    if transparent < n / 10 {
-        return LogoInk::Opaque;
-    }
-    if weight <= 0.0 {
-        return LogoInk::Mixed;
-    }
-    match lum / weight {
-        l if l < 0.4 => LogoInk::Dark,
-        l if l > 0.8 => LogoInk::Light,
-        _ => LogoInk::Mixed,
-    }
-}
-
-/// The disc behind a logo as (r, g, b, alpha), 0–1. Light themes: white, unless the ink is light (dark grey #424242).
-/// Dark themes: no white disc, unless the logo is dark ink (or opaque), which would vanish: a softer light disc then
-/// (white at 85 %); the rest a faint one (white at 8 %).
-pub fn logo_disc(dark: bool, ink: LogoInk) -> (f64, f64, f64, f64) {
-    match (dark, ink) {
-        (false, LogoInk::Light) => (66.0 / 255.0, 66.0 / 255.0, 66.0 / 255.0, 1.0),
-        (false, _) => (1.0, 1.0, 1.0, 1.0),
-        (true, LogoInk::Dark | LogoInk::Opaque) => (1.0, 1.0, 1.0, 0.85),
-        (true, _) => (1.0, 1.0, 1.0, 0.08),
-    }
-}
-
-/// The discs of a logo from its pixels, for the shells that aren't in Rust: `{"light", "dark"}`, each [r, g, b, a] in
-/// 0–255. `premultiplied`: the colors already carry their alpha.
-pub fn discs(rgba: &[u8], premultiplied: bool) -> Value {
-    let straight: Vec<u8> = rgba
-        .chunks_exact(4)
-        .flat_map(|p| match p[3] {
-            a if premultiplied && a > 0 => [p[0], p[1], p[2]].map(|c| (c as u32 * 255 / a as u32).min(255) as u8).into_iter().chain([a]).collect::<Vec<_>>(),
-            _ => p.to_vec(),
-        })
-        .collect();
-    let ink = if rgba.is_empty() { LogoInk::Opaque } else { logo_ink(&straight) };
-    let disc = |dark| {
-        let (r, g, b, a) = logo_disc(dark, ink);
-        [r, g, b, a].map(|x| (x * 255.0).round() as u8)
-    };
-    json!({"light": disc(false), "dark": disc(true)})
 }
 
 #[cfg(test)]

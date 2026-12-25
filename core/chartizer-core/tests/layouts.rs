@@ -81,7 +81,7 @@ fn divider_drag_and_shares() {
     let f = p.frames(1000.0, 600.0, 4.0, &s2.outer, &s2.inner);
     assert!((f[0].3 - 596.0 * 0.7).abs() < 1e-9);
     assert!((f[2].2 - 996.0 * MIN_SHARE).abs() < 1e-9);
-    // Saved in the GridSnapshot shape and read back; double-click evens a set out again.
+    // Saved as JSON and read back; double-click evens a set out again.
     let mut snap = json!({"preset": p.to_json()});
     s2.write(&mut snap);
     assert_eq!(GridShares::from_json(&p, &snap), s2);

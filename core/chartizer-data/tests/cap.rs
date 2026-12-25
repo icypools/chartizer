@@ -1,4 +1,4 @@
-//! Crypto market caps as the Swift app computed them (CryptoCapProvider, recorded in tests/fixtures/cap/
+//! Crypto market caps as the Swift app computed them (recorded in tests/fixtures/cap/
 //! swift-answers.json): CoinMarketCap's history and latest answers (saved, trimmed, plus odd rows: ISO dates with
 //! offsets, rolled-over days, numbers as strings and booleans), DefiLlama's supply, CoinGecko's top coins, and every
 //! series' points and quote from them, with and without the live inputs.

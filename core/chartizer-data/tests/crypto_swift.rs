@@ -1,5 +1,4 @@
-//! Kraken, Binance, OKX and Coinbase as the Swift app read and routed them (CryptoVenues.swift: CryptoDirectory and
-//! MultiCryptoProvider; recorded in tests/fixtures/crypto-swift/swift-answers.json from verbatim copies of that code):
+//! Kraken, Binance, OKX and Coinbase as the Swift app read and routed them (recorded in tests/fixtures/crypto-swift/swift-answers.json from verbatim copies of that code):
 //! the market lists (trimmed live answers plus odd entries), resolve / feeds / search over them (and before any list
 //! has loaded, and with one venue's list missing), and the bar, quote and perpetual-stats answers.
 

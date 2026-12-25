@@ -35,7 +35,7 @@ fn sent(v: Value, to: impl Fn(*const std::ffi::c_char) -> *mut std::ffi::c_char)
     let text = std::ffi::CString::new(v.to_string()).unwrap();
     let p = to(text.as_ptr());
     let r = serde_json::from_str(unsafe { std::ffi::CStr::from_ptr(p) }.to_str().unwrap()).unwrap();
-    chartizer_ffi::cz_free(p);
+    unsafe { chartizer_ffi::cz_free(p) };
     r
 }
 
@@ -215,7 +215,7 @@ fn windows_are_the_cores() {
     let mut n = 0;
     let list = chartizer_ffi::cz_chart_draw(a, 800.0, 500.0);
     assert!(!chartizer_ffi::cz_drawlist_nums(list, &mut n).is_null() && n > 100);
-    chartizer_ffi::cz_drawlist_free(list);
+    unsafe { chartizer_ffi::cz_drawlist_free(list) };
     assert!(chartizer_ffi::cz_chart_draw(9_999, 800.0, 500.0).is_null());
     // The key held turns the magnet the other way, without changing the setting.
     let key = |on: bool| call(&json!({"fn": "windowPointer", "window": main, "phase": "key", "snap": on}));

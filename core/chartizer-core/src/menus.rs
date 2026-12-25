@@ -649,7 +649,7 @@ pub fn legend_buttons(v: &Value) -> Value {
     Value::Array(out)
 }
 
-/// The indicator picker's rows (the Mac's IndicatorPicker), filtered by `v["query"]`: the moving averages' editor while
+/// The indicator picker's rows, filtered by `v["query"]`: the moving averages' editor while
 /// they're on, then sections "Moving Averages, Volume and Events" (each switched on or off: "builtin:<key>"), "On the
 /// Price Chart" and "Below the Chart" (each adds one more: "study:<name>", "added" once one is on). A row runs its "id"
 /// with its "key", as a legend line's menu does. `v`: query, studies (the kind names on the chart), builtins (the keys on: ma,

@@ -64,7 +64,7 @@ fn symbols_match_swift() {
         check(&t("is_perp"), json!(sm::is_perp(raw)), &r["is_perp"]);
         check(&t("crypto_parts"), sm::crypto_parts(raw).map(|(a, b, c)| json!([a, b, c])).unwrap_or(Value::Null), &r["crypto_parts"]);
         check(&t("crypto_product"), opt(sm::crypto_product(raw)), &r["crypto_product"]);
-        // (A contract counted from the front needs its root's list: tests/contract_choices.rs.)
+        // (A contract counted from the front needs its root's list.)
         if let Some(y) = r.get("yahoo") {
             check(&t("yahoo"), json!(sm::yahoo(raw, now)), y);
             check(&t("yahoo_contract"), opt(futures::yahoo_contract(raw, now)), &r["yahoo_contract"]);

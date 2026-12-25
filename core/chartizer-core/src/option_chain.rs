@@ -177,7 +177,7 @@ impl OptionVenue {
     }
 }
 
-// MARK: - Days (OptionDays)
+// MARK: - Days
 
 fn ny_at(d: NaiveDate, hour: u32) -> f64 {
     New_York.from_local_datetime(&d.and_hms_opt(hour, 0, 0).unwrap()).earliest().map(|x| x.timestamp() as f64).unwrap_or(0.0)
@@ -231,7 +231,7 @@ pub fn nearest_expiry(expiries: &[f64], now: f64, days: f64) -> Option<f64> {
 
 // MARK: - Parsing
 
-/// A number, a numeric string, or Yahoo's `{"raw": …}`, as Swift's `OptionsProvider.num` reads what
+/// A number, a numeric string, or Yahoo's `{"raw": …}`, as Foundation reads what
 /// `JSONSerialization` gives: true / false are 1 / 0, strings as `Double(String)` (hexadecimal too).
 pub fn num(v: &Value) -> Option<f64> {
     match v {

@@ -1,4 +1,4 @@
-//! When the app has settled, for CI captures that used to wait a fixed time: background loads (`blocking`, every
+//! When the app has settled, for CI captures: background loads (`blocking`, every
 //! `gio::spawn_blocking` of the shell) and one-shot timers (`after`, the debug hooks' delays) are counted, and the app
 //! is settled once the first chart has its data (`loaded`) and nothing counted has been pending for a while.
 //! Debug hook CHARTIZER_READY=<file>: written once settled (the desktop captures in linux.yml wait for it);

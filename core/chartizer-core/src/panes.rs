@@ -1,4 +1,4 @@
-//! Indicator panes around the price chart (the Swift ChartView's pane layout): their heights in a chart, where each
+//! Indicator panes around the price chart: their heights in a chart, where each
 //! one sits, the price chart's rectangle between them, which pane a point is in, and a pane's value scale.
 
 use crate::chart::Rect;

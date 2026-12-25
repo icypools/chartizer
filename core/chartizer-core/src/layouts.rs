@@ -116,8 +116,7 @@ impl GridPreset {
     }
 }
 
-/// Each row's (or column's) share of the grid and each cell's share within its row (ChartWindowState.outer /
-/// inner): what dragging the dividers changes, saved with the grid as `outer` and `inner`.
+/// Each row's (or column's) share of the grid and each cell's share within its row: what dragging the dividers changes, saved with the grid as `outer` and `inner`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct GridShares {
     pub outer: Vec<f64>,
@@ -160,7 +159,7 @@ pub fn moved(v: &[f64], k: usize, d: f64) -> Vec<f64> {
 }
 
 impl GridShares {
-    /// Every row and cell the same size (ChartWindowState.equalShares).
+    /// Every row and cell the same size.
     pub fn even(p: &GridPreset) -> GridShares {
         GridShares { outer: even_vec(p.groups.len()), inner: p.groups.iter().map(|k| even_vec(*k)).collect() }
     }
@@ -173,14 +172,14 @@ impl GridShares {
         }
     }
 
-    /// `outer` and `inner` of a GridSnapshot (fitted to its preset).
+    /// `outer` and `inner` of a saved grid (fitted to its preset).
     pub fn from_json(p: &GridPreset, v: &Value) -> GridShares {
         let nums = |a: &Value| -> Vec<f64> { a.as_array().map(|a| a.iter().filter_map(Value::as_f64).collect()).unwrap_or_default() };
         let inner = v["inner"].as_array().map(|a| a.iter().map(nums).collect()).unwrap_or_default();
         GridShares { outer: nums(&v["outer"]), inner }.fit(p)
     }
 
-    /// Writes `outer` and `inner` into a GridSnapshot object.
+    /// Writes `outer` and `inner` into a saved grid.
     pub fn write(&self, snapshot: &mut Value) {
         snapshot["outer"] = json!(self.outer);
         snapshot["inner"] = json!(self.inner);
@@ -306,7 +305,7 @@ pub fn default_layout() -> Value {
     L.clone()
 }
 
-/// The built-in "Default" layout's id (ChartLayout.defaultID).
+/// The built-in "Default" layout's id.
 pub const DEFAULT_LAYOUT_ID: &str = "00000000-0000-0000-0000-000000000001";
 
 /// layouts.json: `{"layouts": […], "current": id, "includeSymbol": bool}` (LayoutFile.Contents).

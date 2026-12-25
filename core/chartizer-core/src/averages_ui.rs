@@ -1,4 +1,4 @@
-//! The moving averages' editor as every app shows it (the Mac's MovingAverageEditor is the reference): the words, a
+//! The moving averages' editor as every app shows it (the Mac's is the reference): the words, a
 //! row per average with its values and ranges, and the rules for an edit (lengths 1–2000, offsets ±500, widths
 //! 0.5–6 pt, a value back at its default dropped) and for adding one (the next unused palette color, an EMA twice the
 //! longest length). An average's fields are rows as study_ui.rs has them, so an app draws them with the same code and sends
@@ -74,7 +74,7 @@ pub fn page(list: &[MovingAverage], hidden: impl Fn(&str) -> bool, mine: Option<
     })
 }
 
-/// Keeps an average within the editor's ranges, with a value back at its default dropped (Swift's `validated`).
+/// Keeps an average within the editor's ranges, with a value back at its default dropped.
 pub fn validate(m: &mut MovingAverage) {
     m.length = m.length.clamp(1, LENGTH as usize);
     m.offset = m.offset.map(|o| o.clamp(-OFFSET as i64, OFFSET as i64)).filter(|o| *o != 0);
@@ -157,7 +157,7 @@ pub fn add(list: &mut Vec<MovingAverage>, id: String) {
     list.push(MovingAverage { id, kind: MaKind::Ema, length: next.min(500), color, source: None, offset: None, width: None, dashed: None });
 }
 
-/// The saved set as prefs.json "indicator.movingAverages" holds it (the Mac's JSONEncoder text).
+/// The saved set as prefs.json "indicator.movingAverages" holds it (as text).
 pub fn saved_text(list: &[MovingAverage]) -> String {
     crate::swift_json::encoder_compact(&Value::Array(list.iter().map(MovingAverage::to_json).collect()))
 }

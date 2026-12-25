@@ -173,7 +173,7 @@ impl StudyRecord {
         self.extra.get("paneScale").and_then(Value::as_f64).unwrap_or(1.0)
     }
 
-    /// What the AI control says about a study (the Mac's Study.info): id, name, short, pane, params by name and color;
+    /// What the AI control says about a study: id, name, short, pane, params by name and color;
     /// a profile's, a VWAP's or net volume's own options; then the settings-sheet style (source, average type, offset,
     /// decimals, lines and guide levels, computed with no bars as the Mac does). `has_default`: a saved default exists
     /// for the kind (not said for profiles).

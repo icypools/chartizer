@@ -1,8 +1,7 @@
 import XCTest
 
 /// The touch-only rows of docs/parity.md, exercised in the running iOS app: long-presses, menus, pinches, drags and
-/// double-taps. Each test reads what its gesture changed from the app's state probe (debug hook CHARTIZER_UITEST,
-/// UITestProbe.swift) and attaches screenshots. Run with scripts/ios-ui-tests.sh (a fresh throwaway simulator).
+/// double-taps. Each test reads what its gesture changed from the app's state probe (debug hook CHARTIZER_UITEST) and attaches screenshots. Run with scripts/ios-ui-tests.sh (a fresh throwaway simulator).
 final class GestureTests: XCTestCase {
     var app: XCUIApplication!
     var probePath = ""

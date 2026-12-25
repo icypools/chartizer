@@ -1,5 +1,5 @@
-//! Websocket subscriptions and trade messages as CryptoStream.swift built and read them (recorded in
-//! tests/fixtures/stream/swift-answers.json from verbatim copies of VenueSocket's code): every venue's trade shapes,
+//! Websocket subscriptions and trade messages as the Swift app built and read them (recorded in
+//! tests/fixtures/stream/swift-answers.json from verbatim copies of its code): every venue's trade shapes,
 //! odd messages (no time, a time without fractional seconds, Feb 30, numbers as strings or booleans, bad rows), and
 //! subscribe / unsubscribe messages in chunks of 50.
 
@@ -33,7 +33,7 @@ fn as_swift_did() {
     }
 }
 
-/// The bad-tick guard as Store.acceptPrice decided (tests/fixtures/stream/guard-swift-answers.json, from a verbatim
+/// The bad-tick guard as the Swift app decided (tests/fixtures/stream/guard-swift-answers.json, from a verbatim
 /// copy of it): per price, taken or not and how many are held back. The reference is the chart's last close for the
 /// charted symbol ("C:BTC" there), else the symbol's quote; "C:" symbols count as crypto.
 #[test]

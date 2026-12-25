@@ -79,7 +79,7 @@ public sealed partial class MainWindow
         if (was != (shown, quoteHasExt)) FitHeader(Root.ActualWidth);
     }
 
-    /// <summary>The dialogs open over the window (settings, panels: ContentDialogs).</summary>
+    /// <summary>The dialogs open over the window (settings, panels).</summary>
     private List<ContentDialog> OpenDialogs() =>
         Root.XamlRoot == null ? new() : VisualTreeHelper.GetOpenPopupsForXamlRoot(Root.XamlRoot).Select(p => p.Child).OfType<ContentDialog>().ToList();
 

@@ -1,4 +1,4 @@
-//! Leaf routing (the Mac's RoutedProvider calls here): which source serves a plain symbol, the fallbacks between them, the connected brokers in front of
+//! Which source serves a plain symbol, the fallbacks between them, the connected brokers in front of
 //! Yahoo, the WTI roll fix, and each series' cleaning. Every platform routes through here.
 //!
 //! What an answer says about names and currencies goes to chartizer_core::names.
@@ -365,7 +365,7 @@ pub fn bars(symbol: &str, interval: Interval, r: Route, tz: chrono_tz::Tz) -> Re
 }
 
 /// A formula's bars: each ticker's routed bars fetched side by side, matched by time (by date in `tz` on daily and
-/// longer charts), combined where every ticker has a bar (ExpressionProvider in the Mac app). The first ticker
+/// longer charts), combined where every ticker has a bar. The first ticker
 /// (in the formula's order) that fails fails the formula.
 pub fn formula_bars(e: &chartizer_core::expr::Expr, interval: Interval, r: Route, tz: chrono_tz::Tz) -> Result<Vec<Bar>, DataError> {
     use std::collections::HashSet;
@@ -409,7 +409,7 @@ pub fn formula_bars(e: &chartizer_core::expr::Expr, interval: Interval, r: Route
 /// Plain symbols', formulas' and portfolios' quotes: the formulas' tickers and the portfolios' holdings fetched with
 /// the rest; a formula's price and previous close worked out from its tickers', a portfolio's ("PF:", not "PFGEO:")
 /// from its holdings' and the shares its daily series ended with (built first if nothing has charted it yet). The
-/// answer also holds the tickers and holdings (as the Mac's RoutedProvider did).
+/// answer also holds the tickers and holdings.
 pub fn quotes(symbols0: &[String], r: Route, tz: chrono_tz::Tz) -> HashMap<String, Quote> {
     use crate::portfolio;
     use chartizer_core::portfolio::Portfolio;

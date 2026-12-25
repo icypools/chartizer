@@ -1,5 +1,5 @@
 //! Symbol search: built-in instruments, the watchlists, then Yahoo's search, with
-//! exchange names and country flags (ExchangeName). The network part lives in chartizer-data.
+//! exchange names and country flags. The network part lives in chartizer-data.
 
 use crate::futures::{FuturesInfo, Now};
 use crate::{exchanges, symbols};

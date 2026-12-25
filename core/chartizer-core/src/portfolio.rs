@@ -97,7 +97,7 @@ pub struct Portfolio {
 impl Portfolio {
     /// The symbol it's charted as: letters, digits and _ only (a "-" would read as a formula), at most 24.
     pub fn symbol_name(name: &str) -> String {
-        // Per Swift Character (a letter or digit keeps its combining marks), as Portfolio.symbolName.
+        // Per Swift Character (a letter or digit keeps its combining marks).
         let s: String = crate::swift_json::characters(&name.to_uppercase())
             .into_iter()
             .map(|c| {

@@ -2,7 +2,7 @@ using System.Diagnostics;
 
 namespace Chartizer;
 
-/// <summary>When the app has settled, for CI captures that used to wait a fixed time: background work
+/// <summary>When the app has settled, for CI captures: background work
 /// (<see cref="Run(Action)"/>, the shell's Task.Run) and the debug hooks' delays (<see cref="Delay"/>) are counted, and
 /// the app is settled once the main window's first chart has its data (<see cref="MarkLoaded"/>) and nothing counted
 /// has been pending for a while. Debug hook CHARTIZER_READY=&lt;file&gt;: written once settled (the desktop captures in

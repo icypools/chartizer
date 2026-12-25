@@ -1,4 +1,4 @@
-//! The WTI roll fix as the Swift app did it (WTIRoll, recorded in tests/fixtures/wti/swift-answers.json): EIA's page
+//! The WTI roll fix as the Swift app did it (recorded in tests/fixtures/wti/swift-answers.json): EIA's page
 //! read (a trimmed copy of the saved page plus odd rows), the days near expiry from late 2017 to 2027 every 6 hours,
 //! and the fix on three years of made-up CL=F days.
 

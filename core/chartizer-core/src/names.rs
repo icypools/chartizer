@@ -87,7 +87,7 @@ pub fn market_label(symbol: &str) -> Option<(String, String)> {
     Some((format!("{}{perp}", venue.title()), format!("{base}/{quote}")))
 }
 
-/// Name, exchange and contract month (futures) of a symbol, when known (SymbolNames.describe).
+/// Name, exchange and contract month (futures) of a symbol, when known.
 pub fn describe(symbol: &str, now: Now) -> Option<(String, Option<String>, Option<String>)> {
     if let Some((line, detail)) = market_label(symbol) {
         return Some((line, Some(detail), None));
@@ -117,7 +117,7 @@ pub fn describe(symbol: &str, now: Now) -> Option<(String, Option<String>, Optio
     cached(symbol).map(|(n, e)| (n, e, None))
 }
 
-/// "Corn Futures, Dec 2026 · CBOT", "Apple Inc. · NasdaqGS" (SymbolNames.legendLabel).
+/// "Corn Futures, Dec 2026 · CBOT", "Apple Inc. · NasdaqGS".
 pub fn legend_label(symbol: &str, now: Now) -> Option<String> {
     let (name, exchange, month) = describe(symbol, now)?;
     let head = match month {

@@ -605,11 +605,11 @@ pub fn search(q: &str, watchlist: &[String], online: bool) -> Vec<chartizer_core
     out
 }
 
-// MARK: Earnings and dividends (DataProvider.events)
+// MARK: Earnings and dividends
 
 /// The D / E markers under a chart: Yahoo's dividends (and earnings, where it has them), Nasdaq's earnings report days
 /// (with EPS and consensus) and SEC 8-K item 2.02 filings (earnings releases, the older ones), oldest first. Only for
-/// symbols Yahoo serves (RoutedProvider.events): not formulas, portfolios, crypto, market caps or the CNBC / FRED /
+/// symbols Yahoo serves: not formulas, portfolios, crypto, market caps or the CNBC / FRED /
 /// DVOL series.
 pub fn events(symbol: &str) -> Vec<chartizer_core::events::ChartEvent> {
     let other_source = symbols::cap_series(symbol).is_some()
@@ -964,7 +964,7 @@ fn fin_timeseries(sym: &str) -> Result<chartizer_core::financials::Series, DataE
         now().t as i64,
         s = encode(sym)
     );
-    // In the session (as the Mac did), but without waiting for the crumb.
+    // In the session, but without waiting for the crumb.
     Ok(parse_timeseries(&session_json(&url, None)?))
 }
 

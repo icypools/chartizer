@@ -1,6 +1,6 @@
 //! What a chart fetches beside its bars (`chartizer_core::session::ExtrasRequest`): finer bars for the volume
-//! profiles (VolumeProfile.source: Yahoo keeps 1 minute bars for a week, 5 and 15 minute bars for 60 days, hourly bars
-//! for two years), and net dollar volume (NetVolumeService.compute): each leg's dollar volume (a portfolio's holdings
+//! profiles (Yahoo keeps 1 minute bars for a week, 5 and 15 minute bars for 60 days, hourly bars
+//! for two years), and net dollar volume: each leg's dollar volume (a portfolio's holdings
 //! signed by side, or the symbol), a coin summed across every venue that lists it in USD or a dollar stablecoin
 //! (perpetuals optional) with the wash-trade filter, converted to the portfolio's base currency. Blocks.
 

@@ -1,4 +1,4 @@
-//! The chart style settings as every app shows them (the Mac's ChartStyleSettings is the reference): the chart type,
+//! The chart style settings as every app shows them (the Mac's is the reference): the chart type,
 //! the candle parts and colors, the line, the bar measures and the extended-hours shading, as rows the shells draw
 //! with their own controls under the theme picker. `edit` turns a row's change into what to save: fields of the
 //! chart's style ("style") or preferences ("prefs").

@@ -1625,7 +1625,7 @@ impl Session {
     }
 
     /// A compare whose bars didn't load (network, no data): its chip shows that instead of "loading…" until a later
-    /// load (the next symbol or timeframe, `loadCompares`) brings them.
+    /// load (the next symbol or timeframe) brings them.
     pub fn set_compare_error(&mut self, sym: &str, error: &str) {
         if self.compare_symbols.iter().any(|s| s == sym) && !self.compare_bars.contains_key(sym) {
             self.compare_errors.insert(sym.to_string(), error.to_string());

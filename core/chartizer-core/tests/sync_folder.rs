@@ -1,5 +1,5 @@
-//! Folder sync (CloudSync.swift's engine): two devices sharing a temp folder converge, conflicts resolve as on the
-//! Mac, and a folder the Mac wrote (tests/sync_mac, made with the Mac's own merge code) syncs to the same result.
+//! Folder sync : two devices sharing a temp folder converge, conflicts resolve as on the
+//! Mac, and a folder the Mac wrote (tests/sync_mac) syncs to the same result.
 use chartizer_core::sync::{self, local_name, sync_folder, sync_shared, Device, BUNDLE, FILES};
 use serde_json::{json, Value};
 use std::collections::HashMap;

@@ -14,7 +14,7 @@
 //!   taking it as this device having deleted everything.
 //! - Saving writes a temporary file next to the target and renames it over, so the file is always whole; a save that
 //!   fails leaves a notice too. Each app shows the notices (`take_notices`), waiting for them off its UI
-//!   thread with the next sync (`wait`; `syncWait` over the C ABI).
+//!   thread with the next sync (`wait`).
 //! - Nothing piles up: only the newest damaged copy of each file is kept (an older one goes when a new one is set
 //!   aside), and at start (the first read in a folder) set-asides older than `ASIDE_DAYS` days, by the date in their
 //!   name, are deleted, as are temporary files a crash left between write and rename (`.<name>.tmp`, untouched for a

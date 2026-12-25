@@ -1,6 +1,6 @@
 //! Yahoo's crumb session on the ureq path (its own cookie store per named session, `net::send_in`): financials and
 //! an options chain, live. `cargo test -p chartizer-data --test session_live -- --ignored`. The Mac and iPhone path
-//! (URLSession's jar) is checked by RustDataTests.testLiveSessionFetchesThroughRust.
+//! (URLSession's jar) is checked by the Swift tests.
 
 #[test]
 #[ignore]

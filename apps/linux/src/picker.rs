@@ -1,4 +1,4 @@
-//! The Indicators popover: a search, then the core's rows (menus.rs `indicator_picker`) as the Mac's IndicatorPicker
+//! The Indicators popover: a search, then the core's rows (menus.rs `indicator_picker`) as the Mac's
 //! shows them: the averages' editor while they're on, built-ins switched on or off, and every indicator in "On the
 //! Price Chart" / "Below the Chart", each click adding one more.
 

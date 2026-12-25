@@ -243,7 +243,7 @@ pub fn elapsed(seconds: f64, intraday: bool) -> String {
     }
 }
 
-// MARK: Outlines, hit tests and edits (ChartView's `outline`, `hitTest`, handle and body drags)
+// MARK: Outlines, hit tests and edits
 
 type P = (f64, f64);
 

@@ -315,7 +315,7 @@ mod tests {
         chartizer_data::broker::oauth::sha256(s.as_bytes())
     }
 
-    /// BrokerRecordTests' masking.
+    /// The recorder's masking.
     fn mask(k: &str, v: &str) -> String {
         if k.eq_ignore_ascii_case("authorization") {
             if let Some(rest) = v.strip_prefix("OAuth ") {

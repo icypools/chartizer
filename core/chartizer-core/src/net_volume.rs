@@ -163,7 +163,7 @@ pub struct VenueReport {
     pub filtered: BTreeMap<String, usize>,
 }
 
-/// The legs added up (NetVolumeService.Series): net, gross, each holding signed by side, and the venue reports.
+/// The legs added up: net, gross, each holding signed by side, and the venue reports.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct NetVolumeData {
     pub net: Series,
@@ -219,7 +219,7 @@ impl NetVolumeData {
     }
 }
 
-/// The indicator's lines on the chart's bars (NetVolumeService.output): until the venues are in (`data` None), the
+/// The indicator's lines on the chart's bars: until the venues are in (`data` None), the
 /// chart's own dollar volume. Net / gross as a histogram (red below zero); by holding, a line per holding.
 pub fn output(opts: &NetVolumeOptions, color: &str, data: Option<&NetVolumeData>, bars: &[Bar], interval: Interval, tz: Tz, own_name: &str) -> crate::indicators::StudyOutput {
     use crate::indicators::{LineStyle, StudyLine, StudyOutput};

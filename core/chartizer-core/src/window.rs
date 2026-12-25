@@ -1,7 +1,7 @@
 //! A window and its charts: the grid's shape, which chart is active, what the charts follow from each other, their
 //! shared and own timeframes, saved layouts, and what AI control reads and changes of it. Every app keeps a `Window`
 //! beside its charts, sends an edit (`Window::run`) and loads the charts the answer names. What a chart is differs
-//! (`ChartCell`): a `Session`, a C handle, or a saved ChartLayout as JSON (the Apple apps' charts).
+//! (`ChartCell`): a `Session`, a C handle, or a saved layout as JSON (the Apple apps' charts).
 
 use crate::lock;
 use crate::layouts::{same_setup, GridPreset, GridShares, GridSync, LayoutFile, DEFAULT_LAYOUT_ID, MAX_CELLS};
@@ -16,9 +16,9 @@ pub trait ChartCell: Sized {
     fn set_symbol(&mut self, symbol: &str);
     fn interval(&self) -> Interval;
     fn set_interval(&mut self, interval: Interval);
-    /// Its whole setup as a ChartLayout, with the symbol and compares.
+    /// Its whole setup as JSON, with the symbol and compares.
     fn setup(&self) -> Value;
-    /// Takes a saved setup (a ChartLayout, or parts of one).
+    /// Takes a saved setup (or parts of one).
     fn restore(&mut self, layout: &Value);
     fn set_extended_hours(&mut self, on: bool);
     /// Compares without bars yet.
@@ -73,7 +73,7 @@ pub fn before_layout() -> Option<Value> {
     lock(&BEFORE_LAYOUT).take()
 }
 
-/// A window's state beside its charts, saved with them as a GridSnapshot.
+/// A window's state beside its charts, saved with them as JSON.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Window {
     pub preset: GridPreset,
@@ -143,7 +143,7 @@ impl Window {
         }
     }
 
-    /// The window with every chart's setup (GridSnapshot): what is saved, put back by "restore".
+    /// The window with every chart's setup: what is saved, put back by "restore".
     pub fn snapshot<C: ChartCell>(&self, cells: &[C]) -> Value {
         let mut v = self.to_json();
         v["cells"] = Value::Array(cells.iter().map(ChartCell::setup).collect());

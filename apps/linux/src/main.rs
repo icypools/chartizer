@@ -144,7 +144,7 @@ pub(crate) struct Ui {
     window: adw::ApplicationWindow,
     list_button: gtk::MenuButton,
     add_button: gtk::Button,
-    /// The lists side by side (lists.rs `rebuild_tabs`).
+    /// The lists side by side (lists.rs).
     list_tabs: gtk::Box,
     legend_box: gtk::Box,
     /// The legend's indicator rows and the button that folds them (legend.rs).
@@ -185,7 +185,7 @@ pub(crate) struct Ui {
     bar: toolbar::Toolbar,
     /// The tab's page: the header over the chart and the watchlist.
     root: adw::ToolbarView,
-    /// The window's tabs (AdwTabView; the tab bar shows from two tabs).
+    /// The window's tabs (the tab bar shows from two tabs).
     tabs: adw::TabView,
 }
 

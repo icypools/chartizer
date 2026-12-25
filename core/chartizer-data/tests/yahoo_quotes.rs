@@ -1,4 +1,4 @@
-//! Yahoo quotes as the Swift app read them (YahooProvider.quotes, recorded in tests/fixtures/yahoo-quotes/
+//! Yahoo quotes as the Swift app read them (recorded in tests/fixtures/yahoo-quotes/
 //! swift-answers.json): saved AAPL / SPY 15-minute answers with pre/post-market, an index, FX and a future, and odd
 //! answers (a pre-market last bar, a null last time, no closes, no price), each read with and without the extended
 //! session.

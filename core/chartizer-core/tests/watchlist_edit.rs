@@ -1,4 +1,4 @@
-//! Watchlist editing, matching WatchlistEdit.swift's rules.
+//! Watchlist editing.
 use chartizer_core::watchlist::*;
 use serde_json::json;
 

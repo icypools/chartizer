@@ -1,4 +1,4 @@
-//! One indicator's settings as every app shows them (the Mac's StudySettings is the reference): the sections, their
+//! One indicator's settings as every app shows them (the Mac's is the reference): the sections, their
 //! rows in order with labels, values, ranges and hints, the default buttons and the footer. The shells draw the rows
 //! with their own controls and send a row's edit back as `studyEdit` (records.rs `update` applies the rules: the
 //! first line's color is the indicator's, a value back at its default is dropped, percentages stay within 1–100).

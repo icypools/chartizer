@@ -278,7 +278,7 @@ pub fn quarter_label(end: f64) -> String {
     format!("Q{} {y}", (m - 1) / 3 + 1)
 }
 
-/// "FY 2025": the year 20 days before the fiscal year's end (FinancialsView's `periodLabel`, desktop form).
+/// "FY 2025": the year 20 days before the fiscal year's end.
 pub fn fiscal_year_label(end: f64) -> String {
     format!("FY {}", ymd(end - 20.0 * DAY).0)
 }
@@ -790,7 +790,7 @@ pub fn assemble(summary: Option<Financials>, mut ts: Series, sec: Series, foreca
     Some(f)
 }
 
-// MARK: Dividends and splits (YahooProvider.events / splits)
+// MARK: Dividends and splits
 
 /// A stock split: `factor` new shares per old one (numerator / denominator; below 1 for a reverse split).
 #[derive(Clone, Debug, PartialEq)]

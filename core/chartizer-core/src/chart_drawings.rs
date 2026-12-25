@@ -13,7 +13,7 @@ type P = (f64, f64);
 struct Boxes(Vec<Rect>);
 
 impl Boxes {
-    /// Within 2 points of a placed box (LabelBoxes.hits).
+    /// Within 2 points of a placed box.
     fn hits(&self, r: &Rect) -> bool {
         self.0.iter().any(|b| overlap(&Rect { x: b.x - 2.0, y: b.y - 2.0, w: b.w + 4.0, h: b.h + 4.0 }, r) > 0.0)
     }

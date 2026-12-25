@@ -19,7 +19,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
 import org.json.JSONObject
 
-// The crypto Feed menu (CryptoFeedMenu.swift): where a crypto chart's prices come from. Default (the symbol's own
+// The crypto Feed menu (menus.rs): where a crypto chart's prices come from. Default (the symbol's own
 // exchange, with older daily history from the exchange that goes back furthest) or one exchange's spot market or
 // perpetual (Coinbase, Kraken, Binance, OKX). Saved in prefs.json ("crypto.feeds"), as on the Mac.
 

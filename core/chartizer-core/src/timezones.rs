@@ -60,7 +60,7 @@ pub fn same_clock(t: f64, from: Tz, to: Tz) -> f64 {
         .map_or(t, |d| d.timestamp() as f64)
 }
 
-/// The zone of the second row of times under the axis (ChartTimeZone.second on the Mac and iPhone): this device's
+/// The zone of the second row of times under the axis: this device's
 /// zone `mine`, on intraday charts with "Also show my time zone" on, when it differs from the chart's `primary` (a
 /// different offset now or at any point of the next year, which catches a different daylight-saving rule).
 pub fn second_zone(primary: Tz, mine: Tz, show_local: bool, intraday: bool, now: f64) -> Option<Tz> {
@@ -156,7 +156,7 @@ pub fn offset(tz: Tz, t: f64) -> String {
     offset_label(seconds_from_gmt(tz, t) as i64)
 }
 
-/// A legible abbreviation for axis labels at `t` (ChartTimeZone.abbr): UTC, CET/CEST, BST, JST, ET, PT …; else
+/// A legible abbreviation for axis labels at `t`: UTC, CET/CEST, BST, JST, ET, PT …; else
 /// "UTC+9".
 pub fn abbr(tz: Tz, t: f64) -> String {
     let secs = seconds_from_gmt(tz, t);

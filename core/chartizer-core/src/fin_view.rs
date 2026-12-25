@@ -182,7 +182,7 @@ pub fn groups(periods: &[FinPeriod], annual: bool, phone: bool, pick: impl Fn(&F
         .collect()
 }
 
-/// "Nice" axis: ticks at 1 / 2 / 2.5 / 5 × 10ⁿ covering lo…hi (AxisScale).
+/// "Nice" axis: ticks at 1 / 2 / 2.5 / 5 × 10ⁿ covering lo…hi.
 pub fn axis_scale(lo: f64, hi: f64, count: usize) -> (f64, f64, Vec<f64>) {
     let lo0 = if lo.is_finite() { lo } else { 0.0 };
     let mut hi0 = if hi.is_finite() { hi } else { 1.0 };
@@ -208,7 +208,7 @@ pub fn column_at(x: f64, plot: f64, n: usize) -> Option<usize> {
     (n > 0 && x >= 0.0 && x < plot).then(|| ((x / plot * n as f64) as usize).min(n - 1))
 }
 
-/// The grouped bar chart (GroupedBarChart): reported blue, estimates grey, forecasts orange and dashed over a hatched
+/// The grouped bar chart: reported blue, estimates grey, forecasts orange and dashed over a hatched
 /// zone, value axis on the right, period labels under the bars (every other one, or fewer, when they would overlap), the hovered group shaded.
 pub fn bar_chart(groups: &[BarGroup], f: Format, w: f64, h: f64, dark: bool, hover: Option<usize>, compact_labels: bool) -> Vec<Op> {
     let secondary = Rgba::secondary(dark);
@@ -451,7 +451,7 @@ pub fn demo(now: f64) -> Financials {
 }
 
 
-// MARK: Estimates (EstimatesTab): actuals, then the consensus fan
+// MARK: Estimates: actuals, then the consensus fan
 
 /// A point of the estimates chart: an actual value or a forecast period's consensus.
 #[derive(Clone, Debug, PartialEq)]
@@ -483,7 +483,7 @@ pub fn fan_points(f: &Financials, revenue: bool, annual: bool, phone: bool) -> V
     out
 }
 
-/// The estimates chart (FanChart): the actual line in blue, then from the last actual a fan to each forecast period's
+/// The estimates chart: the actual line in blue, then from the last actual a fan to each forecast period's
 /// high (green) and low (red) around the dashed orange average, over a shaded forecast zone; axis on the right.
 pub fn fan_chart(points: &[FanPoint], f: Format, w: f64, h: f64, dark: bool, hover: Option<usize>) -> Vec<Op> {
     let sec = Rgba::secondary(dark);
@@ -752,7 +752,7 @@ pub fn dividends(c: &Company, pick: &mut Pick, look: Look, now: f64) -> Value {
     v
 }
 
-// MARK: Statements (StatementsTab): the income statement from SEC filings
+// MARK: Statements: the income statement from SEC filings
 
 /// The income statement, the last 10 quarters or 8 years: {"title","periods","columns":[period labels, oldest first],
 /// "rows":[{title, strong (a line item; false for margins), cells}],"note","empty"}.

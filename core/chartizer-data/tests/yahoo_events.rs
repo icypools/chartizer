@@ -1,4 +1,4 @@
-//! The D / E markers as the Swift app read them (YahooProvider.events and SECEarnings, recorded in
+//! The D / E markers as the Swift app read them (recorded in
 //! tests/fixtures/yahoo-events/swift-answers.json): Yahoo's dividends (saved AAPL and COST answers, an
 //! error answer), SEC's ticker list and 8-K item 2.02 filings (a trimmed AAPL submissions file, lenient
 //! dates, a null column), and the two merged.

@@ -1,5 +1,5 @@
 //! The broker adapters against the Swift adapters' recorded behaviour (tests/fixtures/broker/
-//! swift-recorded.json, written by BrokerRecordTests before the Swift logic moved here): the same canned answers
+//! swift-recorded.json, written before the Swift logic moved here): the same canned answers
 //! replayed through a fake transport must give the same requests (method, URL, headers with secrets hashed, body) and
 //! the same parsed results. `BROKER_DIFF=1` prints every difference instead of the count.
 //!
@@ -62,7 +62,7 @@ fn sha8(s: &str) -> String {
     format!("<h:{}>", d.as_ref()[..4].iter().map(|b| format!("{b:02x}")).collect::<String>())
 }
 
-/// The recorder's masking (BrokerRecordTests.maskHeader / maskBody).
+/// The recorder's masking.
 fn mask_header(k: &str, v: &str) -> String {
     if k.eq_ignore_ascii_case("authorization") {
         if let Some(rest) = v.strip_prefix("OAuth ") {

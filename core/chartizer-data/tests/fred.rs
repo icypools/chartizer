@@ -1,4 +1,4 @@
-//! FRED's CSV read as the Swift app read it (FREDProvider, recorded in tests/fixtures/fred/swift-answers.json from a
+//! FRED's CSV read as the Swift app read it (recorded in tests/fixtures/fred/swift-answers.json from a
 //! saved download and a file of odd rows: CR LF, missing values, signs, short dates; a value that isn't a finite number is no row).
 
 use serde_json::Value;
@@ -29,7 +29,7 @@ fn reads_as_swift_did() {
 
 /// Live: `cargo test -p chartizer-data --test fred -- --ignored`. Without the Apple transport (URLSession) FRED's bot
 /// manager drops the request (see fred.rs): this checks that it still does, so the doc stays true, and that the error
-/// is a network error rather than a bad parse. On the Mac and iOS RustDataTests.testLiveFRED loads it.
+/// is a network error rather than a bad parse. On the Mac and iOS the Swift tests load it.
 #[test]
 #[ignore]
 fn live_without_apple_transport_is_dropped() {

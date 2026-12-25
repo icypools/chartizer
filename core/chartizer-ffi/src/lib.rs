@@ -65,7 +65,7 @@ fn asked(json: *const c_char) -> serde_json::Value {
 }
 
 #[no_mangle]
-pub extern "C" fn cz_free(p: *mut c_char) {
+pub unsafe extern "C" fn cz_free(p: *mut c_char) {
     if !p.is_null() {
         drop(unsafe { CString::from_raw(p) });
     }
@@ -425,7 +425,7 @@ mod tests {
         let h = charts::add(Session::new(false));
         let text = |p: *mut c_char| {
             let t = unsafe { CStr::from_ptr(p) }.to_str().unwrap().to_string();
-            cz_free(p);
+            unsafe { cz_free(p) };
             t
         };
         charts::with(h, |c| c.set_bars(chartizer_core::session::demo_bars(200, 3, chartizer_core::Interval::D1)));
@@ -471,7 +471,7 @@ mod tests {
             let q = CString::new(req.to_string()).unwrap();
             let r = cz_call(q.as_ptr());
             let v = serde_json::from_str(unsafe { CStr::from_ptr(r) }.to_str().unwrap()).unwrap();
-            cz_free(r);
+            unsafe { cz_free(r) };
             v
         };
         // The step answers at once, saying a load is due; the load brings what the next view shows.

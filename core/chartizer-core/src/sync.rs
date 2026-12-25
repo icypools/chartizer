@@ -240,7 +240,7 @@ fn merge_strings(b: &[Value], l: &[Value], r: &[Value], local_newer: bool) -> Op
     Some(out.into_iter().map(Value::String).collect())
 }
 
-// MARK: - Syncing a folder (CloudSync.syncNow)
+// MARK: - Syncing a folder
 //
 // The folder holds the same files as the Mac's iCloud Drive/Chartizer folder (or CHARTIZER_SYNC_DIR): FILES by name,
 // each the JSON text the Mac writes, plus `<name>.bak`, the folder's previous copy, kept before it is overwritten.
@@ -374,7 +374,7 @@ fn json_text(s: &str) -> String {
     Value::from(s).to_string()
 }
 
-/// The three-way sync of one file, as CloudSync.syncNow: unchanged on both sides (base refreshed); changed in the
+/// The three-way sync of one file: unchanged on both sides (base refreshed); changed in the
 /// folder only (taken, this device's keys kept); changed here only or new to the folder (written there); changed on
 /// both (merged, the newer file winning where both changed the same item).
 pub fn plan(name: &str, v: &Versions) -> Result<Plan, String> {
@@ -395,7 +395,7 @@ pub fn plan(name: &str, v: &Versions) -> Result<Plan, String> {
     let (lr, lb, rb) = (same_shared(l, r, keys), same_shared(l, b, keys), same_shared(r, b, keys));
     let mut p = Plan::default();
     if lr {
-        // The base is refreshed when it differs at all, this device's own keys included (as CloudSync.pass).
+        // The base is refreshed when it differs at all, this device's own keys included.
         if let Some(l) = l {
             if !equal_text(Some(l), b) {
                 p.base = Some(l.to_string());
@@ -425,7 +425,7 @@ pub fn plan(name: &str, v: &Versions) -> Result<Plan, String> {
     }
     if let (Some(l), Some(r)) = (l, r) {
         let merged = merge_json(b, l, r, v.local_newer, keys).map_err(|e| format!("{name}: {e}"))?;
-        // Written back here whenever the text differs (also only in formatting), as CloudSync.pass.
+        // Written back here whenever the text differs (also only in formatting).
         if merged != l {
             p.local = Some(merged.clone());
         }
@@ -846,7 +846,7 @@ impl SyncState {
         env.filter(|s| !s.is_empty()).map(String::from).or_else(|| self.folder.clone())
     }
 
-    /// "off", "needsFolder", "error" or "idle", as CloudSync.State.
+    /// "off", "needsFolder", "error" or "idle".
     pub fn state(&self, folder: Option<&str>) -> &'static str {
         if !self.enabled {
             "off"

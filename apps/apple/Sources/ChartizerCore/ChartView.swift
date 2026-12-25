@@ -31,9 +31,6 @@ private final class ChartRef {
     var menuOf = ""
 }
 
-#if os(macOS)
-#endif
-
 /// A chart of the core's: its draw list in one Canvas, the legend, the event card and the menus over it as views, and
 /// the mouse, touch and keys handed on to it (windows/pointer.rs).
 struct ChartView: View {

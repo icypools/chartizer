@@ -71,7 +71,7 @@ pub(super) fn registry_more() -> Vec<Command> {
     ]
 }
 
-/// Settings window sections (SettingsSection.allCases).
+/// Settings window sections.
 pub const SECTIONS: [&str; 6] = ["general", "appearance", "chart", "data", "sync", "ai"];
 const SECTION_TITLES: [&str; 6] = ["General", "Appearance", "Chart", "Data Sources", "Sync", "AI Control"];
 

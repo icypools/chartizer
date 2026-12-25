@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Leftovers (CLAUDE.md, "Keep it current, small and consistent"): code nothing uses, and docs that name what is gone.
+"""Leftovers (CLAUDE.md, "Keep it current, small and consistent"): code nothing uses, docs and comments that name what is gone.
 
 - A function, type or constant whose name is written once in the whole repository, where it is defined, is unused
   (SYSTEM and how it is declared tell what the system calls by name). So is one of the core's that only tests use (SEAMS:
   what they need to stand in for the network, the clock or a menu).
 - A call or chart command the core answers must be asked for, by an app or by the core itself.
-- A path, script, setting (CHARTIZER_…), function or type a page of the docs names in `backticks` must exist.
+- A path, script, setting (CHARTIZER_…), function or type a page of the docs names in `backticks` must exist, and so must
+  a file or a type a comment names (OUTSIDE: other programs' and the systems' own).
 
 It finds what is certain, not every duplicate or needless line: the review before main does.
 """
@@ -34,6 +35,7 @@ SYSTEM = set("""main body applicationWillFinishLaunching applicationDidFinishLau
     makeCoordinator readableContentTypes fileWrapper GetEnabled SetEnabled BitmapTransform""".split())
 SEAMS = set("""header_value requests sha256 set_public_download set_bases stale_polls poll test_state build_preset""".split())
 OTHERS = {"mcpServers"}  # Other programs' names in the docs.
+OUTSIDE = set("CloudKit Direct2D InitConnect OpenGL OpenType SharedPreferences TrueType isEqual localizedStandardCompare".split())
 DEF = {
     ".rs": r"^[ \t]*(?:pub(?:\([^)]*\))? )?(?:const |unsafe |async |extern \"C\" )*(?:fn|const|static|struct|enum|type|trait|mod) (?:mut )?(\w+)",
     ".swift": r"^[ \t]*(?:@\w+(?:\([^)]*\))? )*(?:(?:private|fileprivate|public|internal|static|final|nonisolated|mutating|class|indirect)(?:\(\w+\))? )*(?:func|struct|class|enum|protocol|typealias|let|var|actor) (\w+)",
@@ -101,6 +103,14 @@ for f, t in docs.items():
             for w in re.findall(r"^(?:\w+(?:::|\.))*(\w*[a-z][A-Z_]\w*)(?:\(.*\))?$", q) if f'"{q}"' not in quoted else []:
                 if w not in known:
                     out.append(f"{f}:{i}: no code has `{q}`")
+
+# What the comments name.
+known |= OUTSIDE | set(base)
+for f, t in source.items():
+    for m in re.finditer(r"(?m)(?:^|[ \t;{}(,])//(.*)$", t) if f.endswith(CODE) else ():
+        for w in re.findall(r"(?<![\w./-])[A-Z][a-z0-9]+(?:[A-Z][a-z0-9]*)+\b|(?<![\w./-])[\w.-]+\.(?:rs|swift|cs|kt|py|sh)\b|(?<=`)\w*[a-z](?:_|[A-Z])\w+(?=`)", m[1]):
+            if w not in known:
+                out.append(f"{f}:{t[:m.start(1)].count(chr(10)) + 1}: there is no {w}")
 out = sorted(set(out))
 if out:
     print("Leftovers (CLAUDE.md, \"Keep it current, small and consistent\"): delete them, or correct what the page says:")
