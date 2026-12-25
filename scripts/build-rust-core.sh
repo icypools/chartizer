@@ -103,7 +103,7 @@ build() {   # target → its static library's path
   echo "$TARGET_DIR/$t/release/libchartizer_ffi.a"
 }
 
-for name in "${stale[@]}"; do
+for name in ${stale[@]+"${stale[@]}"}; do   # (macOS's bash 3.2 calls an empty list unbound)
   libs=()
   for t in $(targets_of "$name"); do lib=$(build "$t"); libs+=("$lib"); done
   mkdir -p "$OUT/lib/$name"
