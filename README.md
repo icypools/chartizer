@@ -22,8 +22,8 @@ toolkit, so it looks and behaves like a native app there:
 
 Every feature is on all five apps, each in its platform's own design. The exceptions, all on the phones: no several
 windows or window tabs, no keyboard shortcuts, no AI control, no Interactive Brokers or moomoo (their gateways run on a
-computer), up to 4 charts per window (6 on a tablet or an open foldable), and on the iPhone the drawing tools don't fold
-to one button. [docs/parity.md](docs/parity.md) has the full table, [docs/features.md](docs/features.md) the details.
+computer), and up to 4 charts per window (6 on a tablet or an open foldable). [docs/parity.md](docs/parity.md) has the
+full table, [docs/features.md](docs/features.md) the details.
 
 **Charts**
 - 13 chart types: candles, bars, line, area, baseline, Heikin-Ashi and more
