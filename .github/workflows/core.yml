@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # No macOS run: the owner's Mac runs these tests before every push to main (scripts/validate-local.sh mac).
+        # No macOS run: the owner's Mac runs these tests before a push to main that changes core/ (scripts/validate-local.sh).
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:

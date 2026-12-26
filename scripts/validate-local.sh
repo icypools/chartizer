@@ -1,14 +1,18 @@
 #!/bin/bash
 # Validates the working tree on this Mac and in the local Linux and Windows VMs before a push to main: the checks CI
 # used to run on every push (.github/workflows), here instead. CI keeps the x86_64 builds and the release packages.
-#   scripts/validate-local.sh [mac] [ios] [linux] [windows] [android] [--quick]     (default: all five)
-#     mac      cargo tests (core), Swift tests, definition of done, ./build.sh mac, size budget, the mouse
-#     (mac-gestures.py), the app through AI control (app-check.py) ios      ./build.sh ios sim and the iOS smoke test
-#     (scripts/ios-ui-tests.sh, the gesture tests, stays separate) linux    the tree copied into the Ubuntu VM,
-#     ./build.sh linux, scripts/linux-checks.sh (the app through AI control, pictures) windows  the tree copied into the
-#     Windows VM, ./build.sh windows, scripts/windows-checks.ps1 (the app through AI control, pictures) android
-#     ./build.sh android, then apps/android/ci/feature-shots.sh on an emulator (needs the Android SDK) --quick  builds
-#     and tests only: no pictures, no app driven through AI control
+#   scripts/validate-local.sh [core] [mac] [ios] [linux] [windows] [android] [--quick] [--dry-run]
+# Without a name it checks only the apps whose files differ from origin/main (touches, below), all five when the core does.
+#     core     definition of done and the core's tests: all of them when the core changed, else those that read an app or the README
+#     mac      Swift tests, ./build.sh mac, size budget, the mouse (mac-gestures.py), the app through AI control
+#              (app-check.py)
+#     ios      ./build.sh ios sim and the iOS smoke test (scripts/ios-ui-tests.sh, the gesture tests, stays separate)
+#     linux    the tree copied into the Ubuntu VM, ./build.sh linux, scripts/linux-checks.sh (the app through AI control,
+#              pictures)
+#     windows  the tree copied into the Windows VM, ./build.sh windows, scripts/windows-checks.ps1 (the same there)
+#     android  ./build.sh android, then apps/android/ci/feature-shots.sh on an emulator (needs the Android SDK)
+#     --quick    builds and tests only: no pictures, no app driven through AI control
+#     --dry-run  only says what it would check
 # Evidence (pictures, checks.txt, logs) goes to validate-out/<platform>/ (git-ignored). Exit 1 if any part failed.
 # The VMs are UTM virtual machines reached over SSH; their names and SSH hosts (docs/vms.md sets them up):
 #   CHARTIZER_LINUX_VM   (default "Chartizer Linux (Ubuntu 24.04)", SSH host CHARTIZER_LINUX_SSH, default chartizer-linux)
@@ -18,15 +22,53 @@ cd "$(dirname "$0")/.." || exit 1
 ROOT=$PWD
 OUT=$ROOT/validate-out
 QUICK=0
+DRY=0
+CORE_TESTS=(--workspace)
 parts=()
 for a in "$@"; do
   case $a in
     --quick) QUICK=1 ;;
-    mac|ios|linux|windows|android) parts+=("$a") ;;
-    *) echo "usage: scripts/validate-local.sh [mac] [ios] [linux] [windows] [android] [--quick]" >&2; exit 2 ;;
+    --dry-run) DRY=1 ;;
+    core|mac|ios|linux|windows|android) parts+=("$a") ;;
+    *) echo "usage: scripts/validate-local.sh [core] [mac] [ios] [linux] [windows] [android] [--quick] [--dry-run]" >&2; exit 2 ;;
   esac
 done
-[[ ${#parts[@]} -gt 0 ]] || parts=(mac ios linux windows android)
+
+# What a changed file calls for: the apps built from it or checked by it. A file no line knows counts for all five.
+touches() {
+  case $1 in
+    README.md) echo readme ;;
+    ''|*.md|docs/*|LICENSE|.git*|apps/*/clean.sh|apps/shared/make_icon.py) ;;
+    core/*/tests/*) echo core ;;
+    core/*) echo core mac ios linux windows android ;;
+    apps/apple/Sources/Chartizer/*|apps/apple/Tests/*|apps/apple/Resources/*|apps/apple/Package.swift|apps/apple/build.sh) echo mac ;;
+    apps/apple/Sources/ChartizerMobile/*|apps/apple/ios/*|apps/apple/build-ios.sh) echo ios ;;
+    apps/apple/*|scripts/build-rust-core.sh) echo mac ios ;;
+    apps/linux/*|apps/shared/*|scripts/linux-checks.sh) echo linux ;;
+    apps/windows/*|scripts/windows-checks*) echo windows ;;
+    apps/android/*) echo android ;;
+    scripts/app-check.py) echo mac linux windows ;;
+    scripts/mac-gestures.*|scripts/test-copy.sh) echo mac ;;
+    scripts/ios-*.sh) echo ios ;;
+    scripts/*) ;;
+    *) echo mac ios linux windows android ;;
+  esac
+}
+
+if [[ ${#parts[@]} == 0 ]]; then
+  git fetch -q origin main 2>/dev/null || echo "note: origin/main not fetched; comparing with the last one known here" >&2
+  base=$(git merge-base origin/main HEAD) || { echo "error: no origin/main to compare with; name what to check" >&2; exit 2; }
+  # Both names of a moved file, and new files not added yet.
+  changed=$({ git -c core.quotePath=false diff --name-only --no-renames "$base" && git -c core.quotePath=false ls-files -o --exclude-standard; }) || exit 2
+  touched=" $(while IFS= read -r f; do touches "$f"; done <<< "$changed" | tr '\n' ' ')"
+  for p in mac ios linux windows android; do [[ $touched != *" $p "* ]] || parts+=("$p"); done
+  # A few of the core's tests read the apps' code or the README.
+  [[ $touched == *" core "* ]] || CORE_TESTS=(-p chartizer-ffi --test app_calls -p chartizer-data --test broker -p chartizer-core --test readme)
+  [[ $touched != *[a-z]* ]] || parts=(core "${parts[@]}")
+  [[ ${#parts[@]} -gt 0 ]] || { echo "Nothing to check: what differs from origin/main touches no app."; exit 0; }
+  echo "Checking what differs from origin/main: ${parts[*]}"
+fi
+[[ $DRY == 0 ]] || { echo "Would check: ${parts[*]}"; exit 0; }
 LINUX_VM=${CHARTIZER_LINUX_VM:-Chartizer Linux (Ubuntu 24.04)}; LINUX_SSH=${CHARTIZER_LINUX_SSH:-chartizer-linux}
 WIN_VM=${CHARTIZER_WINDOWS_VM:-Chartizer Windows (11 ARM)}; WIN_SSH=${CHARTIZER_WINDOWS_SSH:-chartizer-win}
 mkdir -p "$OUT"
@@ -49,12 +91,17 @@ vm_up() { # name, ssh host: started if stopped, then waits for SSH (3 min)
   echo "error: no SSH to $host (VM \"$name\"): see docs/vms.md" >&2; return 1
 }
 
+run_core() {
+  local o=$OUT/core; rm -rf "$o"; mkdir -p "$o"
+  scripts/check-dod.sh > "$o/dod.log" 2>&1 || { result "core: FAIL definition of done (validate-out/core/dod.log)"; return 1; }
+  (cd core && cargo test "${CORE_TESTS[@]}") > "$o/cargo-test.log" 2>&1 || { result "core: FAIL cargo test (validate-out/core/cargo-test.log)"; return 1; }
+  result "core: ok"
+}
+
 run_mac() {
   local o=$OUT/mac; rm -rf "$o"; mkdir -p "$o"
-  (cd core && cargo test --workspace) > "$o/cargo-test.log" 2>&1 || { result "mac: FAIL cargo test (validate-out/mac/cargo-test.log)"; return 1; }
   scripts/build-rust-core.sh macos > "$o/rust-core.log" 2>&1 || { result "mac: FAIL Rust core (validate-out/mac/rust-core.log)"; return 1; }
   CHARTIZER_DATA_DIR=$(mktemp -d) TZ=America/New_York swift test --package-path apps/apple > "$o/swift-test.log" 2>&1 || { result "mac: FAIL Swift tests (validate-out/mac/swift-test.log)"; return 1; }
-  scripts/check-dod.sh > "$o/dod.log" 2>&1 || { result "mac: FAIL definition of done (validate-out/mac/dod.log)"; return 1; }
   ./build.sh mac > "$o/build.log" 2>&1 || { result "mac: FAIL build (validate-out/mac/build.log)"; return 1; }
   scripts/size-budget.sh dist/Chartizer.app > "$o/size.log" 2>&1 || { result "mac: FAIL size budget (validate-out/mac/size.log)"; return 1; }
   scripts/mac-gestures.py > "$o/gestures.log" 2>&1 || { result "mac: FAIL the mouse (validate-out/mac/gestures.log)"; return 1; }
