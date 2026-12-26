@@ -3,7 +3,8 @@
 # used to run on every push (.github/workflows), here instead. CI keeps the x86_64 builds and the release packages.
 #   scripts/validate-local.sh [core] [mac] [ios] [linux] [windows] [android] [--quick] [--dry-run]
 # Without a name it checks only the apps whose files differ from origin/main (touches, below), all five when the core does.
-#     core     definition of done and the core's tests: all of them when the core changed, else those that read an app or the README
+#     core     definition of done and the core's tests: all of them when the core changed, else those that read an app or
+#              the README
 #     mac      Swift tests, ./build.sh mac, size budget, the mouse (mac-gestures.py), the app through AI control
 #              (app-check.py)
 #     ios      ./build.sh ios sim and the iOS smoke test (scripts/ios-ui-tests.sh, the gesture tests, stays separate)
