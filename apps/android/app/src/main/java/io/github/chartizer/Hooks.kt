@@ -37,11 +37,6 @@ fun openCore(ctx: Context, extra: (String) -> String?, demo: Boolean) {
     if (syncDemo) core("syncSet", "enabled" to true)
 }
 
-/** `rail_folded`: the drawing tools start folded. */
-fun startFiles(extra: (String) -> String?) {
-    if (extra("rail_folded") != null) core("prefsEdit", "set" to JSONObject().put("draw.railCollapsed", true))
-}
-
 /** Extras that act on the chart: at once (`collapse`=SECTION,… `hover`=x,y `compare`=A,B), and once it has its bars:
  *  `draw_demo` one of each favorite drawing; `scale`=invert,stretch; `flash`=<symbol> keeps that row's flash lit. */
 fun ChartModel.chartHooks(extra: (String) -> String?) {

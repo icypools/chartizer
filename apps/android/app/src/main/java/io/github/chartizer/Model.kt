@@ -23,7 +23,6 @@ class ChartModel(private val ctx: Context, extra: (String) -> String?) {
 
     init {
         openCore(ctx, extra, demo)
-        startFiles(extra)
     }
 
     private val window: String = core("windowSaved").text("front")

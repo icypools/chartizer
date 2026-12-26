@@ -10,9 +10,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteSweep
-import androidx.compose.material.icons.filled.Draw
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -102,19 +100,9 @@ fun DrawingTools(model: ChartModel, modifier: Modifier = Modifier, moreOpen: Boo
     fun at(box: Rect?) { if (box != model.toolsBox) { model.toolsBox = box; model.redraw() } }
     val placed = modifier.onGloballyPositioned { c -> at(c.boundsInParent().let { Rect(it.left / density, it.top / density, it.right / density, it.bottom / density) }) }
     DisposableEffect(Unit) { onDispose { at(null) } }
-    // Folded to one button (the Mac's ToolRail).
-    if (ds.on("folded")) {
-        Surface(placed, shape = MaterialTheme.shapes.large, tonalElevation = 3.dp, shadowElevation = 2.dp) {
-            IconButton(onClick = { model.run("foldTools") }) { Icon(Icons.Filled.Draw, w("showDrawingTools")) }
-        }
-        return
-    }
     Surface(placed, shape = MaterialTheme.shapes.large, tonalElevation = 3.dp, shadowElevation = 2.dp) {
         // Scrolls when the chart is shorter than the strip (a phone held upright), so remove-all stays reachable.
         Column(Modifier.verticalScroll(rememberScrollState()).padding(2.dp)) {
-            IconButton(onClick = { model.run("foldTools") }, modifier = Modifier.height(28.dp)) {
-                Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, w("hideDrawingTools"), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
             // The cursor: lit while no tool is being placed; a tap puts the tool down (the Mac's).
             IconToggleButton(checked = ds.text("tool").isEmpty(), onCheckedChange = { setTool(null) }) { Icon(glyph(icons?.text("cursor") ?: ""), w("cursor")) }
             HorizontalDivider(Modifier.width(40.dp).padding(vertical = 2.dp))

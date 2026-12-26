@@ -37,7 +37,7 @@ Notes say only where a platform differs; the details of a feature are in [featur
 | Volume profiles | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-13 | Opacity is a slider on Apple, a number elsewhere |
 | Net Dollar Volume over every crypto venue | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-13 | |
 | 11 drawing tools, magnet, range labels, remove all | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-13 | iPhone: its drawing bar shows only while drawing, Done stands in for the cursor |
-| The drawing tools fold to one button | ✓ | n/a | ✓ | ✓ | ✓ | 2026-12-14 | n/a: the iPhone's drawing bar shows only while drawing, so there is nothing to fold |
+| The drawing tools fold to one button | ✓ | n/a | ✓ | ✓ | n/a | 2026-12-14 | n/a: on the phones the pencil shows and hides them |
 | Compare symbols, formulas | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-13 | |
 | Watchlists with sections, reorder, collapse, tab strip, their menus | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-13 | Android: rows move by menu, not by dragging. The Mac's columns can be dragged wider, elsewhere the whole list |
 | Rows: live price, tick flash, change, extended-hours line, logo, name, delay badges | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-13 | Windows draws flag emoji as letters, so it fetches a picture of each flag it shows |

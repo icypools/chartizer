@@ -89,8 +89,6 @@ VW='{"studies":[{"id":"V","kind":"VWAP","params":[1,2,3],"colorHex":"#2962FF","v
 shot vwap-settings --es interval 1h --es popup studies --es settings "$(q "$VW")"
 # Dates with a calendar and quick dates: the portfolio editor's start date.
 shot portfolio-date --es popup portfolio-edit
-# The drawing tools strip folded to one button (and unfolded in the drawings shot above).
-shot drawing-rail-folded --es draw_demo 1 --es rail_folded 1
 # An index name's sources: Automatic, Hyperliquid perpetual, CME futures, cash index.
 shot index-feed-menu --es symbol NAS100 --es interval 1h --es popup index-feed
 # Options: the Columns choice (each side; strikes, All, Greeks above the chain), a saved strategy (Saved
