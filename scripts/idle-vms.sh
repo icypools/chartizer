@@ -14,7 +14,6 @@ DRY=0; [[ ${1:-} == --dry-run ]] && DRY=1
 IDLE_MIN=${CHARTIZER_VM_IDLE_MIN:-60}; IDLE_CPU=${CHARTIZER_VM_IDLE_CPU:-15}
 STATE=~/Library/Caches/chartizer-idle-vms; mkdir -p "$STATE"
 KEEP=~/.config/chartizer-vms/keep-running
-UTMCTL=$(command -v utmctl || echo /Applications/UTM.app/Contents/MacOS/utmctl); [[ -x $UTMCTL ]] || exit 0
 SSH=(ssh -n -o BatchMode=yes -o ConnectTimeout=8 -o ServerAliveInterval=5 -o ServerAliveCountMax=3)
 log() { echo "$(date '+%F %T') $*"; }
 
@@ -44,10 +43,10 @@ inside() { # linux|windows, ssh host
 
 look() { # linux|windows, VM name, ssh host
   local kind=$1 name=$2 host=$3 f=$STATE/$1 pid now cpu why="" ip in_
-  if ! "$UTMCTL" status "$name" 2>/dev/null | grep -q started; then rm -f "$f"; return; fi
+  # Found by its process, not with utmctl: any utmctl command opens UTM when it is closed.
   # Windows also has a QEMULauncher for its TPM (swtpm), which never uses any CPU: not that one.
   pid=$(ps -axo pid=,args= | awk -v k="$kind" '/QEMULauncher .*qemu-aarch64/ && tolower($0) ~ ("chartizer " k) {print $1; exit}')
-  [[ -n $pid ]] || { log "$name: runs, but its process wasn't found; left alone"; rm -f "$f"; return; }
+  [[ -n $pid ]] || { rm -f "$f"; return; }  # not running
   now=$(date +%s); cpu=$(cpu_seconds "$pid")
   local ppid_=0 pnow=0 pcpu=0 since=$now
   [[ -f $f ]] && read -r ppid_ pnow pcpu since < "$f"
