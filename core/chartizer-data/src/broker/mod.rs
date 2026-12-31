@@ -1188,9 +1188,9 @@ fn record(symbol: &str, cap: Capability, source: &str) {
     });
 }
 
-/// The free feed served `symbol` for `cap` (for the source label, which shows whether or not a broker is in play).
-pub fn note_fallback(symbol: &str, cap: Capability) {
-    record(symbol, cap, "Yahoo");
+/// The free feed that served `symbol`'s bars (for the source label, which shows whether or not a broker is in play).
+pub fn note_bars(symbol: &str, source: &str) {
+    record(symbol, Capability::Bars, source);
 }
 
 /// After a broker call: a credential value the call wants saved (E*TRADE's last use) goes into
@@ -1256,17 +1256,18 @@ pub fn sources(symbol: &str) -> HashMap<&'static str, String> {
 
 /// Whether a connected broker gave `symbol`'s last quote (pace.rs asks those more often: one batched request).
 pub fn quoted_by_broker(symbol: &str) -> bool {
-    sources(symbol).get("quotes").is_some_and(|q| q != "Yahoo")
+    sources(symbol).get("quotes").is_some_and(|q| BrokerId::ALL.iter().any(|b| b.title() == q))
 }
 
 /// "Yahoo · pre-market", "Schwab · after hours" or "E*TRADE · after hours · Yahoo history", for the chart's source
-/// label of a stock, ETF, index or future (the routed symbols; `crate::source::label` covers every symbol): the live
+/// label of a stock, ETF, index, future or yield (`crate::source::label` covers every symbol): the live
 /// quote's source (the freshest, fresh.rs) and the session of its newest price as that source gives it (none when it
-/// doesn't say), and the history's source when it differs. Yahoo for what nothing has served yet.
-pub fn label(symbol: &str) -> String {
+/// doesn't say), and the history's source when it differs. `free`, the symbol's free feed, for what nothing has served
+/// yet.
+pub fn label(symbol: &str, free: &str) -> String {
     let s = sources(symbol);
-    let q = s.get("quotes").or_else(|| s.get("bars")).cloned().unwrap_or_else(|| "Yahoo".into());
-    let h = s.get("bars").cloned().unwrap_or_else(|| "Yahoo".into());
+    let q = s.get("quotes").or_else(|| s.get("bars")).cloned().unwrap_or_else(|| free.into());
+    let h = s.get("bars").cloned().unwrap_or_else(|| free.into());
     let session = s.get(SESSION).filter(|_| s.contains_key("quotes")).map(|x| format!(" · {}", session_text(x))).unwrap_or_default();
     if q == h {
         format!("{q}{session}")

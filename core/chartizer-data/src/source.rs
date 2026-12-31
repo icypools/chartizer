@@ -5,7 +5,8 @@
 //!   live" (index.rs, as the index Feed menu shows it);
 //! - a crypto symbol: the exchange market it reads, "Coinbase · BTC/USD · spot · live" (the Feed pick, else its own
 //!   exchange; crypto.rs);
-//! - FRED, CNBC, Deribit's DVOL and the market-cap series: that feed's name;
+//! - FRED, Deribit's DVOL and the market-cap series: that feed's name;
+//! - a yield: CNBC, or the backup that served it while CNBC didn't answer, "CNBC · FRED history";
 //! - everything else (stocks, ETFs, indices, futures, FX: Yahoo or a connected broker): the source of the live quote
 //!   (the freshest, fresh.rs) with the session that source's own answer gives, and the history's source when it
 //!   differs: "Yahoo · pre-market", "E*TRADE · after hours · Yahoo history" (broker::label). No session text when the
@@ -61,7 +62,7 @@ pub fn label(symbol: &str) -> Option<String> {
         return Some(crypto_text(s, &d, crate::crypto::feed(s).as_deref()));
     }
     if symbols::cnbc_symbol(s).is_some() || symbols::cnbc_index(s).is_some() {
-        return Some("CNBC".into());
+        return Some(crate::broker::label(s, "CNBC"));
     }
     if symbols::fred_series(s).is_some() {
         return Some(crate::fred::source_name(s).into());
@@ -72,7 +73,7 @@ pub fn label(symbol: &str) -> Option<String> {
     if symbols::unsupported(s) {
         return None;
     }
-    Some(crate::broker::label(s))
+    Some(crate::broker::label(s, "Yahoo"))
 }
 
 /// A portfolio chart's label: its line is worked out from its holdings' prices.

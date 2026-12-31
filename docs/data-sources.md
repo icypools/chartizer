@@ -10,7 +10,7 @@ financial advice. Respect each source's terms of use.
 | Wikipedia | the members of the S&P 500, with their sectors, and of the Nasdaq 100 |
 | SEC EDGAR | reported financials, and older earnings dates with their EPS (asked without any personal detail) |
 | Nasdaq | EPS forecasts, and the last four reports with their consensus; each report seen is kept for good, so older earnings bubbles keep their estimate and surprise. Mac and iPhone only: it doesn't answer the other platforms, which have the last four reports from Yahoo |
-| CNBC | government bond yields of any country and term, such as ES10Y or DE02Y (FRED or Yahoo when it is down), the KOSPI 200 cash index |
+| CNBC | government bond yields of any country and term, such as ES10Y or DE02Y, the KOSPI 200 cash index |
 | EIA | the second-month WTI settlement (to April 2024), for Yahoo's front month on its expiry days; its site refuses the app at the moment, and those days then stay as Yahoo has them |
 | FRED | economic series. On the Mac and iPhone free without a key; elsewhere FRED blocks that, so they need its free API key (Settings → Data Sources) |
 | Coinbase, Kraken, OKX, Binance, Hyperliquid | crypto bars and live ticks, perpetuals with funding and open interest; which markets each has |
@@ -36,6 +36,14 @@ monthly and longer charts alike (they are all made from days), and the source's 
 
 Charts are loaded again while the market is open (intraday every minute, daily and longer every 15 minutes) and once more
 after the session they were loaded in or before has ended.
+
+## When CNBC is down
+
+- **Quotes:** the US 3-month (US03MY), 5, 10 and 30-year yields come from Yahoo, during Cboe's hours and about 15 minutes late; the others
+  wait for CNBC. Yahoo's 3-month is the bill's discount rate, a little under CNBC's yield.
+- **Charts:** Yahoo for those four; FRED's daily series for the US 1, 2 and 20-year, its monthly ones for the German,
+  Japanese, British, Italian and French 10-year.
+- The chart's source label and the badge beside the symbol name the feed that served it ("CNBC · FRED history").
 
 ## Cache
 

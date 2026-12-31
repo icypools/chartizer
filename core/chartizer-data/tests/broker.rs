@@ -447,10 +447,10 @@ fn hub_routing_status_and_order() {
     assert_eq!(q.len(), 2, "Tradier doesn't carry TSX listings");
     assert_eq!(q["AAPL"].1.price, 251.25);
     broker::note_quote("AAPL", q["AAPL"].0.title(), None);
-    assert_eq!(label("AAPL"), "Tradier · Yahoo history", "no history served yet");
+    assert_eq!(label("AAPL", "Yahoo"), "Tradier · Yahoo history", "no history served yet");
     let bars = route_bars("AAPL", Interval::D1).unwrap();
     assert_eq!(bars.len(), 2);
-    assert_eq!(label("AAPL"), "Tradier");
+    assert_eq!(label("AAPL", "Yahoo"), "Tradier");
     let info = route_info("AAPL");
     assert_eq!(info["routes"]["quotes"][0]["broker"], "tradier");
     assert_eq!(info["routes"]["options"][0]["brokerSymbol"], "AAPL");
@@ -489,7 +489,7 @@ fn hub_routing_status_and_order() {
     // Disconnect forgets it.
     disconnect(BrokerId::Tradier);
     assert_eq!(status(BrokerId::Tradier), Status::NotSetUp);
-    assert_eq!(label("AAPL"), "Yahoo", "its records gone: the free feed");
+    assert_eq!(label("AAPL", "Yahoo"), "Yahoo", "its records gone: the free feed");
 
     // Order and on / off as prefs.json has them.
     let off: std::collections::HashSet<BrokerId> = [BrokerId::Alpaca].into_iter().collect();
@@ -549,8 +549,8 @@ fn unconnected_brokers_make_no_requests() {
         assert!(route_bars("SPY", Interval::M5).is_none());
         assert!(route_option_chain("AAPL", None, 0.04).is_none());
         assert!(route_search("apple").is_empty());
-        note_fallback("AAPL", Capability::Quotes);
-        assert_eq!(label("AAPL"), "Yahoo", "no broker: the label still says the source");
+        note_quote("AAPL", "Yahoo", None);
+        assert_eq!(label("AAPL", "Yahoo"), "Yahoo", "no broker: the label still says the source");
         let info = route_info("AAPL");
         for c in ["quotes", "bars", "options", "search"] {
             assert_eq!(info["routes"][c], json!([]), "{c}");
@@ -732,14 +732,14 @@ fn label_says_source_and_session() {
     broker::set_transport(Some(fake));
     set_credential(BrokerId::Tradier, Some(Creds::parse(r#"{"token": "dummy-tradier-token"}"#)));
     note_quote("ZZLBL", "Tradier", Some("post"));
-    assert_eq!(label("ZZLBL"), "Tradier · after hours · Yahoo history");
+    assert_eq!(label("ZZLBL", "Yahoo"), "Tradier · after hours · Yahoo history");
     note_quote("ZZLBL", "Yahoo", Some("overnight"));
-    assert_eq!(label("ZZLBL"), "Yahoo · overnight");
+    assert_eq!(label("ZZLBL", "Yahoo"), "Yahoo · overnight");
     note_quote("ZZLBL", "Yahoo", None);
-    assert_eq!(label("ZZLBL"), "Yahoo", "no session given: none shown");
+    assert_eq!(label("ZZLBL", "Yahoo"), "Yahoo", "no session given: none shown");
     note_quote("ZZLBL", "Tradier", Some("pre"));
-    assert_eq!(label("ZZLBL"), "Tradier · pre-market · Yahoo history");
+    assert_eq!(label("ZZLBL", "Yahoo"), "Tradier · pre-market · Yahoo history");
     disconnect(BrokerId::Tradier);
-    assert_eq!(label("ZZLBL"), "Yahoo", "disconnected: its quote and session go, the free feed is named");
+    assert_eq!(label("ZZLBL", "Yahoo"), "Yahoo", "disconnected: its quote and session go, the free feed is named");
     broker::set_transport(None);
 }

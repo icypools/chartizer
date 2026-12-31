@@ -2,7 +2,7 @@
 //! Offline: the served-by record is set as the router sets it (broker::note_quote / note_fallback).
 
 use chartizer_core::crypto::{Directory, Venue};
-use chartizer_data::broker::{note_fallback, note_quote, Capability};
+use chartizer_data::broker::{note_bars, note_quote};
 use chartizer_data::source::{crypto_text, index_text, label};
 use serde_json::json;
 use std::collections::HashMap;
@@ -13,7 +13,7 @@ fn no_broker_yahoo_and_its_session() {
     assert_eq!(label("ZZSRCA").as_deref(), Some("Yahoo"), "nothing served yet: the free feed");
     note_quote("ZZSRCA", "Yahoo", Some("pre"));
     assert_eq!(label("ZZSRCA").as_deref(), Some("Yahoo · pre-market"));
-    note_fallback("ZZSRCA", Capability::Bars);
+    note_bars("ZZSRCA", "Yahoo");
     assert_eq!(label("ZZSRCA").as_deref(), Some("Yahoo · pre-market"), "Yahoo history too: named once");
     note_quote("ZZSRCA", "Yahoo", Some("overnight"));
     assert_eq!(label("ZZSRCA").as_deref(), Some("Yahoo · overnight"));
@@ -24,7 +24,7 @@ fn no_broker_yahoo_and_its_session() {
 fn broker_quotes_yahoo_history() {
     note_quote("ZZSRCB", "E*TRADE", Some("post"));
     assert_eq!(label("ZZSRCB").as_deref(), Some("E*TRADE · after hours · Yahoo history"));
-    note_fallback("ZZSRCB", Capability::Bars);
+    note_bars("ZZSRCB", "Yahoo");
     assert_eq!(label("ZZSRCB").as_deref(), Some("E*TRADE · after hours · Yahoo history"));
 }
 

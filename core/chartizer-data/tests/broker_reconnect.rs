@@ -262,7 +262,7 @@ fn no_requests_while_ended_and_back_on_after_a_gateway_reconnect() {
     set_credential(BrokerId::Webull, ended(Creds::default().with("appKey", "k").with("appSecret", "s")));
     set_credential(BrokerId::Tradestation, ended(Creds::default().with("appKey", "k").with("appSecret", "s").with("refreshToken", "r")));
     set_credential(BrokerId::Moomoo, ended(Creds::default().with("gateway", "127.0.0.1:11111")));
-    note_fallback("AAPL", Capability::Quotes);
+    note_quote("AAPL", "Yahoo", None);
     let none = |f: &Fake| {
         assert!(route_quotes(&["AAPL".into(), "SPY".into()]).is_empty());
         assert!(route_bars("AAPL", chartizer_core::Interval::D1).is_none());
@@ -273,7 +273,7 @@ fn no_requests_while_ended_and_back_on_after_a_gateway_reconnect() {
             assert!(!is_on(b));
         }
         tick();
-        assert_eq!(label("AAPL"), "Yahoo");
+        assert_eq!(label("AAPL", "Yahoo"), "Yahoo");
         assert!(f.requests().is_empty(), "{:?}", urls(f));
     };
     none(&f);

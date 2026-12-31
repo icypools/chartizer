@@ -94,11 +94,18 @@ fn raw_leaf_bars(symbol: &str, interval: Interval, r: Route) -> Result<Vec<Bar>,
     match source(symbol) {
         Source::Crypto => crypto::bars(symbol, interval),
         // CNBC, else FRED or Yahoo (^TNX …) when CNBC is down.
-        Source::Cnbc => match cnbc::bars(symbol, interval) {
-            Ok(b) if !b.is_empty() => Ok(b),
-            _ if symbols::fred_series(symbol).is_some() => fred::bars(symbol, interval),
-            _ => stocks_bars(symbol, interval, r),
-        },
+        Source::Cnbc => {
+            let (b, from) = match (cnbc::bars(symbol, interval), yahoo_index(symbol)) {
+                (Ok(b), _) if !b.is_empty() => (b, CNBC),
+                _ if symbols::fred_series(symbol).is_some() => (fred::bars(symbol, interval)?, fred::source_name(symbol)),
+                (_, Some(y)) => (stocks_bars(&y, interval, Route { brokers: false, ..r })?, YAHOO),
+                (other, None) => return other,
+            };
+            if r.brokers {
+                broker::note_bars(symbol, from);
+            }
+            Ok(b)
+        }
         Source::Fred => fred::bars(symbol, interval),
         Source::Dvol => dvol::bars(symbol, interval),
         Source::Cap => cap::bars(&cap_symbol(symbol), interval),
@@ -113,6 +120,32 @@ fn raw_leaf_bars(symbol: &str, interval: Interval, r: Route) -> Result<Vec<Bar>,
             stocks_bars(symbol, interval, r)
         }
     }
+}
+
+/// Yahoo's index with the prices CNBC has for `symbol` (US10Y: ^TNX), its backup; None for a yield Yahoo doesn't have.
+/// It is asked for under its own name, so its trading hours and name don't become the CNBC symbol's.
+fn yahoo_index(symbol: &str) -> Option<String> {
+    Some(symbols::yahoo(symbol, crate::now())).filter(|y| y.starts_with('^'))
+}
+
+/// CNBC's quotes; a yield it doesn't answer for has Yahoo's, where Yahoo has that yield.
+fn cnbc_quotes(syms: &[String], r: Route) -> Vec<(String, Quote)> {
+    let mut out: Vec<(String, Quote, &str)> = cnbc::quotes(syms).into_iter().map(|(s, q)| (s, q, CNBC)).collect();
+    let missing: Vec<(&String, String)> = syms
+        .iter()
+        .filter(|s| symbols::cnbc_symbol(s).is_some() && !out.iter().any(|o| o.0 == **s))
+        .filter_map(|s| Some((s, yahoo_index(s)?)))
+        .collect();
+    let mut ask: Vec<String> = missing.iter().map(|m| m.1.clone()).collect();
+    ask.sort();
+    ask.dedup();
+    exchanges::learn(&ask); // how late they are, for the badge
+    let got = stocks_quotes(&ask, Route { brokers: false, ..r });
+    out.extend(missing.into_iter().filter_map(|(s, y)| Some((s.clone(), *got.get(&y)?, YAHOO))));
+    if r.brokers {
+        out.iter().for_each(|(s, q, from)| broker::note_quote(s, from, q.session));
+    }
+    out.into_iter().map(|(s, q, _)| (s, q)).collect()
 }
 
 /// Stocks, ETFs, indices, futures, FX: the first connected broker that has the symbol, else Yahoo (resampled, not
@@ -154,7 +187,7 @@ fn source_bars(symbol: &str, interval: Interval, r: Route) -> Result<Vec<Bar>, D
     }
     let out = yahoo_bars(symbol, interval, r.extended)?;
     if r.brokers {
-        broker::note_fallback(symbol, broker::Capability::Bars);
+        broker::note_bars(symbol, YAHOO);
     }
     Ok(out)
 }
@@ -213,7 +246,7 @@ pub fn leaf_quotes(symbols0: &[String], r: Route) -> HashMap<String, Quote> {
             spawn_map(cr, |s| crypto::pair(s).and_then(|p| crypto::market_quote(&p).ok()))
         });
         let fq = sc.spawn(move || spawn_map(fr, fred::quote));
-        let bq = sc.spawn(move || if cn.is_empty() { vec![] } else { cnbc::quotes(&cn).into_iter().collect::<Vec<_>>() });
+        let bq = sc.spawn(move || if cn.is_empty() { vec![] } else { cnbc_quotes(&cn, r) });
         let dq = sc.spawn(move || spawn_map(dv, dvol::quote));
         let kq = sc.spawn(move || spawn_map(ca, |s| cap::quote(&cap_symbol(s)).ok()));
         let sq = sc.spawn(move || stocks_quotes(&ya, r));
@@ -347,6 +380,7 @@ fn stocks_quotes(syms: &[String], r: Route) -> HashMap<String, Quote> {
 }
 
 const YAHOO: &str = "Yahoo";
+const CNBC: &str = "CNBC";
 /// Seconds between Yahoo checks of a symbol a broker is quoting live.
 const YAHOO_CHECK_SECS: f64 = 15.0;
 

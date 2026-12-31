@@ -78,6 +78,15 @@ const REFERENCE_RETRY: f64 = 60.0;
 /// A symbol's delay badge.
 pub fn feed_delay(raw: &str) -> Option<FeedDelay> {
     let now = Now::new(crate::net::now(), chrono_tz::America::New_York);
+    // A yield: as late as the feed that served it (CNBC's says nothing about that).
+    if symbols::cnbc_symbol(raw).is_some() {
+        let served = crate::broker::sources(raw);
+        return match served.get("quotes").or_else(|| served.get("bars"))?.as_str() {
+            "Yahoo" => feeds::feed_delay(&symbols::yahoo(raw, now), None, now),
+            f if f.starts_with("FRED") => Some(FeedDelay::EndOfDay { source: f.into() }),
+            _ => None,
+        };
+    }
     crate::fred::badge(raw, feeds::feed_delay(raw, effective(raw), now))
 }
 

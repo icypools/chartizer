@@ -5,7 +5,7 @@
 
 mod common;
 use chartizer_data::broker::http::Fake;
-use chartizer_data::broker::{self, label, set_credential, BrokerId, Creds};
+use chartizer_data::broker::{self, set_credential, BrokerId, Creds};
 use chartizer_data::{net, router};
 use std::sync::Arc;
 
@@ -20,6 +20,10 @@ fn tradier(trade_ms: i64) -> String {
 fn quotes(brokers: bool) -> chartizer_data::Quote {
     let r = router::Route { extended: false, brokers };
     router::quotes(&["AAPL".to_string()], r, chrono_tz::America::New_York)["AAPL"]
+}
+
+fn label() -> String {
+    chartizer_data::source::label("AAPL").unwrap()
 }
 
 #[test]
@@ -41,20 +45,19 @@ fn the_freshest_source_serves_the_quote() {
     let q = quotes(true);
     assert_eq!(f.requests().len(), 1, "the broker is asked as before");
     assert_eq!((q.price, q.ext.is_some(), q.ext_label), (338.65, true, Some("post")));
-    assert_eq!(label("AAPL"), "Yahoo · after hours");
+    assert_eq!(label(), "Yahoo · after hours");
 
     // The broker's trade is 30 s newer than Yahoo's: within the tolerance either way, the broker (higher priority).
     at(1_797_037_203_000);
     let q = quotes(true);
     // Its one last price is an after-hours trade (its time says so): it goes under the exchange's close.
     assert_eq!((q.price, q.ext, q.ext_label), (338.65, Some(251.0), Some("post")));
-    assert_eq!(label("AAPL"), "Tradier · after hours · Yahoo history");
-    assert_eq!(chartizer_data::source::label("AAPL").as_deref(), Some("Tradier · after hours · Yahoo history"), "the chart's label is the same rule");
+    assert_eq!(label(), "Tradier · after hours · Yahoo history");
 
     // The broker fails: Yahoo, at once.
     broker::set_transport(Some(Arc::new(Fake::new().on("api.tradier.com", 500, "busy"))));
     assert_eq!(quotes(true).price, 338.65);
-    assert_eq!(label("AAPL"), "Yahoo · after hours");
+    assert_eq!(label(), "Yahoo · after hours");
 
     // Its timestamp moves ahead again: back to the broker.
     at(1_797_040_000_000);
