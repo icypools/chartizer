@@ -123,6 +123,9 @@ tree_tar() { git ls-files -z -co --exclude-standard | COPYFILE_DISABLE=1 tar --n
 
 vm_up() { # name, ssh host: started if stopped, then waits for SSH (3 min)
   local name=$1 host=$2
+  # Out of sight UTM is slowed by macOS (App Nap), its VMs to a third of their speed. (utmctl would open it without that.)
+  if ! pgrep -x UTM >/dev/null; then open -g -a UTM --args -NSAppSleepDisabled YES && sleep 5
+  elif ! pgrep -qf 'UTM -NSAppSleepDisabled YES'; then log "UTM is open with App Nap: its VMs may be slow (docs/vms.md)"; fi
   if command -v utmctl >/dev/null && utmctl status "$name" 2>/dev/null | grep -q stopped; then
     log "starting VM $name"; utmctl start "$name" && started_vms+=("$host")
   fi

@@ -16,6 +16,9 @@ Both sign in the account `dev` by themselves. The SSH hosts are in the Mac's `~/
 
 - `scripts/validate-local.sh linux` or `windows` (`--quick`: builds and tests only) starts a stopped VM with `utmctl` and
   stops it again.
+- UTM out of sight is slowed by macOS (App Nap), its VMs to a third of their speed: an app that starts in 2.5 s takes 5
+  to 8. The script opens UTM without App Nap; when UTM is already open with it, the script says so: quit UTM first, or
+  open it with `open -g -a UTM --args -NSAppSleepDisabled YES`.
 - Linux by hand: `ssh chartizer-linux`, then in a clone `./build.sh linux` and `scripts/linux-checks.sh [app|shots]`.
   On the VM's desktop: `XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-0 apps/linux/target/release/chartizer &`.
 - Windows by hand: `ssh chartizer-win`, then `cmd /c scripts\windows-checks\build-arm64.cmd` (a plain `bash -l` puts Git's
