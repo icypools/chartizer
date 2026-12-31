@@ -50,7 +50,8 @@ targets:
         basedOnDependencyAnalysis: false
         script: |
           case "$PLATFORM_NAME" in iphonesimulator) slice=ios-simulator ;; *) slice=ios-device ;; esac
-          exec "$SRCROOT/../../../scripts/build-rust-core.sh" "$slice"
+          # Xcode puts its toolchain first, whose cc knows no macOS SDK: cargo's build scripts need the system's.
+          PATH="/usr/bin:$PATH" exec "$SRCROOT/../../../scripts/build-rust-core.sh" "$slice"
   # Gesture checks in the running app (long-press, pinch, drag, menus): scripts/ios-ui-tests.sh.
   ChartizerUITests:
     type: bundle.ui-testing
