@@ -41,14 +41,16 @@ impl Chart {
         (f.x(index_of(&self.bars, p.time)), f.y(p.price, None))
     }
 
-    /// The chart point under (x, y): with the magnet on, the nearest high, low, open or close of the bar there.
+    /// Where the magnet pulls (x, y), when it is on: the nearest high, low, open or close of the bar there.
+    pub(super) fn snapped(&self, x: f64, y: f64, f: &Frame) -> Option<ChartPoint> {
+        let last = self.bars.len().checked_sub(1).filter(|_| self.magnet)?;
+        let b = self.bars[(f.f_index(x).round().max(0.0) as usize).min(last)];
+        Some(ChartPoint { time: b.time, price: snap_price(&b, y, |p| f.y(p, None)) })
+    }
+
+    /// The chart point under (x, y), or where the magnet pulls it.
     pub fn chart_point(&self, x: f64, y: f64, f: &Frame) -> ChartPoint {
-        if self.magnet && !self.bars.is_empty() {
-            let i = (f.f_index(x).round().max(0.0) as usize).min(self.bars.len() - 1);
-            let b = self.bars[i];
-            return ChartPoint { time: b.time, price: snap_price(&b, y, |p| f.y(p, None)) };
-        }
-        ChartPoint { time: time_at_index(&self.bars, f.f_index(x)), price: f.price_at(y) }
+        self.snapped(x, y, f).unwrap_or_else(|| ChartPoint { time: time_at_index(&self.bars, f.f_index(x)), price: f.price_at(y) })
     }
 
     pub fn handles(&self, d: &Drawing, f: &Frame) -> Vec<P> {

@@ -235,6 +235,7 @@ fn windows_are_the_cores() {
     assert!(d["magnetTip"].as_str().unwrap().contains(if cfg!(target_vendor = "apple") { "(hold ⌘)" } else { "(hold Ctrl)" }), "{d}");
     call(&json!({"fn": "windowPointer", "window": main, "phase": "move", "x": 5, "y": 5, "w": 800, "h": 500, "snap": false}));
     assert_eq!(command(a, json!({"cmd": "drawState"}))["snaps"], false);
+    assert_eq!((key(true), key(false)["moved"].clone()), (json!({"moved": true, "chart": 0}), json!(true)));
     // The list's columns: as shipped, dragged within their limits, back, and narrower in a narrow list.
     let columns = |v: Value| {
         let mut v = v;

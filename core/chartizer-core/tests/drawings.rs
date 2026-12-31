@@ -1,4 +1,4 @@
-use chartizer_core::chart::Op;
+use chartizer_core::chart::{Op, Seg};
 use chartizer_core::drawings::{DrawingTool, SWIFT_EPOCH};
 use chartizer_core::model::Interval;
 use chartizer_core::session::{demo_bars, Session};
@@ -95,6 +95,41 @@ fn magnet_snaps_to_ohlc() {
     let (t, p) = (d["a"]["time"].as_f64().unwrap() + SWIFT_EPOCH, d["a"]["price"].as_f64().unwrap());
     let b = s.chart.bars.iter().find(|b| b.time == t).expect("snapped to a bar's time");
     assert!([b.open, b.high, b.low, b.close].contains(&p));
+}
+
+/// The crosshair's price line and dot are where a click would put the point, for each price of the bar as the pointer
+/// goes down it; with the magnet off, at the pointer.
+#[test]
+fn the_crosshair_shows_where_the_magnet_snaps() {
+    let mut s = session();
+    let (w, h) = s.size;
+    let f = s.chart.frame(s.chart.plot_rect(w, h)).unwrap();
+    let dots = |s: &mut Session| {
+        let of = |o: &Op| match o {
+            Op::Fill { path, .. } => match path[..] {
+                [Seg::Ellipse(r)] if (r.w, r.h) == (6.0, 6.0) => Some((r.x + 3.0, r.y + 3.0)),
+                _ => None,
+            },
+            _ => None,
+        };
+        s.render(w, h).iter().filter_map(of).collect::<Vec<_>>()
+    };
+    let i = f.index(500.0) as usize;
+    let b = s.chart.bars[i];
+    s.chart.hover = Some((500.0, f.y(b.high, None) - 4.0));
+    let without = dots(&mut s);
+    assert!(s.hold_magnet(true));
+    for p in [b.high, b.open.max(b.close), b.open.min(b.close), b.low] {
+        let y = f.y(p, None);
+        s.chart.hover = Some((500.0, y));
+        assert_eq!(s.chart.chart_point(500.0, y, &f).price, p);
+        let now = dots(&mut s);
+        assert_eq!((now.len(), now.last()), (without.len() + 1, Some(&(f.x(i as f64), y))));
+        let line = |o: &Op| matches!(o, Op::Stroke { path, .. } if matches!(path[..], [Seg::Move(_, a), Seg::Line(_, b), Seg::Move(..), Seg::Line(..)] if a == y && b == y));
+        assert!(s.render(w, h).iter().any(line), "the line at {p}");
+    }
+    s.hold_magnet(false);
+    assert_eq!(dots(&mut s).len(), without.len());
 }
 
 #[test]

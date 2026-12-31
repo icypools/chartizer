@@ -730,8 +730,12 @@ impl Chart {
         let bottom = if self.show_volume { plot.h * VOLUME_SHARE } else { 22.0 };
         if let Some((hx, hy)) = self.hover {
             if let Some(c) = crate::axis::crosshair(&f, full, hx, hy, self.bars.len(), bottom) {
+                // With the magnet on, the crosshair is where a drawing's point would go, with a dot there.
+                let snap = self.snapped(hx, hy, &f).filter(|_| c.in_plot);
+                let hy = snap.map_or(hy, |p| f.y(p.price, None));
+                let in_plot = c.in_plot && plot.contains(hx, hy);
                 let mut cross = Path::new();
-                if c.in_plot {
+                if in_plot {
                     cross.mv(plot.x, hy);
                     cross.ln(plot.max_x(), hy);
                 }
@@ -739,7 +743,10 @@ impl Chart {
                 cross.mv(x, full.y);
                 cross.ln(x, full.max_y());
                 ops.push(Op::Stroke { path: cross.0, color: text.opacity(0.5), width: 1.0, dash: vec![4.0, 4.0] });
-                if let Some(pv) = c.price {
+                if snap.is_some() && in_plot {
+                    ops.push(Op::Fill { path: vec![Seg::Ellipse(Rect { x: x - 3.0, y: hy - 3.0, w: 6.0, h: 6.0 })], color: self.tc(palette::BLUE) });
+                }
+                if let Some(pv) = snap.map_or(c.price, |p| in_plot.then_some(p.price)) {
                     let label = if o.percent { pct(f.label_from_v(f.v(pv, None))) } else { tag_text(pv) };
                     self.tag(&mut ops, label, hy, plot.max_x(), Rgba::hex(&t.tag), 20.0, 11.0);
                 }

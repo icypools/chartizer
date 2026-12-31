@@ -122,7 +122,7 @@ On the Mac, Linux and Windows (⌘ is Ctrl off the Mac, ⌥ is Alt); ⌘? lists 
 ## Drawings, compares and formulas
 
 - Drawing tools with magnet mode (the magnet in the tool capsule, or hold ⌘ or Ctrl: points snap to the high, low, open or
-  close), compare symbols, formula symbols (e.g. `AAPL/COST`)
+  close, and the crosshair shows where before you click), compare symbols, formula symbols (e.g. `AAPL/COST`)
 - Lock chart in place (the lock by the drawing tools): no moving, zooming or drawing until you unlock it
 - Date & price range labels move out of the way: past the end the range points to, else the other end, inside, or
   stepped further out, never over another range's label, a drawing's label, the legend or the drawing tools.

@@ -4,7 +4,7 @@
 //! `windowPointer` {"window","phase","x","y" (in the room `windowFrames` laid them out in),"touch"?} → {"cursor":
 //! "columns" | "rows" (a line between charts) | "resize" | "hand" | null, "chart": the one under it, "moved": there is
 //! something to draw, "held"?}. With "cell" the point is in that chart's own coordinates; "snap": ⌘ or Ctrl is down,
-//! which turns the magnet the other way. Phases:
+//! which turns the magnet the other way (on: the crosshair is at the price a point would snap to). Phases:
 //! - "key": that key alone went down or up ("snap"), wherever the pointer is;
 //! - "move" (a mouse shows the crosshair and what a press would do), "leave";
 //! - "down", "move", "up" ("cancel": the system took it away): a drag, or without moving a click. A finger's "down"
@@ -121,7 +121,9 @@ pub(super) fn pointer(id: &str, v: &Value) -> Value {
     };
     let snapped = v["snap"].as_bool().is_some_and(|on| charts.iter().fold(false, |any, c| with(*c, |s| s.hold_magnet(on)) == Some(true) || any));
     if phase == "key" {
-        return json!({"moved": snapped});
+        // (The crosshair may be on another chart than the active one.)
+        let on = charts.iter().position(|c| with(*c, |s| s.chart.hover.is_some()) == Some(true));
+        return on.map_or(json!({"moved": snapped}), |k| json!({"moved": snapped, "chart": k}));
     }
     let chart = charts[cell];
     let point = |cmd: &str| json!({"cmd": cmd, "x": at.0, "y": at.1, "touch": touch});
