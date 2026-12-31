@@ -103,11 +103,13 @@ A hook stays only while a script or a test sets it.
 
 ## CI
 
-`scripts/validate-local.sh [--quick]` runs before a push to main. It checks only the apps whose files differ from
-origin/main, all five when the core does (`--dry-run` says which; names such as `mac` or `android` choose by hand): the
-definition of done, the core's and Swift's tests, each app's build and size budget, its screenshots, and on the desktops
-the running app through AI control on live data (`scripts/app-check.py`: a PASS / FAIL line for each check). Linux and
-Windows run in the VMs of [vms.md](vms.md). Evidence is in `validate-out/`.
+`scripts/validate-local.sh` runs before a push to main, which the pre-push hook refuses until it has passed. It checks
+only the apps whose files differ from origin/main, all five when the core does, and not again what passed and wasn't
+touched since (`--dry-run` says which; names such as `mac` or `android` choose by hand): the definition of done, the
+core's, Swift's and the Linux app's tests, each app's build and size budget, its screenshots, the mouse on the Mac, the
+gestures on the iPhone, and on the desktops the running app through AI control on live data (`scripts/app-check.py`: a
+PASS / FAIL line for each check). Only a full run on a committed tree counts for main, not `--quick`. Linux and Windows run
+in the VMs of [vms.md](vms.md). Evidence is in `validate-out/`.
 
 A push to main builds the x86_64 Linux and Windows apps with their downloads and the Android app with its emulator
 shots, and runs the core's tests on Linux and Windows. By hand (Actions, "Run workflow"): `apple.yml`, and `linux.yml` /

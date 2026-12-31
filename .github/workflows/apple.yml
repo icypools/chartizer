@@ -2,7 +2,7 @@ name: Mac and iOS
 # Builds the Rust core for macOS and the iOS simulator, runs the Swift test suite (the package in apps/apple),
 # builds the Mac app and the iOS app for the simulator, and runs the smoke and gesture tests on throwaway simulators.
 # No signing, no secrets. Not on a push: the owner's Mac runs the same steps before a push to main
-# when it touches them (scripts/validate-local.sh, scripts/ios-ui-tests.sh). By hand (Actions, "Run workflow") three
+# that touches them (scripts/validate-local.sh). By hand (Actions, "Run workflow") three
 # jobs side by side: the Mac (Swift tests, the app), the iOS app (simulator build, smoke test) and the iOS gesture tests
 # (their own Debug build, the longest). Each builds only the Rust targets it runs
 # (CHARTIZER_RUST_TARGETS, scripts/build-rust-core.sh); the Rust static libraries are cached by a hash of their sources,
@@ -97,7 +97,7 @@ jobs:
       - name: iOS smoke test
         # Its pictures are in the ios-screenshots artifact.
         run: |
-          DT=$(xcrun simctl list devicetypes | grep -o '^iPhone [0-9]* Pro (' | tail -1 | sed 's/ ($//')
+          DT=$(xcrun simctl list devicetypes | grep -o '^iPhone [0-9]* Pro (' | sort -V | tail -1 | sed 's/ ($//')
           echo "Device type: $DT"
           SKIP_BUILD=1 KEEP_SCREENS=ios-screens scripts/ios-smoke.sh "$DT"
       - uses: actions/upload-artifact@v4
@@ -138,7 +138,7 @@ jobs:
           scripts/build-rust-core.sh ios-simulator
       - name: iOS gesture tests (throwaway simulator)
         run: |
-          DT=$(xcrun simctl list devicetypes | grep -o '^iPhone [0-9]* Pro (' | tail -1 | sed 's/ ($//')
+          DT=$(xcrun simctl list devicetypes | grep -o '^iPhone [0-9]* Pro (' | sort -V | tail -1 | sed 's/ ($//')
           echo "Device type: $DT"
           SHOTS=ios-ui-screens scripts/ios-ui-tests.sh "$DT"
       - uses: actions/upload-artifact@v4

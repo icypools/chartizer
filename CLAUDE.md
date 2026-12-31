@@ -82,10 +82,12 @@ The owner's rules (2026-12-20 to 2026-12-23): prune, don't append.
 ## Branches and CI
 
 - All work is on `dev` (worktree `.worktrees/dev`), tested on the owner's Mac and pushed for backup; nothing runs there.
-- `main` is fast-forwarded from `dev` at most a couple of times a day, after the review and `scripts/validate-local.sh`,
-  which checks only the apps the changes touch and all five when the core changes (the owner's rule, 2026-12-26: never
-  more than that), and `scripts/ios-ui-tests.sh` when the iPhone is among them. That push is the one CI run; if it goes
-  red, fix forward on `dev`.
+- `main` is fast-forwarded from `dev` at most a couple of times a day, after the review and `scripts/validate-local.sh` on
+  the committed tree, which checks only the apps the changes touch and all five when the core changes (the owner's rule,
+  2026-12-26: never more than that). The pre-push hook refuses main without either. That push is the one CI run; if it
+  goes red, fix forward on `dev`.
+- A check that must happen before main is run by `scripts/validate-local.sh` or a hook, never only written down (the
+  owner's rule, 2026-12-31).
 - After each update of main, install it on the owner's Mac: `./build.sh mac --install` (refused while the app runs: ask the
   owner to quit it), then `open -g /Applications/Chartizer.app` and
   `osascript -e 'tell application id "local.chartizer" to reopen'`. Never `open` alone: it takes the keys the owner is

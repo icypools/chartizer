@@ -1,10 +1,12 @@
 #!/bin/sh
-# Nothing is pushed while the definition-of-done checks fail, and nothing reaches main without its review (CLAUDE.md, "A
-# review before main"): one of the commits being pushed says what was reviewed in a line "Review: …".
+# Nothing is pushed while the definition-of-done checks fail. Nothing reaches main unless scripts/validate-local.sh has
+# passed for the apps it touches, nor without its review (CLAUDE.md, "A review before main"): one of the commits being
+# pushed says what was reviewed in a line "Review: …".
 root=$(git rev-parse --show-toplevel)
 while read -r _ new to old; do
   [ "$to" = refs/heads/main ] || continue
   case $new in *[!0]*) ;; *) continue ;; esac
+  "$root/scripts/validate-local.sh" --passed "$old" "$new" </dev/null || exit 1
   case $old in *[!0]*) range="$old..$new" ;; *) range=$new ;; esac
   git log --format=%B "$range" | grep -qiE '^Review: *[^ ].{15,}' && continue
   echo "Review: no commit in $range says what was reviewed. Read the diff and the code and docs around it (duplicates,"

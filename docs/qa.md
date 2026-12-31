@@ -1,7 +1,7 @@
 # QA checklist
 
 A full pass over the app before a release or after large changes: every row of [parity.md](parity.md) on every platform
-that has it. `scripts/validate-local.sh` and `scripts/ios-ui-tests.sh` do most of it; the rest is by hand, on the Mac in a
+that has it. `scripts/validate-local.sh` does most of it; the rest is by hand, on the Mac in a
 test copy (CLAUDE.md), on the others in the Simulator, the VMs ([vms.md](vms.md)) and the emulator.
 
 Priority when something fails: crashes > wrong data > broken interactions > layout > polish.

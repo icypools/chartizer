@@ -2,17 +2,22 @@
 # Validates the working tree on this Mac and in the local Linux and Windows VMs before a push to main: the checks CI
 # used to run on every push (.github/workflows), here instead. CI keeps the x86_64 builds and the release packages.
 #   scripts/validate-local.sh [core] [mac] [ios] [linux] [windows] [android] [--quick] [--dry-run]
-# Without a name it checks only the apps whose files differ from origin/main (touches, below), all five when the core does.
+#   scripts/validate-local.sh --passed <old> <new>
+# Without a name it checks only the apps whose files differ from origin/main (touches, below), all five when the core
+# does, and of those only what hasn't passed yet. A part that passes in full on a committed tree is noted with its commit
+# in the .git folder all worktrees share, and holds until a later commit touches it. --passed says whether everything
+# that <old>..<new> touches has passed; scripts/hooks/pre-push asks it and refuses a push to main otherwise.
 #     core     definition of done and the core's tests: all of them when the core changed, else those that read an app or
 #              the README
 #     mac      Swift tests, ./build.sh mac, size budget, the mouse (mac-gestures.py), the app through AI control
 #              (app-check.py)
-#     ios      ./build.sh ios sim and the iOS smoke test (scripts/ios-ui-tests.sh, the gesture tests, stays separate)
-#     linux    the tree copied into the Ubuntu VM, ./build.sh linux, scripts/linux-checks.sh (the app through AI control,
-#              pictures)
+#     ios      ./build.sh ios sim, the iOS smoke test, the size budget, the gesture tests (ios-ui-tests.sh)
+#     linux    the tree copied into the Ubuntu VM, ./build.sh linux, the app's own tests, scripts/linux-checks.sh (the app
+#              through AI control, pictures)
 #     windows  the tree copied into the Windows VM, ./build.sh windows, scripts/windows-checks.ps1 (the same there)
 #     android  ./build.sh android, then apps/android/ci/feature-shots.sh on an emulator (needs the Android SDK)
-#     --quick    builds and tests only: no pictures, no app driven through AI control
+#     --quick    builds and tests only: no pictures, no app driven through AI control, no iOS gesture tests; not enough
+#                for main
 #     --dry-run  only says what it would check
 # Evidence (pictures, checks.txt, logs) goes to validate-out/<platform>/ (git-ignored). Exit 1 if any part failed.
 # The VMs are UTM virtual machines reached over SSH; their names and SSH hosts (docs/vms.md sets them up):
@@ -25,13 +30,15 @@ OUT=$ROOT/validate-out
 QUICK=0
 DRY=0
 CORE_TESTS=(--workspace)
+PASSED=$(git rev-parse --git-common-dir)/validated   # "<part> <commit>", the newest pass of each
 parts=()
+[[ ${1:-} != --passed || $# != 3 ]] || { ASKED=("$2" "$3"); set --; }
 for a in "$@"; do
   case $a in
     --quick) QUICK=1 ;;
     --dry-run) DRY=1 ;;
     core|mac|ios|linux|windows|android) parts+=("$a") ;;
-    *) echo "usage: scripts/validate-local.sh [core] [mac] [ios] [linux] [windows] [android] [--quick] [--dry-run]" >&2; exit 2 ;;
+    *) echo "usage: scripts/validate-local.sh [core] [mac] [ios] [linux] [windows] [android] [--quick] [--dry-run], or --passed <old> <new>" >&2; exit 2 ;;
   esac
 done
 
@@ -56,17 +63,47 @@ touches() {
   esac
 }
 
+# What the files that differ between two commits call for, or between one and the working tree.
+calls_for() { # commit [commit]
+  local files
+  files=$(git -c core.quotePath=false diff --name-only --no-renames "$@" -- 2>/dev/null) || return 1
+  # New files not added yet.
+  [[ $# == 2 ]] || files+=$'\n'$(git -c core.quotePath=false ls-files -o --exclude-standard) || return 1
+  echo " $(while IFS= read -r f; do touches "$f"; done <<< "$files" | tr '\n' ' ')"
+}
+# The core's part goes with any other: a few of its tests read the apps' code or the README.
+needs() { [[ $2 == *" $1 "* || ( $1 == core && $2 == *[a-z]* ) ]]; } # part, what calls_for said
+# The parts called for that haven't passed, or were touched again since. A pass on a commit unknown here doesn't count.
+unpassed() { # what calls_for said, [commit, else the working tree]
+  local p commit since
+  for p in core mac ios linux windows android; do
+    needs "$p" "$1" || continue
+    commit=$(awk -v p="$p" '$1 == p { print $2 }' "$PASSED" 2>/dev/null)
+    [[ -n $commit ]] && since=$(calls_for "$commit" ${2:+"$2"}) && ! needs "$p" "$since" && continue
+    echo "$p"
+  done
+}
+
+if [[ -n ${ASKED:-} ]]; then
+  [[ ${ASKED[0]} == *[!0]* ]] || ASKED[0]=$(git hash-object -t tree /dev/null)   # a new branch: everything
+  touched=$(calls_for "${ASKED[@]}") || { echo "Can't compare ${ASKED[0]} with ${ASKED[1]}: git fetch, then push again."; exit 1; }
+  parts=($(unpassed "$touched" "${ASKED[1]}"))
+  [[ ${#parts[@]} -gt 0 ]] || exit 0
+  echo "Not checked as they are in ${ASKED[1]:0:8}: ${parts[*]}. With that commit checked out and nothing uncommitted, run"
+  echo "  scripts/validate-local.sh"
+  exit 1
+fi
 if [[ ${#parts[@]} == 0 ]]; then
   git fetch -q origin main 2>/dev/null || echo "note: origin/main not fetched; comparing with the last one known here" >&2
   base=$(git merge-base origin/main HEAD) || { echo "error: no origin/main to compare with; name what to check" >&2; exit 2; }
-  # Both names of a moved file, and new files not added yet.
-  changed=$({ git -c core.quotePath=false diff --name-only --no-renames "$base" && git -c core.quotePath=false ls-files -o --exclude-standard; }) || exit 2
-  touched=" $(while IFS= read -r f; do touches "$f"; done <<< "$changed" | tr '\n' ' ')"
-  for p in mac ios linux windows android; do [[ $touched != *" $p "* ]] || parts+=("$p"); done
-  # A few of the core's tests read the apps' code or the README.
+  touched=$(calls_for "$base") || exit 2
+  parts=($(unpassed "$touched"))
   [[ $touched == *" core "* ]] || CORE_TESTS=(-p chartizer-ffi --test app_calls -p chartizer-data --test broker -p chartizer-core --test readme)
-  [[ $touched != *[a-z]* ]] || parts=(core "${parts[@]}")
-  [[ ${#parts[@]} -gt 0 ]] || { echo "Nothing to check: what differs from origin/main touches no app."; exit 0; }
+  if [[ ${#parts[@]} == 0 ]]; then
+    if [[ $touched == *[a-z]* ]]; then echo "Nothing to check: what differs from origin/main has passed."
+    else echo "Nothing to check: what differs from origin/main touches no app."; fi
+    exit 0
+  fi
   echo "Checking what differs from origin/main: ${parts[*]}"
 fi
 [[ $DRY == 0 ]] || { echo "Would check: ${parts[*]}"; exit 0; }
@@ -115,10 +152,13 @@ run_mac() {
 run_ios() {
   local o=$OUT/ios; rm -rf "$o"; mkdir -p "$o"
   ./build.sh ios sim > "$o/build.log" 2>&1 || { result "ios: FAIL build (validate-out/ios/build.log)"; return 1; }
-  local dt; dt=$(xcrun simctl list devicetypes | grep -o '^iPhone [0-9]* Pro (' | tail -1 | sed 's/ ($//')
+  local dt; dt=$(xcrun simctl list devicetypes | grep -o '^iPhone [0-9]* Pro (' | sort -V | tail -1 | sed 's/ ($//')
   SKIP_BUILD=1 KEEP_SCREENS="$o/screens" scripts/ios-smoke.sh "$dt" > "$o/smoke.log" 2>&1 \
     || { result "ios: FAIL smoke test (validate-out/ios/smoke.log)"; return 1; }
   { ./build.sh ios && scripts/size-budget.sh dist/Chartizer-iOS.ipa; } > "$o/size.log" 2>&1 || { result "ios: FAIL size budget (validate-out/ios/size.log)"; return 1; }
+  if [[ $QUICK == 0 ]]; then
+    SHOTS="$o/gestures" scripts/ios-ui-tests.sh "$dt" > "$o/gestures.log" 2>&1 || { result "ios: FAIL gesture tests (validate-out/ios/gestures.log)"; return 1; }
+  fi
   result "ios: ok"
 }
 
@@ -130,6 +170,8 @@ run_linux() {
     || { result "linux: FAIL copy"; return 1; }
   ssh "$LINUX_SSH" 'source ~/.cargo/env && cd ~/chartizer-validate && ./build.sh linux' > "$o/build.log" 2>&1 \
     || { result "linux: FAIL build (validate-out/linux/build.log)"; return 1; }
+  ssh "$LINUX_SSH" 'source ~/.cargo/env && cd ~/chartizer-validate/apps/linux && cargo test --release' > "$o/test.log" 2>&1 \
+    || { result "linux: FAIL the app's tests (validate-out/linux/test.log)"; return 1; }
   ssh "$LINUX_SSH" 'cd ~/chartizer-validate && scripts/size-budget.sh apps/linux/target/release/chartizer' > "$o/size.log" 2>&1 \
     || { result "linux: FAIL size budget (validate-out/linux/size.log)"; return 1; }
   if [[ $QUICK == 0 ]]; then
@@ -175,7 +217,7 @@ run_android() {
   # Homebrew's command-line tools, when Android Studio's SDK isn't there.
   [[ -x $sdk/emulator/emulator || -n ${ANDROID_HOME:-} ]] || sdk=/opt/homebrew/share/android-commandlinetools
   if [[ ! -x $sdk/emulator/emulator || ! -x $sdk/platform-tools/adb ]]; then
-    result "android: SKIPPED (no Android SDK with an emulator in $sdk; CI's android.yml still covers it)"; return 0
+    result "android: FAIL no Android SDK with an emulator in $sdk"; return 1
   fi
   export ANDROID_HOME=$sdk PATH=$sdk/platform-tools:$sdk/emulator:$PATH
   ./build.sh android > "$o/build.log" 2>&1 || { result "android: FAIL build (validate-out/android/build.log)"; return 1; }
@@ -185,17 +227,23 @@ run_android() {
     [[ -n $avd ]] || { result "android: FAIL no emulator (AVD) set up"; return 1; }
     emulator -avd "$avd" -no-window -no-snapshot -noaudio -no-boot-anim > "$o/emulator.log" 2>&1 & local emu=$!
     adb wait-for-device; until [[ $(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r') == 1 ]]; do sleep 2; done
-    adb install -r apps/android/app/build/outputs/apk/release/app-release.apk > "$o/install.log" 2>&1
-    adb shell settings put global hide_error_dialogs 1
-    mkdir -p apps/android/shots && bash apps/android/ci/feature-shots.sh > "$o/shots.log" 2>&1; local st=$?
+    mkdir -p apps/android/shots
+    adb install -r apps/android/app/build/outputs/apk/release/app-release.apk > "$o/install.log" 2>&1 \
+      && adb shell settings put global hide_error_dialogs 1 && bash apps/android/ci/feature-shots.sh > "$o/shots.log" 2>&1; local st=$?
     mv apps/android/shots "$o/shots"; adb emu kill >/dev/null 2>&1; wait $emu 2>/dev/null
-    [[ $st == 0 ]] || { result "android: FAIL shots (validate-out/android/shots.log)"; return 1; }
+    [[ $st == 0 ]] || { result "android: FAIL install or shots (validate-out/android/install.log, shots.log)"; return 1; }
   fi
   result "android: ok"
 }
 
 status=0
-for p in "${parts[@]}"; do "run_$p" || status=1; done
+committed() { [[ -z $(git status --porcelain) ]] && git rev-parse HEAD; }   # empty with uncommitted changes
+for p in "${parts[@]}"; do
+  commit=$(committed)
+  "run_$p" || { status=1; continue; }
+  if [[ $QUICK == 1 || -z $commit || $(committed) != "$commit" ]]; then log "$p: not noted as passed for main (--quick or uncommitted changes)"; continue; fi
+  { grep -v "^$p " "$PASSED" 2>/dev/null; echo "$p $commit"; } > "$PASSED.new" && mv "$PASSED.new" "$PASSED"
+done
 # Shut down from inside, as idle-vms.sh does: utmctl's stop cuts the power, which left a just built app unreadable.
 for host in "${started_vms[@]}"; do
   log "shutting down $host"
