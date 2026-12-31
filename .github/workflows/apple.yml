@@ -4,14 +4,11 @@ name: Mac and iOS
 # No signing, no secrets. Not on a push: the owner's Mac runs the same steps before a push to main
 # when it touches them (scripts/validate-local.sh, scripts/ios-ui-tests.sh). By hand (Actions, "Run workflow") three
 # jobs side by side: the Mac (Swift tests, the app), the iOS app (simulator build, smoke test) and the iOS gesture tests
-# (their own Debug build, the longest), which also run nightly. Each builds only the Rust targets it runs
+# (their own Debug build, the longest). Each builds only the Rust targets it runs
 # (CHARTIZER_RUST_TARGETS, scripts/build-rust-core.sh); the Rust static libraries are cached by a hash of their sources,
 # so a change that leaves core/ alone doesn't rebuild them.
 on:
   workflow_dispatch:
-  # Nightly, the gesture tests only (07:30 UTC).
-  schedule:
-    - cron: "30 7 * * *"
 permissions:
   contents: read
 concurrency:
@@ -19,7 +16,6 @@ concurrency:
   cancel-in-progress: false
 jobs:
   mac:
-    if: github.event_name != 'schedule'
     runs-on: macos-latest
     timeout-minutes: 60
     env:
@@ -70,7 +66,6 @@ jobs:
           if-no-files-found: ignore
 
   ios:
-    if: github.event_name != 'schedule'
     runs-on: macos-latest
     timeout-minutes: 60
     steps:

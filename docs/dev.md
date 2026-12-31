@@ -110,5 +110,5 @@ the running app through AI control on live data (`scripts/app-check.py`: a PASS 
 Windows run in the VMs of [vms.md](vms.md). Evidence is in `validate-out/`.
 
 A push to main builds the x86_64 Linux and Windows apps with their downloads and the Android app with its emulator
-shots, and runs the core's tests on Linux and Windows. By hand (Actions, "Run workflow"): `apple.yml` (its gesture tests
-also nightly), and `linux.yml` / `windows.yml` with "checks" ticked for the same check scripts on x86_64.
+shots, and runs the core's tests on Linux and Windows. By hand (Actions, "Run workflow"): `apple.yml`, and `linux.yml` /
+`windows.yml` with "checks" ticked for the same check scripts on x86_64.
