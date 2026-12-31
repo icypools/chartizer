@@ -83,7 +83,8 @@ For each: quote, change, extended hours, chart on 1m / 1h / D / W / M, name and 
 
 ## 7. AI control (Mac, Linux, Windows)
 
-- [ ] `scripts/app-check.py` passes and its pictures are right (part of `scripts/validate-local.sh`)
+- [ ] `scripts/app-check.py` passes, what it skipped was only a source that is down, and its pictures are right (part of
+  `scripts/validate-local.sh`)
 - [ ] State-changing tools are undoable
 - [ ] docs/mcp.md lists every tool
 

@@ -62,7 +62,7 @@ cd apps/linux
 
 app_check() (
 # Live data, AI control on, its own settings folder.
-export CHARTIZER_SOCKET=$TMPD/cz/control.sock XDG_CONFIG_HOME=$TMPD/czcfg
+export CHARTIZER_SOCKET=$TMPD/cz/control.sock XDG_CONFIG_HOME=$TMPD/czcfg CHARTIZER_NET_LOG=$TMPD/net.log
 CHARTIZER_MCP=1 xvfb-run -a -s "-screen 0 1600x1000x24" dbus-run-session ./target/release/chartizer &
 for i in $(seq 60); do test -S "$CHARTIZER_SOCKET" && break; sleep 1; done; sleep 5
 timeout 1200 python3 ../../scripts/app-check.py shots/app ../../core/target/release/chartizer-mcp; st=$?
@@ -71,9 +71,9 @@ pkill -f target/release/chartizer
 # minute minimized (xdotool; that needs a window manager).
 unset CHARTIZER_SOCKET; export XDG_CONFIG_HOME=$TMPD/czidle
 Xvfb :79 -screen 0 1440x900x24 & xv=$!; sleep 1; DISPLAY=:79 openbox & ob=$!; sleep 1
-log=$TMPD/net.log; : > "$log"
-DISPLAY=:79 CHARTIZER_NET_LOG="$log" CHARTIZER_SYMBOL=COINBASE:BTCUSD CHARTIZER_INTERVAL=1m dbus-run-session ./target/release/chartizer & app=$!
-n() { wc -l < "$log"; }
+: > "$CHARTIZER_NET_LOG"
+DISPLAY=:79 CHARTIZER_SYMBOL=COINBASE:BTCUSD CHARTIZER_INTERVAL=1m dbus-run-session ./target/release/chartizer & app=$!
+n() { wc -l < "$CHARTIZER_NET_LOG"; }
 sleep 60; a=$(n)
 DISPLAY=:79 xdotool search --sync --onlyvisible --class chartizer windowminimize %@
 sleep 5; b=$(n); sleep 60; c=$(n)

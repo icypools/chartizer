@@ -7,12 +7,18 @@ its own tests check (core/chartizer-ffi/tests).
   scripts/app-check.py <out folder> <the bridge: chartizer-mcp, or ssh <host> …>     an app that runs already
 
 Prints PASS or FAIL for each check, keeps them in <out folder>/checks.txt and the pictures beside it, to be looked at.
-Exit status 1 when one failed.
+Exit status 1 when one failed. SKIP is a check that failed while a source it needs was down, as the requests the app logged
+tell ($CHARTIZER_NET_LOG, the app's own; over ssh a path there): the source refused them (429, 5xx), or there was no
+connection and this script gets none either.
 """
 import base64, json, os, pathlib, queue, re, subprocess, sys, threading, time
+from net_log import outage, unanswered
 
-SOURCES = {"Yahoo": "AAPL", "Coinbase": "COINBASE:BTCUSD", "Kraken": "KRAKEN:BTCUSD", "Binance": "BINANCE:BTCUSDT", "OKX": "OKX:BTCUSDT",
-           "Hyperliquid": "HYPERLIQUID:BTCUSD.P", "CNBC": "US10Y", "Deribit": "DVOL", "FRED": "FRED:UNRATE"}
+# A symbol each source serves, and its hosts.
+SOURCES = {"Yahoo": ("AAPL", "yahoo.com"), "Coinbase": ("COINBASE:BTCUSD", "coinbase.com"), "Kraken": ("KRAKEN:BTCUSD", "kraken.com"),
+           "Binance": ("BINANCE:BTCUSDT", "binance.vision"), "OKX": ("OKX:BTCUSDT", "okx.com"),
+           "Hyperliquid": ("HYPERLIQUID:BTCUSD.P", "hyperliquid.xyz"), "CNBC": ("US10Y", "cnbc.com"), "Deribit": ("DVOL", "deribit.com"),
+           "FRED": ("FRED:UNRATE", "stlouisfed.org")}
 
 
 class Bridge:
@@ -49,11 +55,26 @@ class Bridge:
             return c["text"]
 
 
-def run(out, app):
+def run(out, app, requests):
     out.mkdir(parents=True, exist_ok=True)
     results = []
 
-    def check(f, *args, tries=1):
+    def down(source):
+        """What is wrong with a source, or None while it answers (or was never asked)."""
+        asked = [r for r in requests() if r.split()[2].split("/")[0].endswith(SOURCES[source][1])][-10:]
+        status = outage(asked)
+        if status is None:
+            return None
+        if status > 0:
+            return f"{source} is down (it answers {status})"
+        url = "https://" + asked[-1].split()[2]
+        try:
+            code = subprocess.run(["curl", "-s", "-o", os.devnull, "-m", "15", "-w", "%{http_code}", url], capture_output=True, text=True).stdout
+        except OSError:
+            return None  # (No curl: nothing but the app says so.)
+        return f"{source} is down (no connection)" if unanswered(int(code or 0)) else None
+
+    def check(f, *args, tries=1, needs=None):
         name = " ".join([f.__name__.replace("_", " "), *filter(lambda a: isinstance(a, str), args)])
         for left in reversed(range(tries)):
             try:
@@ -64,7 +85,8 @@ def run(out, app):
                 if left:
                     time.sleep(10)
                 else:
-                    results.append(f"FAIL {name}: {type(e).__name__} {e}"[:600])
+                    why = needs and down(needs)
+                    results.append(f"SKIP {name}: {why}" if why else f"FAIL {name}: {type(e).__name__} {e}"[:600])
         print(results[-1], flush=True)
 
     def picture(name, wait=3):
@@ -159,6 +181,10 @@ def run(out, app):
         picture(f"panel-{name}", 6)
         app("open_panel", panel="none")
 
+    def futures_curve():
+        chart("CL1!")
+        panel("curve", {})
+
     def settings(section):
         app("open_settings", section=section)
         picture(f"settings-{section}")
@@ -177,7 +203,7 @@ def run(out, app):
 
     def source(name):
         try:
-            bars = app("get_bars", symbol=SOURCES[name], timeframe="D", count=3)
+            bars = app("get_bars", symbol=SOURCES[name][0], timeframe="D", count=3)
         except AssertionError as e:
             assert name == "FRED" and "FRED key" in str(e), e  # off the Mac it needs the person's own
             return "asks for its key"
@@ -203,43 +229,55 @@ def run(out, app):
         picture("portfolio-chart", 6)
         app("delete_portfolio", name="CHECK")
 
-    check(undo_and_redo)
-    check(chart_with_everything)
+    check(undo_and_redo, needs="Yahoo")
+    check(chart_with_everything, needs="Yahoo")
     check(grid)
     check(windows_open_and_close)
     check(tabs_open_and_close)
-    check(event_card)
+    check(event_card, needs="Yahoo")
     for name, args in {"financials": {"symbol": "MSFT", "tab": "Overview"}, "options": {}, "portfolio": {}, "screener": {}, "search": {"query": "toyota"}, "settings": {}}.items():
         check(panel, name, args)
-    chart("CL1!")
-    check(panel, "curve", {})
+    check(futures_curve, needs="Yahoo")
     for section in app("get_settings"):
         check(settings, section)
-    check(strategy)
+    check(strategy, needs="Yahoo")
     check(watchlist_hides)
     for name in SOURCES:
-        check(source, name, tries=3)
-    check(live_price)
+        check(source, name, tries=3, needs=name)
+    check(live_price, needs="Coinbase")
     for query in ("unemployment rate", "eurusd", "7203"):
-        check(search, query, tries=3)
-    check(portfolio, tries=2)
+        check(search, query, tries=3, needs="Yahoo")
+    check(portfolio, tries=2, needs="Yahoo")
+    if not any(re.match(r"PASS source \w+: [\d.]", r) for r in results):
+        results.append("SKIP live data: no source answered, so none of it was checked")
+        print(results[-1])
     (out / "checks.txt").write_text("\n".join(results) + "\n", encoding="utf-8")
-    failed = sum(r.startswith("FAIL") for r in results)
-    print(f"App check: {len(results) - failed} of {len(results)} passed ({out})")
-    return bool(failed)
+    passed, skipped = (sum(r.startswith(w) for r in results) for w in ("PASS", "SKIP"))
+    print(f"App check: {passed} of {len(results)} passed{f', {skipped} skipped' if skipped else ''} ({out})")
+    return passed + skipped < len(results)
 
 
 def main(out, *how):
+    log = os.environ.get("CHARTIZER_NET_LOG", "")
+
+    def requests():
+        if how[0] == "ssh":
+            return subprocess.run([*how[:2], "cat", log], capture_output=True, text=True).stdout.splitlines()
+        return pathlib.Path(log).read_text().splitlines() if os.path.exists(log) else []
+
     if how[0] != "mac":
-        return run(pathlib.Path(out), Bridge(how))
+        return run(pathlib.Path(out), Bridge(how), requests)
+    log = str(pathlib.Path(out).resolve() / "requests.log")
+    pathlib.Path(out).mkdir(parents=True, exist_ok=True)
+    pathlib.Path(log).write_text("")
     built = pathlib.Path(how[1] if len(how) > 1 else "dist/Chartizer.app")
     copy = str(pathlib.Path(__file__).with_name("test-copy.sh"))
     try:
-        said = subprocess.run([copy, "start", "check", built, "--", "CHARTIZER_WINDOW_STATE=shown", "CHARTIZER_WINDOW_AFTER=1"], check=True, capture_output=True, text=True).stdout
+        said = subprocess.run([copy, "start", "check", built, "--", "CHARTIZER_WINDOW_STATE=shown", "CHARTIZER_WINDOW_AFTER=1", f"CHARTIZER_NET_LOG={log}"], check=True, capture_output=True, text=True).stdout
         subprocess.run(["osascript", "-e", 'tell application id "local.chartizer.tc-check" to reopen'], check=True)
         os.environ["CHARTIZER_SOCKET"] = re.search(r"^socket\S*\s+(\S+)", said, re.M)[1]
         time.sleep(8)
-        return run(pathlib.Path(out), Bridge([built / "Contents/MacOS/chartizer-mcp"]))
+        return run(pathlib.Path(out), Bridge([built / "Contents/MacOS/chartizer-mcp"]), requests)
     finally:
         subprocess.run([copy, "stop", "check"], stdout=subprocess.DEVNULL)
 

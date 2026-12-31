@@ -56,7 +56,7 @@ touches() {
     apps/linux/*|apps/shared/*|scripts/linux-checks.sh) echo linux ;;
     apps/windows/*|scripts/windows-checks*) echo windows ;;
     apps/android/*) echo android ;;
-    scripts/app-check.py) echo mac linux windows ;;
+    scripts/app-check.py|scripts/net_log.py) echo mac linux windows ;;
     scripts/mac-gestures.*|scripts/test-copy.sh) echo mac ;;
     scripts/ios-*.sh) echo ios ;;
     scripts/*) ;;
@@ -130,6 +130,10 @@ vm_up() { # name, ssh host: started if stopped, then waits for SSH (3 min)
   echo "error: no SSH to $host (VM \"$name\"): see docs/vms.md" >&2; return 1
 }
 
+skipped() { # an app-check.py's checks.txt: what it left out because a source was down
+  sed -n 's/^SKIP /; skipped /p' "$1" 2>/dev/null | tr -d '\n'
+}
+
 resources() { # part, and what resource-check.sh wants to know: launch time, memory, CPU
   [[ $QUICK == 1 ]] || scripts/resource-check.sh "$@" > "$OUT/$1/resources.log" 2>&1 \
     || { result "$1: FAIL launch time, memory or CPU (validate-out/$1/resources.log)"; return 1; }
@@ -153,7 +157,7 @@ run_mac() {
   if [[ $QUICK == 0 ]]; then
     scripts/app-check.py "$o/app" mac > "$o/app.log" 2>&1 || { result "mac: FAIL the app check (validate-out/mac/app.log)"; return 1; }
   fi
-  result "mac: ok"
+  result "mac: ok$(skipped "$o/app/checks.txt")"
 }
 
 run_ios() {
@@ -190,7 +194,7 @@ run_linux() {
     ! grep -q "panicked at" "$o/checks.log" || { result "linux: FAIL the app panicked (validate-out/linux/checks.log)"; return 1; }
   fi
   resources linux "$LINUX_SSH" || return 1
-  result "linux: ok (ARM64)"
+  result "linux: ok (ARM64)$(skipped "$o/shots/app/checks.txt")"
 }
 
 run_windows() {
@@ -210,7 +214,7 @@ run_windows() {
     # The app step waits there for the checks.txt of scripts/app-check.py, which runs here: the VM has no Python.
     ssh "$WIN_SSH" 'cd $HOME\chartizer-validate; powershell -NoProfile -ExecutionPolicy Bypass -File scripts\windows-checks\run-interactive.ps1' > "$o/checks.log" 2>&1 & local checks=$!
     ssh "$WIN_SSH" 'for ($i = 0; $i -lt 120 -and -not (Test-Path "\\.\pipe\chartizer-control-$env:USERNAME"); $i++) { Start-Sleep 1 }; Start-Sleep 5; New-Item -ItemType Directory -Force $HOME\chartizer-validate\apps\windows\Chartizer\shots\app | Out-Null'
-    scripts/app-check.py "$o/app" ssh "$WIN_SSH" 'chartizer-validate\core\target\release\chartizer-mcp.exe' > "$o/app.log" 2>&1
+    CHARTIZER_NET_LOG='chartizer-validate\apps\windows\Chartizer\shots\net.log' scripts/app-check.py "$o/app" ssh "$WIN_SSH" 'chartizer-validate\core\target\release\chartizer-mcp.exe' > "$o/app.log" 2>&1
     mkdir -p "$o/app"; [[ -f $o/app/checks.txt ]] || echo "FAIL the app check ended early (app.log)" > "$o/app/checks.txt"
     scp -q "$o/app/checks.txt" "$WIN_SSH:chartizer-validate/apps/windows/Chartizer/shots/app/checks.txt"
     wait $checks; local st=$?
@@ -218,7 +222,7 @@ run_windows() {
     [[ $st == 0 ]] || { result "windows: FAIL checks (validate-out/windows/checks.log)"; return 1; }
   fi
   resources windows "$WIN_SSH" || return 1
-  result "windows: ok (ARM64)"
+  result "windows: ok (ARM64)$(skipped "$o/app/checks.txt")"
 }
 
 run_android() {

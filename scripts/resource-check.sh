@@ -12,7 +12,7 @@
 #   RES_ENV="KEY=VALUE …" passes more debug hooks (not on Android).
 #
 # Exit 1 when the app quits or doesn't start, or a number is over its budget (below) twice: one over is measured again.
-# With no data coming in (most requests of that time failed) what depends on it says "not measured" and doesn't fail.
+# With no data coming in (scripts/net_log.py) what depends on it says "not measured" and doesn't fail.
 # Memory is what each system's own monitor shows: phys_footprint, Pss, private bytes. Launch ends at the first chart frame
 # with bars (CHARTIZER_PAINT_LOG); where only the settled app can be told (CHARTIZER_READY, ci_ready) that is 1.5 to 2 s
 # later. Uses CHARTIZER_NET_LOG (every request the core sends) and on the Mac CHARTIZER_PUSH_EVERY (the hidden copy's own
@@ -171,8 +171,7 @@ esac
 look() { read -r MB CPU WAKES _ <<<"$(sample 2>/dev/null)"; [[ -n ${CPU:-} ]] || die "the app quit"; }
 note() { printf '%s|%s|%s\n' "$1" "$2" "$3" >> "$TMP/pass$n"; }   # name, value ("" when there was no data), budget
 sent() { pull; if [[ -f $NET ]]; then wc -l < "$NET" | tr -d ' '; else echo 0; fi; }
-# Whether data came in since that line of the request log: most requests were answered, or none was needed.
-fed() { awk -v from="$1" 'NR > from { all++; if ($(NF - 1) >= 200 && $(NF - 1) < 400) ok++ } END { exit !(ok >= all * 0.7) }' "$NET" 2>/dev/null; }
+fed() { python3 -I scripts/net_log.py "$NET" "$1"; }   # whether data came in since that line of the request log
 
 measure() { # pass
   n=$1

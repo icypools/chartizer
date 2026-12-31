@@ -108,9 +108,9 @@ only the apps whose files differ from origin/main, all five when the core does, 
 touched since (`--dry-run` says which; names such as `mac` or `android` choose by hand): the definition of done, the
 core's, Swift's and the Linux app's tests, each app's build and size budget, its screenshots, the mouse on the Mac, the
 gestures on the iPhone, launch time, memory and CPU (`scripts/resource-check.sh`), and on the desktops the running app
-through AI control on live data (`scripts/app-check.py`: a PASS / FAIL line for each check). Only a full run on a
-committed tree counts for main, not `--quick`. Linux and Windows run in the VMs of [vms.md](vms.md). Evidence is in
-`validate-out/`.
+through AI control on live data (`scripts/app-check.py`: a PASS / FAIL line for each check, SKIP where the source it
+needs is down, which doesn't hold up a push). Only a full run on a committed tree counts for main, not `--quick`. Linux
+and Windows run in the VMs of [vms.md](vms.md). Evidence is in `validate-out/`.
 
 A push to main builds the x86_64 Linux and Windows apps with their downloads and the Android app with its emulator
 shots, and runs the core's tests on Linux and Windows. By hand (Actions, "Run workflow"): `apple.yml`, and `linux.yml` /

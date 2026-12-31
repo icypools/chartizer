@@ -5,6 +5,7 @@ $exe = Get-Item bin\app\Chartizer.exe
 $said = "shots\app\checks.txt"
 Remove-Item "$env:APPDATA\Chartizer\*.json" -ErrorAction SilentlyContinue
 $env:CHARTIZER_MCP = "1"
+$log = "$PWD\shots\net.log"; New-Item -Force $log | Out-Null; $env:CHARTIZER_NET_LOG = $log
 $p = Start-Process $exe.FullName -PassThru
 # (Without Python, Windows has a python.exe that only points at its Store.)
 if ("$(python --version 2>$null)" -like 'Python*') {
@@ -19,8 +20,8 @@ if (-not (Test-Path $said)) { Write-Host "::error::the app check gave no result"
 # Quiet when nobody can see it: the requests of a live 1m bitcoin chart (CHARTIZER_NET_LOG) in a minute shown, then in a
 # minute minimized.
 Remove-Item Env:CHARTIZER_MCP
-$log = "$env:RUNNER_TEMP\net.log"; New-Item -Force $log | Out-Null
-$env:CHARTIZER_NET_LOG = $log; $env:CHARTIZER_SYMBOL = "COINBASE:BTCUSD"; $env:CHARTIZER_INTERVAL = "1m"
+Clear-Content $log
+$env:CHARTIZER_SYMBOL = "COINBASE:BTCUSD"; $env:CHARTIZER_INTERVAL = "1m"
 $p = Start-Process $exe.FullName -PassThru
 function Lines { (Get-Content $log | Measure-Object -Line).Lines }
 Start-Sleep 60; $a = Lines
