@@ -267,8 +267,9 @@ pub fn run(f: &WatchlistFile, v: &Value) -> Value {
 
 /// What a search shows for `hits` (chartizer_data::search on `q`): {"hits","searching","note": the one line with the rows,
 /// "formula": {"symbol","label"} of a typed formula, or null}. `v`: the lists (`lists_of`), `q`, `online` (these are the
-/// final results), `down` (why there are none, when a source couldn't be asked), `field` ("panel": a panel's symbol switcher, which shows the list before typing; "form": a form's
-/// field; without it the search of the chart), `compare` (opened to pick a compare), `platform`.
+/// final results), `down` (why there are none, when a source couldn't be asked), `field` ("panel": a panel's symbol
+/// switcher, which shows the list before typing; "form": a form's field; without it the search of the chart), `compare`
+/// (opened to pick a compare), `platform`.
 pub fn search_view(hits: &[crate::search::SearchHit], f: &WatchlistFile, v: &Value) -> Value {
     let q = v["q"].as_str().unwrap_or("").trim();
     let cur = shown(f);

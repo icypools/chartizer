@@ -83,8 +83,9 @@ pub const PORTFOLIO: &str = "Portfolio · from its holdings' prices";
 pub const FEED_CAP: &str = "CoinMarketCap · CoinGecko · DefiLlama";
 
 /// "Coinbase · BTC/USD · spot · live": the market a crypto symbol reads (the Feed pick `feed`, else its own exchange),
-/// or "No exchange lists …" when the exchanges' lists say none does ("Kraken can't be reached" while one of them is down). While the named exchange's list isn't in (not
-/// fetched yet, or its fetch failed) the symbol's own exchange and market, "Hyperliquid · BTC/USD · perp".
+/// or "No exchange lists …" when the exchanges' lists say none does ("Kraken can't be reached" while one of them is
+/// down). While the named exchange's list isn't in (not fetched yet, or its fetch failed) the symbol's own exchange and
+/// market, "Hyperliquid · BTC/USD · perp".
 pub fn crypto_text(symbol: &str, d: &Directory, feed: Option<&str>) -> String {
     let raw = feed.unwrap_or(symbol);
     if let Some(p) = d.resolve(raw) {
