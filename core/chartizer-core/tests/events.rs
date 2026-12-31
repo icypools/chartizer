@@ -69,47 +69,37 @@ fn earnings_take_the_numbers_of_the_quarter_they_report() {
     assert_eq!(evs.iter().map(|e| (e.value, e.estimate)).collect::<Vec<_>>(), [(Some(0.2), None), (Some(1.0), Some(1.2)), (Some(2.0), Some(1.2))]);
 }
 
-/// A 12M chart of a long dividend payer: bubbles of one kind closer than a bubble's width merge into the
-/// latest, which says how many it stands for; none overlap and they keep to the bottom row.
+/// A daily payer: every dividend keeps its bubble at any zoom, overlapping in one row, clear of the earnings; the
+/// pointer finds each.
 #[test]
-fn dense_dividends_merge_into_one_row() {
-    use chartizer_core::events::{merge_dense, MARKER_R};
+fn dense_dividends_overlap_in_one_row() {
+    use chartizer_core::events::MARKER_R;
     let mut s = Session::new(false);
     s.symbol = "SPY".into();
-    s.interval = Interval::Mo12;
-    let bars: Vec<_> = demo_bars(34, 5, Interval::D1)
-        .into_iter()
-        .enumerate()
-        .map(|(i, mut b)| {
-            b.time = 725_846_400.0 + i as f64 * 365.25 * 86_400.0;
-            b
-        })
-        .collect();
+    s.interval = Interval::D1;
+    let bars = demo_bars(60, 5, Interval::D1);
     s.set_bars(bars.clone());
-    s.render(420.0, 600.0);
-    // Four quarterly dividends a year.
-    let evs: Vec<_> = (0..bars.len() * 4).map(|k| ChartEvent { time: bars[0].time + 10.0 * 86_400.0 + k as f64 * 91.3 * 86_400.0, kind: EventKind::Dividend, value: Some(1.0), estimate: None }).collect();
+    let mut evs: Vec<_> = bars[20..].iter().map(|b| ChartEvent { time: b.time, kind: EventKind::Dividend, value: Some(0.03), estimate: None }).collect();
+    evs.push(ChartEvent { time: bars[40].time, kind: EventKind::Earnings, value: None, estimate: None });
     s.set_events("SPY", evs, None);
     s.render(420.0, 600.0);
     let spots = s.command(&json!({"cmd":"eventSpots"}));
-    let spots = spots.as_array().unwrap();
-    assert!(spots.len() >= 2, "{spots:?}");
-    let ys: Vec<f64> = spots.iter().map(|x| x["y"].as_f64().unwrap()).collect();
-    assert!(ys.iter().all(|y| (y - ys[0]).abs() < 1e-9), "one row: {ys:?}");
-    let xs: Vec<f64> = spots.iter().map(|x| x["x"].as_f64().unwrap()).collect();
-    for w in xs.windows(2) {
-        assert!(w[1] - w[0] >= 2.0 * MARKER_R + 2.0 - 1e-9, "{xs:?}");
+    let of = |kind: &str| -> Vec<(f64, f64, f64)> {
+        let n = |v: &serde_json::Value| v.as_f64().unwrap();
+        spots.as_array().unwrap().iter().filter(|x| x["kind"] == kind).map(|x| (n(&x["x"]), n(&x["y"]), n(&x["time"]))).collect()
+    };
+    let (divs, earn) = (of("dividend"), of("earnings"));
+    assert_eq!((divs.len(), earn.len()), (40, 1));
+    assert!(divs.windows(2).any(|w| w[1].0 - w[0].0 < 2.0 * MARKER_R), "they overlap here: {divs:?}");
+    // Only beside the earnings bubble may one move up.
+    let low = divs[0].1;
+    for (x, y, _) in divs.iter().chain(&earn) {
+        assert!(*y == low || (x - earn[0].0).abs() < 2.0 * MARKER_R + 2.0, "{x} {y}");
     }
-    let shown: usize = spots.iter().map(|x| 1 + x["merged"].as_u64().unwrap() as usize).sum();
-    let in_view = s.events_json()["events"].as_array().unwrap().len();
-    assert!(shown <= in_view && spots.iter().any(|x| x["merged"].as_u64().unwrap() > 0));
-    assert!(spots.iter().any(|x| x["title"].as_str().unwrap().contains("earlier")));
-    // A click on a merged bubble opens its latest event.
-    let last = spots.last().unwrap();
-    assert_eq!(s.command(&json!({"cmd":"click","x":last["x"],"y":last["y"]}))["event"]["time"], last["time"]);
-
-    // The rule itself: same kind within a bubble's width merge into the latest; other kinds and the guide never.
-    let d = EventKind::Dividend;
-    let into = merge_dense(&[(10.0, d, 1.0), (16.0, d, 2.0), (22.0, d, 3.0), (40.0, d, 4.0), (16.0, EventKind::Earnings, 5.0), (17.0, EventKind::Upcoming, 6.0)], 8.0);
-    assert_eq!(into, vec![Some(2), Some(2), None, None, None, None]);
+    for (x, y, _) in &divs {
+        assert!((x - earn[0].0).hypot(y - earn[0].1) >= 2.0 * MARKER_R, "{x} {y} over the earnings");
+    }
+    for (x, y, t) in &divs {
+        assert_eq!(s.command(&json!({"cmd":"click","x":x,"y":y}))["event"]["time"], *t);
+    }
 }

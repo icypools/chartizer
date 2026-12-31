@@ -1,4 +1,4 @@
-//! Earnings and dividend markers: E / D bubbles along the bottom of the price plot, stacked upwards where they would overlap, plus the next earnings date past the last bar.
+//! Earnings and dividend markers: E / D bubbles along the bottom of the price plot, stacked upwards where two kinds would overlap, plus the next earnings date past the last bar.
 
 use crate::chart::{measure_text, Anchor, Face, Weight, Chart, Frame, Op, Rect, Rgba, Seg};
 use crate::financials::Financials;
@@ -66,9 +66,6 @@ pub struct Spot {
     pub x: f64,
     pub y: f64,
     pub color: Rgba,
-    /// How many earlier events of its kind this bubble stands for besides its own (bubbles of one kind closer than a
-    /// bubble's width merge into the latest: a 12M chart's 30 yearly dividends would otherwise pile up in rows).
-    pub merged: usize,
 }
 
 impl Spot {
@@ -77,7 +74,7 @@ impl Spot {
             "kind": self.kind.name(), "time": self.time, "date": day_label(self.time), "value": self.value,
             "estimate": self.estimate, "x": self.x, "y": self.y, "color": format!("#{:02X}{:02X}{:02X}",
                 (self.color.r * 255.0).round() as u8, (self.color.g * 255.0).round() as u8, (self.color.b * 255.0).round() as u8),
-            "title": self.title(), "shown": self.shown(), "merged": self.merged, "ahead": self.kind == EventKind::Dividend && self.time > crate::unix_now(),
+            "title": self.title(), "shown": self.shown(), "ahead": self.kind == EventKind::Dividend && self.time > crate::unix_now(),
         })
     }
 
@@ -90,15 +87,11 @@ impl Spot {
     /// "Dividend · ex Mar 3 '25", as the tip above the bubble under the pointer.
     pub fn title(&self) -> String {
         let d = day_label(self.time);
-        let more = match self.merged {
-            0 => String::new(),
-            n => format!(" (+{n} earlier)"),
-        };
         match self.kind {
             EventKind::Dividend if self.time > crate::unix_now() => format!("Upcoming dividend · ex {d}"),
-            EventKind::Dividend => format!("Dividend · ex {d}{more}"),
+            EventKind::Dividend => format!("Dividend · ex {d}"),
             EventKind::Upcoming => format!("Next earnings · {d}"),
-            EventKind::Earnings => format!("Earnings · {d}{more}"),
+            EventKind::Earnings => format!("Earnings · {d}"),
         }
     }
 }
@@ -156,38 +149,16 @@ pub fn fill_reported(events: &mut [ChartEvent], f: &Financials) {
     }
 }
 
-/// Bubbles of one kind (dividends, earnings; never the next-earnings guide) closer than a bubble's width plus the
-/// 2 px gap merge into the latest of them, so a long history on coarse bars (a 12M chart's yearly dividends) shows a
-/// row of bubbles, not a pile. For each of `items` (x, kind, time): None when it shows, Some(k) when it merged into
-/// item k. Per kind from the right: a shown bubble takes every earlier one within that width of it.
-pub fn merge_dense(items: &[(f64, EventKind, f64)], r: f64) -> Vec<Option<usize>> {
-    let width = 2.0 * r + 2.0;
-    let mut out = vec![None; items.len()];
-    for kind in [EventKind::Dividend, EventKind::Earnings] {
-        let mut idx: Vec<usize> = (0..items.len()).filter(|&i| items[i].1 == kind && items[i].0.is_finite()).collect();
-        idx.sort_by(|&a, &b| items[a].0.total_cmp(&items[b].0).then(items[a].2.total_cmp(&items[b].2)));
-        // From the right: the latest bubble shows and takes every earlier one within a bubble's width of it; the next
-        // one shown is the first beyond that, so shown bubbles never overlap.
-        let mut keep: Option<usize> = None;
-        for &i in idx.iter().rev() {
-            match keep {
-                Some(k) if items[k].0 - items[i].0 < width => out[i] = Some(k),
-                _ => keep = Some(i),
-            }
-        }
-    }
-    out
-}
-
-/// The y of a bubble at `x` in the lowest row whose last bubble ends 2 px before it.
-fn stack_row(rows_right: &mut Vec<f64>, x: f64, plot_max_y: f64, r: f64) -> f64 {
+/// The y of a bubble at `x` in the lowest row where it clears the bubbles of other kinds by 2 px. Those of its own kind
+/// may overlap it, so frequent dividends stay one row, each its own bubble at any zoom.
+fn stack_row(rows: &mut Vec<Vec<(EventKind, f64)>>, kind: EventKind, x: f64, plot_max_y: f64, r: f64) -> f64 {
     let gap = 2.0;
-    let left = x - r;
-    let row = rows_right.iter().position(|edge| edge + gap <= left).unwrap_or(rows_right.len());
-    if row == rows_right.len() {
-        rows_right.push(0.0);
+    let row = rows.iter().position(|row| row.iter().all(|(k, edge)| *k == kind || edge + gap <= x - r)).unwrap_or(rows.len());
+    if row == rows.len() {
+        rows.push(vec![]);
     }
-    rows_right[row] = x + r;
+    rows[row].retain(|(k, _)| *k != kind);
+    rows[row].push((kind, x + r));
     plot_max_y - r - 3.0 - row as f64 * (2.0 * r + gap)
 }
 
@@ -210,14 +181,14 @@ impl Chart {
         }
     }
 
-    /// Every bubble on screen: left to right, earnings before dividends on the same bar, each in the lowest row with
-    /// room so none overlap.
+    /// Every bubble on screen: left to right, earnings before dividends on the same bar, each in the lowest row
+    /// clear of the other kinds.
     pub fn marker_spots(&self, f: &Frame, plot: Rect) -> Vec<Spot> {
         let r = MARKER_R;
         let mut items: Vec<Spot> = vec![];
         for (i, e) in &self.event_index {
             if *i >= f.start && *i < f.end {
-                items.push(Spot { kind: e.kind, time: e.time, value: e.value, estimate: e.estimate, x: f.x(*i as f64), y: 0.0, color: self.event_color(e), merged: 0 });
+                items.push(Spot { kind: e.kind, time: e.time, value: e.value, estimate: e.estimate, x: f.x(*i as f64), y: 0.0, color: self.event_color(e) });
             }
         }
         if let (Some(next), Some(last)) = (self.next_earnings.filter(|_| self.events_on), self.bars.last()) {
@@ -225,7 +196,7 @@ impl Chart {
                 let x = f.x(crate::drawings::index_of(&self.bars, next));
                 if x > plot.x && x < plot.max_x() {
                     let e = ChartEvent { time: next, kind: EventKind::Upcoming, value: None, estimate: None };
-                    items.push(Spot { kind: e.kind, time: next, value: None, estimate: None, x, y: 0.0, color: self.event_color(&e), merged: 0 });
+                    items.push(Spot { kind: e.kind, time: next, value: None, estimate: None, x, y: 0.0, color: self.event_color(&e) });
                 }
             }
         }
@@ -234,24 +205,14 @@ impl Chart {
             for e in self.future_events.iter().filter(|e| e.time > last.time) {
                 let x = f.x(crate::drawings::index_of(&self.bars, e.time));
                 if x > plot.x && x < plot.max_x() {
-                    items.push(Spot { kind: e.kind, time: e.time, value: e.value, estimate: e.estimate, x, y: 0.0, color: self.event_color(e), merged: 0 });
+                    items.push(Spot { kind: e.kind, time: e.time, value: e.value, estimate: e.estimate, x, y: 0.0, color: self.event_color(e) });
                 }
             }
         }
-        // Dense runs of one kind merge into their latest bubble (merge_dense), which says how many it stands for.
-        let into = merge_dense(&items.iter().map(|e| (e.x, e.kind, e.time)).collect::<Vec<_>>(), r);
-        for k in into.iter().flatten() {
-            items[*k].merged += 1;
-        }
-        let mut k = 0;
-        items.retain(|_| {
-            k += 1;
-            into[k - 1].is_none()
-        });
         items.sort_by(|a, b| a.x.total_cmp(&b.x).then(((a.kind == EventKind::Dividend) as u8).cmp(&((b.kind == EventKind::Dividend) as u8))));
-        let mut rows_right: Vec<f64> = vec![];
+        let mut rows = vec![];
         for e in items.iter_mut() {
-            e.y = stack_row(&mut rows_right, e.x, plot.max_y(), r);
+            e.y = stack_row(&mut rows, e.kind, e.x, plot.max_y(), r);
         }
         items
     }

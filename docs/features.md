@@ -189,7 +189,8 @@ On the Mac, Linux and Windows (⌘ is Ctrl off the Mac, ⌥ is Alt); ⌘? lists 
   the CME NKD future (Nikkei only: live from a connected broker that carries it, otherwise Yahoo, 10 minutes late)
   and the cash index (Nikkei 225 from Yahoo, KOSPI 200 from CNBC, both 20 minutes late). NIKKEI / NI225 typed on
   a chart still open the cash Nikkei 225, KOSPI / ^KS11 the KOSPI Composite.
-- Earnings and dividend markers (earnings green for a beat, red for a miss) with reported vs. estimate details
+- Earnings and dividend markers (earnings green for a beat, red for a miss) with reported vs. estimate details;
+  frequent ones overlap in a row, each its own marker at any zoom
 
 ## Financials, options and futures
 
