@@ -671,19 +671,26 @@ pub fn as_paid(divs: &[ChartEvent], splits: &[Split]) -> Vec<ChartEvent> {
     divs.iter().map(|d| ChartEvent { value: Some(d.value.unwrap_or(0.0) * splits.iter().filter(|s| s.date > d.time).map(|s| s.factor).product::<f64>()), ..d.clone() }).collect()
 }
 
-/// Payments more than twice the median of the eight around them: special dividends.
+/// Payments more than twice the median of the eight around them: special dividends. Where payments come daily, one
+/// before a weekend or a holiday covers the days until the next, so amounts a day are compared (the newest payment's
+/// days aren't known yet: it isn't judged).
 pub fn specials(divs: &[ChartEvent]) -> Vec<ChartEvent> {
-    let v: Vec<f64> = divs.iter().map(|d| d.value.unwrap_or(0.0)).collect();
-    (0..v.len())
+    let median = |mut w: Vec<f64>| {
+        w.sort_by(f64::total_cmp);
+        w[w.len() / 2]
+    };
+    let amount = |i: usize| divs[i].value.unwrap_or(0.0);
+    let days = |i: usize| divs.get(i + 1).map(|n| ((n.time - divs[i].time) / 86_400.0).round().max(1.0));
+    (0..divs.len())
         .filter(|&i| {
-            let lo = i.saturating_sub(4);
-            let mut w: Vec<f64> = v[lo..(i + 5).min(v.len())].iter().enumerate().filter(|(k, _)| *k != i.min(4)).map(|(_, x)| *x).collect();
-            if w.len() < 3 {
+            let around: Vec<usize> = (i.saturating_sub(4)..(i + 5).min(divs.len())).filter(|&k| k != i).collect();
+            if around.len() < 3 {
                 return false;
             }
-            w.sort_by(f64::total_cmp);
-            let med = w[w.len() / 2];
-            med > 0.0 && v[i] > med * 2.0
+            let daily = median(around.iter().filter_map(|&k| days(k)).collect()) <= 1.0;
+            let of = |k: usize| if daily { days(k).map(|d| amount(k) / d) } else { Some(amount(k)) };
+            let med = median(around.iter().filter_map(|&k| of(k)).collect());
+            med > 0.0 && of(i).is_some_and(|v| v > med * 2.0)
         })
         .map(|i| divs[i].clone())
         .collect()

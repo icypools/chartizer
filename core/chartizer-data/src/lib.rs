@@ -689,7 +689,8 @@ pub fn events_read(v: &Value) -> Option<Vec<chartizer_core::events::ChartEvent>>
 }
 
 /// A symbol's dividends (amount > 0) and splits, oldest first: one weekly Yahoo chart over the full history (3-month
-/// bars keep only one dividend each), good for 30 minutes; the copy on disk when Yahoo doesn't answer. Empty for
+/// bars keep only one dividend each), the four to five times larger daily one where payments come less than two weeks
+/// apart (weekly bars leave out some of daily ones); good for 30 minutes; the copy on disk when Yahoo doesn't answer. Empty for
 /// symbols Yahoo doesn't chart.
 pub fn dividends(symbol: &str) -> (Vec<chartizer_core::events::ChartEvent>, Vec<chartizer_core::financials::Split>) {
     if chartizer_core::expr::Expr::parse(symbol).is_some() || symbols::crypto_product(symbol).is_some() || chartizer_core::portfolio::Portfolio::is_portfolio(symbol) {
@@ -699,7 +700,11 @@ pub fn dividends(symbol: &str) -> (Vec<chartizer_core::events::ChartEvent>, Vec<
 }
 
 fn load_dividends(symbol: &str) -> Result<(Vec<chartizer_core::events::ChartEvent>, Vec<chartizer_core::financials::Split>), DataError> {
-    let (d, s) = chartizer_core::financials::parse_dividends_splits(&chart_with(symbol, "max", "1wk", false, "&events=div%7Csplit")?);
+    let by = |interval| chart_with(symbol, "max", interval, false, "&events=div%7Csplit").map(|r| chartizer_core::financials::parse_dividends_splits(&r));
+    let (mut d, mut s) = by("1wk")?;
+    if d.windows(2).any(|w| w[1].time - w[0].time < 14.0 * 86_400.0) {
+        (d, s) = by("1d")?;
+    }
     let mut j = events_json(&d);
     j["splits"] = s.iter().map(|x| serde_json::json!([x.date, x.factor, x.ratio])).collect();
     cache::keep(&dividends_file(symbol), now().t, j);

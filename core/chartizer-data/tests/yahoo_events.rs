@@ -74,6 +74,12 @@ fn earnings_from_nasdaq_and_sec_without_an_email() {
         if r.url.contains("api.nasdaq.com/api/company/ZZEV/earnings-surprise") {
             return Ok((200, nasdaq.clone()).into());
         }
+        // Dividends every day: weekly bars leave some out, daily ones have them all.
+        if r.url.contains("finance.yahoo.com/v8/finance/chart/ZZDD") {
+            let days = if r.url.contains("interval=1d") { 0..5 } else { 0..2 };
+            let d: serde_json::Map<String, Value> = days.map(|k| 1_786_000_000 + k * 86_400).map(|t| (t.to_string(), json!({"amount": 0.03, "date": t}))).collect();
+            return Ok((200, json!({"chart": {"result": [{"meta": {"symbol": "ZZDD"}, "events": {"dividends": d}}], "error": null}}).to_string().into_bytes()).into());
+        }
         if r.url.contains("finance.yahoo.com/v8/finance/chart/ZZEV") {
             return Ok((200, div.clone()).into());
         }
@@ -94,6 +100,7 @@ fn earnings_from_nasdaq_and_sec_without_an_email() {
     let _ = std::fs::remove_dir_all(&dir);
     net::set_cache_dir(&dir.display().to_string());
     let e = chartizer_data::events("ZZEV");
+    let daily = chartizer_data::dividends("ZZDD").0;
     let urls = seen.lock().unwrap().clone();
     net::set_transport(None);
     let _ = std::fs::remove_dir_all(&dir);
@@ -105,6 +112,8 @@ fn earnings_from_nasdaq_and_sec_without_an_email() {
     assert_eq!((earn[2].value, earn[2].estimate), (Some(2.05), Some(1.98)));
     assert_eq!(earn[1].time, net::ny_day("2026-07-30").unwrap());
     assert!(e.iter().any(|x| x.kind == EventKind::Dividend));
+    assert_eq!(daily.len(), 5);
+    assert!(!urls.iter().any(|u| u.contains("chart/ZZEV") && u.contains("interval=1d")), "a rare payer needs no daily bars: {urls:?}");
 
     // The EPS a release reported: the quarter that ended before it, not one further back or still to end.
     let day = |d: &str| net::ny_day(d).unwrap();

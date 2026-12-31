@@ -197,7 +197,8 @@ On the Mac, Linux and Windows (⌘ is Ctrl off the Mac, ⌥ is Alt); ⌘? lists 
   used, and shows the cached copy while a fresh one loads. Estimates reach about 5 quarters
   and 2–4 fiscal years ahead (Yahoo, plus Nasdaq for EPS further out when the two agree). Quarters reported but not
   filed yet take revenue from the earnings release
-- Dividends tab: dividends per share by quarter or by year (the current year marked YTD), special dividends flagged.
+- Dividends tab: dividends per share by quarter or by year (the current year marked YTD), special dividends flagged
+  (a daily payer's by the amount a day, so a weekend's payment isn't one).
   Adjusted (per today's share) or As Paid; the note names the splits, including spinoffs the data books as splits. Estimates show every
   period with a published consensus (about five quarters and four years of EPS, two of revenue) and never extrapolate.
 - Financials, Options and the futures curve: click the panel's title (company name ⌄) to switch to another symbol in

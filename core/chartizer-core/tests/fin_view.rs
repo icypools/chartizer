@@ -176,6 +176,11 @@ fn dividends_from_demo() {
     let sp = fin_view::specials(&[ev(1.0, 1.0), ev(2.0, 1.0), ev(3.0, 5.0), ev(4.0, 1.0), ev(5.0, 1.0)]);
     assert_eq!(sp.len(), 1);
     assert_eq!(sp[0].time, 3.0);
+    // Daily payments: a Friday's covers three days and is none, a real extra is one, the newest isn't judged.
+    let mut daily: Vec<ChartEvent> = (0..19).filter(|d| d % 7 < 5).map(|d| ev(jan25 + d as f64 * 86_400.0, if d % 7 == 4 { 0.1 } else { 0.03 })).collect();
+    assert!(fin_view::specials(&daily).is_empty());
+    daily[7].value = Some(1.0);
+    assert_eq!(fin_view::specials(&daily).iter().map(|d| d.time).collect::<Vec<_>>(), [daily[7].time]);
 }
 
 #[test]
