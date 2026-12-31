@@ -17,9 +17,7 @@ fn key(symbol: &str, interval: Interval, r: router::Route) -> String {
 /// `symbol`'s bars: the ones kept when younger than `max_age` seconds or final, else loaded (blocks).
 pub fn bars(symbol: &str, interval: Interval, r: router::Route, tz: chrono_tz::Tz, max_age: f64) -> Result<Vec<Bar>, DataError> {
     let fresh = |_: &Vec<Bar>, age: f64| age <= max_age || (max_age > 0.0 && crate::pace::bars_final(symbol, age, now()));
-    SHELF
-        .get_if(key(symbol, interval, r), fresh, || Ok((router::bars(symbol, interval, r, tz)?, Some(now()))))
-        .map_err(|e| DataError::BadResponse(e.to_string()))
+    SHELF.get_if(key(symbol, interval, r), fresh, || Ok((router::bars(symbol, interval, r, tz)?, Some(now()))))
 }
 
 /// The copy kept, however old. No network.

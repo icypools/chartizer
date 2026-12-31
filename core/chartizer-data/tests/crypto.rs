@@ -172,7 +172,7 @@ fn live_okx() {
 #[ignore]
 fn live_search_lists_the_venues() {
     chartizer_data::crypto::directory();
-    let hits = chartizer_data::search("BTC", &[], true);
+    let hits = chartizer_data::search("BTC", &[], true).0;
     for v in ["KRAKEN:BTC", "BINANCE:BTC", "OKX:BTC"] {
         assert!(hits.iter().any(|h| h.symbol.starts_with(v) && h.kind == "crypto"), "{v} missing");
     }

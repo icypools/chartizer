@@ -1,5 +1,5 @@
 //! The chart's source label (source.rs): one rule for every symbol, shown whether or not a broker is connected.
-//! Offline: the served-by record is set as the router sets it (broker::note_quote / note_fallback).
+//! Offline: the served-by record is set as the router sets it (broker::note_quote / note_bars).
 
 use chartizer_core::crypto::{Directory, Venue};
 use chartizer_data::broker::{note_bars, note_quote};
@@ -64,7 +64,10 @@ fn crypto() {
     d.markets.insert(Venue::Kraken, markets(&[("BTC/USD", "XXBTZUSD")]));
     assert_eq!(crypto_text("BTC-USD", &d, None), "Coinbase · BTC/USD · spot · live");
     assert_eq!(crypto_text("BTC-USD", &d, Some("KRAKEN:BTCUSD")), "Kraken · BTC/USD · spot · live", "the Feed pick");
-    assert_eq!(crypto_text("COINBASE:ZZZUSD", &d, None), "No exchange lists ZZZUSD");
+    assert_eq!(crypto_text("COINBASE:ZZZUSD", &d, None), "Binance, OKX and Hyperliquid can't be reached");
+    let mut all = d.clone();
+    Venue::ALL.iter().for_each(|v| _ = all.markets.entry(*v).or_insert_with(|| markets(&[("BTC/USD", "x")])));
+    assert_eq!(crypto_text("COINBASE:ZZZUSD", &all, None), "No exchange lists ZZZUSD");
     assert_eq!(crypto_text("HYPERLIQUID:BTCUSD.P", &d, None), "Hyperliquid · BTC/USD · perp", "Hyperliquid's list not in");
     d.markets.insert(Venue::Hyperliquid, markets(&[("BTC/USD.P", "BTC")]));
     assert_eq!(crypto_text("HYPERLIQUID:BTCUSD.P", &d, None), "Hyperliquid · BTC/USD · perp · live");

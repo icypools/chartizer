@@ -94,13 +94,13 @@ fn routing_and_requests() {
 #[test]
 #[ignore]
 fn live() {
-    let (m, hip3) = hl::markets();
+    let (m, hip3) = hl::markets().unwrap();
     assert!(hip3.contains_key("XYZ100") && m["XYZ100/USD.P"] == "xyz:XYZ100");
     assert!(m.len() > 300 && m.contains_key("HYPE/USDC") && m.contains_key("BTC/USD.P"));
     let p = Pair { venue: Venue::Hyperliquid, base: "BTC".into(), quote: "USD".into(), rest: "BTC".into(), perp: true };
     assert!(hl::bars(&p, chartizer_core::Interval::H1).unwrap().len() > 4000);
     assert!(hl::quote(&p).unwrap().price > 1000.0);
-    let s = hl::stats_from(&hl::context(&p).unwrap());
+    let s = hl::stats_from(&hl::context(&p).unwrap().unwrap());
     assert!(s["open_interest_usd"].as_f64().unwrap() > 1e6);
     let x = Pair { rest: "xyz:XYZ100".into(), base: "XYZ100".into(), ..p.clone() };
     assert!(hl::quote(&x).unwrap().price > 1000.0);

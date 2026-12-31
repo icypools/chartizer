@@ -373,8 +373,10 @@ fn inputs(s: &str, interval: Interval) -> Result<Inputs, DataError> {
             inp.gecko = gecko().ok();
         }
         "OTHERS" | "OTHERS.D" => {
-            inp.gecko = gecko().ok();
-            inp.others = others_history(inp.gecko.as_ref().map(|g| others_now(g).0));
+            let g = gecko();
+            inp.others = others_history(g.as_ref().ok().map(|g| others_now(g).0));
+            // (OTHERS has what was recorded without it.)
+            inp.gecko = if s == "OTHERS" && !inp.others.is_empty() { g.ok() } else { Some(g?) };
         }
         _ => {}
     }

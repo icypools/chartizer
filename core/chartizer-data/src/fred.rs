@@ -153,11 +153,11 @@ fn api(id: &str, key: &str) -> Result<Vec<Bar>, DataError> {
     let url = format!("{base}/fred/series/observations?series_id={}&api_key={}&file_type=json", net::query_encode(id), net::query_encode(key));
     let headers = [("User-Agent", net::APP_UA), ("Accept", "application/json")];
     let (code, body) = net::send(&net::Request { method: "GET", url: &url, headers: &headers, body: None, timeout: 15 })
-        .map_err(|e| DataError::Network(scrub(e.to_string(), key)))?;
+        .map_err(|e| DataError::Network(scrub(e.to_string(), key), "FRED".into()))?;
     match code {
         200 => parse_api(&body).map_err(|e| DataError::BadResponse(scrub(e.to_string(), key))),
         // FRED says why in the body ("The value for variable api_key is not registered…").
-        400 | 401 | 403 | 429 => match parse_api(&body) {
+        400 | 401 | 403 => match parse_api(&body) {
             Err(e) => Err(DataError::BadResponse(scrub(e.to_string(), key))),
             Ok(_) => Err(DataError::Http(code, "FRED's API".into())),
         },

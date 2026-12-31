@@ -6,7 +6,7 @@
 
 use crate::symbols::{self, USD_LIKE};
 use serde_json::{json, Map, Value};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Venue {
@@ -84,6 +84,9 @@ fn with_usd(quote: &str) -> Vec<String> {
 pub struct Directory {
     pub markets: HashMap<Venue, HashMap<String, String>>,
     pub hip3: BTreeMap<String, bool>,
+    /// When each venue's list was downloaded, and the venues that gave none when last asked.
+    pub fetched: BTreeMap<Venue, f64>,
+    pub down: BTreeSet<Venue>,
 }
 
 impl Directory {
@@ -97,14 +100,25 @@ impl Directory {
         Some(Pair { venue: v, base: base.into(), quote: quote.into(), rest: rest.clone(), perp })
     }
 
-    /// Whether `v`'s market list has loaded (an exchange whose list failed or hasn't come yet can't be said not to list
-    /// a market).
+    /// Whether `v`'s market list has loaded, today's or an older one.
     pub fn lists(&self, v: Venue) -> bool {
-        self.venue_known(v)
+        self.markets.get(&v).is_some_and(|m| !m.is_empty())
     }
 
-    fn venue_known(&self, v: Venue) -> bool {
-        self.markets.get(&v).map(|m| !m.is_empty()).unwrap_or(false)
+    /// The venues that could have `raw`: a perpetual's own (Hyperliquid and OKX when it names none), for a spot pair the
+    /// one it names while that one's list is missing, else all.
+    pub fn candidates(&self, raw: &str) -> Vec<Venue> {
+        let named = symbols::crypto_parts(raw).and_then(|p| Venue::from_code(&p.0));
+        match named {
+            Some(v) if symbols::is_perp(raw) || self.is_loaded() && !self.lists(v) => vec![v],
+            None if symbols::is_perp(raw) => vec![Venue::Hyperliquid, Venue::Okx],
+            _ => Venue::ALL.to_vec(),
+        }
+    }
+
+    /// Those of `venues` that can't be said not to list a market: their list never came, or they gave none when last asked.
+    pub fn unanswered(&self, venues: &[Venue]) -> Vec<Venue> {
+        venues.iter().copied().filter(|v| !self.lists(*v) || self.down.contains(v)).collect()
     }
 
     /// Where to get a symbol: COINBASE:BTCUSD, KRAKEN:KASUSD, BINANCE:TRXUSDT, BTC-USD, OKX:BTCUSDT.P. Before the lists
@@ -112,11 +126,7 @@ impl Directory {
     pub fn resolve(&self, raw: &str) -> Option<Pair> {
         let (exch, base, quote) = symbols::crypto_parts(raw)?;
         if symbols::is_perp(raw) {
-            let venues: Vec<Venue> = match Venue::from_code(&exch) {
-                Some(v) => vec![v],
-                None => vec![Venue::Hyperliquid, Venue::Okx],
-            };
-            for v in venues {
+            for v in self.candidates(raw) {
                 for q in with_usd(&quote) {
                     if let Some(p) = self.market(v, &base, &q, true) {
                         return Some(p);
@@ -137,7 +147,7 @@ impl Directory {
                     return Some(p);
                 }
             }
-            if !self.venue_known(v) {
+            if !self.lists(v) {
                 return None;
             }
         }

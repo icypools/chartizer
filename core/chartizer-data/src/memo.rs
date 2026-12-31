@@ -122,7 +122,7 @@ mod tests {
         assert_eq!((ask("a", 15.0), ask("a", 0.0)), (0, 1), "a fresh one is kept, asked for a new one loads");
         assert_eq!((ask("b", 15.0), ask("a", 15.0), ask("c", 15.0)), (2, 1, 3));
         assert!(M.peek(&"b").is_none() && M.peek(&"a").is_some(), "the least recently used goes first");
-        assert_eq!(M.get("d", 15.0, || Err(DataError::Network("offline".into()))).unwrap_err().to_string(), "network: offline");
+        assert_eq!(M.get("d", 15.0, || Err(DataError::Network("offline".into(), String::new()))).unwrap_err().to_string(), "network: offline");
         assert_eq!(M.get("d", 15.0, || Ok(9)).unwrap(), 9, "a failure isn't kept");
         assert!(M.get("e", 15.0, || panic!("parser")).is_err());
         assert_eq!(M.get_if("e", |_, _| true, || Ok((7, None))).unwrap(), 7);

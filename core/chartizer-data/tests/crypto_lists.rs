@@ -8,7 +8,7 @@ use serde_json::json;
 #[test]
 fn a_kept_list_names_the_index_perpetuals() {
     let root = std::env::temp_dir().join(format!("chartizer-crypto-lists-{}", std::process::id()));
-    let mut kept = json!({"fetched": net::now(), "markets": {"HYPERLIQUID": {"BTC/USD.P": "BTC", "XYZ100/USD.P": "xyz:XYZ100"}}});
+    let mut kept = json!({"markets": {"HYPERLIQUID": {"BTC/USD.P": "BTC", "XYZ100/USD.P": "xyz:XYZ100"}}});
     let mut put = |name: &str| {
         let dir = root.join(name);
         std::fs::create_dir_all(&dir).unwrap();

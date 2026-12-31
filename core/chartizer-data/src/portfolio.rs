@@ -103,7 +103,7 @@ fn load(p: &Portfolio, interval: Interval, leaf: &dyn Leaf, resume: Option<&dyn 
             .map(|h| {
                 let base = base.clone();
                 s.spawn(move || {
-                    let b = leaf.bars(&h.symbol, interval).map_err(|e| DataError::BadResponse(format!("No data for {} in {}: {e}", h.symbol, p.name)))?;
+                    let b = leaf.bars(&h.symbol, interval).map_err(|e| if e.is_outage() { e } else { DataError::BadResponse(format!("No data for {} in {}: {e}", h.symbol, p.name)) })?;
                     if b.is_empty() {
                         return Err(DataError::BadResponse(format!("No data for {} in {}", h.symbol, p.name)));
                     }

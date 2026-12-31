@@ -389,17 +389,24 @@ pub(crate) fn curve_call(v: &serde_json::Value) -> serde_json::Value {
     let sym = v["symbol"].as_str().unwrap_or("").trim();
     let t = chartizer_core::unix_now();
     let spec = CurveSpec::of(sym, Now::new(t, chartizer_core::timezones::exchange_zone(sym)));
+    let mut down = None;
     let cs = match &spec {
         // The titles alone, while the contracts load.
         _ if v["head"] == true => vec![],
         Some(sp) if v["demo"] == true => curve_view::demo(sp, t),
-        Some(sp) => chartizer_data::curve(sp, v["again"] == true),
+        Some(sp) => chartizer_data::curve(sp, v["again"] == true).unwrap_or_else(|e| {
+            down = Some(e.to_string());
+            vec![]
+        }),
         None => vec![],
     };
     let w = v["w"].as_f64().unwrap_or(860.0);
     let overlays = curve_view::parse_overlays(v["overlays"].as_str().unwrap_or(chartizer_core::prefs::defaults::CURVE_OVERLAYS));
     let hover = v["hover"].as_f64().and_then(|x| curve_view::index_at(cs.len(), w, x));
     let mut r = curve_view::view(spec.as_ref(), &cs, &overlays, t, w, v["h"].as_f64().unwrap_or(300.0), look::dark(), hover);
+    if let Some(e) = down {
+        r["empty"] = json!(e);
+    }
     if spec.is_none() {
         r["empty"] = json!(chartizer_core::words::w("curveNone"));
     }

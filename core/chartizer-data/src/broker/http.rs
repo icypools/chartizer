@@ -51,7 +51,7 @@ fn send(session: &str, r: &Req) -> Result<Resp, String> {
     let req = net::Request { method: r.method, url: &r.url, headers: &headers, body: r.body.as_ref().map(|b| b.clone().into_bytes()), timeout: 15 };
     match net::send_in(session, false, &req) {
         Ok((status, body)) => Ok(Resp { status, body: String::from_utf8_lossy(&body).into_owned() }),
-        Err(DataError::Network(e)) => Err(e),
+        Err(DataError::Network(e, _)) => Err(e),
         Err(e) => Err(e.to_string()),
     }
 }

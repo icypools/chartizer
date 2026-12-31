@@ -1164,7 +1164,7 @@ fn pending(ctx: &mut Ctx, name: &str, a: &Args) -> R {
             let mut st = if ctx.demo {
                 json!({"funding_rate": 0.0000125, "funding_period": "1h", "open_interest_usd": 1.24e9, "mark": 0.0})
             } else {
-                chartizer_data::crypto::perp_stats(&perp).ok_or_else(|| format!("No funding or open interest for {perp}"))?
+                chartizer_data::crypto::perp_stats(&perp).map_err(|e| e.to_string())?
             };
             st["symbol"] = json!(perp);
             st["line"] = json!(chartizer_data::index::perp_line(&st));

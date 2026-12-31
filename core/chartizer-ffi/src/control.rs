@@ -1160,7 +1160,10 @@ fn data(ctx: &mut Ctx, name: &str, a: &Args) -> R {
         "search" => {
             let q = a.need("query")?;
             let wl: Vec<String> = ctx.lists().watchlists.iter().flat_map(|w| w.symbols.clone()).filter(|s| watchlist::section(s).is_none()).collect();
-            let hits = chartizer_data::search(&q, &wl, !demo);
+            let (hits, down) = chartizer_data::search(&q, &wl, !demo);
+            if let Some(e) = down {
+                return Err(e.to_string());
+            }
             Ok(Value::Array(hits.iter().take(25).map(|h| json!({"symbol": h.symbol, "name": h.name, "exchange": h.exchange, "type": h.kind})).collect()))
         }
         "get_quotes" => {
@@ -1204,7 +1207,7 @@ fn data(ctx: &mut Ctx, name: &str, a: &Args) -> R {
                 s.command(&json!({"cmd": "demoEvents"}));
                 s.events.clone()
             } else {
-                chartizer_data::events(&sym)
+                chartizer_data::events(&sym).map_err(|e| e.to_string())?
             };
             Ok(Value::Array(ev.iter().map(|e| json!({"time": iso(e.time), "kind": e.kind.name(), "value": e.value, "estimate": e.estimate})).collect()))
         }
@@ -1223,7 +1226,7 @@ fn data(ctx: &mut Ctx, name: &str, a: &Args) -> R {
             use chartizer_core::{curve_view::Overlay, futures::{CurveSpec, Now}};
             let t = now();
             let spec = CurveSpec::of(&sym, Now::new(t, chartizer_core::timezones::exchange_zone(&sym))).ok_or_else(|| format!("No futures curve for {sym}"))?;
-            let cs = if demo { chartizer_core::curve_view::demo(&spec, t) } else { chartizer_data::curve(&spec, false) };
+            let cs = if demo { chartizer_core::curve_view::demo(&spec, t) } else { chartizer_data::curve(&spec, false).map_err(|e| e.to_string())? };
             Ok(json!({"name": spec.name, "root": spec.root, "contracts": cs.iter().map(|c| {
                 let mut r = json!({"symbol": c.symbol, "month": &iso(c.month)[..7], "last": c.last});
                 for o in Overlay::ALL {

@@ -48,23 +48,80 @@ pub use portfolio::set_portfolios;
 
 #[derive(Clone, Debug)]
 pub enum DataError {
-    Network(String),
+    /// No answer: why, and from which host.
+    Network(String, String),
     /// An answer with this status, from this host.
     Http(u16, String),
+    /// `unreached`'s words.
+    Down(String),
     BadResponse(String),
 }
 
 impl std::fmt::Display for DataError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            DataError::Network(e) => write!(f, "network: {e}"),
+            DataError::Network(e, _) => write!(f, "network: {e}"),
             DataError::Http(code, host) => write!(f, "HTTP {code} from {host}"),
-            DataError::BadResponse(e) => write!(f, "{e}"),
+            DataError::Down(e) | DataError::BadResponse(e) => write!(f, "{e}"),
         }
     }
 }
 
 impl std::error::Error for DataError {}
+
+/// The sources by the end of their hosts' names.
+const SOURCES: [(&str, &str); 15] = [
+    ("yahoo.com", "Yahoo"),
+    ("cnbc.com", "CNBC"),
+    ("stlouisfed.org", "FRED"),
+    ("coinbase.com", "Coinbase"),
+    ("kraken.com", "Kraken"),
+    ("binance.vision", "Binance"),
+    ("okx.com", "OKX"),
+    ("hyperliquid.xyz", "Hyperliquid"),
+    ("deribit.com", "Deribit"),
+    ("coinmarketcap.com", "CoinMarketCap"),
+    ("coingecko.com", "CoinGecko"),
+    ("llama.fi", "DefiLlama"),
+    ("sec.gov", "SEC"),
+    ("nasdaq.com", "Nasdaq"),
+    ("eia.gov", "EIA"),
+];
+
+/// Telling a source that is down from one that says no. Every "not listed", "not found" or "no data" goes through here:
+/// it is said only when each source that could have the symbol answered.
+impl DataError {
+    /// Whether the source couldn't be asked: no connection, too many requests, a fault of its own. Any other status is an
+    /// answer (`unanswered` in scripts/net_log.py is the same rule).
+    pub fn is_outage(&self) -> bool {
+        match self {
+            DataError::Network(..) | DataError::Down(_) => true,
+            DataError::Http(code, _) => *code == 429 || *code >= 500,
+            DataError::BadResponse(_) => false,
+        }
+    }
+
+    /// `sources` couldn't be asked about `name`, and no other has it.
+    pub fn unreached(sources: &[&str], name: &str) -> DataError {
+        DataError::Down(chartizer_core::words::at_sources("notChecked", name, sources, "and"))
+    }
+
+    /// The failure of asking for `name`: an outage in words that name the source, a no as it is.
+    pub fn checking(self, name: &str) -> DataError {
+        match &self {
+            DataError::Network(_, host) | DataError::Http(_, host) if self.is_outage() => {
+                let source = SOURCES.iter().find(|s| host.ends_with(s.0)).map_or(host.as_str(), |s| s.1);
+                DataError::unreached(&[source], name)
+            }
+            _ => self,
+        }
+    }
+
+    /// Of a source's failure and its backup's, the one to tell: the first, unless only the backup is down.
+    pub fn or_outage(self, backup: DataError) -> DataError {
+        if !self.is_outage() && backup.is_outage() { backup } else { self }
+    }
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Quote {
@@ -512,21 +569,27 @@ pub mod coinbase {
         // Three pages at a time (Coinbase limits bursts), newest first; history stops at the first page that fails
         // or comes back empty, so there's never a hole in the middle.
         let mut parts: Vec<Vec<Bar>> = vec![];
+        let mut failed = None;
         'fetch: for (k, batch) in starts.chunks(3).enumerate() {
             let got: Vec<_> = std::thread::scope(|s| {
                 let jobs: Vec<_> = batch.iter().map(|b| s.spawn(|| page(*b))).collect();
-                jobs.into_iter().map(|h| h.join().unwrap_or_else(|_| Err(DataError::Network("thread".into())))).collect()
+                jobs.into_iter().map(|h| h.join().unwrap_or_else(|_| Err(net::unexpected()))).collect()
             });
             for (j, p) in got.into_iter().enumerate() {
                 match p {
                     // (The newest page has no candle yet just after its start.)
                     Ok(b) if !b.is_empty() || (k, j) == (0, 0) => parts.push(b),
-                    Err(e) if (k, j) == (0, 0) => return Err(e),
-                    _ => break 'fetch,
+                    p => {
+                        failed = p.err();
+                        break 'fetch;
+                    }
                 }
             }
         }
         let bars: Vec<Bar> = parts.into_iter().rev().flatten().collect();
+        if let (true, Some(e)) = (bars.is_empty(), failed) {
+            return Err(e);
+        }
         Ok(clean(&resample(&bars, interval, chrono_tz::UTC), false, false))
     }
 
@@ -552,12 +615,14 @@ pub mod coinbase {
 /// Symbol search, in `search::rank`'s order. At once, from what is on this device: built-in instruments, the watchlists'
 /// symbols, the exchanges' coins and the US listings. `online` adds what FRED (with the person's key), Yahoo and a
 /// connected broker find, all asked at the same time, and a continuous future typed as root + 1!/2! that Yahoo knows.
-pub fn search(q: &str, watchlist: &[String], online: bool) -> Vec<chartizer_core::search::SearchHit> {
+/// With the hits, when there are none, the sources that couldn't be asked.
+pub fn search(q: &str, watchlist: &[String], online: bool) -> (Vec<chartizer_core::search::SearchHit>, Option<DataError>) {
     use chartizer_core::search::{add_hit, crypto_hits, exchange_name, is_continuous_future, is_typed, parse_yahoo_search, rank, search_local, SearchHit};
     let raw = q.trim();
     let mut out = search_local(raw, watchlist, now());
+    let mut down: Vec<&str> = vec![];
     if raw.is_empty() {
-        return out;
+        return (out, None);
     }
     let mut add = |hits: Vec<SearchHit>| hits.into_iter().for_each(|h| add_hit(&mut out, h));
     let coins = |d: &chartizer_core::crypto::Directory| crypto_hits(&d.search(raw));
@@ -572,11 +637,11 @@ pub fn search(q: &str, watchlist: &[String], online: bool) -> Vec<chartizer_core
         };
         let yahoo = || {
             let url = format!("https://query2.finance.yahoo.com/v1/finance/search?q={}&quotesCount=20&newsCount=0", encode(&raw.replace('!', "")));
-            let Ok(v) = net::get_json(&url) else { return vec![] };
+            let v = net::get_json(&url)?;
             // Where each one trades, for its flag and name.
             let found: Vec<String> = v["quotes"].as_array().into_iter().flatten().filter_map(|q| Some(q["symbol"].as_str()?.to_string())).collect();
             exchanges::know(&found);
-            parse_yahoo_search(&v, now())
+            Ok(parse_yahoo_search(&v, now()))
         };
         std::thread::scope(|s| {
             let (coin, us) = (s.spawn(|| coins(&crypto::directory_soon())), s.spawn(|| listed(listings::LISTINGS.soon())));
@@ -584,7 +649,10 @@ pub fn search(q: &str, watchlist: &[String], online: bool) -> Vec<chartizer_core
             add(coin.join().unwrap_or_default());
             add(future.join().unwrap_or_default().into_iter().collect());
             add(fred.join().unwrap_or_default());
-            let found = yahoo.join().unwrap_or_default();
+            let found = yahoo.join().unwrap_or_else(|_| Err(net::unexpected())).unwrap_or_else(|e: DataError| {
+                down.extend(e.is_outage().then_some("Yahoo"));
+                vec![]
+            });
             // Yahoo orders by what people look for; the listings then only make sure of the symbol typed.
             let all = found.is_empty();
             add(found);
@@ -601,9 +669,14 @@ pub fn search(q: &str, watchlist: &[String], online: bool) -> Vec<chartizer_core
         add(crypto::directory_cached().map(|d| coins(&d)).unwrap_or_default());
         add(listed(listings::LISTINGS.cached()));
     }
+    if online {
+        let d = crypto::directory_cached().unwrap_or_default();
+        down.extend(d.unanswered(&chartizer_core::crypto::Venue::ALL).iter().filter(|_| d.is_loaded()).map(|v| v.title()));
+    }
     fred::mark_needs_key(&mut out);
     rank(&mut out, raw);
-    out
+    let none = out.is_empty() && !down.is_empty();
+    (out, none.then(|| DataError::unreached(&down, raw)))
 }
 
 // MARK: Earnings and dividends
@@ -611,8 +684,8 @@ pub fn search(q: &str, watchlist: &[String], online: bool) -> Vec<chartizer_core
 /// The D / E markers under a chart: Yahoo's dividends (and earnings, where it has them), Nasdaq's earnings report days
 /// (with EPS and consensus) and SEC 8-K item 2.02 filings (earnings releases, the older ones), oldest first. Only for
 /// symbols Yahoo serves: not formulas, portfolios, crypto, market caps or the CNBC / FRED /
-/// DVOL series.
-pub fn events(symbol: &str) -> Vec<chartizer_core::events::ChartEvent> {
+/// DVOL series. An error when there are none and a source couldn't be asked.
+pub fn events(symbol: &str) -> Result<Vec<chartizer_core::events::ChartEvent>, DataError> {
     let other_source = symbols::cap_series(symbol).is_some()
         || symbols::crypto_product(symbol).is_some()
         || symbols::cnbc_symbol(symbol).is_some()
@@ -621,44 +694,58 @@ pub fn events(symbol: &str) -> Vec<chartizer_core::events::ChartEvent> {
         || symbols::dvol_currency(symbol).is_some()
         || symbols::unsupported(symbol);
     if other_source || chartizer_core::expr::Expr::parse(symbol).is_some() || chartizer_core::portfolio::Portfolio::is_portfolio(symbol) {
-        return vec![];
+        return Ok(vec![]);
     }
-    EVENTS.get(symbol.to_string(), 30.0 * 60.0, || Ok(load_events(symbol))).unwrap_or_default()
+    EVENTS.get(symbol.to_string(), 30.0 * 60.0, || load_events(symbol))
 }
+
+/// A symbol's dividends and its splits.
+pub type Dividends = (Vec<chartizer_core::events::ChartEvent>, Vec<chartizer_core::financials::Split>);
 
 /// What `events`, `dividends`, SEC's series and `financials` answered lately ("Clear cache" forgets them: `forget_cached`).
 static EVENTS: Memo<String, Vec<chartizer_core::events::ChartEvent>> = Memo::new(64);
-static DIVIDENDS: Memo<String, (Vec<chartizer_core::events::ChartEvent>, Vec<chartizer_core::financials::Split>)> = Memo::new(64);
+static DIVIDENDS: Memo<String, Dividends> = Memo::new(64);
 static SEC: Memo<u64, chartizer_core::financials::Series> = Memo::new(64);
 static FINANCIALS: Memo<String, chartizer_core::financials::Financials> = Memo::new(64);
 
-fn load_events(symbol: &str) -> Vec<chartizer_core::events::ChartEvent> {
+fn load_events(symbol: &str) -> Result<Vec<chartizer_core::events::ChartEvent>, DataError> {
     // The compact history on disk (a few KB a symbol): fresh for 12 hours, and a stale copy beats an empty answer.
     let file = cache::file("events", &symbols::yahoo(symbol, now()));
     match cache::kept(&file, events_read) {
-        Some((e, t)) if now().t - t < 12.0 * 3600.0 => e,
+        Some((e, t)) if now().t - t < 12.0 * 3600.0 => Ok(e),
         stale => {
             let sym = symbol.to_string();
             let sec = std::thread::spawn(move || sec_earnings(&sym));
             let sym = symbol.to_string();
             let nasdaq = std::thread::spawn(move || nasdaq_earnings(&sym));
-            let mut out = dividends(symbol).0;
+            let (mut out, mut lost) = match dividends(symbol) {
+                Ok(d) => (d.0, None),
+                Err(e) => (vec![], Some(e)),
+            };
             // The declared dividend still ahead, for a symbol that pays them (one more Yahoo request, with the
             // history's 12 hours).
             if let Some(d) = upcoming_dividend(symbol, &out, now().t) {
                 out.push(d);
             }
             let nasdaq = kept_estimates(symbol, nasdaq.join().unwrap_or_default());
-            out.extend(merge_earnings(sec.join().unwrap_or_default(), nasdaq));
+            let sec = sec.join().unwrap_or_else(|_| Err(net::unexpected())).unwrap_or_else(|e| {
+                lost = lost.take().or(Some(e).filter(DataError::is_outage));
+                vec![]
+            });
+            out.extend(merge_earnings(sec, nasdaq));
             out.sort_by(|a, b| a.time.total_cmp(&b.time));
             match stale {
-                Some((e, _)) if out.is_empty() => e,
-                _ => {
-                    if !out.is_empty() {
-                        cache::keep(&file, now().t, events_json(&out));
+                Some((e, _)) if out.is_empty() || lost.is_some() => Ok(e),
+                _ => match lost {
+                    Some(e) if out.is_empty() => Err(e.checking(&symbols::display(symbol))),
+                    // (What a source that is down has is missing: not kept as the history.)
+                    lost => {
+                        if lost.is_none() && !out.is_empty() {
+                            cache::keep(&file, now().t, events_json(&out));
+                        }
+                        Ok(out)
                     }
-                    out
-                }
+                },
             }
         }
     }
@@ -690,16 +777,19 @@ pub fn events_read(v: &Value) -> Option<Vec<chartizer_core::events::ChartEvent>>
 
 /// A symbol's dividends (amount > 0) and splits, oldest first: one weekly Yahoo chart over the full history (3-month
 /// bars keep only one dividend each), the four to five times larger daily one where payments come less than two weeks
-/// apart (weekly bars leave out some of daily ones); good for 30 minutes; the copy on disk when Yahoo doesn't answer. Empty for
-/// symbols Yahoo doesn't chart.
-pub fn dividends(symbol: &str) -> (Vec<chartizer_core::events::ChartEvent>, Vec<chartizer_core::financials::Split>) {
+/// apart (weekly bars leave out some of daily ones); good for 30 minutes; the copy on disk when Yahoo doesn't answer, an
+/// error without one. Empty for symbols Yahoo doesn't chart.
+pub fn dividends(symbol: &str) -> Result<Dividends, DataError> {
     if chartizer_core::expr::Expr::parse(symbol).is_some() || symbols::crypto_product(symbol).is_some() || chartizer_core::portfolio::Portfolio::is_portfolio(symbol) {
-        return (vec![], vec![]);
+        return Ok(Default::default());
     }
-    DIVIDENDS.get(symbol.to_string(), 30.0 * 60.0, || load_dividends(symbol)).ok().or_else(|| dividends_cached(symbol)).unwrap_or_default()
+    DIVIDENDS.get(symbol.to_string(), 30.0 * 60.0, || load_dividends(symbol)).or_else(|e| match dividends_cached(symbol) {
+        None if e.is_outage() => Err(e.checking(&symbols::display(symbol))),
+        kept => Ok(kept.unwrap_or_default()),
+    })
 }
 
-fn load_dividends(symbol: &str) -> Result<(Vec<chartizer_core::events::ChartEvent>, Vec<chartizer_core::financials::Split>), DataError> {
+fn load_dividends(symbol: &str) -> Result<Dividends, DataError> {
     let by = |interval| chart_with(symbol, "max", interval, false, "&events=div%7Csplit").map(|r| chartizer_core::financials::parse_dividends_splits(&r));
     let (mut d, mut s) = by("1wk")?;
     if d.windows(2).any(|w| w[1].time - w[0].time < 14.0 * 86_400.0) {
@@ -717,7 +807,7 @@ fn dividends_file(symbol: &str) -> Option<std::path::PathBuf> {
 
 /// The dividends and splits last loaded (the Financials window's Dividends tab, shown at once while `dividends`
 /// refreshes): the compact disk copy, no network.
-pub fn dividends_cached(symbol: &str) -> Option<(Vec<chartizer_core::events::ChartEvent>, Vec<chartizer_core::financials::Split>)> {
+pub fn dividends_cached(symbol: &str) -> Option<Dividends> {
     if let Some((k, _)) = DIVIDENDS.peek(&symbol.to_string()) {
         return Some(k);
     }
@@ -726,8 +816,8 @@ pub fn dividends_cached(symbol: &str) -> Option<(Vec<chartizer_core::events::Cha
 }
 
 /// A GET to SEC as the app, with no personal contact: data.sec.gov and EDGAR's search answer that.
-fn sec_get(url: &str, timeout: u64) -> Option<Value> {
-    net::get_json_as(url, net::APP_UA, timeout).ok()
+fn sec_get(url: &str, timeout: u64) -> Result<Value, DataError> {
+    net::get_json_as(url, net::APP_UA, timeout)
 }
 
 /// EDGAR's company search answer (efts.sec.gov search-index) to the Central Index Key of the company that lists
@@ -847,53 +937,50 @@ pub fn keep_estimates(old: Vec<chartizer_core::events::ChartEvent>, nasdaq: Vec<
 }
 
 /// SEC Central Index Keys by ticker: looked up once a ticker through EDGAR's company search and kept in the cache
-/// (sec/cik.json; a company's number doesn't change). None when SEC doesn't list the ticker or didn't answer.
-fn sec_cik(ticker: &str) -> Option<u64> {
+/// (sec/cik.json; a company's number doesn't change). None when SEC doesn't list the ticker.
+fn sec_cik(ticker: &str) -> Result<Option<u64>, DataError> {
     static CIK: Mutex<Option<BTreeMap<String, u64>>> = Mutex::new(None);
     let file = net::cache_dir().map(|d| d.join("sec").join("cik.json"));
     let ticker = ticker.replace('.', "-");
     let read = || file.as_ref().and_then(|f| std::fs::read(f).ok()).and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
     let known = lock(&CIK).get_or_insert_with(read).get(&ticker).copied();
     if known.is_some() {
-        return known;
+        return Ok(known);
     }
     // (Not under the lock: a slow answer holds up no other ticker.)
-    let cik = parse_sec_cik(&sec_get(&format!("https://efts.sec.gov/LATEST/search-index?keysTyped={}", encode(&ticker)), 20)?, &ticker)?;
+    let found = sec_get(&format!("https://efts.sec.gov/LATEST/search-index?keysTyped={}", encode(&ticker)), 20)?;
+    let Some(cik) = parse_sec_cik(&found, &ticker) else { return Ok(None) };
     let mut g = lock(&CIK);
     let map = g.get_or_insert_with(read);
     map.insert(ticker, cik);
     if let (Some(f), Ok(bytes)) = (&file, serde_json::to_vec(&*map)) {
         cache::write(f, &bytes);
     }
-    Some(cik)
+    Ok(Some(cik))
 }
 
 /// A symbol's earnings releases from SEC, kept for the session once read.
-fn sec_earnings(symbol: &str) -> Vec<chartizer_core::events::ChartEvent> {
+fn sec_earnings(symbol: &str) -> Result<Vec<chartizer_core::events::ChartEvent>, DataError> {
     let ticker = symbols::yahoo(symbol, now()).to_uppercase();
     // Indices, FX and foreign listings have no SEC filings (BRK.B and the like do).
     if ticker.contains('=') || ticker.contains('^') || ticker.contains('.') && !ticker.ends_with(".B") && !ticker.ends_with(".A") {
-        return vec![];
+        return Ok(vec![]);
     }
     static KEPT: Memo<String, Vec<chartizer_core::events::ChartEvent>> = Memo::new(64);
-    KEPT.get(ticker.clone(), f64::INFINITY, || load_sec_earnings(symbol, &ticker).ok_or_else(no_sec)).unwrap_or_default()
+    KEPT.get(ticker.clone(), f64::INFINITY, || load_sec_earnings(symbol, &ticker))
 }
 
-fn no_sec() -> DataError {
-    DataError::BadResponse("No answer from SEC".into())
-}
-
-fn load_sec_earnings(symbol: &str, ticker: &str) -> Option<Vec<chartizer_core::events::ChartEvent>> {
-    let id = sec_cik(ticker)?;
+fn load_sec_earnings(symbol: &str, ticker: &str) -> Result<Vec<chartizer_core::events::ChartEvent>, DataError> {
+    let Some(id) = sec_cik(ticker)? else { return Ok(vec![]) };
     let v = sec_get(&format!("https://data.sec.gov/submissions/CIK{id:010}.json"), 20)?;
     let mut out = parse_sec_earnings(&v);
     // The filing list has the days only: the EPS each release reported is in the company's filed facts.
     if !out.is_empty() {
-        if let Some(eps) = sec_series(symbol).get("quarterlyDilutedEPS") {
+        if let Some(eps) = sec_series(symbol).unwrap_or_default().get("quarterlyDilutedEPS") {
             fill_reported_eps(&mut out, eps);
         }
     }
-    Some(out)
+    Ok(out)
 }
 
 /// Gives each earnings release the diluted EPS of the quarter it reported: the latest quarter in `eps` (quarter end,
@@ -934,7 +1021,8 @@ fn yahoo_crumb(refused: Option<&str>) -> Result<String, DataError> {
         let (code, body) = session_send("https://query1.finance.yahoo.com/v1/test/getcrumb", None, false)?;
         let c = String::from_utf8_lossy(&body).trim().to_string();
         if code != 200 || c.is_empty() || c.contains('<') {
-            return Err(DataError::BadResponse(format!("Yahoo refused the session (HTTP {code})")));
+            let refused = DataError::BadResponse(format!("Yahoo refused the session (HTTP {code})"));
+            return Err(refused.or_outage(DataError::Http(code, "yahoo.com".into())));
         }
         Ok((c, Some(net::now())))
     })
@@ -981,7 +1069,7 @@ fn fin_summary(sym: &str) -> Result<chartizer_core::financials::Financials, Data
     );
     // An answer without a result is asked again with a new session.
     let v = yahoo_crumb_send(&url, None, |v| v["quoteSummary"]["result"][0].is_object()).map_err(|e| match e {
-        DataError::Network(_) => e,
+        e if e.is_outage() => e,
         _ => DataError::BadResponse(format!("No summary for {sym}")),
     })?;
     Ok(chartizer_core::financials::parse_summary(&v["quoteSummary"]["result"][0]))
@@ -1015,24 +1103,27 @@ pub fn sec_compact_read(v: &Value) -> Option<chartizer_core::financials::Series>
 /// SEC filings' series for a company (empty without a CIK: SEC doesn't list the ticker).
 /// Parsed series are kept in memory per CIK, and on disk as the compact file (net::cache_dir()/sec/CIK….series.json)
 /// for a day; a stale copy beats nothing.
-fn sec_series(symbol: &str) -> chartizer_core::financials::Series {
+fn sec_series(symbol: &str) -> Result<chartizer_core::financials::Series, DataError> {
     if !symbols::has_financials(symbol, now()) {
-        return Default::default();
+        return Ok(Default::default());
     }
     let ticker = symbols::yahoo(symbol, now()).to_uppercase();
-    let Some(cik) = sec_cik(&ticker) else { return Default::default() };
-    SEC.get(cik, f64::INFINITY, || load_sec_series(cik).ok_or_else(no_sec)).unwrap_or_default()
+    let Some(cik) = sec_cik(&ticker)? else { return Ok(Default::default()) };
+    SEC.get(cik, f64::INFINITY, || load_sec_series(cik))
 }
 
-fn load_sec_series(cik: u64) -> Option<chartizer_core::financials::Series> {
+fn load_sec_series(cik: u64) -> Result<chartizer_core::financials::Series, DataError> {
     let file = cache::file("sec", &format!("CIK{cik:010}.series"));
     match cache::kept(&file, sec_compact_read) {
-        Some((s, fetched)) if now().t - fetched < 86_400.0 => Some(s),
+        Some((s, fetched)) if now().t - fetched < 86_400.0 => Ok(s),
         stale => {
-            let Some(v) = sec_get(&format!("https://data.sec.gov/api/xbrl/companyfacts/CIK{cik:010}.json"), 30) else { return stale.map(|s| s.0) };
+            let v = match sec_get(&format!("https://data.sec.gov/api/xbrl/companyfacts/CIK{cik:010}.json"), 30) {
+                Ok(v) => v,
+                Err(e) => return stale.map(|s| s.0).ok_or(e),
+            };
             let s = chartizer_core::financials::parse_sec_facts(&v, now().t);
             cache::keep(&file, now().t, sec_compact_json(&s));
-            Some(s)
+            Ok(s)
         }
     }
 }
@@ -1065,18 +1156,20 @@ fn load_financials(symbol: &str, sym: String) -> Result<(chartizer_core::financi
     let filings = std::thread::spawn(move || sec_series(&raw));
     let forecasts = std::thread::spawn(move || nasdaq_forecasts(&s3));
     let (ts, summary) = (series.join().unwrap_or_else(|_| Ok(Default::default())), summary.join().ok());
-    let lost = [ts.as_ref().err(), summary.as_ref().and_then(|s| s.as_ref().err())].into_iter().flatten().find(|e| matches!(e, DataError::Network(_))).map(|e| e.to_string());
+    let lost = [ts.as_ref().err(), summary.as_ref().and_then(|s| s.as_ref().err())].into_iter().flatten().find(|e| e.is_outage()).cloned();
     let (ts, summary) = (ts.unwrap_or_default(), summary.and_then(Result::ok));
-    let sec = filings.join().unwrap_or_default();
+    let sec = filings.join().unwrap_or_else(|_| Err(net::unexpected()));
     let forecasts = forecasts.join().unwrap_or_default();
+    let name = symbols::display(symbol);
     if let Some(e) = lost.as_ref().filter(|_| financials_cached(symbol).is_some()) {
-        return Err(DataError::Network(e.clone()));
+        return Err(e.clone().checking(&name));
     }
-    let mut f = chartizer_core::financials::assemble(summary, ts, sec, &forecasts)
-        .ok_or_else(|| DataError::BadResponse(format!("No financial data for {}", symbols::display(symbol))))?;
+    let none = lost.clone().or_else(|| sec.as_ref().err().cloned()).filter(DataError::is_outage);
+    let mut f = chartizer_core::financials::assemble(summary, ts, sec.unwrap_or_default(), &forecasts)
+        .ok_or_else(|| none.map_or_else(|| DataError::BadResponse(format!("No financial data for {name}")), |e| e.checking(&name)))?;
     // A forward rate several times what was paid (a one-off payment annualized): what was paid.
     if f.dividend_rate.is_some() {
-        chartizer_core::financials::settle_dividend_rate(&mut f, &dividends(symbol).0, now().t);
+        chartizer_core::financials::settle_dividend_rate(&mut f, &dividends(symbol).unwrap_or_default().0, now().t);
     }
     if lost.is_some() {
         return Ok((f, None));
@@ -1127,7 +1220,7 @@ pub fn deribit_rows(cur: &str) -> Result<Vec<Value>, DataError> {
     static KEPT: Memo<String, Vec<Value>> = Memo::new(4);
     let bad = || DataError::BadResponse("Deribit options didn't load".into());
     KEPT.get(cur.to_string(), 30.0, || {
-        let v = net::get_json(&format!("https://www.deribit.com/api/v2/public/get_book_summary_by_currency?currency={cur}&kind=option")).map_err(|_| bad())?;
+        let v = net::get_json(&format!("https://www.deribit.com/api/v2/public/get_book_summary_by_currency?currency={cur}&kind=option"))?;
         v["result"].as_array().cloned().ok_or_else(bad)
     })
 }
@@ -1168,7 +1261,7 @@ pub fn futures_options_base(symbol: &str) -> Result<(chartizer_core::options::Op
 /// value from the mids). Without an expiry: the one nearest a month out, as the Options window opens. Stocks, ETFs and
 /// indices from Yahoo (crumb session; ^GSPC as ^SPX), BTC and ETH from Deribit. Cached for 60 seconds. Blocks.
 pub fn options(symbol: &str, expiry: Option<f64>) -> Result<chartizer_core::option_chain::OptionChain, DataError> {
-    CHAINS.get((symbol.to_string(), expiry.map_or(0, |e| e as i64)), 60.0, || load_options(symbol, expiry))
+    CHAINS.get((symbol.to_string(), expiry.map_or(0, |e| e as i64)), 60.0, || load_options(symbol, expiry)).map_err(|e| e.checking(&symbols::display(symbol)))
 }
 
 fn load_options(symbol: &str, expiry: Option<f64>) -> Result<chartizer_core::option_chain::OptionChain, DataError> {
@@ -1242,36 +1335,45 @@ pub fn parse_curve_contract(v: &Value, symbol: &str, month: f64, now: f64) -> Op
 }
 
 /// `parse_curve_contract` on the contract's Yahoo chart (a year of daily bars).
-pub fn curve_contract(symbol: &str, month: f64, now: f64) -> Option<chartizer_core::curve_view::CurveContract> {
-    let v = net::get_json(&format!("https://query1.finance.yahoo.com/v8/finance/chart/{symbol}?range=1y&interval=1d")).ok()?;
-    parse_curve_contract(&v, symbol, month, now)
+pub fn curve_contract(symbol: &str, month: f64, now: f64) -> Result<Option<chartizer_core::curve_view::CurveContract>, DataError> {
+    let v = net::get_json(&format!("https://query1.finance.yahoo.com/v8/finance/chart/{symbol}?range=1y&interval=1d"))?;
+    Ok(parse_curve_contract(&v, symbol, month, now))
 }
 
 /// A curve's contracts, those that trade, kept five minutes; `again` takes what is loaded, however old (a redraw never
-/// waits for the network).
-pub fn curve(spec: &chartizer_core::futures::CurveSpec, again: bool) -> Vec<chartizer_core::curve_view::CurveContract> {
+/// waits for the network). An error when there are none and Yahoo couldn't be asked.
+pub fn curve(spec: &chartizer_core::futures::CurveSpec, again: bool) -> Result<Vec<chartizer_core::curve_view::CurveContract>, DataError> {
     static KEPT: Memo<&'static str, Vec<chartizer_core::curve_view::CurveContract>> = Memo::new(16);
     KEPT.get_if(spec.root, |_, age| again || age < 300.0, || {
-        let c = load_curve(spec);
+        let c = load_curve(spec)?;
         let at = (!c.is_empty()).then(net::now);
         Ok((c, at))
     })
-    .unwrap_or_default()
 }
 
-fn load_curve(spec: &chartizer_core::futures::CurveSpec) -> Vec<chartizer_core::curve_view::CurveContract> {
+fn load_curve(spec: &chartizer_core::futures::CurveSpec) -> Result<Vec<chartizer_core::curve_view::CurveContract>, DataError> {
     use chartizer_core::curve_view::CurveContract;
     contracts::load(spec.root);
     let t = now().t;
-    let list = chartizer_core::futures::contracts(spec.root).map(|c| spec.contracts(&c)).unwrap_or_default();
-    let mut out: Vec<CurveContract> = vec![];
+    // (Not known: Yahoo gave no answer.)
+    let known = chartizer_core::futures::contracts(spec.root).ok_or_else(|| DataError::unreached(&["Yahoo"], spec.name))?;
+    let list = spec.contracts(&known);
+    let (mut out, mut lost): (Vec<CurveContract>, _) = (vec![], None);
     for part in list.chunks(6) {
-        let got: Vec<Option<CurveContract>> = std::thread::scope(|s| {
+        let got: Vec<Result<Option<CurveContract>, DataError>> = std::thread::scope(|s| {
             let hs: Vec<_> = part.iter().map(|(sym, m)| s.spawn(move || curve_contract(sym, *m, t))).collect();
-            hs.into_iter().map(|h| h.join().ok().flatten()).collect()
+            hs.into_iter().map(|h| h.join().unwrap_or_else(|_| Err(net::unexpected()))).collect()
         });
-        out.extend(got.into_iter().flatten());
+        for c in got {
+            match c {
+                Ok(c) => out.extend(c),
+                Err(e) => lost = lost.or(Some(e).filter(DataError::is_outage)),
+            }
+        }
     }
     out.sort_by(|a, b| a.month.total_cmp(&b.month));
-    out
+    match lost {
+        Some(e) if out.is_empty() => Err(e.checking(spec.name)),
+        _ => Ok(out),
+    }
 }

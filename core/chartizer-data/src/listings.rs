@@ -1,7 +1,7 @@
 //! Nasdaq's daily directory of every US-listed stock and ETF (free, no key), kept a day: what a symbol search finds in
 //! `chartizer_core::listings` before the online sources answer.
 
-use crate::day_list::DayList;
+use crate::day_list::{DayList, Fetched};
 use crate::net;
 use chartizer_core::listings::Listings;
 
@@ -15,9 +15,9 @@ fn read(file: &str) -> Option<(Listings, f64)> {
     Some((Listings::read(rows)?, t.parse().ok()?))
 }
 
-fn fetch(_: Option<&Listings>, t: f64) -> Option<(Listings, String)> {
+fn fetch(_: Option<&Listings>, t: f64) -> Option<Fetched<Listings>> {
     let body = net::get(URL, &[("User-Agent", net::UA)], 20).ok()?;
     let l = Listings::parse(&String::from_utf8_lossy(&body))?;
     let file = format!("{t}\n{}", l.text());
-    Some((l, file))
+    Some((l, t, Some(file)))
 }

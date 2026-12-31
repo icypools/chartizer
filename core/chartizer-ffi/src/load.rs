@@ -115,6 +115,7 @@ fn failure(symbol: &str, b: &Bars) -> Option<String> {
     match b {
         Ok(b) if !b.is_empty() => None,
         Ok(_) => Some(chartizer_core::words::named("noDataFor", &name)),
+        Err(e) if e.contains(&name) => Some(e.clone()),
         Err(e) => Some(format!("{name}: {e}")),
     }
 }
@@ -176,7 +177,7 @@ fn run(p: &Plan, tx: Sender<Part>) {
 
 /// A symbol's earnings and dividends as they are known, then with its financials (the beat or miss, the next date).
 fn send_events(p: &Plan, tx: &Sender<Part>) {
-    let mut events = chartizer_data::events(&p.symbol);
+    let mut events = chartizer_data::events(&p.symbol).unwrap_or_default();
     let known = chartizer_data::financials_cached(&p.symbol);
     let more = !events.is_empty() && known.as_ref().is_none_or(|(_, age)| *age > 30.0 * 60.0);
     let mut give = |f: Option<&Financials>| {
@@ -245,7 +246,7 @@ fn take_compares(c: &mut Session, got: Vec<(String, Bars)>) {
     for (sym, b) in got {
         match b {
             Ok(b) if !b.is_empty() => c.set_compare_bars(&sym, b),
-            Ok(_) => c.set_compare_error(&sym, "No data"),
+            Ok(_) => c.set_compare_error(&sym, chartizer_core::words::w("noData")),
             Err(e) => c.set_compare_error(&sym, &e),
         }
     }

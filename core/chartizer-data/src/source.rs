@@ -83,7 +83,7 @@ pub const PORTFOLIO: &str = "Portfolio · from its holdings' prices";
 pub const FEED_CAP: &str = "CoinMarketCap · CoinGecko · DefiLlama";
 
 /// "Coinbase · BTC/USD · spot · live": the market a crypto symbol reads (the Feed pick `feed`, else its own exchange),
-/// or "No exchange lists …" when the exchanges' lists say none does. While the named exchange's list isn't in (not
+/// or "No exchange lists …" when the exchanges' lists say none does ("Kraken can't be reached" while one of them is down). While the named exchange's list isn't in (not
 /// fetched yet, or its fetch failed) the symbol's own exchange and market, "Hyperliquid · BTC/USD · perp".
 pub fn crypto_text(symbol: &str, d: &Directory, feed: Option<&str>) -> String {
     let raw = feed.unwrap_or(symbol);
@@ -95,7 +95,10 @@ pub fn crypto_text(symbol: &str, d: &Directory, feed: Option<&str>) -> String {
         Some((exch, base, quote)) => match chartizer_core::crypto::Venue::from_code(&exch) {
             Some(v) if !d.lists(v) => format!("{} · {base}/{quote} · {kind}", v.title()),
             None if !d.is_loaded() => format!("{base}/{quote} · {kind}"),
-            _ => format!("No exchange lists {}", symbols::display(symbol)),
+            _ => match d.unanswered(&d.candidates(raw)).as_slice() {
+                [] => format!("No exchange lists {}", symbols::display(symbol)),
+                down => chartizer_core::words::at_sources("cantReach", "", &down.iter().map(|v| v.title()).collect::<Vec<_>>(), "and"),
+            },
         },
         None => format!("No exchange lists {}", symbols::display(symbol)),
     }

@@ -118,7 +118,7 @@ fn financials_kept_without_yahoo() {
     let full = chartizer_core::fin_view::demo(net::now());
     let text = serde_json::json!({"fetched": 1.0, "f": full.to_json()}).to_string();
     std::fs::write(&file, &text).unwrap();
-    assert!(matches!(chartizer_data::financials("KEPT"), Err(chartizer_data::DataError::Network(_))));
+    assert_eq!(chartizer_data::financials("KEPT").unwrap_err().to_string(), "Yahoo can't be reached, so KEPT couldn't be checked there");
     assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
     assert!(chartizer_data::financials_cached("KEPT").is_some());
     net::set_transport(None);

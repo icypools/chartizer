@@ -51,6 +51,6 @@ fn live() {
     assert_eq!(zone("OMV.VI"), "America/New_York");
     assert!(!chartizer_data::bars("OMV.VI", chartizer_core::Interval::D1, false).unwrap().is_empty());
     assert!(zone("OMV.VI").starts_with("Europe/"), "{}", zone("OMV.VI"));
-    let hits = chartizer_data::search("garanti", &[], true);
+    let hits = chartizer_data::search("garanti", &[], true).0;
     assert!(hits.iter().any(|h| h.symbol == "GARAN.IS" && h.exchange == "🇹🇷 Istanbul"), "{hits:?}");
 }

@@ -86,18 +86,13 @@ pub fn parse_hip3(v: &Value) -> BTreeMap<String, bool> {
     hip3_bases().map(|b| (b, format!("{HIP3_DEX}:{b}"))).filter(|(_, coin)| listed.contains(&coin.as_str())).map(|(b, coin)| (b.to_string(), thin(&coin))).collect()
 }
 
-/// Downloads the market list and the index and commodity names' perpetuals (both empty when a part of them can't be reached).
-pub fn markets() -> (HashMap<String, String>, BTreeMap<String, bool>) {
+/// Downloads the market list and the index and commodity names' perpetuals (all of it or nothing).
+pub fn markets() -> Result<(HashMap<String, String>, BTreeMap<String, bool>), DataError> {
     let [spot, meta, xyz] = [json!({"type": "spotMeta"}), json!({"type": "meta"}), json!({"type": "metaAndAssetCtxs", "dex": HIP3_DEX})].map(post);
-    match (spot, meta, xyz) {
-        (Ok(spot), Ok(meta), Ok(xyz)) => {
-            let hip3 = parse_hip3(&xyz);
-            let mut m = parse_markets(Some(&spot), Some(&meta));
-            m.extend(hip3.keys().map(|b| (format!("{b}/USD.P"), format!("{HIP3_DEX}:{b}"))));
-            (m, hip3)
-        }
-        _ => Default::default(),
-    }
+    let hip3 = parse_hip3(&xyz?);
+    let mut m = parse_markets(Some(&spot?), Some(&meta?));
+    m.extend(hip3.keys().map(|b| (format!("{b}/USD.P"), format!("{HIP3_DEX}:{b}"))));
+    Ok((m, hip3))
 }
 
 /// The candleSnapshot request for a market and timeframe at `now_ms`: the latest 5000 candles (all Hyperliquid
@@ -125,7 +120,7 @@ pub fn parse_candles(v: &Value) -> Option<Vec<Bar>> {
 /// A market's raw candles (resampling and cleaning are crypto.rs's).
 pub fn bars(p: &Pair, interval: Interval) -> Result<Vec<Bar>, DataError> {
     let none = || DataError::BadResponse(format!("No data from Hyperliquid for {}", p.label()));
-    let v = post(candle_request(&p.rest, interval, (net::now() * 1000.0) as i64)).map_err(|_| none())?;
+    let v = post(candle_request(&p.rest, interval, (net::now() * 1000.0) as i64))?;
     parse_candles(&v).ok_or_else(none)
 }
 
@@ -154,29 +149,19 @@ pub fn parse_contexts(v: &Value) -> HashMap<String, Map<String, Value>> {
     out
 }
 
-fn load(kind: &str, dex: Option<&str>) -> HashMap<String, Map<String, Value>> {
-    let mut body = json!({"type": kind});
-    if let Some(d) = dex {
-        body["dex"] = json!(d);
-    }
-    post(body).map(|v| parse_contexts(&v)).unwrap_or_default()
-}
-
-/// A market's context, every market's fetched in one request and kept 5 seconds (perpetuals: the main list and
-/// trade.xyz's).
-pub fn context(p: &Pair) -> Option<Map<String, Value>> {
-    static KEPT: Memo<bool, Arc<HashMap<String, Map<String, Value>>>> = Memo::new(2);
-    let all = KEPT.get(p.perp, 5.0, || {
-        if !p.perp {
-            return Ok(Arc::new(load("spotMetaAndAssetCtxs", None)));
+/// A market's context (None: it has none), those of its list (spot, the main perpetuals, trade.xyz's) fetched in one
+/// request and kept 5 seconds.
+pub fn context(p: &Pair) -> Result<Option<Map<String, Value>>, DataError> {
+    static KEPT: Memo<(bool, &str), Arc<HashMap<String, Map<String, Value>>>> = Memo::new(3);
+    let dex = if p.perp && p.rest.split_once(':').is_some_and(|d| d.0 == HIP3_DEX) { HIP3_DEX } else { "" };
+    let all = KEPT.get((p.perp, dex), 5.0, || {
+        let mut body = json!({"type": if p.perp { "metaAndAssetCtxs" } else { "spotMetaAndAssetCtxs" }});
+        if !dex.is_empty() {
+            body["dex"] = json!(dex);
         }
-        let mut all = load("metaAndAssetCtxs", None);
-        for (k, v) in load("metaAndAssetCtxs", Some(HIP3_DEX)) {
-            all.entry(k).or_insert(v);
-        }
-        Ok(Arc::new(all))
-    });
-    all.ok()?.get(&p.rest).cloned()
+        post(body).map(|v| Arc::new(parse_contexts(&v)))
+    })?;
+    Ok(all.get(&p.rest).cloned())
 }
 
 /// The quote from a context: the mid price (else the mark) and the price 24 hours ago (Hyperliquid's daily change).
@@ -196,7 +181,7 @@ pub fn mark_quote_from(c: &Map<String, Value>) -> Option<Quote> {
 
 pub fn quote(p: &Pair) -> Result<Quote, DataError> {
     let read = if p.perp && chartizer_core::symbols::hip3_mark_quoted(&p.rest) { mark_quote_from } else { quote_from };
-    context(p).as_ref().and_then(read).ok_or_else(|| DataError::BadResponse(format!("No price for {}", p.label())))
+    context(p)?.as_ref().and_then(read).ok_or_else(|| DataError::BadResponse(format!("No price for {}", p.label())))
 }
 
 /// A perpetual's funding (hourly), open interest in dollars and mark price, from its context.

@@ -37,7 +37,15 @@ monthly and longer charts alike (they are all made from days), and the source's 
 Charts are loaded again while the market is open (intraday every minute, daily and longer every 15 minutes) and once more
 after the session they were loaded in or before has ended.
 
-## When CNBC is down
+## When a source is down
+
+A source that gives no answer (no connection, a timeout, HTTP 429 or 5xx) isn't one that says no. "ZZZUSD isn't listed on
+Coinbase, Kraken, Binance, OKX or Hyperliquid" and every other "no data" are said only when each source that could have the
+symbol answered. Otherwise the message names the one that is down: "Kraken can't be reached, so ZZZUSD couldn't be checked
+there". Charts, search, the panels and AI control say it alike (`DataError` in the core's `chartizer-data`), and it isn't
+kept: an exchange whose market list didn't come is asked again after 5 minutes.
+
+CNBC has backups:
 
 - **Quotes:** the US 3-month (US03MY), 5, 10 and 30-year yields come from Yahoo, during Cboe's hours and about 15 minutes late; the others
   wait for CNBC. Yahoo's 3-month is the bill's discount rate, a little under CNBC's yield.

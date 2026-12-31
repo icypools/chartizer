@@ -283,6 +283,9 @@ const TABLE: &[(&str, &str)] = &[
     ("sortBy", "Sort by {name}"),
     ("dataSourceNamed", "Data source: {name}"),
     ("noDataFor", "No data for {name}"),
+    ("notListed", "{symbol} isn't listed on {name}"),
+    ("cantReach", "{name} can't be reached"),
+    ("notChecked", "{name} can't be reached, so {symbol} couldn't be checked there"),
     ("chartsAs", "Charts as {name}"),
     ("chartNamed", "Chart {name}"),
     ("editNamed", "Edit {name}"),
@@ -499,6 +502,15 @@ pub fn w(key: &str) -> &'static str {
 /// A text with {name} filled in.
 pub fn named(key: &str, name: &str) -> String {
     w(key).replace("{name}", name)
+}
+
+/// What is said of `symbol` at the sources `names`: "Coinbase, Kraken or OKX" with `last` "or".
+pub fn at_sources(key: &str, symbol: &str, names: &[&str], last: &str) -> String {
+    let list = match names {
+        [all @ .., end] if !all.is_empty() => format!("{} {last} {end}", all.join(", ")),
+        _ => names.concat(),
+    };
+    named(key, &list).replace("{symbol}", symbol)
 }
 
 /// A text with two numbers in it, `{n}` and `{m}`.

@@ -68,16 +68,16 @@ pub fn leaf_bars(symbol: &str, interval: Interval, r: Route) -> Result<Vec<Bar>,
             // A commodity whose future doesn't answer: its perpetual.
             // (Not when `e` falls back on that perpetual itself: the call above has just asked it.)
             Err(err) => match index::fallback(symbol).filter(|p| *p != e && index::fallback(e) != Some(*p)) {
-                Some(p) => leaf_bars(p, interval, r).map_err(|_| err),
+                Some(p) => after(Err(err), leaf_bars(p, interval, r)),
                 None => Err(err),
             },
             ok => ok,
         };
     }
-    let raw = match raw_leaf_bars(symbol, interval, r) {
+    let raw = match raw_leaf_bars(symbol, interval, r).map_err(|e| e.checking(&symbols::display(symbol))) {
         Ok(b) if !b.is_empty() => b,
         other => match index::fallback(symbol) {
-            Some(p) => return leaf_bars(p, interval, r).or(other),
+            Some(p) => return after(other, leaf_bars(p, interval, r)),
             None => other?,
         },
     };
@@ -90,6 +90,14 @@ pub fn leaf_bars(symbol: &str, interval: Interval, r: Route) -> Result<Vec<Bar>,
     Ok(clean(&raw, src == Source::Yahoo || src == Source::Cnbc || (src == Source::Cap && !stable), src == Source::Yahoo && interval.is_intraday()))
 }
 
+/// What `backup` answered, asked because `first` had nothing.
+fn after<T>(first: Result<Vec<Bar>, DataError>, backup: Result<T, DataError>) -> Result<T, DataError> {
+    backup.map_err(|e| match first {
+        Err(f) => f.or_outage(e),
+        Ok(_) => e,
+    })
+}
+
 fn raw_leaf_bars(symbol: &str, interval: Interval, r: Route) -> Result<Vec<Bar>, DataError> {
     match source(symbol) {
         Source::Crypto => crypto::bars(symbol, interval),
@@ -97,8 +105,8 @@ fn raw_leaf_bars(symbol: &str, interval: Interval, r: Route) -> Result<Vec<Bar>,
         Source::Cnbc => {
             let (b, from) = match (cnbc::bars(symbol, interval), yahoo_index(symbol)) {
                 (Ok(b), _) if !b.is_empty() => (b, CNBC),
-                _ if symbols::fred_series(symbol).is_some() => (fred::bars(symbol, interval)?, fred::source_name(symbol)),
-                (_, Some(y)) => (stocks_bars(&y, interval, Route { brokers: false, ..r })?, YAHOO),
+                (first, _) if symbols::fred_series(symbol).is_some() => (after(first, fred::bars(symbol, interval))?, fred::source_name(symbol)),
+                (first, Some(y)) => (after(first, stocks_bars(&y, interval, Route { brokers: false, ..r }))?, YAHOO),
                 (other, None) => return other,
             };
             if r.brokers {
@@ -521,7 +529,7 @@ impl crate::portfolio::Leaf for RouteLeaf {
         if source(symbol) != Source::Yahoo {
             return vec![];
         }
-        crate::dividends(symbol).0.into_iter().map(|e| chartizer_core::portfolio::Dividend { time: e.time, value: e.value }).collect()
+        crate::dividends(symbol).unwrap_or_default().0.into_iter().map(|e| chartizer_core::portfolio::Dividend { time: e.time, value: e.value }).collect()
     }
     fn extended(&self) -> bool {
         self.route.extended

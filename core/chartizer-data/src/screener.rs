@@ -2,12 +2,14 @@
 //! knows and answers quote rows, 250 a page), a watchlist through Yahoo's quote rows for its symbols; the rest of the
 //! filters are checked here on the rows, and the technical ones on a year of daily bars per candidate.
 
-use crate::{day_list::DayList, memo::Memo, net, DataError};
+use crate::{day_list::{DayList, Fetched}, memo::Memo, net, DataError};
 use chartizer_core::format::thousands;
+use chartizer_core::lock;
 use chartizer_core::screener::{self, bar_metrics, Row, Screen};
 use chartizer_core::{baskets, bars::resample, symbols, Interval};
 use serde_json::{json, Value};
 use std::collections::HashMap;
+use std::sync::Mutex;
 
 const SCREENER: &str = "https://query1.finance.yahoo.com/v1/finance/screener?lang=en-US&region=US&formatted=false&corsDomain=finance.yahoo.com";
 const PAGE: usize = 250;
@@ -29,11 +31,11 @@ fn read_sectors(file: &str) -> Option<(Vec<String>, f64)> {
     Some((rows.lines().map(String::from).collect(), t.parse().ok()?))
 }
 
-fn fetch_sectors(_: Option<&Vec<String>>, t: f64) -> Option<(Vec<String>, String)> {
+fn fetch_sectors(_: Option<&Vec<String>>, t: f64) -> Option<Fetched<Vec<String>>> {
     let v = crate::yahoo_crumb_json("https://query1.finance.yahoo.com/v1/finance/screener/instrument/equity/fields?lang=en-US&region=US").ok()?;
     let sectors = Some(screener::read_sectors(&v)).filter(|s| !s.is_empty())?;
     let file = format!("{t}\n{}", sectors.join("\n"));
-    Some((sectors, file))
+    Some((sectors, t, Some(file)))
 }
 
 /// The core knows the sectors from here on (waits a moment for the first download).
@@ -139,9 +141,9 @@ fn list_rows(symbols_in: &[String]) -> Result<Vec<Row>, DataError> {
 /// weeks; for quarters and years, every month Yahoo has, grouped by calendar quarter or year. A long
 /// average needs that many bars: on yearly bars few stocks have a 50-year one and none a 200-year one, and a stock
 /// without the number doesn't pass a filter on it.
-fn metrics_for(symbol: &str, timeframe: &'static str) -> Option<Metrics> {
+fn metrics_for(symbol: &str, timeframe: &'static str) -> Result<Metrics, DataError> {
     static KEPT: Memo<(String, &str), Metrics> = Memo::new(4000);
-    KEPT.get((symbol.to_string(), timeframe), BARS_TTL, || load_metrics(symbol, timeframe)).ok()
+    KEPT.get((symbol.to_string(), timeframe), BARS_TTL, || load_metrics(symbol, timeframe))
 }
 
 fn load_metrics(symbol: &str, timeframe: &str) -> Result<Metrics, DataError> {
@@ -169,13 +171,23 @@ fn load_metrics(symbol: &str, timeframe: &str) -> Result<Metrics, DataError> {
 
 /// Adds the numbers from bars to each row, twelve symbols at a time: the screen's timeframe for the technical ones
 /// (the quote's daily averages go first, so a symbol without bars doesn't pass on them), daily bars for performance.
-fn add_bars(screen: &Screen, rows: &mut [Row]) {
+/// Why some symbol's bars couldn't be asked for, if so.
+fn add_bars(screen: &Screen, rows: &mut [Row]) -> Option<DataError> {
     let (tf, daily) = (screen.timeframe, screen.needs_daily());
     if tf != "1d" {
         for r in rows.iter_mut() {
             r.v.retain(|k, _| !screener::TIMEFRAMED.contains(k));
         }
     }
+    let lost = Mutex::new(None);
+    let numbers = |sym: &str, tf| {
+        metrics_for(sym, tf).unwrap_or_else(|e| {
+            if e.is_outage() {
+                *lock(&lost) = Some(e);
+            }
+            vec![]
+        })
+    };
     let next = std::sync::atomic::AtomicUsize::new(0);
     let syms: Vec<String> = rows.iter().map(|r| r.symbol.clone()).collect();
     let found: Vec<(usize, Metrics)> = std::thread::scope(|s| {
@@ -186,9 +198,9 @@ fn add_bars(screen: &Screen, rows: &mut [Row]) {
                     loop {
                         let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                         let Some(sym) = syms.get(i) else { break };
-                        let mut m = if tf != "1d" { metrics_for(sym, tf).unwrap_or_default() } else { vec![] };
+                        let mut m = if tf != "1d" { numbers(sym, tf) } else { vec![] };
                         if daily {
-                            m.extend(metrics_for(sym, "1d").unwrap_or_default().into_iter().filter(|x| tf == "1d" || x.0.starts_with("perf_")));
+                            m.extend(numbers(sym, "1d").into_iter().filter(|x| tf == "1d" || x.0.starts_with("perf_")));
                         }
                         if !m.is_empty() {
                             out.push((i, m));
@@ -203,6 +215,7 @@ fn add_bars(screen: &Screen, rows: &mut [Row]) {
     for (i, m) in found {
         rows[i].add_bars(&m);
     }
+    lost.into_inner().unwrap_or_else(|e| e.into_inner())
 }
 
 /// A sector basket as a portfolio's holdings, `{"name", "holdings": [{symbol, weight}]}`: weighted by market cap from
@@ -224,6 +237,7 @@ pub fn run(screen: &Screen, watchlist: Option<&[String]>, limit: usize, demo: bo
     if demo {
         return Ok(run_demo(screen, limit));
     }
+    let named = |e: DataError| e.checking(&screen.universe_label());
     let mut notes: Vec<String> = vec![];
     let mut server_total = None;
     let basket = screen.basket().map(crate::members::of).transpose()?;
@@ -233,14 +247,14 @@ pub fn run(screen: &Screen, watchlist: Option<&[String]>, limit: usize, demo: bo
     };
     let mut rows = match list {
         Some(syms) => {
-            let rows = list_rows(syms)?;
+            let rows = list_rows(syms).map_err(named)?;
             if rows.is_empty() {
                 notes.push(format!("{} has no symbols with quotes to screen", screen.universe_label()));
             }
             rows
         }
         None => {
-            let (rows, total) = market_rows(screen, limit)?;
+            let (rows, total) = market_rows(screen, limit).map_err(named)?;
             if screen.local_checks() && total > rows.len() {
                 notes.push(format!("Checked the first {} of {} that pass Yahoo's own filters ({}); narrow price, volume or market cap to cover them all", thousands(&rows.len().to_string()), thousands(&total.to_string()), if screen.sort.server.is_some() { "in the sort order" } else { "most traded first" }));
             } else if !screen.local_checks() {
@@ -256,8 +270,11 @@ pub fn run(screen: &Screen, watchlist: Option<&[String]>, limit: usize, demo: bo
                 notes.push(format!("The technical filters were checked on the first {} of {} candidates; add filters to narrow them", thousands(&MAX_BARS.to_string()), thousands(&rows.len().to_string())));
                 rows.truncate(MAX_BARS);
             }
-            add_bars(screen, &mut rows);
+            let lost = add_bars(screen, &mut rows);
             rows.retain(|r| screen.passes_bars(r));
+            if let Some(e) = lost.filter(|_| rows.is_empty()) {
+                return Err(named(e));
+            }
             screen.sort_rows(&mut rows);
         } else if screen.from_bars(screen.sort) {
             if rows.len() > MAX_BARS {

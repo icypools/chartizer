@@ -21,7 +21,7 @@ fn a_stock_comes_before_its_perpetual_at_once() {
     let mut d = Directory::default();
     d.markets.insert(Venue::Hyperliquid, [("QQQ/USDC".to_string(), "@1".to_string())].into());
     d.markets.insert(Venue::Okx, [("QQQ/USDT.P".to_string(), "QQQ-USDT-SWAP".to_string())].into());
-    std::fs::write(dir.join("crypto-markets.json"), serde_json::json!({"fetched": net::now(), "markets": d.to_json(), "hip3": {}}).to_string()).unwrap();
+    std::fs::write(dir.join("crypto-markets.json"), serde_json::json!({"fetched": {"COINBASE": net::now(), "KRAKEN": net::now(), "BINANCE": net::now(), "OKX": net::now(), "HYPERLIQUID": net::now()}, "markets": d.to_json(), "hip3": {}}).to_string()).unwrap();
     net::set_cache_dir(dir.to_str().unwrap());
     static DOWNLOADS: AtomicUsize = AtomicUsize::new(0);
     net::set_transport(Some(Box::new(|r: &net::Request| {
@@ -35,7 +35,7 @@ fn a_stock_comes_before_its_perpetual_at_once() {
         }
         Ok((500, b"down".to_vec()).into())
     })));
-    let symbols = |q: &str, online: bool| search(q, &[], online).into_iter().map(|h| h.symbol).collect::<Vec<_>>();
+    let symbols = |q: &str, online: bool| search(q, &[], online).0.into_iter().map(|h| h.symbol).collect::<Vec<_>>();
     let pairs = |v: &[String]| v.iter().filter(|s| s.contains(':')).count();
 
     // No listings yet: only the pairs are known. The first online search brings the list.
@@ -63,12 +63,12 @@ fn live() {
     for q in ["QQQ", "app", "tesla", "q", "brk.b", "BTC", "7203.T", "microsoft", "bank of am", "hype"] {
         for online in [true, false] {
             let t = std::time::Instant::now();
-            let hits = search(q, &[], online);
+            let (hits, _) = search(q, &[], online);
             let first: Vec<String> = hits.iter().take(6).map(|h| format!("{} [{}, {}]", h.symbol, h.name, h.kind)).collect();
             println!("{q:<10} {} {:>5.1} ms, {} hits: {}", if online { "online" } else { "local " }, t.elapsed().as_secs_f64() * 1000.0, hits.len(), first.join(" · "));
         }
     }
-    let top = |q: &str| search(q, &[], false).remove(0).symbol;
+    let top = |q: &str| search(q, &[], false).0.remove(0).symbol;
     assert_eq!((top("qqq"), top("nvda")), ("QQQ".to_string(), "NVDA".to_string()));
     let _ = std::fs::remove_dir_all(dir);
 }

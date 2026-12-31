@@ -20,7 +20,7 @@ fn sec_without_an_email_live() {
     use chartizer_core::events::EventKind;
     let dir = std::env::temp_dir().join(format!("cz-sec-live-{}", std::process::id()));
     chartizer_data::net::set_cache_dir(&dir.display().to_string());
-    let e = chartizer_data::events("AAPL");
+    let e = chartizer_data::events("AAPL").unwrap();
     let earnings = e.iter().filter(|x| x.kind == EventKind::Earnings).count();
     println!("AAPL earnings days: {earnings}");
     assert!(earnings > 12, "SEC's filing days beyond Nasdaq's four quarters: {earnings}");

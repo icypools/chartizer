@@ -49,7 +49,7 @@ fn as_swift_did() {
 fn only_for_yahoo_symbols() {
     // No requests at all for the series other sources serve.
     for s in ["CRYPTOCAP:TOTAL", "COINBASE:BTCUSD", "US10Y", "FRED:SOFR", "DERIBIT:DVOL", "NVDA/AMD"] {
-        assert!(chartizer_data::events(s).is_empty(), "{s}");
+        assert!(chartizer_data::events(s).unwrap().is_empty(), "{s}");
     }
 }
 
@@ -99,8 +99,8 @@ fn earnings_from_nasdaq_and_sec_without_an_email() {
     let dir = std::env::temp_dir().join(format!("cz-events-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     net::set_cache_dir(&dir.display().to_string());
-    let e = chartizer_data::events("ZZEV");
-    let daily = chartizer_data::dividends("ZZDD").0;
+    let e = chartizer_data::events("ZZEV").unwrap();
+    let daily = chartizer_data::dividends("ZZDD").unwrap().0;
     let urls = seen.lock().unwrap().clone();
     net::set_transport(None);
     let _ = std::fs::remove_dir_all(&dir);

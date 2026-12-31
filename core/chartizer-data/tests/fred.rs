@@ -34,7 +34,7 @@ fn live_without_apple_transport_is_dropped() {
     // The download as the Mac would try it (here, without a key, FRED series answer "add a key" without asking).
     chartizer_data::fred::set_public_download(Some(true));
     match chartizer_data::fred::bars("FRED:DGS10", chartizer_core::Interval::D1) {
-        Err(chartizer_data::DataError::Network(_)) => {}
+        Err(chartizer_data::DataError::Network(..)) => {}
         Ok(b) => panic!("FRED answered ureq ({} bars): update fred.rs and the routing notes", b.len()),
         Err(e) => panic!("unexpected: {e}"),
     }
@@ -159,7 +159,7 @@ fn economic_data_search() {
     fred::set_public_download(Some(false));
     fred::set_key(None);
     for q in ["unrate", "FRED:UNRATE", "unemployment rate", "UNEMPLOYMENT RATE"] {
-        let h = chartizer_data::search(q, &[], false);
+        let h = chartizer_data::search(q, &[], false).0;
         let u = h.iter().find(|x| x.symbol == "FRED:UNRATE").unwrap_or_else(|| panic!("{q}: {h:?}"));
         assert_eq!((u.name.as_str(), u.kind.as_str()), ("Unemployment Rate", "econ"));
         assert_eq!(u.exchange, format!("🇺🇸 FRED · {}", fred::SEARCH_NEEDS_KEY), "{q}");
@@ -174,13 +174,13 @@ fn economic_data_search() {
     assert_eq!(h[0].name, "Unemployment Rate (M)");
     let url = seen.lock().unwrap().last().cloned().unwrap();
     assert!(url.starts_with("https://mock-api/fred/series/search?search_text=unemployment%20rate&api_key="), "{url}");
-    let h = chartizer_data::search("unrate", &[], false);
+    let h = chartizer_data::search("unrate", &[], false).0;
     assert_eq!(h.iter().find(|x| x.symbol == "FRED:UNRATE").unwrap().exchange, "🇺🇸 FRED");
 
     // The Mac and iPhone (public download): never marked, key or not.
     fred::set_key(None);
     fred::set_public_download(Some(true));
-    let h = chartizer_data::search("unrate", &[], false);
+    let h = chartizer_data::search("unrate", &[], false).0;
     assert_eq!(h.iter().find(|x| x.symbol == "FRED:UNRATE").unwrap().exchange, "🇺🇸 FRED");
 
     fred::set_public_download(None);

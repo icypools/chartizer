@@ -219,7 +219,7 @@ fn answer(session: &str, reset: bool, r: &Request) -> Result<Answer, DataError> 
         }
         t(&Request { headers: &headers, body: r.body.clone(), ..*r })
     })
-    .map_err(DataError::Network)
+    .map_err(|e| DataError::Network(e, host(r.url).into()))
 }
 
 /// Sends a request (through the app's transport when one is set) and answers its status and body.
@@ -260,9 +260,10 @@ fn log_request(r: &Request, out: &Result<Answer, String>) {
 fn ok(r: &Request) -> Result<Vec<u8>, DataError> {
     let (code, body) = send(r)?;
     if code != 200 {
+        let e = DataError::Http(code, host(r.url).into());
         // Yahoo says what is wrong with a ticker's chart in words.
-        let said = json(&body).and_then(|v| Some(v["chart"]["error"]["description"].as_str()?.to_string()));
-        return Err(said.map_or_else(|| DataError::Http(code, host(r.url).into()), DataError::BadResponse));
+        let said = json(&body).filter(|_| !e.is_outage()).and_then(|v| Some(v["chart"]["error"]["description"].as_str()?.to_string()));
+        return Err(said.map_or(e, DataError::BadResponse));
     }
     Ok(body)
 }
@@ -281,7 +282,7 @@ pub fn get_json_as(url: &str, agent: &str, timeout: u64) -> Result<Value, DataEr
         tries += 1;
         let wait = match get(url, &headers, timeout) {
             Ok(b) => return json(&b).ok_or_else(unexpected),
-            Err(DataError::Network(_)) if tries < 2 && !offline() => 400,
+            Err(DataError::Network(..)) if tries < 2 && !offline() => 400,
             Err(DataError::Http(429, _)) if tries < 4 => 1000 * tries,
             Err(e) => return Err(e),
         };

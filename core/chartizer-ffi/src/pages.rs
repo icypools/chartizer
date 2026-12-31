@@ -35,7 +35,7 @@ use chartizer_core::fin_view::{self, Company};
 use chartizer_core::lock;
 use chartizer_core::logo::LogoKind;
 use chartizer_core::search::SearchHit;
-use chartizer_data::{logos, net};
+use chartizer_data::{logos, net, DataError};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Mutex;
@@ -95,7 +95,7 @@ const SEARCH_PAUSE_MS: u64 = 120;
 #[derive(Default)]
 struct Search {
     q: String,
-    online: Option<Vec<SearchHit>>,
+    online: Option<(Vec<SearchHit>, Option<DataError>)>,
     moved: Option<String>,
     shown: Vec<String>,
 }
@@ -127,13 +127,14 @@ fn search(v: &Value) -> Value {
         }
         (new, s.online.clone())
     };
-    let hits = match &online {
-        Some(hits) => hits.clone(),
-        None if q.is_empty() => vec![],
-        None => chartizer_data::search(&q, &known, false),
-    };
     let mut ask = v.clone();
     (ask["q"], ask["online"]) = (json!(q), json!(online.is_some()));
+    let (hits, down) = match online {
+        Some(found) => found,
+        None if q.is_empty() => Default::default(),
+        None => chartizer_data::search(&q, &known, false),
+    };
+    ask["down"] = json!(down.map(|e| e.to_string()));
     let mut view = chartizer_core::list_ui::search_view(&hits, &chartizer_core::list_ui::lists_of(v), &ask);
     let mut shown = vec![];
     for h in view["hits"].as_array_mut().into_iter().flatten() {
@@ -151,9 +152,9 @@ fn search(v: &Value) -> Value {
             if !lock(&SEARCH).get(&desk).is_some_and(|s| s.q == q) {
                 return;
             }
-            let hits = chartizer_data::search(&q, &known, true);
+            let found = chartizer_data::search(&q, &known, true);
             if let Some(s) = lock(&SEARCH).get_mut(&desk).filter(|s| s.q == q) {
-                s.online = Some(hits);
+                s.online = Some(found);
                 windows::tell_page(named("search", &desk));
             }
         });
@@ -166,10 +167,10 @@ fn search(v: &Value) -> Value {
 fn choice(v: &Value) -> Value {
     let q = st(&v["q"]).trim().to_uppercase();
     let picked = lock(&SEARCH).get(st(&v["desk"])).filter(|s| s.q == q).and_then(|s| {
-        let first = || if q.is_empty() { s.shown.first().cloned() } else { s.online.as_ref()?.first().map(|h| h.symbol.clone()) };
+        let first = || if q.is_empty() { s.shown.first().cloned() } else { s.online.as_ref()?.0.first().map(|h| h.symbol.clone()) };
         s.moved.clone().or_else(first)
     });
-    json!({"symbol": chartizer_core::list_ui::search_choice(&q, picked.as_deref(), || chartizer_data::search(&q, &listed(v), false).first().map(|h| h.symbol.clone()))})
+    json!({"symbol": chartizer_core::list_ui::search_choice(&q, picked.as_deref(), || chartizer_data::search(&q, &listed(v), false).0.first().map(|h| h.symbol.clone()))})
 }
 
 // MARK: Financials, the curve, a bubble's card
@@ -177,7 +178,7 @@ fn choice(v: &Value) -> Value {
 /// A page's data: when it was last fetched and why it failed, and the pages that wait for it.
 #[derive(Default)]
 struct Fetch {
-    got: Option<(f64, Option<String>)>,
+    got: Option<(f64, Option<DataError>)>,
     pages: BTreeSet<&'static str>,
 }
 
@@ -186,7 +187,7 @@ static FETCHED: Mutex<BTreeMap<String, Fetch>> = Mutex::new(BTreeMap::new());
 const FRESH: f64 = 300.0;
 
 /// Fetches `what` for `page` when it wasn't lately; how that stands: whether it is on its way, and why it failed.
-fn fetched(page: &'static str, what: String, work: impl FnOnce() -> Result<(), String> + Send + 'static) -> (bool, Option<String>) {
+fn fetched(page: &'static str, what: String, work: impl FnOnce() -> Result<(), DataError> + Send + 'static) -> (bool, Option<DataError>) {
     {
         let mut all = lock(&FETCHED);
         let f = all.entry(what.clone()).or_default();
@@ -214,16 +215,16 @@ static FINANCIALS: Desks<FinDesk> = Desks::new();
 
 /// A company's financials, with its dividends when `divs` (their own request, in parallel). Blocks (network); a failure
 /// leaves the copy kept from the last time as it is.
-fn load_financials(sym: &str, divs: bool) -> Result<(), String> {
+fn load_financials(sym: &str, divs: bool) -> Result<(), DataError> {
     let s = sym.to_string();
     let paid = divs.then(|| std::thread::spawn(move || chartizer_data::dividends(&s)));
-    let r = chartizer_data::financials(sym).map(|_| ()).map_err(|e| e.to_string());
-    paid.map(|h| h.join());
-    r
+    let r = chartizer_data::financials(sym).map(|_| ());
+    let paid = paid.and_then(|h| h.join().ok()).map_or(Ok(()), |d| d.map(|_| ()));
+    r.and(paid)
 }
 
 /// What is known of a company, whether more is on its way ("refreshing"), and why the last try failed.
-fn company(sym: &str, divs: bool) -> (Option<Company>, bool, Option<String>) {
+fn company(sym: &str, divs: bool) -> (Option<Company>, bool, Option<DataError>) {
     let now = net::now();
     if crate::demo() {
         let (dividends, splits) = fin_view::demo_dividends(now);
@@ -232,8 +233,8 @@ fn company(sym: &str, divs: bool) -> (Option<Company>, bool, Option<String>) {
     let s = sym.to_string();
     let (busy, failed) = fetched("financials", format!("financials:{sym}:{divs}"), move || load_financials(&s, divs));
     let paid = if divs { chartizer_data::dividends_cached(sym) } else { Some(Default::default()) };
-    // (The dividends that never came are none to show once the try is over.)
-    let paid = if busy { paid } else { paid.or(Some(Default::default())) };
+    // (A company Yahoo has no dividends for has none to show once the try is over.)
+    let paid = if busy || failed.as_ref().is_some_and(|e| e.is_outage()) { paid } else { paid.or(Some(Default::default())) };
     let c = chartizer_data::financials_cached(sym).zip(paid).map(|((fin, _), (dividends, splits))| Company { fin, dividends, splits });
     (c, busy, failed)
 }
@@ -246,7 +247,7 @@ fn financials(v: &Value) -> Value {
     let (c, busy, failed) = company(sym, false);
     let Some(mut c) = c else {
         return match failed {
-            Some(e) => json!({"error": e, "heading": fin_desk::none_for(sym), "windowTitle": r["windowTitle"], "name": r["name"]}),
+            Some(e) => json!({"error": e.to_string(), "heading": if e.is_outage() { chartizer_core::words::w("couldntLoad").into() } else { fin_desk::none_for(sym) }, "windowTitle": r["windowTitle"], "name": r["name"]}),
             None => {
                 r["loading"] = json!(true);
                 r
@@ -255,10 +256,14 @@ fn financials(v: &Value) -> Value {
     };
     r["refreshing"] = json!(busy);
     if tab == "dividends" {
-        let (paid, busy, _) = company(sym, true);
+        let (paid, busy, failed) = company(sym, true);
         r["refreshing"] = json!(busy);
         match paid {
             Some(p) => c = p,
+            None if failed.is_some() => {
+                (r["empty"], r["cards"]) = (json!(failed.map(|e| e.to_string())), json!([]));
+                return r;
+            }
             None => {
                 r["waiting"] = json!(true);
                 return r;
@@ -284,8 +289,7 @@ fn curve(v: &Value) -> Value {
     let spec = CurveSpec::of(sym, Now::new(chartizer_core::unix_now(), chartizer_core::timezones::exchange_zone(sym)));
     let busy = match spec {
         Some(sp) if v["demo"] != true => fetched("curve", format!("curve:{sym}"), move || {
-            chartizer_data::curve(&sp, false);
-            Ok(())
+            chartizer_data::curve(&sp, false).map(|_| ())
         }).0,
         _ => false,
     };
@@ -304,7 +308,7 @@ fn event(v: &Value) -> Value {
     }
     let fin = if crate::demo() { Some(fin_view::demo(chartizer_core::unix_now())) } else { chartizer_data::financials_cached(&sym).map(|f| f.0) };
     let what = format!("financials:{sym}:false");
-    let busy = fin.is_none() && fetched("event", what, move || chartizer_data::financials(&sym).map(|_| ()).map_err(|e| e.to_string())).0;
+    let busy = fin.is_none() && fetched("event", what, move || chartizer_data::financials(&sym).map(|_| ())).0;
     let mut r = fin_view::event_card(&spot, fin.as_ref(), busy);
     r["at"] = json!([spot["x"], spot["y"]]);
     r
@@ -352,7 +356,7 @@ fn perp_line(symbol: &str, demo: bool) -> Value {
     let stats = if demo {
         Some(crate::control::run(None, &json!({"command": "get_perp_stats", "args": {"symbol": perp}, "state": {"demo": true}}))["result"].clone())
     } else {
-        crypto::perp_stats(perp)
+        crypto::perp_stats(perp).ok()
     };
     json!(stats.map(|s| index::perp_line(&s)))
 }

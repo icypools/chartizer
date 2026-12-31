@@ -7,14 +7,14 @@
 
 use chartizer_core::lock;
 use super::{coinbase, DataError, Quote};
-use crate::day_list::DayList;
+use crate::day_list::{DayList, DAY, RETRY};
 use crate::memo::Memo;
 use crate::net::{arrays, objects, bool_like, num, pieces};
 use chartizer_core::bars::{clean, resample};
 use chartizer_core::crypto::{feed_for, Directory, Pair, Venue};
 use chartizer_core::{Bar, Interval};
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, LazyLock, Mutex};
 
 const KRAKEN: &str = "https://api.kraken.com/0/public";
@@ -106,33 +106,45 @@ pub fn parse_okx_instruments(spot: &Value, swap: &Value) -> HashMap<String, Stri
     m
 }
 
-fn fetch_lists(old: Option<&Directory>) -> Directory {
-    let hyperliquid = std::thread::spawn(crate::hyperliquid::markets);
-    let jobs: Vec<(Venue, std::thread::JoinHandle<HashMap<String, String>>)> = vec![
-        (Venue::Coinbase, std::thread::spawn(|| crate::net::get_json("https://api.exchange.coinbase.com/products").map(|v| parse_coinbase_products(&v)).unwrap_or_default())),
-        (Venue::Kraken, std::thread::spawn(|| crate::net::get_json(&format!("{KRAKEN}/AssetPairs")).map(|v| parse_kraken_pairs(&v)).unwrap_or_default())),
-        (
-            Venue::Binance,
-            std::thread::spawn(|| crate::net::get_json(&format!("{BINANCE}/exchangeInfo?permissions=SPOT&symbolStatus=TRADING")).map(|v| parse_binance_exchange_info(&v)).unwrap_or_default()),
-        ),
-        (
-            Venue::Okx,
-            std::thread::spawn(|| {
-                let spot = crate::net::get_json(&format!("{OKX}/public/instruments?instType=SPOT")).unwrap_or(Value::Null);
-                let swap = crate::net::get_json(&format!("{OKX}/public/instruments?instType=SWAP")).unwrap_or(Value::Null);
-                parse_okx_instruments(&spot, &swap)
-            }),
-        ),
-    ];
-    let mut d = Directory::default();
-    let (coins, hip3) = hyperliquid.join().unwrap_or_default();
-    d.hip3 = if hip3.is_empty() { old.map(|o| o.hip3.clone()).unwrap_or_default() } else { hip3 };
-    for (v, m) in jobs.into_iter().map(|(v, h)| (v, h.join().unwrap_or_default())).chain([(Venue::Hyperliquid, coins)]) {
-        // Keep yesterday's list for a venue whose download failed.
-        let m = if m.is_empty() { old.and_then(|o| o.markets.get(&v).cloned()).unwrap_or_default() } else { m };
-        d.markets.insert(v, m);
+/// A venue's list, and the index and commodity names' perpetuals in it (Hyperliquid's).
+fn fetch_list(v: Venue) -> Result<(HashMap<String, String>, BTreeMap<String, bool>), DataError> {
+    use crate::net::get_json as get;
+    let okx = |kind: &str| get(&format!("{OKX}/public/instruments?instType={kind}"));
+    let m = match v {
+        Venue::Coinbase => parse_coinbase_products(&get("https://api.exchange.coinbase.com/products")?),
+        Venue::Kraken => parse_kraken_pairs(&get(&format!("{KRAKEN}/AssetPairs"))?),
+        Venue::Binance => parse_binance_exchange_info(&get(&format!("{BINANCE}/exchangeInfo?permissions=SPOT&symbolStatus=TRADING"))?),
+        Venue::Okx => parse_okx_instruments(&okx("SPOT")?, &okx("SWAP")?),
+        Venue::Hyperliquid => return crate::hyperliquid::markets(),
+    };
+    Ok((m, Default::default()))
+}
+
+/// `old` with the lists that are missing or a day old downloaded again; a venue that gives none keeps its old one and is
+/// noted as down. Whether any came.
+fn fetch_lists(old: Option<&Directory>, t: f64) -> (Directory, bool) {
+    let mut d = old.cloned().unwrap_or_default();
+    // (Those a try away from a day old too: no list gets older than that without being asked for.)
+    let due = |v: &Venue| d.fetched.get(v).is_none_or(|at| t - at >= DAY - RETRY);
+    let jobs: Vec<_> = Venue::ALL.into_iter().filter(due).map(|v| (v, std::thread::spawn(move || fetch_list(v)))).collect();
+    let mut any = false;
+    for (v, h) in jobs {
+        match h.join() {
+            Ok(Ok((m, hip3))) if !m.is_empty() => {
+                if v == Venue::Hyperliquid {
+                    d.hip3 = hip3;
+                }
+                d.markets.insert(v, m);
+                d.fetched.insert(v, t);
+                d.down.remove(&v);
+                any = true;
+            }
+            _ => {
+                d.down.insert(v);
+            }
+        }
     }
-    d
+    (d, any)
 }
 
 // MARK: The directory (cached a day)
@@ -141,9 +153,10 @@ static LISTS: DayList<Directory> = DayList::new(
     "crypto-markets.json",
     read_lists,
     |old, t| {
-        let d = fetch_lists(old);
-        let file = json!({"fetched": t, "markets": d.to_json(), "hip3": d.hip3}).to_string();
-        noted(d).map(|d| (d, file))
+        let (d, any) = fetch_lists(old, t);
+        let times: BTreeMap<&str, f64> = d.fetched.iter().map(|(v, t)| (v.code(), *t)).collect();
+        let file = any.then(|| json!({"fetched": times, "markets": d.to_json(), "hip3": d.hip3}).to_string());
+        noted(d).map(|d| (since(&d), d, file)).map(|(at, d, file)| (d, at, file))
     },
     // What was charted without the lists came from Coinbase.
     crate::shelf::sources_changed,
@@ -153,7 +166,14 @@ fn read_lists(file: &str) -> Option<(Directory, f64)> {
     let v: Value = serde_json::from_str(file).ok()?;
     let mut d = Directory::from_json(&v["markets"]);
     d.hip3 = v["hip3"].as_object()?.iter().filter_map(|(k, x)| Some((k.clone(), x.as_bool()?))).collect();
-    Some((noted(d)?, v["fetched"].as_f64().unwrap_or(0.0)))
+    d.fetched = v["fetched"].as_object().into_iter().flatten().filter_map(|(k, t)| Some((Venue::from_code(k)?, t.as_f64()?))).collect();
+    let at = since(&d);
+    Some((noted(d)?, at))
+}
+
+/// Since when all the lists stand: the oldest's time, 0 while one is missing (asked for again soon).
+fn since(d: &Directory) -> f64 {
+    Venue::ALL.iter().map(|v| d.fetched.get(v).copied().unwrap_or(0.0)).fold(f64::INFINITY, f64::min)
 }
 
 /// Lists worth keeping, the core told of the perpetuals in them.
@@ -436,18 +456,35 @@ fn older_history(raw: &str, p: &Pair) -> Option<(Pair, Vec<Bar>)> {
     .ok()?
 }
 
+/// Why no market is known for `raw`: the exchanges that could have it don't list it, or some of them couldn't be asked
+/// (`no`: one that said no without its list).
+pub fn unlisted(raw: &str, d: &Directory, no: Option<Venue>) -> DataError {
+    let names = |v: &[Venue]| v.iter().map(|v| v.title()).collect::<Vec<_>>();
+    let (asked, name) = (d.candidates(raw), chartizer_core::symbols::display(raw));
+    match d.unanswered(&asked).into_iter().filter(|v| Some(*v) != no).collect::<Vec<_>>() {
+        down if !down.is_empty() => DataError::unreached(&names(&down), &name),
+        _ => DataError::BadResponse(chartizer_core::words::at_sources("notListed", &name, &names(&asked), "or")),
+    }
+}
+
 /// A crypto symbol's bars and where they came from (`{"sources": [labels], "seams": [{at, from, to, gap_pct}],
 /// "note"?}`, for describe_symbol). `raw`: the symbol, or the market picked for it (`picked`: used alone, never
 /// stitched).
 pub fn bars_with_sources(raw: &str, interval: Interval, picked: bool) -> Result<(Vec<Bar>, Value), DataError> {
+    let guess = directory_cached().is_none();
     let Some(p) = pair_now(raw) else {
-        return Err(DataError::BadResponse(format!("{} isn't listed on Coinbase, Kraken, Binance, OKX or Hyperliquid", chartizer_core::symbols::display(raw))));
+        return Err(unlisted(raw, &directory_cached().unwrap_or_default(), None));
     };
     let (main, older) = std::thread::scope(|s| {
         let older = joins(&p, interval, picked).then(|| s.spawn(|| older_history(raw, &p)));
         (market_bars(&p, interval), older.and_then(|h| h.join().ok()).flatten())
     });
-    let main = main?;
+    let main = match main {
+        // Coinbase was a guess: by the lists, once there are any.
+        Err(_) if guess && directory().is_loaded() => return bars_with_sources(raw, interval, picked),
+        Err(e) if guess => return Err(unlisted(raw, &Directory::default(), (!e.is_outage()).then_some(p.venue))),
+        main => main?,
+    };
     let alone = |main: Vec<Bar>, note: Option<String>| {
         let mut info = json!({"sources": [p.label()], "seams": []});
         if let Some(n) = note {
@@ -527,28 +564,17 @@ pub fn market_quote(p: &Pair) -> Result<Quote, DataError> {
     }
 }
 
-/// Funding and open interest of a perpetual (Hyperliquid: hourly funding; OKX: 8-hour); None for spot markets.
-pub fn market_perp_stats(p: &Pair) -> Option<Value> {
-    if !p.perp {
-        return None;
-    }
-    match p.venue {
-        Venue::Hyperliquid => crate::hyperliquid::context(p).map(|c| crate::hyperliquid::stats_from(&c)),
-        Venue::Okx => {
-            let f = crate::net::get_json(&format!("{OKX}/public/funding-rate?instId={}", p.rest)).ok()?;
-            let o = crate::net::get_json(&format!("{OKX}/public/open-interest?instId={}", p.rest)).ok()?;
-            okx_perp_stats(&f, &o)
+/// Funding and open interest of a perpetual (Hyperliquid: hourly funding; OKX: 8-hour).
+pub fn perp_stats(symbol: &str) -> Result<Value, DataError> {
+    let p = pair(symbol).ok_or_else(|| unlisted(symbol, &directory_cached().unwrap_or_default(), None))?;
+    let stats = match p.venue {
+        Venue::Hyperliquid if p.perp => crate::hyperliquid::context(&p).map(|c| c.map(|c| crate::hyperliquid::stats_from(&c))),
+        Venue::Okx if p.perp => {
+            let get = |what: &str| crate::net::get_json(&format!("{OKX}/public/{what}?instId={}", p.rest));
+            get("funding-rate").and_then(|f| Ok(okx_perp_stats(&f, &get("open-interest")?)))
         }
-        _ => None,
-    }
-}
-
-/// A crypto symbol's perpetual stats (see `market_perp_stats`).
-pub fn perp_stats(symbol: &str) -> Option<Value> {
-    market_perp_stats(&pair(symbol)?)
-}
-
-pub fn quote(symbol: &str) -> Result<Quote, DataError> {
-    let p = pair(symbol).ok_or_else(|| DataError::BadResponse(format!("No exchange lists {}", chartizer_core::symbols::display(symbol))))?;
-    market_quote(&p)
+        _ => Ok(None),
+    };
+    let name = chartizer_core::symbols::display(symbol);
+    stats.map_err(|e| e.checking(&name))?.ok_or_else(|| DataError::BadResponse(format!("No funding or open interest for {name}")))
 }
