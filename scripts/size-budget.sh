@@ -1,7 +1,7 @@
 #!/bin/bash
 # An app's size against its budget, for every platform (a small app is a repo rule: CLAUDE.md). Sizes are deterministic:
-# scripts/validate-local.sh checks each build, CI the Mac app, scripts/resource-check.sh too. Raise a budget only on
-# purpose, with the reason in the commit; lower it when an app gets smaller.
+# scripts/validate-local.sh checks each build, CI the Mac app. Raise a budget only on purpose, with the reason in
+# the commit; lower it when an app gets smaller.
 #   scripts/size-budget.sh <Chartizer.app | Chartizer-iOS.ipa | app-release.apk | Linux binary | KB of the Windows folder>
 # SIZE_BUDGET_KB overrides the budget (for the Mac app, the bundle's).
 set -euo pipefail

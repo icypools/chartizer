@@ -16,8 +16,9 @@
 #              through AI control, pictures)
 #     windows  the tree copied into the Windows VM, ./build.sh windows, scripts/windows-checks.ps1 (the same there)
 #     android  ./build.sh android, then apps/android/ci/feature-shots.sh on an emulator (needs the Android SDK)
-#     --quick    builds and tests only: no pictures, no app driven through AI control, no iOS gesture tests; not enough
-#                for main
+#     mac to android also: launch time, memory and CPU against budgets (scripts/resource-check.sh)
+#     --quick    builds and tests only: no pictures, no app driven through AI control, no iOS gesture tests, nothing
+#                measured; not enough for main
 #     --dry-run  only says what it would check
 # Evidence (pictures, checks.txt, logs) goes to validate-out/<platform>/ (git-ignored). Exit 1 if any part failed.
 # The VMs are UTM virtual machines reached over SSH; their names and SSH hosts (docs/vms.md sets them up):
@@ -129,6 +130,11 @@ vm_up() { # name, ssh host: started if stopped, then waits for SSH (3 min)
   echo "error: no SSH to $host (VM \"$name\"): see docs/vms.md" >&2; return 1
 }
 
+resources() { # part, and what resource-check.sh wants to know: launch time, memory, CPU
+  [[ $QUICK == 1 ]] || scripts/resource-check.sh "$@" > "$OUT/$1/resources.log" 2>&1 \
+    || { result "$1: FAIL launch time, memory or CPU (validate-out/$1/resources.log)"; return 1; }
+}
+
 run_core() {
   local o=$OUT/core; rm -rf "$o"; mkdir -p "$o"
   scripts/check-dod.sh > "$o/dod.log" 2>&1 || { result "core: FAIL definition of done (validate-out/core/dod.log)"; return 1; }
@@ -143,6 +149,7 @@ run_mac() {
   ./build.sh mac > "$o/build.log" 2>&1 || { result "mac: FAIL build (validate-out/mac/build.log)"; return 1; }
   scripts/size-budget.sh dist/Chartizer.app > "$o/size.log" 2>&1 || { result "mac: FAIL size budget (validate-out/mac/size.log)"; return 1; }
   scripts/mac-gestures.py > "$o/gestures.log" 2>&1 || { result "mac: FAIL the mouse (validate-out/mac/gestures.log)"; return 1; }
+  resources mac || return 1
   if [[ $QUICK == 0 ]]; then
     scripts/app-check.py "$o/app" mac > "$o/app.log" 2>&1 || { result "mac: FAIL the app check (validate-out/mac/app.log)"; return 1; }
   fi
@@ -156,6 +163,7 @@ run_ios() {
   SKIP_BUILD=1 KEEP_SCREENS="$o/screens" scripts/ios-smoke.sh "$dt" > "$o/smoke.log" 2>&1 \
     || { result "ios: FAIL smoke test (validate-out/ios/smoke.log)"; return 1; }
   { ./build.sh ios && scripts/size-budget.sh dist/Chartizer-iOS.ipa; } > "$o/size.log" 2>&1 || { result "ios: FAIL size budget (validate-out/ios/size.log)"; return 1; }
+  resources ios || return 1
   if [[ $QUICK == 0 ]]; then
     SHOTS="$o/gestures" scripts/ios-ui-tests.sh "$dt" > "$o/gestures.log" 2>&1 || { result "ios: FAIL gesture tests (validate-out/ios/gestures.log)"; return 1; }
   fi
@@ -181,6 +189,7 @@ run_linux() {
     # A panic in a GTK callback leaves the window open, so the shots alone don't fail.
     ! grep -q "panicked at" "$o/checks.log" || { result "linux: FAIL the app panicked (validate-out/linux/checks.log)"; return 1; }
   fi
+  resources linux "$LINUX_SSH" || return 1
   result "linux: ok (ARM64)"
 }
 
@@ -208,6 +217,7 @@ run_windows() {
     scp -q -r "$WIN_SSH:chartizer-validate/apps/windows/Chartizer/shots" "$o/" 2>/dev/null
     [[ $st == 0 ]] || { result "windows: FAIL checks (validate-out/windows/checks.log)"; return 1; }
   fi
+  resources windows "$WIN_SSH" || return 1
   result "windows: ok (ARM64)"
 }
 
@@ -227,11 +237,13 @@ run_android() {
     [[ -n $avd ]] || { result "android: FAIL no emulator (AVD) set up"; return 1; }
     emulator -avd "$avd" -no-window -no-snapshot -noaudio -no-boot-anim > "$o/emulator.log" 2>&1 & local emu=$!
     adb wait-for-device; until [[ $(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r') == 1 ]]; do sleep 2; done
-    mkdir -p apps/android/shots
-    adb install -r apps/android/app/build/outputs/apk/release/app-release.apk > "$o/install.log" 2>&1 \
-      && adb shell settings put global hide_error_dialogs 1 && bash apps/android/ci/feature-shots.sh > "$o/shots.log" 2>&1; local st=$?
+    local ok=1; mkdir -p apps/android/shots
+    { adb install -r apps/android/app/build/outputs/apk/release/app-release.apk > "$o/install.log" 2>&1 \
+      && adb shell settings put global hide_error_dialogs 1 && bash apps/android/ci/feature-shots.sh > "$o/shots.log" 2>&1; } \
+      || { result "android: FAIL install or shots (validate-out/android/install.log, shots.log)"; ok=0; }
+    [[ $ok == 0 ]] || resources android || ok=0
     mv apps/android/shots "$o/shots"; adb emu kill >/dev/null 2>&1; wait $emu 2>/dev/null
-    [[ $st == 0 ]] || { result "android: FAIL install or shots (validate-out/android/install.log, shots.log)"; return 1; }
+    [[ $ok == 1 ]] || return 1
   fi
   result "android: ok"
 }

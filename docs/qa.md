@@ -15,7 +15,7 @@ Priority when something fails: crashes > wrong data > broken interactions > layo
   chart (hover, scroll, drag, clicks, Delete, Esc), and the chart drawn with every step of it. Before every install, not only here: a screenshot or AI control draws the chart
   anew, so neither shows a chart that stands still. A pinch on the Mac's trackpad is by hand
 - [ ] `CHARTIZER_VALIDATE=1`: no bad candles, out-of-order times or unexplained spikes on any feed / timeframe
-- [ ] CPU near zero when idle (markets closed), memory stable after switching 30 symbols
+- [ ] Memory stable after switching 30 symbols (`scripts/resource-check.sh` does it on the Mac)
 - [ ] First run (empty support folder): the shipped defaults, the same on every platform (`scripts/ios-smoke.sh` on the iPhone)
 - [ ] Restore: quit and relaunch keeps symbol, timeframe, layout, windows, tabs, zoom
 

@@ -97,8 +97,8 @@ A hook stays only while a script or a test sets it.
 - `cargo test --release -p chartizer-core --test frame_bench -- --ignored --nocapture`: what a frame costs in the core.
 - `scripts/test-copy.sh run v -- CHARTIZER_VALIDATE=1`: every feed and timeframe checked for gaps, bad candles and
   spikes; `CHARTIZER_VALIDATE="SYMBOL|tf|time"` prints the bars around a time.
-- `scripts/resource-check.sh <app>`: launch time, memory, requests and wake-ups while left alone, cache and CPU against
-  budgets. Not in CI.
+- `scripts/resource-check.sh mac|ios|linux|windows|android`: launch time, memory and CPU while left alone, against each
+  platform's budgets, and on the Mac requests and wake-ups too. Not in CI.
 - `scripts/size-budget.sh <app>`: the app's size, in CI too.
 
 ## CI
@@ -107,9 +107,10 @@ A hook stays only while a script or a test sets it.
 only the apps whose files differ from origin/main, all five when the core does, and not again what passed and wasn't
 touched since (`--dry-run` says which; names such as `mac` or `android` choose by hand): the definition of done, the
 core's, Swift's and the Linux app's tests, each app's build and size budget, its screenshots, the mouse on the Mac, the
-gestures on the iPhone, and on the desktops the running app through AI control on live data (`scripts/app-check.py`: a
-PASS / FAIL line for each check). Only a full run on a committed tree counts for main, not `--quick`. Linux and Windows run
-in the VMs of [vms.md](vms.md). Evidence is in `validate-out/`.
+gestures on the iPhone, launch time, memory and CPU (`scripts/resource-check.sh`), and on the desktops the running app
+through AI control on live data (`scripts/app-check.py`: a PASS / FAIL line for each check). Only a full run on a
+committed tree counts for main, not `--quick`. Linux and Windows run in the VMs of [vms.md](vms.md). Evidence is in
+`validate-out/`.
 
 A push to main builds the x86_64 Linux and Windows apps with their downloads and the Android app with its emulator
 shots, and runs the core's tests on Linux and Windows. By hand (Actions, "Run workflow"): `apple.yml`, and `linux.yml` /
